@@ -62,30 +62,6 @@ export function intersect(a: Box, b: Box): Box {
   };
 }
 
-type Presentation = { matrix: LayerTransform; abs: Box; clip: Box | undefined };
-
-/** Project host rectangles in parent-first paint order. Never overwrite the painter's
- * original geometry: a retained frame may outlive the host's temporary transform. */
-export function projectLayers(nodes: readonly HostNode[], transforms: PresentedTransforms) {
-  const result = new Map<HostNode, Presentation>();
-  for (const node of nodes) {
-    if (node.hitLayer === undefined || !node.layerBox) continue;
-    const matrix = transforms[node.hitLayer];
-    if (!matrix || !unproject(matrix, 0, 0)) continue;
-    const parent = node.parent;
-    const geometry = parent?.hitLayer === undefined ? parent : result.get(parent);
-    if (parent && !geometry) continue;
-    let clip = geometry?.clip;
-    const overflow = parent?.props.style?.overflow;
-    if (geometry && (overflow === 'hidden' || overflow === 'scroll'))
-      clip = clip ? intersect(clip, geometry.abs) : geometry.abs;
-    result.set(node, { matrix, abs: layerBounds(matrix, node.layerBox), clip });
-  }
-  return result;
-}
-
-const identity: LayerTransform = [1, 0, 0, 1, 0, 0];
-
 type Point = { x: number; y: number };
 
 // Clip one convex polygon edge at a time. Boundary contact alone has no area.
@@ -144,6 +120,30 @@ export function overlapsPresentedClips(node: HostNode, box: Box, transforms: Pre
   }
   return true;
 }
+
+type Presentation = { matrix: LayerTransform; abs: Box; clip: Box | undefined };
+
+/** Project host rectangles in parent-first paint order. Never overwrite the painter's
+ * original geometry: a retained frame may outlive the host's temporary transform. */
+export function projectLayers(nodes: readonly HostNode[], transforms: PresentedTransforms) {
+  const result = new Map<HostNode, Presentation>();
+  for (const node of nodes) {
+    if (node.hitLayer === undefined || !node.layerBox) continue;
+    const matrix = transforms[node.hitLayer];
+    if (!matrix || !unproject(matrix, 0, 0)) continue;
+    const parent = node.parent;
+    const geometry = parent?.hitLayer === undefined ? parent : result.get(parent);
+    if (parent && !geometry) continue;
+    let clip = geometry?.clip;
+    const overflow = parent?.props.style?.overflow;
+    if (geometry && (overflow === 'hidden' || overflow === 'scroll'))
+      clip = clip ? intersect(clip, geometry.abs) : geometry.abs;
+    result.set(node, { matrix, abs: layerBounds(matrix, node.layerBox), clip });
+  }
+  return result;
+}
+
+const identity: LayerTransform = [1, 0, 0, 1, 0, 0];
 
 /** Project the corners onto a scroll layer's Y axis, not the screen Y axis.
  * Matrices come from projectLayers, which excludes singular transforms. */
