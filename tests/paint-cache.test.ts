@@ -611,6 +611,27 @@ function cells(reusePaint: boolean, recording = false) {
   return { ...s, scroll, row, wrap, label, toggle, child };
 }
 
+it('invalidates reusable glyph commands on a wrap-only change', () => {
+  const { frame, add, root, paint } = surface(false);
+  const props = (textWrap: 'none' | 'normal') => ({
+    reusePaint: true,
+    children: 'AA\u200bAA',
+    style: { textWrap, fontSize: 16, color: '#5588aa' },
+    pointerEvents: 'none' as const,
+  });
+  const width = frame.fonts.get('default').glyph(65).advance * 32 + 0.1;
+  const node = add(root, props('none'), { x: 0, y: 0, w: width, h: 80 }, 'text');
+  const first = paint().commands;
+  expect(node.reusablePaint?.text).toBeDefined();
+  expect(paint().commands).toEqual(first);
+  node.update(props('normal'));
+  const wrapped = paint().commands;
+  expect(wrapped).not.toEqual(first);
+  expect(paint().commands).toEqual(wrapped);
+  node.update(props('none'));
+  expect(paint().commands).toEqual(first);
+});
+
 it('reuses atlas shaping and stable wrapper geometry targets while rebuilding clipped row hits', () => {
   const a = cells(true),
     b = cells(false);

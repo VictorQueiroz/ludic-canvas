@@ -151,6 +151,8 @@ export interface TextVisualStyle {
   textTransform?: 'none' | 'uppercase';
   weight?: number; // -0.1 … 0.15 SDF bias (thicker/thinner)
   shadow?: boolean;
+  /** Atlas text only. Omit for legacy word wrapping; none still honors explicit newlines. */
+  textWrap?: 'normal' | 'anywhere' | 'none';
   maxLines?: number;
   /** Truncated maxLines text can end with an ellipsis. Default: clip. */
   textOverflow?: 'clip' | 'ellipsis';
