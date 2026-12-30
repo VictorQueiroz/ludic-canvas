@@ -160,7 +160,7 @@ export class Painter {
     node.abs = { x: ax, y: ay, w, h };
     node.clip = clip;
     node.paintedOpacity = opacity;
-    node.paintedScrollY = node.scrollY + node.overscrollY;
+    node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
     if (opacity <= 0.003 || scale <= 0) return;
     this.visible.push(node);
@@ -275,7 +275,7 @@ export class Painter {
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
-    const oy = style.overflow === 'scroll' ? -(node.scrollY + node.overscrollY) : 0;
+    const oy = style.overflow === 'scroll' ? -node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
     if (native) this.#f = { ...this.#f, batch: emptyRenderer };
@@ -288,7 +288,7 @@ export class Painter {
     if (childClip !== clip) b.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
     // Scroll affordance: a thin teal thumb when content overflows.
-    if (!native && style.overflow === 'scroll' && node.contentHeight > node.box.h + 1) {
+    if (!native && !node.scrollDriver && style.overflow === 'scroll' && node.contentHeight > node.box.h + 1) {
       const ratio = node.box.h / node.contentHeight;
       const th = Math.max(24, h * ratio);
       const tyy = ay + (h - th) * (node.scrollY / (node.contentHeight - node.box.h));

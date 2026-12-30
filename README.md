@@ -165,12 +165,12 @@ Yoga 3.2.1 layout in WebAssembly
           ↓
 Painter, animation and hit testing
           ↓
-WebGL 1 batches + MSDF font atlases
+WebGL 1 or 2 batches + MSDF font atlases
 ```
 
 The library owns layout, rendering, animation and input. Your application owns game state, simulation, persistence, audio and assets. Supply image URLs or a resolver, register font atlases, and customize theme tokens. No game schema, asset catalog or ECS is bundled.
 
-Automatic drawing starts by default. For a game-owned loop, pass `autoStart: false` and call `ui.frame(now)` after the game renders. A transparent overlay canvas works independently of the game's renderer. Advanced WebGL 1 integrations may supply a shared context; the UI changes GL state and the engine must reset its state cache before its next pass.
+Automatic drawing starts by default. For a game-owned loop, pass `autoStart: false` and call `ui.frame(now)` after the game renders. A transparent overlay canvas works independently of the game's renderer. Set `renderer: 'auto'` to prefer WebGL 2 with WebGL 1 fallback. An explicit `'webgl2'` or `'webgl1'` requires that version. Omit the option to keep WebGL 1 or to use the supplied context. Both versions support shared contexts; the UI changes GL state and the engine must reset its state cache before its next pass.
 
 ## Development
 
@@ -216,7 +216,7 @@ No npm token is stored in GitHub secrets.
 
 ## Compatibility and scope
 
-Ludic Canvas targets desktop and mobile browser games. React 19.3.1 is the tested peer version; react-reconciler 0.34.0 is pinned because its host API is unstable. The browser needs WebGL 1, WebAssembly SIMD/bulk-memory, createImageBitmap and Pointer Events.
+Ludic Canvas targets desktop and mobile browser games. React 19.3.1 is the tested peer version; react-reconciler 0.34.0 is pinned because its host API is unstable. The browser needs WebGL 1 or 2, WebAssembly SIMD/bulk-memory, createImageBitmap and Pointer Events.
 
 The runtime supports captured pointer/key events, vertical wheel/touch scrolling, scoped hotkeys, modal focus scopes, spatial focus navigation, DOM control/group semantics, polite live announcements, text scaling and reduced motion. The mirror is a limited accessibility aid rather than a complete semantic document.
 
@@ -225,7 +225,7 @@ ordered array in `fontFamily` selects registered faces; each glyph uses the firs
 face containing it. All selected faces share a baseline and fallback metrics can
 increase line height. Set `fontKerning: 'none'` to disable pair adjustments.
 Complex-script/GPOS shaping, bidi, grapheme-aware wrapping, editable canvas text,
-shared WebGL 2 contexts and native engine bindings remain unimplemented. Up to
+engine framebuffer targets and native engine bindings remain unimplemented. Up to
 four font atlases are supported per root. See the [production review](PRODUCTION.md)
 and [support matrix](https://libraries.ludic-canvas.victorqueiroz.dev/guide/#production).
 

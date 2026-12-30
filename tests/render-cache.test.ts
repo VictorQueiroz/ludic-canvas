@@ -65,6 +65,34 @@ function graphics() {
 }
 
 describe('retained UI vertices', () => {
+  it.each([true, false])('reuses bindings only when a private VAO is available (%s)', (hasArrays) => {
+    const { gl, mock } = graphics();
+    const pointer = vi.spyOn(mock, 'vertexAttribPointer');
+    const release = vi.fn();
+    const divisor = vi.fn();
+    const extension = vi.fn((name: string) => {
+      if (name === 'OES_vertex_array_object' && hasArrays)
+        return {
+          VERTEX_ARRAY_BINDING_OES: 123,
+          createVertexArrayOES: () => ({}),
+          bindVertexArrayOES: vi.fn(),
+          deleteVertexArrayOES: release,
+        };
+      return name === 'ANGLE_instanced_arrays' ? { vertexAttribDivisorANGLE: divisor } : null;
+    });
+    Object.assign(mock, { getExtension: extension });
+    const batch = new UiBatch(gl);
+    for (const x of [5, 5, 10]) {
+      batch.begin(120, 50, 0);
+      batch.rect(x, 2, 30, 40, [1, 1, 1, 1]);
+      batch.end();
+    }
+    expect(pointer).toHaveBeenCalledTimes(hasArrays ? 6 : 18);
+    expect(divisor).toHaveBeenCalledTimes(hasArrays ? 0 : 18);
+    expect(extension).toHaveBeenCalledTimes(hasArrays ? 1 : 2);
+    batch.dispose();
+    expect(release).toHaveBeenCalledTimes(hasArrays ? 1 : 0);
+  });
   it('draws unchanged batches without uploading again, updates changed ranges, and frees unused buffers', () => {
     const { gl, mock, draws } = graphics();
     const batch = new UiBatch(gl);
