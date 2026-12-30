@@ -1,3 +1,4 @@
+import { evaluateExpression } from '../../motion/expression.ts';
 import { withDefaults } from './transition-spec.ts';
 import { sampleTween, settledTween, type Tween } from './channel.ts';
 import type { HostNode } from '../nodes.ts';
@@ -121,9 +122,13 @@ export class HostedValues extends AnimatedValueSystem {
   #samples?: ReadonlyMap<number, number>;
   // Ordinary retained frames never need a round trip. Share one readback
   // across local takeovers during the same submission.
-  sample(node: HostNode, handle: number) {
+  sample(node: HostNode, source: AnimatedNode): number | undefined {
     this.#samples ??= node.ctx.presentedValues?.();
-    return this.#samples?.get(handle);
+    const current = this.#samples?.get(source.handle);
+    if (current !== undefined || !(source instanceof DerivedValue)) return current;
+    // Inline derivations may not be registered until this frame is bound.
+    const input = this.sample(node, source.input);
+    return input === undefined ? undefined : evaluateExpression(source.steps, input).value;
   }
   // Division cannot express an independent axis against a collapsed
   // uniform scale. Tween that axis in layer units until it reaches zero.
@@ -141,7 +146,7 @@ export class HostedValues extends AnimatedValueSystem {
       if (
         (key === 'scaleX' || key === 'scaleY') &&
         style.scale instanceof AnimatedNode &&
-        (this.#samples.get(style.scale.handle) ?? style.scale.value) <= 0
+        (this.sample(node, style.scale) ?? style.scale.value) <= 0
       )
         this.absoluteAxes.add(origin);
       node.tweens.set(key, origin);
@@ -235,7 +240,7 @@ export class HostedValues extends AnimatedValueSystem {
           // Apply only the fraction contributed by local presence.
           factor = 1;
           if (controlled?.has('scale')) {
-            const target = this.sample(node, style.scale.handle) ?? style.scale.value;
+            const target = this.sample(node, style.scale) ?? style.scale.value;
             if (target > 0) factor = scale / target;
           }
         }

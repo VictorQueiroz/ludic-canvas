@@ -544,24 +544,62 @@ test('an entrance approaches a moving hosted target and uses root timing default
   expect(present(250)[9]).toBeCloseTo(50);
 });
 
-test('a bound independent axis reaches its own target during a uniform entrance', async ({ onTestFinished }) => {
-  const { ui, present, clock } = fixture();
+test.each(['scale', 'scaleX'] as const)(
+  'an independent axis reaches its own target during a %s entrance',
+  async (channel) => {
+    const { ui, present, clock } = fixture();
+    const ref = createRef<NodeHandle>();
+    function Panel() {
+      const scale = useAnimatedValue(2);
+      const scaleX = useAnimatedValue(3);
+      return <View ref={ref} enter={{ [channel]: 0, animation: linear }} style={{ ...style, scale, scaleX }} />;
+    }
+    ui.render(<Panel />);
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    ui.frame();
+    present(0);
+    for (const time of [99, 100]) {
+      clock.set(time);
+      ui.frame();
+      const frame = present(time);
+      expect(frame[11]).toBeCloseTo((3 * time) / 100);
+      expect(frame[12]).toBeCloseTo(channel === 'scale' ? (2 * time) / 100 : 2);
+    }
+    ui.destroy();
+  },
+);
+
+test('a new expression samples its running input before the first entrance frame', async ({ onTestFinished }) => {
+  const { ui, present } = fixture();
   onTestFinished(ui.destroy);
+  let source!: ReturnType<typeof useAnimatedValue>;
+  let show!: () => void;
   const ref = createRef<NodeHandle>();
-  function Panel() {
-    const scale = useAnimatedValue(2);
-    const scaleX = useAnimatedValue(3);
-    return <View ref={ref} enter={{ scale: 0, animation: linear }} style={{ ...style, scale, scaleX }} />;
+  function App() {
+    source = useAnimatedValue(0);
+    const [visible, set] = useState(false);
+    show = () => set(true);
+    return visible ? (
+      <View
+        key="new"
+        ref={ref}
+        style={{ ...style, translateX: source.linear(2) }}
+        enter={{ translateX: 0, animation: linear }}
+      />
+    ) : (
+      <View key="old" style={{ ...style, translateX: source }} />
+    );
   }
-  ui.render(<Panel />);
+  ui.render(<App />);
+  await vi.waitFor(() => expect(show).toBeDefined(), { interval: 2 });
+  ui.frame();
+  void source.animateTo(100, linear);
+  present(50);
+  show();
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
   ui.frame();
-  present(0);
-  for (const time of [99, 100]) {
-    clock.set(time);
-    ui.frame();
-    const frame = present(time);
-    expect(frame[11]).toBeCloseTo((3 * time) / 100);
-    expect(frame[12]).toBeCloseTo((2 * time) / 100);
-  }
+  expect(present(50)[9]).toBeCloseTo(0);
+  present(51);
+  ui.frame();
+  expect(present(51)[9]).toBeCloseTo(2.04);
 });

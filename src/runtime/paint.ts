@@ -520,7 +520,7 @@ export class Painter {
       ) {
         (controlled ??= new Set()).add(key);
         const source = style[key];
-        if (typeof source === 'object') v = values.sample(node, source.handle) ?? base;
+        if (typeof source === 'object') v = values.sample(node, source) ?? base;
       }
       if (typeof h === 'number') v += (h - v) * node.hoverT;
       if (typeof p === 'number') v += (p - v) * node.pressT;
@@ -544,7 +544,7 @@ export class Painter {
       ) {
         const amount = this.#value(node, key, [0], duration)[0]!;
         const tween = node.tweens.get(key)!;
-        const basis = bound.sample(node, style.scale.handle) ?? style.scale.value;
+        const basis = bound.sample(node, style.scale) ?? style.scale.value;
         if (tween.spec && basis <= 0) {
           bound.absoluteAxes.add(tween);
           return pick(key, amount);
@@ -618,7 +618,7 @@ export class Painter {
               // A hover or press has already sampled and blended its own target.
               if (key === 'hoverGlow' || controlled?.has(key)) return;
               const source = style[key];
-              if (typeof source === 'object') return bound.sample(node, source.handle);
+              if (typeof source === 'object') return bound.sample(node, source);
             }
           : undefined,
       );
@@ -705,8 +705,20 @@ export class Painter {
     if (node.retainedDisabled ?? node.props.disabled) alphaFactor *= 0.45;
     let opacity = localOpacity * alphaFactor;
     const localScale = Math.max(0, zoom);
-    const sx = Math.max(0, scaleX) * localScale;
-    const sy = Math.max(0, scaleY) * localScale;
+    let sx = Math.max(0, scaleX) * localScale;
+    let sy = Math.max(0, scaleY) * localScale;
+    // With two bindings, each axis is an absolute layer scale. A local
+    // presence sample replacing that binding must use the same units.
+    if (bound && typeof style.scale === 'object' && timeline?.scale === undefined && controlled) {
+      const independentX = controlled.has('scaleX') && typeof style.scaleX === 'object';
+      const independentY = controlled.has('scaleY') && typeof style.scaleY === 'object';
+      if (independentX || independentY) {
+        const target = bound.sample(node, style.scale) ?? style.scale.value;
+        const factor = controlled.has('scale') && target > 0 ? localScale / target : 1;
+        if (independentX) sx = Math.max(0, scaleX) * factor;
+        if (independentY) sy = Math.max(0, scaleY) * factor;
+      }
+    }
     let scale = parentScale * (sx === sy ? sx : Math.sqrt(sx * sy));
     const x = px + (node.box.x + dx) * parentScale;
     const y = py + (node.box.y + dy) * parentScale;
