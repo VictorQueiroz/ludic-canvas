@@ -588,16 +588,16 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         ensureAlive();
         return ui.input.navigate(direction);
       },
+      inspectReactCaches() {
+        ensureAlive();
+        return ui.inspectReactCaches();
+      },
       activateFocused() {
         ensureAlive();
         return ui.input.activateFocused();
       },
       isPointerOverUI(point) {
         return !destroyed && ui.input.isPointerOverUI(point);
-      },
-      inspectReactCaches() {
-        ensureAlive();
-        return ui.inspectReactCaches();
       },
       inspect() {
         ensureAlive();

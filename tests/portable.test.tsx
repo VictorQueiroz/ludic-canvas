@@ -126,6 +126,114 @@ describe('clipped paint', () => {
     ui.destroy();
   });
 });
+it('times command-only retries and reports replayed nodes without enabling a public profile', async ({
+  onTestFinished,
+}) => {
+  const owned = await services();
+  const clock = new ManualClock();
+  owned.host.scheduler.now = () => clock.now();
+  const frames: import('../src/core.ts').FrameMetrics[] = [];
+  const ui = createPortableUI({ ...owned, observer: { frame: (metrics) => frames.push(metrics) } });
+  onTestFinished(() => ui.destroy());
+  const handle = createScrollHandle();
+  ui.render(
+    <ScrollArea scrollHandle={handle} label="Rows" style={{ height: 80 }}>
+      <View style={{ height: 500, flexShrink: 0, background: '#ffee00' }} />
+    </ScrollArea>,
+  );
+  await settle();
+  ui.frame();
+  const unsubscribe = handle.subscribe(() => {
+    clock.advance(3);
+    if (handle.getSnapshot().offset === 10) handle.scrollTo(40);
+  });
+  handle.scrollTo(10);
+  expect(ui.frame().profile).toBeUndefined();
+  unsubscribe();
+  ui.frame();
+  expect(frames).toHaveLength(3);
+  expect(frames[1]).toMatchObject({ scrollCommitMs: 6, layoutPasses: 0, regions: [{ offset: 40 }] });
+  expect(frames[2]!.walkedNodes).toBeLessThan(frames[2]!.paintedNodes);
+  expect(frames[2]!.scrollCommitMs).toBe(0);
+});
+
+it('reports per-root frame regions independently of public profiles and isolates observer failures', async () => {
+  const owned = await services();
+  const frames: import('../src/core.ts').FrameMetrics[] = [];
+  const onError = vi.fn();
+  const ui = createPortableUI({
+    ...owned,
+    onError,
+    observer: {
+      react: true,
+      frame(metrics) {
+        frames.push(metrics);
+        if (metrics.update === 1) throw new Error('observer failed');
+      },
+    },
+  });
+  const handle = createScrollHandle();
+  ui.render(
+    <ScrollArea scrollHandle={handle} label="items" style={{ height: 120 }}>
+      <View style={{ height: 900, flexShrink: 0 }} />
+    </ScrollArea>,
+  );
+  await settle();
+  expect(ui.frame().profile).toBeUndefined();
+  expect(onError).toHaveBeenCalledOnce();
+  handle.scrollTo(25);
+  ui.frame();
+  expect(frames.map((frame) => frame.update)).toEqual([1, 2]);
+  expect(frames[0]!.regions[0]?.offset).toBe(0);
+  expect(frames[1]!.regions[0]).toMatchObject({ label: 'items', offset: 25, id: frames[0]!.regions[0]?.id });
+  expect(frames[1]!.regions[0]?.handle).toBe(handle);
+  expect(frames[1]!.painterMs).toBeGreaterThanOrEqual(0);
+  expect(frames[1]!.batchEndMs).toBeGreaterThanOrEqual(0);
+  expect(frames[1]!.afterPaintMs).toBeGreaterThanOrEqual(0);
+  expect(Array.isArray(ui.inspectReactCaches())).toBe(true);
+  ui.destroy();
+  expect(frames).toHaveLength(2);
+});
+
+it('reports the painted offset before automatic focus reveals the next frame', async () => {
+  const owned = await services();
+  const offsets: number[] = [];
+  const ui = createPortableUI({
+    ...owned,
+    observer: { frame: ({ regions }) => offsets.push(regions.find((r) => r.label === 'items')!.offset) },
+  });
+  ui.render(
+    <Dialog label="Dialog" open onOpenChange={() => {}}>
+      <ScrollArea label="items" style={{ height: 120 }}>
+        <View style={{ height: 500, flexShrink: 0 }} />
+        <Button label="Last" onPress={() => {}} />
+      </ScrollArea>
+    </Dialog>,
+  );
+  await settle();
+  ui.frame(0);
+  ui.frame(16);
+  expect(offsets[0]).toBe(0);
+  expect(offsets[1]).toBeGreaterThan(0);
+  ui.destroy();
+});
+
+it('does not notify an observer after focus destroys the root', async () => {
+  const owned = await services();
+  const frame = vi.fn();
+  const ui = createPortableUI({ ...owned, observer: { frame } });
+  const focus = vi.fn(() => ui.destroy());
+  ui.render(
+    <Dialog label="Dialog" open onOpenChange={() => {}}>
+      <Button label="Close" onFocus={focus} onPress={() => {}} />
+    </Dialog>,
+  );
+  await settle();
+  ui.frame(0);
+  expect(focus).toHaveBeenCalledOnce();
+  expect(frame).not.toHaveBeenCalled();
+});
+
 describe('portable UI contract', () => {
   it.each([
     [240, undefined, 240],
@@ -508,114 +616,6 @@ describe('portable UI contract', () => {
     expect(host.focused).toBe(host.semantics.find((n) => n.id === 'open')?.key);
     ui.destroy();
   });
-});
-
-it('times command-only retries and reports replayed nodes without enabling a public profile', async ({
-  onTestFinished,
-}) => {
-  const owned = await services();
-  const clock = new ManualClock();
-  owned.host.scheduler.now = () => clock.now();
-  const frames: import('../src/core.ts').FrameMetrics[] = [];
-  const ui = createPortableUI({ ...owned, observer: { frame: (metrics) => frames.push(metrics) } });
-  onTestFinished(() => ui.destroy());
-  const handle = createScrollHandle();
-  ui.render(
-    <ScrollArea scrollHandle={handle} label="Rows" style={{ height: 80 }}>
-      <View style={{ height: 500, flexShrink: 0, background: '#ffee00' }} />
-    </ScrollArea>,
-  );
-  await settle();
-  ui.frame();
-  const unsubscribe = handle.subscribe(() => {
-    clock.advance(3);
-    if (handle.getSnapshot().offset === 10) handle.scrollTo(40);
-  });
-  handle.scrollTo(10);
-  expect(ui.frame().profile).toBeUndefined();
-  unsubscribe();
-  ui.frame();
-  expect(frames).toHaveLength(3);
-  expect(frames[1]).toMatchObject({ scrollCommitMs: 6, layoutPasses: 0, regions: [{ offset: 40 }] });
-  expect(frames[2]!.walkedNodes).toBeLessThan(frames[2]!.paintedNodes);
-  expect(frames[2]!.scrollCommitMs).toBe(0);
-});
-
-it('reports per-root frame regions independently of public profiles and isolates observer failures', async () => {
-  const owned = await services();
-  const frames: import('../src/core.ts').FrameMetrics[] = [];
-  const onError = vi.fn();
-  const ui = createPortableUI({
-    ...owned,
-    onError,
-    observer: {
-      react: true,
-      frame(metrics) {
-        frames.push(metrics);
-        if (metrics.update === 1) throw new Error('observer failed');
-      },
-    },
-  });
-  const handle = createScrollHandle();
-  ui.render(
-    <ScrollArea scrollHandle={handle} label="items" style={{ height: 120 }}>
-      <View style={{ height: 900, flexShrink: 0 }} />
-    </ScrollArea>,
-  );
-  await settle();
-  expect(ui.frame().profile).toBeUndefined();
-  expect(onError).toHaveBeenCalledOnce();
-  handle.scrollTo(25);
-  ui.frame();
-  expect(frames.map((frame) => frame.update)).toEqual([1, 2]);
-  expect(frames[0]!.regions[0]?.offset).toBe(0);
-  expect(frames[1]!.regions[0]).toMatchObject({ label: 'items', offset: 25, id: frames[0]!.regions[0]?.id });
-  expect(frames[1]!.regions[0]?.handle).toBe(handle);
-  expect(frames[1]!.painterMs).toBeGreaterThanOrEqual(0);
-  expect(frames[1]!.batchEndMs).toBeGreaterThanOrEqual(0);
-  expect(frames[1]!.afterPaintMs).toBeGreaterThanOrEqual(0);
-  expect(Array.isArray(ui.inspectReactCaches())).toBe(true);
-  ui.destroy();
-  expect(frames).toHaveLength(2);
-});
-
-it('reports the painted offset before automatic focus reveals the next frame', async () => {
-  const owned = await services();
-  const offsets: number[] = [];
-  const ui = createPortableUI({
-    ...owned,
-    observer: { frame: ({ regions }) => offsets.push(regions.find((r) => r.label === 'items')!.offset) },
-  });
-  ui.render(
-    <Dialog label="Dialog" open onOpenChange={() => {}}>
-      <ScrollArea label="items" style={{ height: 120 }}>
-        <View style={{ height: 500, flexShrink: 0 }} />
-        <Button label="Last" onPress={() => {}} />
-      </ScrollArea>
-    </Dialog>,
-  );
-  await settle();
-  ui.frame(0);
-  ui.frame(16);
-  expect(offsets[0]).toBe(0);
-  expect(offsets[1]).toBeGreaterThan(0);
-  ui.destroy();
-});
-
-it('does not notify an observer after focus destroys the root', async () => {
-  const owned = await services();
-  const frame = vi.fn();
-  const ui = createPortableUI({ ...owned, observer: { frame } });
-  const focus = vi.fn(() => ui.destroy());
-  ui.render(
-    <Dialog label="Dialog" open onOpenChange={() => {}}>
-      <Button label="Close" onFocus={focus} onPress={() => {}} />
-    </Dialog>,
-  );
-  await settle();
-  ui.frame(0);
-  expect(focus).toHaveBeenCalledOnce();
-  expect(frame).not.toHaveBeenCalled();
 });
 
 async function batchFixture(scale = 1) {

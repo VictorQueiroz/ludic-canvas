@@ -95,13 +95,13 @@
 <a href="#AnimatableProperty">AnimatableProperty</a>
 <a href="#Transition">Transition</a>
 <a href="#withAnimation">withAnimation</a>
-<a href="#FrameProfile">FrameProfile</a>
 <a href="#FrameRegion">FrameRegion</a>
 <a href="#ReactWork">ReactWork</a>
 <a href="#FrameMetrics">FrameMetrics</a>
 <a href="#FrameObserver">FrameObserver</a>
 <a href="#ReactCacheCounts">ReactCacheCounts</a>
 <a href="#profileRegion">profileRegion</a>
+<a href="#FrameProfile">FrameProfile</a>
 <a href="#ScrollMode">ScrollMode</a>
 <a href="#ScrollSnapshot">ScrollSnapshot</a>
 <a href="#ScrollHandle">ScrollHandle</a>
@@ -336,6 +336,8 @@
 <span class="line"><span style="color:#FFA657">            prototype</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> infer</span><span style="color:#FFA657"> Canvas</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">        };</span></span>
 <span class="line"><span style="color:#E6EDF3">    } </span><span style="color:#FF7B72">?</span><span style="color:#FFA657"> Canvas</span><span style="color:#FF7B72"> :</span><span style="color:#79C0FF"> never</span><span style="color:#E6EDF3">))</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> LiveImage</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Count memo cache slots by component and tree, without inspecting object properties. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    inspectReactCaches</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">'../runtime/react-cache.ts'</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">ReactCacheCounts</span><span style="color:#E6EDF3">[];</span></span>
 <span class="line"><span style="color:#8B949E">    /** Inspect visible scroll regions and raster costs. Browser roots only. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    scrollDiagnostics</span><span style="color:#FF7B72">?</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ScrollDiagnostics</span><span style="color:#E6EDF3">[];</span></span>
 <span class="line"><span style="color:#8B949E">    /** Focus a named pressable, or navigate spatially from a gamepad adapter. */</span></span>
@@ -355,8 +357,6 @@
 <span class="line"><span style="color:#8B949E">     */</span></span>
 <span class="line"><span style="color:#D2A8FF">    isPointerOverUI</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">point</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> SurfacePoint</span><span style="color:#FF7B72"> |</span><span style="color:#FFA657"> ClientPoint</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#D2A8FF">    inspect</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> unknown</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#8B949E">    /** Count memo cache slots by component and tree, without inspecting object properties. */</span></span>
-<span class="line"><span style="color:#D2A8FF">    inspectReactCaches</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">'../runtime/react-cache.ts'</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">ReactCacheCounts</span><span style="color:#E6EDF3">[];</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
 <section id="SurfacePoint" class="api-entry">
@@ -1260,27 +1260,6 @@
 <span class="line"><span style="color:#8B949E"> */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> withAnimation</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">T</span><span style="color:#E6EDF3">>(</span><span style="color:#FFA657">transition</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Transition</span><span style="color:#E6EDF3">, </span><span style="color:#D2A8FF">update</span><span style="color:#FF7B72">:</span><span style="color:#E6EDF3"> () </span><span style="color:#FF7B72">=></span><span style="color:#FFA657"> T</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> T</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
-<section id="FrameProfile" class="api-entry">
-<h2>FrameProfile<a class="anchor" href="#FrameProfile" aria-label="Link to FrameProfile">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-FrameProfile-caption" class="code-title">FrameProfile</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-FrameProfile" aria-label="Copy FrameProfile code" hidden>Copy</button></span></figcaption><pre id="code-api-FrameProfile" aria-labelledby="code-api-FrameProfile-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Opt-in wall-clock measurements inside the runtime. Excludes root setup and asynchronous GPU execution. */</span></span>
-<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> FrameProfile</span><span style="color:#E6EDF3"> {</span></span>
-<span class="line"><span style="color:#FFA657">    layoutMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    readLayoutMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#8B949E">    /** Scroll-store synchronization and synchronous virtual-window React commits. */</span></span>
-<span class="line"><span style="color:#FFA657">    scrollCommitMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    paintMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    inputMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    totalMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    mountedNodes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#8B949E">    /** Layout calculations performed this frame. Zero when reusing the last boxes. */</span></span>
-<span class="line"><span style="color:#FFA657">    layoutPasses</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#8B949E">    /** Nodes actually visited by the painter, excluding replayed subtrees. */</span></span>
-<span class="line"><span style="color:#FFA657">    walkedNodes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#8B949E">    /** Nodes in paint order, including replayed subtrees. */</span></span>
-<span class="line"><span style="color:#FFA657">    paintedNodes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    submittedQuads</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
-</section>
 <section id="FrameRegion" class="api-entry">
 <h2>FrameRegion<a class="anchor" href="#FrameRegion" aria-label="Link to FrameRegion">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-api-FrameRegion-caption" class="code-title">FrameRegion</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-FrameRegion" aria-label="Copy FrameRegion code" hidden>Copy</button></span></figcaption><pre id="code-api-FrameRegion" aria-labelledby="code-api-FrameRegion-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A scroll region mounted in the frame's layout, in tree order. Offsets are in logical units. */</span></span>
@@ -1361,6 +1340,27 @@
 <span class="line"><span style="color:#FFA657">    id</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    element</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ReactElement</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}> </span><span style="color:#FF7B72">|</span><span style="color:#FFA657"> ReactElement</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">unknown</span><span style="color:#E6EDF3">, </span><span style="color:#79C0FF">string</span><span style="color:#FF7B72"> |</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">"react"</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">JSXElementConstructor</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">any</span><span style="color:#E6EDF3">>>;</span></span></code></pre></figure>
+</section>
+<section id="FrameProfile" class="api-entry">
+<h2>FrameProfile<a class="anchor" href="#FrameProfile" aria-label="Link to FrameProfile">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-FrameProfile-caption" class="code-title">FrameProfile</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-FrameProfile" aria-label="Copy FrameProfile code" hidden>Copy</button></span></figcaption><pre id="code-api-FrameProfile" aria-labelledby="code-api-FrameProfile-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Opt-in wall-clock measurements inside the runtime. Excludes root setup and asynchronous GPU execution. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> FrameProfile</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    layoutMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    readLayoutMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Scroll-store synchronization and synchronous virtual-window React commits. */</span></span>
+<span class="line"><span style="color:#FFA657">    scrollCommitMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    paintMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    inputMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    totalMs</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    mountedNodes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Layout calculations performed this frame. Zero when reusing the last boxes. */</span></span>
+<span class="line"><span style="color:#FFA657">    layoutPasses</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Nodes actually visited by the painter, excluding replayed subtrees. */</span></span>
+<span class="line"><span style="color:#FFA657">    walkedNodes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Nodes in paint order, including replayed subtrees. */</span></span>
+<span class="line"><span style="color:#FFA657">    paintedNodes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    submittedQuads</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
 <section id="ScrollMode" class="api-entry">
 <h2>ScrollMode<a class="anchor" href="#ScrollMode" aria-label="Link to ScrollMode">#</a></h2>

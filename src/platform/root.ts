@@ -282,12 +282,12 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
     focus: (id) => !destroyed && runtime.input.focus(id),
     navigate: (direction) => !destroyed && runtime.input.navigate(direction),
-    activateFocused: () => !destroyed && runtime.input.activateFocused(),
-    isPointerOverUI: (point) => !destroyed && runtime.input.isPointerOverUI(point),
     inspectReactCaches() {
       alive();
       return runtime.inspectReactCaches();
     },
+    activateFocused: () => !destroyed && runtime.input.activateFocused(),
+    isPointerOverUI: (point) => !destroyed && runtime.input.isPointerOverUI(point),
     inspect: () => runtime.dump(),
   };
   if (options.autoStart) {

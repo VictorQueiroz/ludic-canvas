@@ -3,8 +3,9 @@ import type { PlatformMotion } from './types.ts';
 
 import type { FrameObserver, ReactWork } from './observer.ts';
 import { ReactTrace } from './react-profile.ts';
-import { createElement, Profiler, type ProfilerOnRenderCallback, type ReactNode } from 'react';
+import * as React from 'react';
 import { TimelineRegistry } from './timelines.ts';
+import type { ReactNode } from 'react';
 import type {
   RenderContext,
   ImageProvider,
@@ -80,11 +81,11 @@ export class UiRuntime {
     return this.#painter.visible;
   }
 
-  /** Development aid: the host tree with computed boxes. */
   inspectReactCaches() {
     return this.#root.inspectReactCaches();
   }
 
+  /** Development aid: the host tree with computed boxes. */
   dump(): unknown {
     const walk = (n: HostNode): unknown => ({
       t: n.type,
@@ -131,20 +132,20 @@ export class UiRuntime {
   render(element: ReactNode) {
     if (!this.#profilesReact) return this.#root.render(element);
     this.#root.render(
-      createElement(
+      React.createElement(
         ReactTrace.Provider,
         { value: this.#recordRender },
-        createElement(Profiler, { id: 'interface', onRender: this.#recordRoot }, element),
+        React.createElement(React.Profiler, { id: 'interface', onRender: this.#recordRoot }, element),
       ),
     );
   }
 
-  #renders: Parameters<ProfilerOnRenderCallback>[] = [];
-  #recordRender: ProfilerOnRenderCallback = (...sample) => {
+  #renders: Parameters<React.ProfilerOnRenderCallback>[] = [];
+  #recordRender: React.ProfilerOnRenderCallback = (...sample) => {
     this.#reactMeasured = true;
     this.#renders.push(sample);
   };
-  #recordRoot: ProfilerOnRenderCallback = (...sample) => {
+  #recordRoot: React.ProfilerOnRenderCallback = (...sample) => {
     this.#reactMeasured = true;
     this.#reactMs += sample[2];
     this.#commits++;

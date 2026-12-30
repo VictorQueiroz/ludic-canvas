@@ -100,7 +100,6 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
     renderer,
     layout,
     fonts,
-    observer: options.observer,
     retainFrame: options.retainFrame,
     deferQuietPaint: options.deferQuietPaint,
     presentation: options.presentation,
@@ -108,6 +107,7 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
       ? { bytes: 0, get: () => undefined, tick() {}, invalidate() {}, dispose() {}, async preload() {} }
       : options.images,
     reducedMotion: options.reducedMotion,
+    observer: options.observer,
     onError: (error) => errors.push(error),
   });
   function check() {

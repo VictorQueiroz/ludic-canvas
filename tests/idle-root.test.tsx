@@ -157,6 +157,32 @@ test('polls image readiness and never assumes a silent provider has immutable pi
   expect(legacy.advance(1)).not.toBe(original);
 });
 
+test('observes only submitted frames and wakes on scroll commands from the observer', async ({ onTestFinished }) => {
+  const handle = createScrollHandle();
+  const frames: import('../src/core.ts').FrameMetrics[] = [];
+  const ui = createMotionHarness({
+    retainFrame: true,
+    observer: {
+      frame(metrics) {
+        frames.push(metrics);
+        if (metrics.update === 1) handle.scrollTo(50);
+      },
+    },
+  });
+  onTestFinished(ui.destroy);
+  await ui.render(
+    <View scrollHandle={handle} style={{ height: 80, overflow: 'scroll' }}>
+      <View style={{ height: 500, background: '#ff0000' }} />
+    </View>,
+  );
+  const moved = ui.advance(1);
+  expect(ui.advance(1)).toBe(moved);
+  expect(frames.map(({ update, regions }) => [update, regions[0]?.offset])).toEqual([
+    [1, 0],
+    [2, 50],
+  ]);
+});
+
 test('a command issued while postponing maintenance reaches that same frame', async ({ onTestFinished }) => {
   const handle = createScrollHandle();
   const ui = createMotionHarness({
@@ -260,32 +286,6 @@ test('a layout backend without a reuse guarantee still calculates on every tick'
   const next = ui.advance(10);
   expect(calculate).toHaveBeenCalledOnce();
   expect(next).not.toBe(first);
-});
-
-test('observes only submitted frames and wakes on scroll commands from the observer', async ({ onTestFinished }) => {
-  const handle = createScrollHandle();
-  const frames: import('../src/core.ts').FrameMetrics[] = [];
-  const ui = createMotionHarness({
-    retainFrame: true,
-    observer: {
-      frame(metrics) {
-        frames.push(metrics);
-        if (metrics.update === 1) handle.scrollTo(50);
-      },
-    },
-  });
-  onTestFinished(ui.destroy);
-  await ui.render(
-    <View scrollHandle={handle} style={{ height: 80, overflow: 'scroll' }}>
-      <View style={{ height: 500, background: '#ff0000' }} />
-    </View>,
-  );
-  const moved = ui.advance(1);
-  expect(ui.advance(1)).toBe(moved);
-  expect(frames.map(({ update, regions }) => [update, regions[0]?.offset])).toEqual([
-    [1, 0],
-    [2, 50],
-  ]);
 });
 
 test('defers quiet reuse until a stepped property transition settles', async ({ onTestFinished }) => {
