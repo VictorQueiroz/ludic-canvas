@@ -95,3 +95,21 @@ test('an ancestor wheel listener can veto scrolling even when outside the region
   presentation.afterPaint();
   assert.equal(list.scrollDriver, undefined);
 });
+
+test('overlapping foreground controls retain wheel routing while background controls do not interfere', () => {
+  const list = scroller({}, 0);
+  const overlay = new HostNode('view', { onWheel: (event) => event.preventDefault() }, ctx);
+  overlay.abs = { x: 5, y: 0, w: 20, h: 20 };
+  const painter = { visible: [list, overlay], hitList: [list, overlay] };
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => undefined,
+    () => {},
+  );
+  presentation.prepare(list, [], painter as unknown as Painter);
+  presentation.afterPaint();
+  assert.equal(list.scrollDriver, undefined);
+  painter.hitList.reverse();
+  presentation.afterPaint();
+  assert.ok(list.scrollDriver);
+});

@@ -93,7 +93,8 @@ export class NativeScrollPresentation implements ScrollPresentation {
         candidates.some((other, z) => {
           if (other === node || !overlaps(node, other)) return false;
           if (descends(other, node)) return Boolean(other.props.onWheel || other.props.style?.overflow === 'scroll');
-          return z > index && Boolean(other.props.block || other.props.modal || other.props.role === 'dialog');
+          // Every unrelated foreground hit surface wins wheel routing at the overlap.
+          return z > index;
         })
       )
         continue;
