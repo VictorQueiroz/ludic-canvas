@@ -1,0 +1,28 @@
+import { createMotionCompositor, type MotionScene } from 'ludic-canvas';
+
+const scene: MotionScene = {
+  width: 120,
+  height: 60,
+  layers: [{ id: 1, x: 20, y: 30, width: 20, height: 20, cornerRadius: 5, background: '#ff0000' }],
+  timeline: {
+    type: 'step',
+    tracks: [
+      { layer: 1, property: 'translateX', from: 0, to: 80, spec: { type: 'timing', duration: 400, curve: 'linear' } },
+      {
+        layer: 1,
+        property: 'background',
+        from: [1, 0, 0, 1],
+        to: [0, 0, 1, 1],
+        spec: { type: 'timing', duration: 400, curve: 'linear' },
+      },
+    ],
+  },
+};
+const player = createMotionCompositor(document.querySelector('canvas')!, scene, {
+  autoplay: false,
+  onError(error) {
+    throw error;
+  },
+});
+player.seek(200);
+Object.assign(window, { player });

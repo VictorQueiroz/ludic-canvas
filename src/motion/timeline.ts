@@ -170,6 +170,11 @@ export function sampleTimeline(
   defaults: MotionDefaults,
   visit: (layer: number, property: TimelineProperty, value: MotionValue, track: TimelineTrack) => void,
 ) {
+  createTimelineSampler(resolved)(time, defaults, visit);
+}
+
+/** Reuse the channel index across frames of a retained, immutable timeline. */
+export function createTimelineSampler(resolved: ResolvedTimeline) {
   const keys = new Map<string, ResolvedTrack[]>();
   for (const track of resolved.tracks) {
     const key = `${track.track.layer}:${track.track.property}`;
@@ -177,33 +182,35 @@ export function sampleTimeline(
     if (list) list.push(track);
     else keys.set(key, [track]);
   }
-  for (const candidates of keys.values()) {
-    let active: ResolvedTrack | undefined;
-    let first: ResolvedTrack | undefined;
-    for (const track of candidates) {
-      if (track.start <= time && (!active || track.start >= active.start)) active = track;
-      if (!first || track.start < first.start) first = track;
+  return (time: number, defaults: MotionDefaults, visit: Parameters<typeof sampleTimeline>[3]) => {
+    for (const candidates of keys.values()) {
+      let active: ResolvedTrack | undefined;
+      let first: ResolvedTrack | undefined;
+      for (const track of candidates) {
+        if (track.start <= time && (!active || track.start >= active.start)) active = track;
+        if (!first || track.start < first.start) first = track;
+      }
+      if (!active) {
+        const { track } = first!;
+        visit(track.layer, track.property, track.from, track);
+        continue;
+      }
+      const { track } = active;
+      visit(
+        track.layer,
+        track.property,
+        sample(
+          track.spec,
+          track.from,
+          track.to,
+          time >= active.start + active.duration ? active.duration : time - active.start,
+          undefined,
+          defaults,
+        ).value,
+        track,
+      );
     }
-    if (!active) {
-      const { track } = first!;
-      visit(track.layer, track.property, track.from, track);
-      continue;
-    }
-    const { track } = active;
-    visit(
-      track.layer,
-      track.property,
-      sample(
-        track.spec,
-        track.from,
-        track.to,
-        time >= active.start + active.duration ? active.duration : time - active.start,
-        undefined,
-        defaults,
-      ).value,
-      track,
-    );
-  }
+  };
 }
 
 /** A value in node units as the layer record carries it. */

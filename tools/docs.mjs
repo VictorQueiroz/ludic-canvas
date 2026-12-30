@@ -220,6 +220,30 @@ const next = sample(spring(), midway.value, 150, 16, midway.velocity);`,
       'Retarget a moving value',
     )}<p>Use the returned <code>value</code> in the next frame. Stop sampling when <code>settled</code> is true. For sequences and parallel tracks, resolve the description with <code>resolveTimeline</code> and pass the result to <code>sampleTimeline</code>.</p>`,
   ],
+  [
+    'motion-compositor',
+    'Composing a motion scene',
+    `<p>Use a separate, uninitialized canvas for a retained animation. The compositor transfers it to a module worker when supported. The worker samples the timeline and draws its layers with OffscreenCanvas 2D, without a per-frame trip through React or the main thread. If workers are blocked or unsupported at startup the same renderer runs locally. Check <code>threaded</code> after initialization. This is separate from the UI root: it does not move Yoga, React, input or the UI renderer to the worker.</p>${code(
+      `import { createMotionCompositor } from 'ludic-canvas';
+
+const player = createMotionCompositor(canvas, {
+  width: 320, height: 180, loop: true,
+  layers: [{ id: 1, x: 160, y: 90, width: 108, height: 4,
+             cornerRadius: 2, background: '#77e0ca' }],
+  timeline: {
+    type: 'step',
+    tracks: [{
+      layer: 1, property: 'rotation', from: 0, to: 2 * Math.PI,
+      spec: { type: 'timing', duration: 3500, curve: 'linear' },
+    }],
+  },
+});
+player.resize(320, 180, devicePixelRatio);
+// At unmount: player.destroy();`,
+      'typescript',
+      'One rotating stroke',
+    )}<p>Layers have unique IDs and center coordinates. Use numeric channels for translation, scale, opacity, corner radius and rotation in radians; normalized anchors default to the center. Individual transform tracks override the corresponding fields of a combined transform track. Animated backgrounds use premultiplied RGBA tuples. Scenes are snapshotted once. Use <code>pause()</code>, <code>seek(ms)</code> and <code>play()</code> for playback. Reduced motion at creation suppresses playback, but not explicit seeks. Set CSS dimensions separately and call <code>resize</code> on size or pixel-ratio changes. Always call <code>destroy</code> on teardown. A transferred canvas cannot be reused; replace it to restart, including after a worker failure.</p>`,
+  ],
   ['text-entry', 'Native text entry', editingGuide(code, version)],
   [
     'input',
@@ -267,6 +291,7 @@ for (const file of [
   'platform/contracts',
   'context',
   'live-image',
+  'browser/motion-compositor',
   'controls',
   'primitives',
   'assets',
