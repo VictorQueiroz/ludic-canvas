@@ -438,3 +438,18 @@ test('repeating length springs stay on the logical-unit clock at DPR 2', async (
     expect(frame.commands).toEqual(reference.frame(t).commands);
   }
 });
+
+test('a temporarily hidden view resumes the interrupted clock on reveal', async ({ onTestFinished }) => {
+  const f = await fixture({ transition: linear });
+  onTestFinished(f.ui.destroy);
+  const props = { transition: linear, style: { opacity: 0.2 } };
+  f.change(props);
+  f.frame(0);
+  expectLayer(f.present(50), { opacity: 0.6 });
+  f.change({ ...props, style: { ...props.style, display: 'none' } });
+  f.frame(50);
+  f.report();
+  f.change(props);
+  expect(f.frame(60).commands[8]).toBeCloseTo(0.52);
+  expect(f.frame(100).commands[8]).toBeCloseTo(0.2);
+});

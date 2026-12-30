@@ -294,8 +294,11 @@ export class HostedTransitions {
     )
       return;
     const { layer, property } = event;
-    if (event.phase === 'completed')
-      this.#settled.set(layer + ':' + property, { layer, property, target: held.channels.get(property)!.target });
+    const { target, key, tween } = held.channels.get(property)!;
+    if (event.phase === 'completed') this.#settled.set(layer + ':' + property, { layer, property, target });
+    // A hidden layer can disappear without a replacement transaction.
+    // Its logical clock still advances while the view is mounted.
+    else if (!held.node.destroyed) held.node.tweens.set(key, { ...tween });
     held.channels.delete(event.property);
     if (!held.channels.size) this.#held.delete(event.layer);
     held.node.repaint();
