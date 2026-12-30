@@ -507,6 +507,7 @@ export class TextSelectionManager {
     if (this.#touch?.id === event.pointerId && Math.hypot(x - this.#touch.x, y - this.#touch.y) > touchSlop)
       this.cancel();
     if (this.#drag?.id === event.pointerId) {
+      interruptScrollPath(this.#drag.seed[0].node);
       this.#lighting.update(this.canvas, event, [x, y]);
       this.#drag.x = x;
       this.#drag.y = y;
@@ -767,6 +768,7 @@ export class TextSelectionManager {
       handle.addEventListener('pointermove', (e) => {
         const drag = this.#handleDrags.get(e.pointerId);
         if (drag?.handle !== handle || !handle.hasPointerCapture(e.pointerId)) return;
+        interruptScrollPath((endpoint === 'anchor' ? this.#anchor : this.#focus)?.node);
         const rect = this.canvas.getBoundingClientRect();
         const x = e.clientX - rect.left,
           y = e.clientY - rect.top;

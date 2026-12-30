@@ -123,6 +123,7 @@ export class PointerRouter {
     if (node.unmounted || node.scrollDriver || !node.thumb) return;
     const point = this.#point(node, x, y);
     if (!point) return;
+    interruptScrollPath(node);
     const { travel, extent, length } = geometry(node, point.box);
     if (travel > 0 && extent > 0) setScrollPosition(node, ((point.y - grip * length) * extent) / travel);
   }
@@ -499,7 +500,6 @@ export class PointerRouter {
       }
       if (distance > 8) {
         this.#drag.moved = true;
-        node.scrollSeek = undefined;
         if (this.#pressed) this.#pressed.pressed = false;
       }
       // dy is already in layer-local coordinates under a presented transform.
@@ -507,6 +507,10 @@ export class PointerRouter {
       const offset = this.#drag.scroll - dy / (box.h / node.box.h || 1);
       if (time !== undefined) this.#drag.velocity?.addPosition(time, 0, offset);
       if (this.#drag.moved) {
+        // A key or wheel can start another seek during capture. Reclaim
+        // placement on every accepted move, even back inside the slop.
+        interruptAncestorSeeks(node);
+        node.scrollSeek = undefined;
         if (this.#drag.momentum) setScrollPosition(node, offset, this.#drag);
         else node.scrollY = offset;
       }
@@ -592,7 +596,6 @@ export class PointerRouter {
       const node = this.#held;
       const point = this.#point(node, x, y);
       if (!point) return;
-      interruptScrollPath(node);
       const { top, length } = geometry(node, point.box);
       const offset = point.y - top;
       this.#thumb = { node, grip: offset >= 0 && offset <= length ? offset / length : 0.5 };

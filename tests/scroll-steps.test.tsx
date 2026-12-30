@@ -719,3 +719,38 @@ it('retains the outer destination when a line wheel chains through an inner boun
   expect(wheel(-1, 1)).toBe(true);
   expect(frame(1000)).toBe(468);
 });
+
+it.each(['touch', 'momentum', 'thumb', 'return'])(
+  'a captured %s can reclaim a viewport after a keyboard step',
+  async (action) => {
+    const inner = createScrollHandle();
+    const { ui, host, key, frame } = await fixture(
+      {},
+      undefined,
+      undefined,
+      <ScrollArea
+        label="Inner"
+        scrollHandle={inner}
+        touchMomentum={action === 'momentum'}
+        style={{ width: 140, height: 90 }}
+      >
+        <View style={{ height: 400, flexShrink: 0 }} />
+      </ScrollArea>,
+    );
+    const thumb = action === 'thumb';
+    const send = (type: 'pointerdown' | 'pointermove', y: number) =>
+      host.dispatch({ type, pointerType: thumb ? 'mouse' : 'touch', x: thumb ? 133 : 50, y, buttons: 1 });
+    if (thumb) send('pointermove', 10);
+    send('pointerdown', thumb ? 10 : 70);
+    send('pointermove', thumb ? 25 : 50);
+    expect(frame(10)).toBe(0);
+    expect(inner.getSnapshot().offset).toBeGreaterThan(0);
+    expect(ui.focus('list')).toBe(true);
+    expect(key('End')).toBe(true);
+    const at = frame(12);
+    expect(at).toBeGreaterThan(0);
+    send('pointermove', thumb ? 45 : action === 'return' ? 66 : 30);
+    expect(frame(500)).toBe(at);
+    if (!thumb) expect(inner.getSnapshot().offset).toBe(action === 'return' ? 4 : 40);
+  },
+);
