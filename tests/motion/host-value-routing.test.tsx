@@ -515,3 +515,31 @@ test.each([
     ui.destroy();
   }
 });
+
+test('an entrance approaches a moving hosted target and uses root timing defaults', async ({ onTestFinished }) => {
+  const { ui, present, clock } = fixture();
+  onTestFinished(ui.destroy);
+  ui.setMotion({ ...defaultPlatformMotion, duration: 1000 });
+  const ref = createRef<NodeHandle>();
+  let alpha!: ReturnType<typeof useAnimatedValue>;
+  let x!: ReturnType<typeof useAnimatedValue>;
+  function Panel() {
+    alpha = useAnimatedValue(1);
+    x = useAnimatedValue(0);
+    return (
+      <View ref={ref} enter={{ opacity: 0, animation: linear }} style={{ ...style, opacity: alpha, translateX: x }} />
+    );
+  }
+  ui.render(<Panel />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  void alpha.animateTo(0.5, linear);
+  void x.animateTo(100, { ...linear, duration: 'platform' });
+  present(99);
+  ui.frame();
+  expect.soft(present(99)[8]).toBeCloseTo(0.505 * 0.99);
+  clock.set(100);
+  ui.frame();
+  expect(present(100)[8]).toBeCloseTo(0.5);
+  expect(present(250)[9]).toBeCloseTo(50);
+});

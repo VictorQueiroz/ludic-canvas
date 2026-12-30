@@ -613,6 +613,14 @@ export class Painter {
         this.#surface,
         this.#f.textColor,
         controlled,
+        bound
+          ? (key) => {
+              // A hover or press has already sampled and blended its own target.
+              if (key === 'hoverGlow' || controlled?.has(key)) return;
+              const source = style[key];
+              if (typeof source === 'object') return bound.sample(node, source.handle);
+            }
+          : undefined,
       );
       if (node.exiting && !running) return;
       if (running && this.#recording) this.#cache.markChanging();

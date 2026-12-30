@@ -1,3 +1,4 @@
+import { withDefaults } from './transition-spec.ts';
 import { sampleTween, settledTween, type Tween } from './channel.ts';
 import type { HostNode } from '../nodes.ts';
 import type { LayerSpace } from '../presence/origin.ts';
@@ -81,7 +82,9 @@ export class HostedValues extends AnimatedValueSystem {
   override command(command: AnimatedValueCommand) {
     if (command.op === 'create' || command.op === 'derive') return;
     if (!this.#live.has(command.handle)) throw new Error('Cannot animate before mounting');
-    super.command(command);
+    super.command(
+      command.op === 'animate' ? { ...command, spec: withDefaults(command.spec, this.defaults()) } : command,
+    );
   }
   // A removed hook stops receiving reports immediately, but its accepted
   // layer can still be replayed until the renderer takes a replacement.
