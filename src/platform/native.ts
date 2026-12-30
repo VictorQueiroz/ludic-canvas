@@ -11,6 +11,8 @@ import { nativeImages, type ImageBridge, type NativeAssets } from './native-imag
 import type { PortableUIRoot } from './root-types.ts';
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
+  textVersion?: number;
+  textCaret?(surface: number, x?: number, y?: number, width?: number, height?: number): void;
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
   releaseText(surface: number, id: number): void;
   textRange(surface: number, id: number, start: number, end: number): ReturnType<NativeTextProvider['range']>;
@@ -30,7 +32,10 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   listen(
     surface: number,
     callback:
-      ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' | 'motion' }) => boolean) | null,
+      | ((
+          event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' | 'motion' | 'timeline' },
+        ) => boolean)
+      | null,
   ): void;
   semantics(surface: number, json: string): void;
   focus(surface: number, key: number): boolean;
@@ -67,9 +72,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   const bridge = __ludicNative;
   if (
     options.nativeText &&
-    ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
-      (method) => typeof method === 'function',
-    )
+    (bridge.textVersion !== 1 ||
+      ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
+        (method) => typeof method === 'function',
+      ))
   )
     throw new Error('Native text unavailable');
   const surface = bridge.createSurface(options.title ?? 'Ludic Canvas', options.width ?? 720, options.height ?? 640);
@@ -89,6 +95,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
     ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
+        if (raw.type === 'timeline') {
+          root?.timelineEvent?.(raw as unknown as import('../motion/timeline.ts').TimelineEvent);
+          return true;
+        }
         if (raw.type === 'close') {
           root?.destroy();
           return true;
@@ -116,6 +126,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       };
     },
     syncSemantics,
+    ...(bridge.textCaret && {
+      syncTextCaret: (caret) =>
+        caret ? bridge.textCaret!(surface, caret.x, caret.y, caret.width, caret.height) : bridge.textCaret!(surface),
+    }),
     focus: (key) => bridge.focus(surface, key ?? 0),
     focusSurface: () => {
       bridge.focus(surface, 0);

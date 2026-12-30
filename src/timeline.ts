@@ -269,7 +269,7 @@ function compile(item: TimelineItem): {
       const spec = entry.spec ?? item.spec ?? platformSpec;
       const rest = resting(node);
       targets.add(node);
-      const current = registry.values(node);
+      const current = registry.current(node);
       const values = entry.values;
       if (values.opacity !== undefined) {
         const [from, to] = ends(values.opacity, current?.opacity ?? rest.opacity, rest.opacity);

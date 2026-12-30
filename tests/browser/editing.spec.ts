@@ -276,6 +276,33 @@ test('editor hover refreshes ancestor tooltips without moving the pointer', asyn
   await expect.poll(hint).toBeUndefined();
 });
 
+test('a touch press on an editor dismisses mouse hints through moves and repaint', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const hint = () => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot()?.text);
+  await field.hover();
+  await expect.poll(hint).toBe('Ada');
+  const box = (await field.boundingBox())!;
+  const touch = {
+    pointerType: 'touch',
+    pointerId: 7,
+    isPrimary: true,
+    button: 0,
+    buttons: 1,
+    clientX: box.x + 12,
+    clientY: box.y + 12,
+  };
+  await field.dispatchEvent('pointerdown', touch);
+  expect(await hint()).toBeUndefined();
+  await field.dispatchEvent('pointermove', { ...touch, clientX: box.x + 22 });
+  await page.evaluate(() => (window as any).editing.controls.first.reset('Updated'));
+  await expect(field).toHaveValue('Updated');
+  expect(await hint()).toBeUndefined();
+  await field.dispatchEvent('pointerup', { ...touch, buttons: 0 });
+  await page.mouse.move(2, 2);
+  await field.hover();
+  await expect.poll(hint).toBe('Updated');
+});
+
 test('a pressed tooltip stays dismissed across the editor and its painted container', async ({ page }) => {
   const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
   const hint = () => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot()?.text);

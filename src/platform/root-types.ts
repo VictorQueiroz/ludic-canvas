@@ -109,6 +109,8 @@ export interface PortableFocus {
 export interface UIRoot extends Partial<PortableFocus> {
   /** Current hovered hint and its root-local geometry. */
   readonly tooltips: TooltipStore;
+  /** Return terminal events from the negotiated layer timeline clock. */
+  timelineEvent?(event: import('../motion/timeline.ts').TimelineEvent): void;
   /** Browser-only controls over selectable text in the current painted tree. */
   readonly selection?: {
     text(): string;

@@ -309,6 +309,10 @@ export class Timelines {
           clock.paused = clock.finished = false;
           break;
         case 'pause':
+          // A pause can be the first observation of the terminal instant,
+          // especially on a dormant fallback clock. Settle the running
+          // sequence before replacing it and disabling further samples.
+          if (!clock.paused && !clock.finished) this.#finishIfDue(command.timeline, clock, now, time);
           clock.paused = true;
           break;
         case 'seek':
@@ -343,16 +347,19 @@ export class Timelines {
     for (const [id, clock] of this.#timelines) {
       if (clock.paused || clock.finished) continue;
       changed = true;
-      const now = clockAt(clock, time);
-      if ((clock.direction > 0 && now >= clock.resolved.duration) || (clock.direction < 0 && now <= 0)) {
-        clock.time = now;
-        clock.anchor = time;
-        clock.finished = true;
-        this.#events.push({ phase: 'finished', timeline: id, sequence: clock.sequence, time: now });
-      }
+      this.#finishIfDue(id, clock, clockAt(clock, time), time);
     }
     if (changed) this.#refresh(defaults, time);
     return changed;
+  }
+
+  #finishIfDue(id: number, clock: Clock, now: number, time: number) {
+    if ((clock.direction > 0 && now >= clock.resolved.duration) || (clock.direction < 0 && now <= 0)) {
+      clock.time = now;
+      clock.anchor = time;
+      clock.finished = true;
+      this.#events.push({ phase: 'finished', timeline: id, sequence: clock.sequence, time: now });
+    }
   }
 
   #refresh(defaults: MotionDefaults, now: number) {

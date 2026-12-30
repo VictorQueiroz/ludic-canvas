@@ -134,6 +134,31 @@ test('hover-only targets retain callbacks through fallback while native buttons 
   }
 });
 
+test('a touch press on a mirrored scroll button clears cached tooltip coordinates', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=hover-button');
+  const row = page.getByRole('button', { name: 'Row 0', exact: true });
+  const hint = () => page.evaluate(() => (window as any).nativeScrolling.root.tooltips.getSnapshot()?.text);
+  await row.hover();
+  await expect.poll(hint).toBe('Open');
+  const box = (await row.boundingBox())!;
+  const touch = {
+    pointerType: 'touch',
+    pointerId: 8,
+    isPrimary: true,
+    button: 0,
+    buttons: 1,
+    clientX: box.x + 10,
+    clientY: box.y + 10,
+  };
+  await row.dispatchEvent('pointerdown', touch);
+  expect(await hint()).toBeUndefined();
+  await row.dispatchEvent('pointercancel', { ...touch, buttons: 0 });
+  await page.evaluate(() => {
+    (window as any).nativeScrolling.frame();
+  });
+  expect(await hint()).toBeUndefined();
+});
+
 test('native controls retain Yoga geometry under document-wide button styles', async ({ page }) => {
   for (const query of ['', '?kind=canvas']) {
     await page.goto(`/tests/browser/native-scrolling/${query}`);
@@ -549,4 +574,17 @@ test('a live browser reduction request settles active tiles even with a custom p
   await expect.poll(color).toEqual([0, 255, 0, 255]);
   await page.evaluate(() => (window as any).nativeScrolling.destroy());
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+});
+
+test('only a pointer-lit ancestor requires canvas presentation', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?light=fixed');
+  await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
+  await page.goto('/tests/browser/native-scrolling/?light=pointer');
+  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  expect(await page.evaluate(() => (window as any).nativeScrolling.scroll.getSnapshot().mode)).toBe('canvas');
+  await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
+  await page.goto('/tests/browser/native-scrolling/?kind=required&light=pointer');
+  await expect
+    .poll(() => page.evaluate(() => (window as any).nativeScrolling?.errors.join(' ') ?? ''))
+    .toContain('canvas presentation for pointer lighting');
 });

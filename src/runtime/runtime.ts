@@ -262,6 +262,7 @@ export class UiRuntime {
       textures,
       fonts,
       dpr,
+      pointer: this.input.pointerPosition,
       pixelSize: Math.max(1 / dpr, cssW / width, cssH / height),
       now,
       time: now / 1000,
@@ -282,7 +283,7 @@ export class UiRuntime {
     const settlementLimit = 3;
     let commandsOnly = false;
     for (let publications = 0; ; publications++) {
-      this.ctx.timelines?.begin(now);
+      this.ctx.timelines?.begin(now, dpr);
       // Even without cross-frame reuse, a command-only retry uses the boxes
       // calculated in this frame. A React commit restores the backend policy.
       if (this.#layoutDirty || (!commandsOnly && !this.#layout.canReuseLayout)) {
@@ -387,12 +388,15 @@ export class UiRuntime {
     let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, now / 1000, width, height);
     const paintStart = observer ? this.ctx.scheduler!.now() : 0;
+    let accepted: (() => void) | undefined;
     try {
       this.#painter.paint(root, { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active });
+      accepted = this.ctx.timelines?.stage(batch, now);
     } finally {
       if (observer) paintEnd = this.ctx.scheduler!.now();
       batch.end();
     }
+    accepted?.();
     const paintedAt = timed ? this.ctx.scheduler!.now() : 0;
     // Focusing a control after paint can reveal it for the next frame.
     const regions = observer

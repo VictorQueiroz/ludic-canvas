@@ -147,6 +147,25 @@ test('a timeline plays, pauses, seeks to a time or label, reverses and finishes'
   assert.deepEqual(store.takeEvents(), [{ phase: 'cancelled', timeline: 1, sequence: 9, time: 0 }]);
 });
 
+test('pausing at either endpoint reports the running sequence exactly once before it stops sampling', () => {
+  const store = new Timelines();
+  store.apply(
+    [
+      { timeline: 1, sequence: 1, type: 'create', description: fade(1, linear(100)) },
+      { timeline: 1, sequence: 2, type: 'play' },
+    ],
+    0,
+  );
+  store.apply([{ timeline: 1, sequence: 3, type: 'pause' }], 100);
+  store.apply([{ timeline: 1, sequence: 4, type: 'pause' }], 130);
+  store.sample(150);
+  assert.deepEqual(store.takeEvents(), [{ phase: 'finished', timeline: 1, sequence: 2, time: 100 }]);
+  store.apply([{ timeline: 1, sequence: 5, type: 'reverse' }], 200);
+  store.apply([{ timeline: 1, sequence: 6, type: 'pause' }], 320);
+  store.sample(350);
+  assert.deepEqual(store.takeEvents(), [{ phase: 'finished', timeline: 1, sequence: 5, time: 0 }]);
+});
+
 test('a reversed spring plays its curve backwards in time', () => {
   const store = new Timelines();
   const spring: AnimationSpec = { type: 'spring', response: 300, dampingFraction: 0.5 };

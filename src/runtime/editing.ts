@@ -1,3 +1,4 @@
+import type { LightingPointers } from './lighting-pointers.ts';
 import { attribute, property } from './attributes.ts';
 import type { HostNode } from './nodes.ts';
 
@@ -24,6 +25,8 @@ const hiddenDescription =
 export class EditorManager {
   readonly #coarse = window.matchMedia('(pointer: coarse)');
   readonly #entries = new Map<HostNode, Entry>();
+  readonly #local: (event: PointerEvent) => [number, number];
+  readonly #lighting: LightingPointers;
   readonly #prefix = `ludic-editor-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
   readonly container: HTMLElement;
   readonly commit: (callback: () => void) => void;
@@ -34,11 +37,15 @@ export class EditorManager {
     commit: (callback: () => void) => void,
     focusChanged: (node: HostNode, focused: boolean) => void,
     activity: () => void,
+    lighting: LightingPointers,
+    local: (event: PointerEvent) => [number, number],
   ) {
     this.container = container;
     this.commit = commit;
     this.focusChanged = focusChanged;
     this.activity = activity;
+    this.#lighting = lighting;
+    this.#local = local;
   }
 
   isComposing(node: HostNode) {
@@ -138,6 +145,18 @@ export class EditorManager {
     element.addEventListener('focus', () => this.focusChanged(node, true), options);
     element.addEventListener('blur', () => this.focusChanged(node, false), options);
     element.addEventListener('pointerdown', () => this.activity(), options);
+    const target: HTMLElement = element;
+    const track = (event: PointerEvent) => {
+      if (entry.eligible) this.#lighting.update(target, event, this.#local(event));
+    };
+    const clear = (event: PointerEvent) => this.#lighting.release(target, event);
+    target.addEventListener('pointerenter', track, options);
+    target.addEventListener('pointerdown', track, options);
+    target.addEventListener('pointermove', track, options);
+    target.addEventListener('pointerup', track, options);
+    target.addEventListener('pointerleave', clear, options);
+    target.addEventListener('pointercancel', clear, options);
+    target.addEventListener('lostpointercapture', clear, options);
     this.#entries.set(node, entry);
     node.releaseEditor = () => this.remove(node);
     return entry;
@@ -148,6 +167,7 @@ export class EditorManager {
     const props = node.props.editor!;
     const el = entry.element;
     entry.eligible = eligible;
+    if (!eligible) this.#lighting.forget(entry.element);
     if (entry.binding !== props.binding) entry.binding.current = null;
     entry.binding = props.binding;
     if (!entry.binding.current) {
@@ -229,6 +249,7 @@ export class EditorManager {
       }
   }
   #hide(node: HostNode, entry: Entry) {
+    this.#lighting.forget(entry.element);
     entry.eligible = false;
     entry.element.blur();
     if (node.destroyed) return;
@@ -246,6 +267,7 @@ export class EditorManager {
   remove(node: HostNode) {
     const entry = this.#entries.get(node);
     if (!entry) return;
+    this.#lighting.forget(entry.element);
     entry.eligible = false;
     entry.events.abort();
     entry.binding.current = null;

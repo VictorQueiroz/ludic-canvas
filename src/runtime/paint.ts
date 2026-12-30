@@ -1,10 +1,10 @@
-import { resolveTreatments } from './treatments.ts';
+import { resolveTreatments, roundedBox } from './treatments.ts';
 import type { PlatformMotion } from './types.ts';
 // The painter: walks the host tree after layout and turns it into batched
 // draw calls. It also owns per-node animation (transitions, enter, hover and
 // press blending) so React never re-renders for motion.
 
-import { intersect, layerBounds, layerTransform, type LayerTransform } from '../platform/layer-geometry.ts';
+import { intersect, layerBounds, layerTransform, unproject, type LayerTransform } from '../platform/layer-geometry.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
@@ -60,6 +60,7 @@ export interface PaintFrame {
   selectionColor?: string;
   emphasisColor: string;
   motion?: PlatformMotion;
+  pointer?: readonly [number, number] | undefined;
   reducedMotion: boolean;
   nativeScrolling?: ReadonlySet<HostNode>;
 }
@@ -340,6 +341,7 @@ export class Painter {
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
+    const hosted = node.ctx.timelines?.holds(node);
     const timeline = node.ctx.timelines?.values(node);
     let opacity = (timeline?.opacity ?? this.#enter(node, 'opacity', pick('opacity', baseOpacity!))) * parentOpacity;
     if (style.breathe && !this.#f.reducedMotion)
@@ -398,6 +400,7 @@ export class Painter {
       typeof style.translateX === 'object' ||
       typeof style.translateY === 'object' ||
       typeof style.rotate === 'object' ||
+      hosted ||
       (f.batch.openLayer && transformChannels.some((key) => node.tweens.get(key)?.spec)) ||
       transitions ||
       node.props.enter ||
@@ -410,8 +413,7 @@ export class Painter {
       f.batch.closeLayer &&
       node.type !== 'line' &&
       node.id <= 0xffffff &&
-      alpha > 0.003 &&
-      scale > 0 &&
+      (hosted || (alpha > 0.003 && scale > 0)) &&
       (node.props.layer || group)
     ) {
       if (group) {
@@ -419,16 +421,19 @@ export class Painter {
         w = node.box.w * scale;
         h = node.box.h * scale;
       }
+      // The compositor replaces translation without disturbing layout placement.
+      const originX = hosted ? px + node.box.x * parentScale : group ? x : ax;
+      const originY = hosted ? py + node.box.y * parentScale : group ? y : ay;
       const props = {
-        x: (group ? x : ax) * d,
-        y: (group ? y : ay) * d,
+        x: originX * d,
+        y: originY * d,
         w: w * d,
         h: h * d,
         anchorX,
         anchorY,
         opacity: group ? opacity : 1,
-        translateX: 0,
-        translateY: 0,
+        translateX: hosted ? (x - originX) * d : 0,
+        translateY: hosted ? (y - originY) * d : 0,
         scaleX: group ? sx : 1,
         scaleY: group ? sy : 1,
         rotation,
@@ -441,7 +446,7 @@ export class Painter {
         id: node.id,
         matrix: node.layerMatrix,
         clip: node.clip,
-        alpha: group ? alpha : (parent?.alpha ?? 1),
+        alpha: group && !hosted ? alpha : (parent?.alpha ?? 1),
         scale: worldScale / scale,
       };
       if (group) opacity = 1;
@@ -456,7 +461,7 @@ export class Painter {
     node.paintedScale = worldScale;
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
-    if (alpha <= 0.003 || scale <= 0) return;
+    if (!hosted && (alpha <= 0.003 || scale <= 0)) return;
     this.visible.push(node);
     const pe = node.props.pointerEvents ?? 'auto';
     if (
@@ -551,6 +556,33 @@ export class Painter {
       const color = fade(timeline?.background ?? stateColor('background', style.background as string | undefined));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, 0);
       else b.rect(ax * d, ay * d, w * d, h * d, color, radius);
+    }
+    const light = style.innerGlow;
+    if (light && b.innerGlow && w > 0 && h > 0) {
+      const unit = d * scale;
+      const sigma = light.sigma * unit;
+      const floor = Number.isFinite(light.floor) ? Math.max(0, Math.min(light.floor!, 1)) : 0;
+      const pointer =
+        light.followPointer && f.pointer
+          ? this.#layer
+            ? unproject(this.#layer.matrix, f.pointer[0], f.pointer[1])
+            : { x: f.pointer[0], y: f.pointer[1] }
+          : undefined;
+      const absent = light.followPointer && !pointer;
+      const cx = light.followPointer ? ((pointer?.x ?? ax) - ax) * d : light.x * unit;
+      const cy = light.followPointer ? ((pointer?.y ?? ay) - ay) * d : light.y * unit;
+      if (Number.isFinite(sigma) && sigma > 0 && Number.isFinite(cx) && Number.isFinite(cy)) {
+        b.innerGlow(
+          ax * d,
+          ay * d,
+          w * d,
+          h * d,
+          fade(this.#color(light.color), opacity * (absent ? floor : 1)),
+          treatment ?? roundedBox(w * d, h * d, radius),
+          [cx, cy, sigma, absent ? 1 : floor],
+          !treatment && Number.isFinite(light.edgeFade) ? Math.max(0, light.edgeFade! * unit) : 0,
+        );
+      }
     }
     if (node.props.fill !== undefined) {
       const [fill] = this.#value(node, 'fill', [Math.max(0, Math.min(1, node.props.fill))], duration || 350);

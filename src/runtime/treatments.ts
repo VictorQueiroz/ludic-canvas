@@ -62,3 +62,13 @@ export function resolveTreatments(
   ] as const;
   return { flags, radii, overhang };
 }
+
+/** Share the surface mask for effects on ordinary rounded boxes, too. */
+export function roundedBox(width: number, height: number, radius: number): Treatments {
+  const r = Number.isFinite(radius) ? Math.max(0, Math.min(radius, width / 2, height / 2)) : 0;
+  return {
+    flags: 1 << 12,
+    radii: [r, r, r, r],
+    overhang: { left: 0, right: 0, top: 0, bottom: 0 },
+  };
+}

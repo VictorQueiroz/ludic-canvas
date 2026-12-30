@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -146,35 +146,48 @@ it('reports planned skips successfully but exits nonzero without a success outpu
   });
 });
 
+// Batch the same five commits instead of starting Git 25 times for setup.
+// The planner still runs real three-dot diffs against the returned commit IDs.
+function history(directory) {
+  execFileSync('git', ['init', '-q'], { cwd: directory });
+  const file = (path, text) => `M 100644 inline ${path}\ndata <<END\n${text}\nEND`;
+  const commit = (id, parent, ...changes) =>
+    [
+      `commit refs/heads/fixture-${id}`,
+      `mark :${id}`,
+      'committer CI test <ci@example.invalid> now',
+      'data 0',
+      ...(parent ? [`from :${parent}`] : []),
+      ...changes,
+      '',
+      `get-mark :${id}`,
+    ].join('\n');
+  const input = [
+    commit(1, null, file('src/runtime.ts', 'export const value = 1;'), file('README.md', 'Before')),
+    commit(2, 1, file('README.md', 'Prose only')),
+    commit(3, 2, 'D README.md', 'R src/runtime.ts README.md'),
+    commit(4, 3, file('README.md', 'Later prose commit')),
+    commit(5, 2, 'D src/runtime.ts'),
+    'done',
+    '',
+  ].join('\n');
+  return execFileSync('git', ['fast-import', '--quiet', '--date-format=now'], {
+    cwd: directory,
+    encoding: 'utf8',
+    input,
+  })
+    .trim()
+    .split(/\r?\n/);
+}
+
 it('detects the whole PR diff, including source renamed into a prose path and deleted source', () => {
   fixture(({ directory, eventPath, run }) => {
-    const git = (...args) => execFileSync('git', args, { cwd: directory, encoding: 'utf8' }).trim();
-    git('init', '-q');
-    mkdirSync(join(directory, 'src'));
-    writeFileSync(join(directory, 'src/runtime.ts'), 'export const value = 1;\n');
-    git('add', 'src/runtime.ts');
-    const commit = () => {
-      git('add', '-u');
-      git('add', 'README.md');
-      git(
-        '-c',
-        'user.name=CI test',
-        '-c',
-        'user.email=ci@example.invalid',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-qm',
-        'fixture',
-      );
-      return git('rev-parse', 'HEAD');
-    };
-    writeFileSync(join(directory, 'README.md'), 'Before\n');
-    const base = commit();
+    const [base, proseHead, renamed, laterProse, deleted] = history(directory);
     const getPlan = (head, env) => {
       writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: base }, head: { sha: head } } }));
       const result = run('plan', env);
       expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain('Change detection unavailable');
       return JSON.parse(
         result.output
           .split('\n')
@@ -182,20 +195,12 @@ it('detects the whole PR diff, including source renamed into a prose path and de
           .slice(5),
       );
     };
-    writeFileSync(join(directory, 'README.md'), 'Prose only\n');
-    const proseHead = commit();
     expect(getPlan(proseHead).scope).toBe('documentation');
     expect(getPlan(proseHead, { GITHUB_EVENT_NAME: 'push' }).scope).toBe('full');
     expect(getPlan(proseHead, { CI_FULL: 'true' }).scope).toBe('full');
-    rmSync(join(directory, 'README.md'));
-    git('mv', 'src/runtime.ts', 'README.md');
-    const renamed = commit();
     expect(getPlan(renamed).scope).toBe('full');
-    writeFileSync(join(directory, 'README.md'), 'Later prose commit\n');
-    expect(getPlan(commit()).scope).toBe('full');
-    git('reset', '--hard', proseHead);
-    git('rm', 'src/runtime.ts');
-    expect(getPlan(commit()).scope).toBe('full');
+    expect(getPlan(laterProse).scope).toBe('full');
+    expect(getPlan(deleted).scope).toBe('full');
   });
 });
 
