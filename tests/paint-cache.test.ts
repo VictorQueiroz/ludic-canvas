@@ -625,6 +625,32 @@ it('reuses atlas shaping and stable wrapper geometry targets while rebuilding cl
   expect(targets).toHaveBeenCalledTimes(5);
 });
 
+it('paints selected newlines on blank rows and extends a selection across wraps', () => {
+  const s = surface(false);
+  const label = s.add(s.root, { children: 'A\n\nB' }, { x: 0, y: 0, w: 180, h: 120 }, 'text');
+  const rect = vi.spyOn(s.batch, 'rect');
+  function painted(start: number, end: number) {
+    rect.mockClear();
+    label.textSelection = [start, end];
+    s.paint();
+    return rect.mock.calls.map(([x, y, w, h]) => ({ x, y, w, h }));
+  }
+  const first = painted(0, 1)[0]!;
+  const newline = painted(1, 3);
+  expect(newline).toHaveLength(2);
+  expect(newline[0]).toEqual({ ...first, x: first.w, w: first.h / 4 });
+  expect(newline[1]).toEqual({ ...first, y: first.h, w: first.h / 4 });
+  expect(painted(1, 1)).toEqual([]);
+  expect(painted(0, 4)[0]!.w).toBeCloseTo(first.w + first.h / 4);
+  expect(painted(3, 4)).toHaveLength(1);
+  label.update({ children: 'AB' });
+  label.box.w = first.w + 0.01;
+  const wrapped = painted(0, 2);
+  expect(wrapped).toHaveLength(2);
+  expect(wrapped[0]!.w).toBeCloseTo(first.w + first.h / 4);
+  expect(painted(1, 2)).toEqual([wrapped[1]]);
+});
+
 it('invalidates saved labels for width, text scale, new content, color and selection', () => {
   const a = cells(true),
     b = cells(false);

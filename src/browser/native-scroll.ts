@@ -1,3 +1,4 @@
+import { selectedBreakWidth } from '../runtime/selection-break.ts';
 import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
@@ -787,10 +788,11 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
     // Selected spaces and tall line boxes can paint outside the glyph ink.
     if (node.textSelection) {
       const [start, end] = node.textSelection;
-      for (const line of shaped.selection.lines) {
-        if (line.end <= start || line.start >= end) continue;
+      for (const [i, line] of shaped.selection.lines.entries()) {
+        const gap = selectedBreakWidth(shaped.selection.lines, i, start, end);
+        if (!gap && (line.end <= start || line.start >= end)) continue;
         left = Math.min(left, node.abs.x + line.x * scale);
-        right = Math.max(right, node.abs.x + (line.x + line.width) * scale);
+        right = Math.max(right, node.abs.x + (line.x + line.width + gap) * scale);
         top = Math.min(top, node.abs.y + line.y * scale);
         bottom = Math.max(bottom, node.abs.y + (line.y + line.height) * scale);
       }

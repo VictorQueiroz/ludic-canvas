@@ -1,3 +1,4 @@
+import { selectedBreakWidth } from './selection-break.ts';
 import { resolveTreatments, roundedBox } from './treatments.ts';
 import type { PlatformMotion } from './types.ts';
 // The painter: walks the host tree after layout and turns it into batched
@@ -812,7 +813,7 @@ export class Painter {
     const weight = style.weight ?? 0;
     const oy = 0;
     const selected = node.textSelection;
-    if (selected) {
+    if (selected && selected[0] < selected[1]) {
       const [r, g, b, a] = f.selectionColor ? this.#color(f.selectionColor) : [0.16, 0.36, 0.75, 1];
       let cellIndex = 0;
       for (let i = 0; i < shaped.selection.lines.length; i++) {
@@ -824,6 +825,11 @@ export class Painter {
           if (cell.end <= selected[0] || cell.start >= selected[1]) continue;
           left ??= cell.x0;
           right = cell.x1;
+        }
+        const gap = selectedBreakWidth(shaped.selection.lines, i, selected[0], selected[1]);
+        if (gap) {
+          left ??= line.x + line.width;
+          right = line.x + line.width + gap;
         }
         if (left === undefined) continue;
         f.batch.rect(
