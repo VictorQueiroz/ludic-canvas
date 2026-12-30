@@ -403,6 +403,7 @@ describe('retained View placement', () => {
       <View layer style={{ width: 20, height: 20, translateX: 10, translateY: 10, overflow: 'hidden' }}>
         <View
           layer
+          tooltip="Details"
           label="Moving"
           focusable
           onPointerDown={down}
@@ -432,6 +433,17 @@ describe('retained View placement', () => {
     });
     expect(ui.isPointerOverUI({ x: 84, y: 28 })).toBe(true);
     expect(ui.isPointerOverUI({ x: 84, y: 60 })).toBe(false);
+    host.dispatch({
+      ...key(''),
+      type: 'pointermove',
+      x: 84,
+      y: 28,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: -1,
+      buttons: 0,
+    });
+    expect(ui.tooltips.getSnapshot()).toEqual({ text: 'Details', x: 50, y: 20, width: 40, height: 60 });
     scroll(18, 18);
     scroll(84, 60);
     expect(wheel).not.toHaveBeenCalled();
@@ -2197,6 +2209,98 @@ it('uses the host curve and duration scale for platform transitions', async () =
   expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
   ui.destroy();
 });
+it('a stationary tooltip listener can tear down the root before scroll presentation', async ({ onTestFinished }) => {
+  const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+  const owned = await services();
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => 0,
+    () => {},
+  );
+  const ui = createPortableUI({ ...owned, presentation });
+  onTestFinished(ui.destroy);
+  const paint = async (tooltip: string) => {
+    ui.render(<View tooltip={tooltip} style={{ width: 80, height: 40 }} />);
+    await settle();
+    ui.frame();
+  };
+  await paint('Before');
+  owned.host.dispatch({
+    ...key(''),
+    type: 'pointermove',
+    pointerId: 1,
+    pointerType: 'mouse',
+    button: -1,
+    buttons: 0,
+    x: 20,
+    y: 20,
+  });
+  expect(ui.tooltips.getSnapshot()?.text).toBe('Before');
+  const publish = vi.spyOn(presentation, 'afterPaint');
+  ui.tooltips.subscribe(() => {
+    if (ui.tooltips.getSnapshot()?.text === 'After') ui.destroy();
+  });
+  await paint('After');
+  expect(owned.host.destroyed).toBe(true);
+  expect(publish).not.toHaveBeenCalled();
+  expect(ui.tooltips.getSnapshot()).toBeUndefined();
+});
+
+it.for(['pointerup', 'pointercancel'] as const)(
+  'keeps tooltips silent through captured touch moves and paints until %s',
+  async (end, { onTestFinished }) => {
+    const { ui, host } = await fixture();
+    onTestFinished(ui.destroy);
+    const moves: number[] = [];
+    const draw = async (swap: boolean) => {
+      ui.render(
+        <View style={{ width: 160, height: 60, flexDirection: 'row' }}>
+          <View
+            tooltip="First"
+            onPointerMove={(e) => moves.push(e.pointerId)}
+            style={{ width: 80, height: 60, translateX: swap ? 80 : 0 }}
+          />
+          <View tooltip="Second" style={{ width: 80, height: 60, translateX: swap ? -80 : 0 }} />
+        </View>,
+      );
+      await settle();
+      ui.frame();
+    };
+    await draw(false);
+    const mouse = {
+      ...key(''),
+      type: 'pointermove',
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: -1,
+      buttons: 0,
+      x: 20,
+      y: 20,
+    } as const;
+    const touch = { ...mouse, pointerId: 2, pointerType: 'touch', button: 0, buttons: 1 };
+    host.dispatch(mouse);
+    expect(ui.tooltips.getSnapshot()?.text).toBe('First');
+    const snapshots: (string | undefined)[] = [];
+    onTestFinished(ui.tooltips.subscribe(() => snapshots.push(ui.tooltips.getSnapshot()?.text)));
+    host.dispatch({ ...touch, type: 'pointerdown' });
+    expect(host.hasPointerCapture(2)).toBe(true);
+    host.dispatch({ ...touch, x: 110 });
+    expect(moves.at(-1)).toBe(2);
+    ui.frame();
+    // A different pointer cannot take over the active touch route.
+    host.dispatch(mouse);
+    expect(moves.at(-1)).toBe(2);
+    await draw(true);
+    await draw(false);
+    expect(snapshots).toEqual([undefined]);
+    host.dispatch({ ...touch, type: end, x: 110, buttons: 0 });
+    ui.frame();
+    expect(ui.tooltips.getSnapshot()).toBeUndefined();
+    host.dispatch({ ...mouse, x: 110 });
+    expect(ui.tooltips.getSnapshot()?.text).toBe('Second');
+  },
+);
+
 describe('canvas scroll thumb', () => {
   async function region(prevent = false, boxNone = false, retainFrame = false, passive = false) {
     const owned = await services();
@@ -2215,6 +2319,7 @@ describe('canvas scroll thumb', () => {
           style={{ width, height: 100 }}
         >
           <View
+            tooltip="Row"
             onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
             onPress={passive ? undefined : () => presses++}
             style={{ height, width: 200, flexShrink: 0 }}
@@ -2263,6 +2368,18 @@ describe('canvas scroll thumb', () => {
       presses: () => presses,
     };
   }
+  it('suppresses the underlying tooltip on the visible thumb and throughout capture', async ({ onTestFinished }) => {
+    const { pointer, ui } = await region();
+    onTestFinished(ui.destroy);
+    pointer('pointermove', 10, 100);
+    expect(ui.tooltips.getSnapshot()?.text).toBe('Row');
+    pointer('pointermove', 10);
+    expect(ui.tooltips.getSnapshot()).toBeUndefined();
+    pointer('pointerdown', 10);
+    pointer('pointermove', 40, 100);
+    ui.frame(1);
+    expect(ui.tooltips.getSnapshot()).toBeUndefined();
+  });
   it('drops a thumb grip when overflow disappears and does not resume it on regrowth', async ({ onTestFinished }) => {
     const { ui, host, resize, pointer, scroll } = await region();
     onTestFinished(ui.destroy);

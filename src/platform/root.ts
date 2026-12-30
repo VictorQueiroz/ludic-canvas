@@ -1,3 +1,4 @@
+import { noTooltips } from './tooltip.ts';
 import { measureText } from '../runtime/text-metrics.ts';
 import type { PlatformMotion } from '../runtime/types.ts';
 import { createElement } from 'react';
@@ -133,6 +134,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       : undefined;
   timelines?.enableHost();
   const root: PortableUIRoot = {
+    tooltips: runtime.input.tooltips ?? noTooltips,
     ...(timelines
       ? {
           timelineEvent(event: import('../motion/timeline.ts').TimelineEvent) {

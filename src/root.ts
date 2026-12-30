@@ -1,3 +1,4 @@
+import { noTooltips } from './platform/tooltip.ts';
 import { measureText } from './runtime/text-metrics.ts';
 import type { PlatformMotion } from './runtime/types.ts';
 import { loadFontJson } from './gfx/font-loading.ts';
@@ -440,6 +441,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     const pixels = (length: number, scale: number) => Math.max(1, Math.round(length * scale));
     const ratio = (width: number, cssWidth: number) => (cssWidth > 0 ? width / cssWidth : 1);
     const root: UIRoot = {
+      tooltips: ui.input.tooltips ?? noTooltips,
       selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {

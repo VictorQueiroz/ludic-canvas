@@ -73,6 +73,7 @@ export class InputSystem extends PointerRouter {
       canvas,
       a11y,
       painter,
+      (x, y, press) => this.overlayTooltip(x, y, press),
       (node, x, y) => {
         const top = this.surfaceAt(x, y);
         // An eligible track paints above its descendants even though its
@@ -210,9 +211,33 @@ export class InputSystem extends PointerRouter {
       this.#nativePressed = { node, event: input };
       this.dispatchPointer(handler, node, input);
     };
+    const tracksHover = (target: EventTarget | null) =>
+      target instanceof Element &&
+      (target.hasAttribute('data-ludic-editor') ||
+        // A handle can be positioned inside the scrolling content it follows.
+        (this.#native?.containsTarget(target) && !target.hasAttribute('data-ludic-selection-handle')));
+    const overlay = (event: PointerEvent) =>
+      event.pointerType !== 'touch' && event.isPrimary && tracksHover(event.target);
+    // Selection menus and drag handles don't forward hover samples. Watch
+    // entry even from an editor or scroll mirror within the same container.
+    listen(a11y, 'pointerover', (event) => {
+      if (event.isPrimary && !tracksHover(event.target)) this.pointerLeave();
+    });
+    // Editors and painted content share a tooltip owner even across DOM boundaries.
+    const leave = (event: PointerEvent) => {
+      const next = event.relatedTarget;
+      if (next === canvas || (next instanceof Node && a11y.contains(next))) return;
+      this.pointerLeave();
+    };
+    listen(a11y, 'pointerleave', leave);
     // Native scroll viewports receive events instead of the canvas. Share text gestures
     // while preserving browser touch panning and the existing control mirrors.
     listen(a11y, 'pointerdown', (event) => {
+      // Touch on an editor or scroll mirror bypasses canvas press routing.
+      // Drop the stationary hover sample without stealing another pointer's capture.
+      if (event.pointerType === 'touch' && event.isPrimary) this.pointerLeave();
+      else if (overlay(event)) this.overlayTooltip(...this.#local(event), true);
+      if (!this.enabled) return;
       if (!this.#native?.containsTarget(event.target)) return;
       if (event.target instanceof Element && event.target.closest('input,textarea')) return;
       // Default control labels opt out in the selection policy. An explicit opt-in
@@ -232,7 +257,8 @@ export class InputSystem extends PointerRouter {
       if (event.target === this.#selectedTarget) event.preventDefault();
     });
     listen(a11y, 'pointermove', (event) => {
-      if (this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
+      if (overlay(event)) this.overlayTooltip(...this.#local(event));
+      if (this.enabled && this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
     });
     listen(a11y, 'pointerup', (event) => {
       if (this.#native?.containsTarget(event.target)) this.#selection.pointerUp(event);
@@ -242,7 +268,7 @@ export class InputSystem extends PointerRouter {
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
     window.addEventListener('pointercancel', (event) => nativePointer(event, 'onPointerCancel'), options);
-    listen(canvas, 'pointerleave', () => this.pointerLeave());
+    listen(canvas, 'pointerleave', leave);
     listen(canvas, 'wheel', (e) => this.wheel(this.#wheelEvent(e)), false);
     listen(canvas, 'keydown', (e) => this.#key(e));
     listen(a11y, 'keydown', (e) => this.#key(e));
@@ -285,7 +311,8 @@ export class InputSystem extends PointerRouter {
     this.#selection.destroy();
     this.#editors.destroy();
     this.cancelPointer();
-    this.setHovered(new Set());
+    this.resetHover();
+    this.tooltips.destroy();
     for (const button of this.#controls.values()) button.remove();
     this.#controls.clear();
     for (const group of this.#groups.values()) group.remove();
@@ -294,6 +321,7 @@ export class InputSystem extends PointerRouter {
     this.#live.remove();
   }
   setEnabled(enabled: boolean) {
+    if (this.#events.signal.aborted) return;
     this.#native?.setEnabled(enabled);
     if (enabled === this.enabled) return;
     if (!enabled) this.#cancelNativePointer();
@@ -304,6 +332,7 @@ export class InputSystem extends PointerRouter {
       this.cancelPointer();
       this.resetHover();
     }
+    if (this.#events.signal.aborted) return;
     if (!enabled) this.#editors.suspend();
     for (const [node, button] of this.#controls)
       button.disabled = !enabled || Boolean(node.props.disabled) || !inside(node, this.modal);
@@ -316,9 +345,10 @@ export class InputSystem extends PointerRouter {
         this.#nativePressed.node.props.disabled)
     )
       this.#cancelNativePointer();
-    this.refreshPointer();
     this.#syncMirror();
-    this.#selection.sync(this.enabled, this.modal);
+    // Hit-test the new frame against its own modal scope, even when the mouse has not moved.
+    this.refreshPointer();
+    if (this.enabled) this.#selection.sync(this.enabled, this.modal);
   }
   isPointerOverUI(point: { clientX: number; clientY: number } | { x: number; y: number }): boolean {
     // Browser events also expose x/y as aliases for viewport coordinates.
@@ -331,7 +361,7 @@ export class InputSystem extends PointerRouter {
   }
   override hover(x: number, y: number) {
     super.hover(x, y);
-    this.#selection.hover(x, y);
+    if (this.enabled) this.#selection.hover(x, y);
   }
   #pointerEvent(e: PointerEvent): HostPointerEvent {
     const [x, y] = this.#local(e);

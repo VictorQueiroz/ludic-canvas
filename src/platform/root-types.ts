@@ -1,3 +1,4 @@
+import type { TooltipStore } from './tooltip.ts';
 import type { PlatformMotion } from '../runtime/types.ts';
 import type { ReactNode } from 'react';
 import type { AtlasJson } from '../gfx/font.ts';
@@ -106,6 +107,8 @@ export interface PortableFocus {
 
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot extends Partial<PortableFocus> {
+  /** Current hovered hint and its root-local geometry. */
+  readonly tooltips: TooltipStore;
   /** Return terminal events from the negotiated layer timeline clock. */
   timelineEvent?(event: import('../motion/timeline.ts').TimelineEvent): void;
   /** Browser-only controls over selectable text in the current painted tree. */

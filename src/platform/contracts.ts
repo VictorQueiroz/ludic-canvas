@@ -284,6 +284,7 @@ export interface InputDriver {
   readonly pointerPosition?: readonly [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void;
   onActivity: () => void;
+  readonly tooltips?: import('./tooltip.ts').TooltipStore;
   destroy(): void;
   setEnabled(enabled: boolean): void;
   afterPaint(): void;

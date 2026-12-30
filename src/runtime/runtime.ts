@@ -52,6 +52,7 @@ export class UiRuntime {
     return this.preferences.reducedMotion;
   }
 
+  #destroyed = false;
   #observer: FrameObserver | undefined;
   constructor(options: RuntimeDependencies) {
     this.#observer = options.observer;
@@ -185,6 +186,7 @@ export class UiRuntime {
   }
 
   destroy() {
+    this.#destroyed = true;
     this.#observer = undefined;
     this.#readback.clear();
     this.#nodes = [];
@@ -409,6 +411,7 @@ export class UiRuntime {
         }))
       : undefined;
     this.input.afterPaint();
+    if (this.#destroyed) return;
     this.#presentation?.afterPaint();
     const afterPaintMs = observer ? this.ctx.scheduler!.now() - paintedAt : 0;
     for (const node of this.#scrollNodes) finishScrollFrame(node);

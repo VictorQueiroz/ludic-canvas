@@ -1,3 +1,4 @@
+export type { TooltipStore, HoveredTooltip } from './platform/tooltip.ts';
 export type { TextMetrics, TextMeasureStyle } from './runtime/text-metrics.ts';
 export { TextBatch } from './primitives.ts';
 export type { TextBatchProps } from './runtime/types.ts';

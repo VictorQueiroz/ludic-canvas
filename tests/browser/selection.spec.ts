@@ -676,6 +676,119 @@ test('Escape passes through a collapsed range but dismisses a word', async ({ pa
   await expect.poll(() => selected(page)).toBe('');
 });
 
+async function renderHint(page: Page, ancestor = false) {
+  await page.evaluate((ancestor) => {
+    const w = window as any;
+    w.renderHint(w.selectionDemo.roots[0], ancestor);
+  }, ancestor);
+  await page.waitForFunction(() => (window as any).hintReady);
+  return () => page.evaluate(() => (window as any).selectionDemo.roots[0].tooltips.getSnapshot()?.text);
+}
+
+for (const owner of ['Text', 'Container']) {
+  test('a selection press dismisses the ' + owner + ' tooltip until exit', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Mouse selection gesture');
+    const hint = await renderHint(page, owner === 'Container');
+    const p = await point(page, 'one', 4, 12);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(hint).toBe(owner);
+    await page.mouse.down();
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 65, p.y, { steps: 5 });
+    await expect.poll(() => selected(page)).not.toBe('');
+    expect(await hint()).toBeUndefined();
+    await page.mouse.up();
+    await page.mouse.move(p.x + 40, p.y);
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 300, p.y);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(hint).toBe(owner);
+
+    // Captured selection movement exits the owner without leaving the canvas.
+    await page.mouse.down();
+    await page.mouse.move(p.x + 300, p.y, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => selected(page)).not.toBe('');
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 40, p.y);
+    await expect.poll(hint).toBe(owner);
+    expect(await page.evaluate(() => (window as any).hintGestures)).toEqual([]);
+  });
+}
+
+test('entering the selection menu clears the underlying tooltip through repaint', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse selection gesture');
+  const hint = await renderHint(page);
+  const p = await point(page, 'one', 20, 12);
+  await page.mouse.dblclick(p.x, p.y);
+  await expect.poll(() => selected(page)).not.toBe('');
+  await page.mouse.move(p.x + 280, p.y);
+  await page.mouse.move(p.x + 150, p.y);
+  await expect.poll(hint).toBe('Text');
+  await page.mouse.click(p.x + 150, p.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Select all', exact: true }).hover();
+  await page.evaluate(() => {
+    (window as any).selectionDemo.roots[0].frame();
+  });
+  expect(await hint()).toBeUndefined();
+  await page.mouse.move(p.x, p.y);
+  await expect.poll(hint).toBe('Text');
+});
+
+test('selection handles occlude hints even inside the owner', async ({ page, browserName, isMobile }) => {
+  test.skip(browserName !== 'chromium' || isMobile, 'Hybrid touch and mouse input uses Chromium CDP.');
+  await page.evaluate(() => (window as any).nativeLabels((window as any).selectionDemo.roots[0]));
+  await expect(page.locator('[data-ludic-scroll]').getByRole('button', { name: 'Selectable' })).toBeAttached();
+  const hint = () => page.evaluate(() => (window as any).selectionDemo.roots[0].tooltips.getSnapshot()?.text);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const p = await point(page, 'one', 12, 10);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 5 }] });
+    await expect.poll(() => selected(page)).toBe('Target');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.mouse.move(p.x + 145, p.y);
+    await expect.poll(hint).toBe('Labels');
+    await page.locator('[data-ludic-selection-handle="focus"]').hover();
+    expect(await hint()).toBeUndefined();
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('a tooltip subscriber can destroy the root before selection takes capture', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse selection gesture');
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('[ludic-canvas]')) errors.push(message.text());
+  });
+  const hint = await renderHint(page);
+  const p = await point(page, 'one', 20, 12);
+  await page.mouse.move(p.x, p.y);
+  await expect.poll(hint).toBe('Text');
+  await page.evaluate(() => {
+    const root = (window as any).selectionDemo.roots[0];
+    document.querySelector('canvas')!.addEventListener(
+      'pointerdown',
+      (e) => {
+        (window as any).hintPointer = e.pointerId;
+      },
+      { once: true, capture: true },
+    );
+    root.tooltips.subscribe(() => {
+      if (!root.tooltips.getSnapshot()) root.destroy();
+    });
+  });
+  await page.mouse.down();
+  try {
+    expect(await hint()).toBeUndefined();
+    expect(errors).toEqual([]);
+    expect(await page.locator('#one').evaluate((el) => el.hasPointerCapture((window as any).hintPointer))).toBe(false);
+    await expect(page.locator('section:has(#one) [data-ludic-text-selection]')).toHaveCount(0);
+  } finally {
+    await page.mouse.up();
+  }
+});
+
 test('a collapsed canvas press relinquishes external page text', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Mouse gesture');
   await page.evaluate(() => {

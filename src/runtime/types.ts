@@ -258,6 +258,8 @@ export interface Interactive {
   pointerEvents?: 'auto' | 'none' | 'box-none';
   /** Block input to surfaces behind this box, including wheel input and external world hit queries. */
   block?: boolean;
+  /** Text reported through the root tooltip store. Applications own delays and rendering. */
+  tooltip?: string;
   cursor?: 'pointer' | 'default' | 'text' | 'col-resize' | 'row-resize';
 }
 

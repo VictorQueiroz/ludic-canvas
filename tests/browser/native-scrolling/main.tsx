@@ -78,6 +78,7 @@ function App() {
       id={`row-${index}`}
       label={`Row ${index}${selected === index ? ' selected' : ''}`}
       onPress={() => select(index)}
+      tooltip={kind === 'hover-button' && index === 0 ? 'Open' : undefined}
       onHover={kind === 'hover-button' && index === 0 ? (hovered) => hoverEvents.push(hovered) : undefined}
       pressStyle={{ opacity: 0.5 }}
       transition={
