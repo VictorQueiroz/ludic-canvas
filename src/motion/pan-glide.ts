@@ -4,11 +4,12 @@ import { oscillator } from './spring.ts';
 // A critically damped return with v0 = -omega * distance is a pure
 // exponential. After 80 ms the remaining distance has fallen by 1/e.
 const DECAY_MS = 80;
+const FRESH_MS = 75;
 const omega = 1000 / DECAY_MS;
 const spring = oscillator({ mass: 1, stiffness: omega ** 2, damping: 2 * omega });
 
 function velocity(previous: number, delta: number, elapsed: number) {
-  return 0.3 * previous + 0.7 * Math.max(-3, Math.min(3, delta / elapsed));
+  return (elapsed > FRESH_MS ? 0 : 0.3 * previous) + 0.7 * Math.max(-3, Math.min(3, delta / elapsed));
 }
 
 function remaining(distance: number, seconds: number) {
@@ -70,7 +71,7 @@ export class PanGlide {
       last === undefined ||
       !Number.isFinite(now) ||
       now < last ||
-      now - last > 75 ||
+      now - last > FRESH_MS ||
       Math.hypot(vx, vy) < 0.08 ||
       !Number.isFinite(position.x) ||
       !Number.isFinite(position.y)

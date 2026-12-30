@@ -128,3 +128,14 @@ test('late frames never rewind and invalid input cannot seed another release', (
   glide.stop();
   expect(glide.release(position, 139)).toBe(false);
 });
+
+test('a small movement after a pause cannot revive old momentum on either axis', () => {
+  const glide = new PanGlide();
+  const position = { x: 0, y: 0 };
+  glide.start(0);
+  glide.track(48, -48, 16);
+  glide.track(-1, 1, 1016);
+  expect(glide.release(position, 1016)).toBe(false);
+  expect(glide.tick(position, 2016)).toBe(false);
+  expect(position).toEqual({ x: 0, y: 0 });
+});
