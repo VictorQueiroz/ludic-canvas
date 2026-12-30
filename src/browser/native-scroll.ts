@@ -1,10 +1,10 @@
-import { attribute } from '../runtime/attributes.ts';
 import { selectedBreakWidth } from '../runtime/selection-break.ts';
 import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
 import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
+import { attribute } from '../runtime/attributes.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';

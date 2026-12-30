@@ -608,6 +608,7 @@ export class InputSystem extends PointerRouter {
   #trackFocus(n: HostNode, element: HTMLElement) {
     if (this.#controlNodes.has(element)) return;
     element.addEventListener('focus', () => {
+      if (n.destroyed) return;
       n.focused = true;
       this.#reveal(n);
       this.call(n.props.onFocus);
