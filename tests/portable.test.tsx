@@ -20,6 +20,7 @@ import {
   DRAW_COMMAND_STRIDE,
   createPortableUI,
   ManualClock,
+  withAnimation,
   createHeadlessHost,
   RecordingRenderer,
   Font,
@@ -862,13 +863,14 @@ describe('live motion preferences', () => {
       notify(defaultPlatformMotion);
       expect(await x(20)).toBe(20);
       ui.setMotion(defaultPlatformMotion);
-      expect(await x(30)).toBe(30);
-      expect(await x(40)).toBe(30);
+      // Resume from the displayed endpoint, even for two commits at one timestamp.
+      expect(await x(30)).toBe(20);
+      expect(await x(40)).toBe(20);
       notify(reduce);
       expect(await x(50)).toBe(50);
       ui.setReducedMotion(false);
-      expect(await x(60)).toBe(60);
-      expect(await x(70)).toBe(60);
+      expect(await x(60)).toBe(50);
+      expect(await x(70)).toBe(50);
       notify({ ...reduce, animationScale: 0 });
       expect(await x(80)).toBe(80);
     } finally {
@@ -1185,5 +1187,156 @@ it('uses the host curve and duration scale for platform transitions', async () =
   }
   ui.frame(200);
   expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
+  ui.destroy();
+});
+
+it('animates only transaction changes with explicit per-property overrides', async () => {
+  const { ui, renderer } = await fixture();
+  let set!: (value: number) => void;
+  function Item() {
+    const [value, update] = useState(0);
+    set = update;
+    return (
+      <View
+        transition={{ opacity: 0 }}
+        style={{ width: 20, height: 20, background: '#fff', translateX: value, opacity: value ? 0.5 : 1 }}
+      />
+    );
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  expect(
+    withAnimation({ duration: 100, curve: 'linear' }, () => {
+      set(100);
+      return 'done';
+    }),
+  ).toBe('done');
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.5);
+  expect(() =>
+    withAnimation(300, () => {
+      throw new Error('aborted');
+    }),
+  ).toThrow('aborted');
+  set(200);
+  await settle();
+  ui.frame(70);
+  expect(renderer.frame.commands[1]).toBe(200);
+  ui.destroy();
+});
+
+it('does not assign transaction timing to later updates before paint', async () => {
+  const { ui, renderer } = await fixture();
+  let move!: (value: number) => void;
+  let fade!: (value: number) => void;
+  function Item() {
+    const [x, setX] = useState(0);
+    const [alpha, setAlpha] = useState(1);
+    move = setX;
+    fade = setAlpha;
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: x, opacity: alpha }} />;
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  withAnimation({ duration: 100, curve: 'linear' }, () => move(100));
+  fade(0.25);
+  await settle();
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.25);
+  withAnimation(200, () => move(300));
+  move(10);
+  await settle();
+  ui.frame(80);
+  expect(renderer.frame.commands[1]).toBe(10);
+  ui.destroy();
+});
+
+it('keeps earlier synchronous input updates outside a transaction', async () => {
+  const { ui, host, renderer } = await fixture();
+  function Item() {
+    const [x, move] = useState(0);
+    const [alpha, fade] = useState(1);
+    return (
+      <View
+        id="trigger"
+        role="button"
+        label="Move"
+        onPress={() => {
+          move(100);
+          withAnimation({ duration: 100, curve: 'linear' }, () => fade(0.5));
+        }}
+        style={{ width: 20, height: 20, background: '#fff', translateX: x, opacity: alpha }}
+      />
+    );
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  host.activate('trigger');
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBe(100);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.75);
+  ui.destroy();
+});
+
+it('retains an explicit motion policy across transaction frames', async () => {
+  const { ui, renderer } = await fixture();
+  let move!: (x: number) => void;
+  function Item() {
+    const [x, set] = useState(0);
+    move = set;
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: x }} />;
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  ui.setReducedMotion(true);
+  withAnimation({ duration: 100, curve: 'linear', reducedMotion: 'keep' }, () => move(100));
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  withAnimation(500, () => move(200));
+  ui.frame(65);
+  expect(renderer.frame.commands[1]).toBe(200);
+  ui.destroy();
+});
+
+it('retains a completed autoreversing transaction under reduced motion', async () => {
+  const { ui, renderer } = await fixture();
+  let move!: (x: number) => void;
+  function Item() {
+    const [x, set] = useState(0);
+    move = set;
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: x }} />;
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  ui.setReducedMotion(true);
+  withAnimation({ duration: 100, curve: 'linear', repeat: 1, autoreverse: true, reducedMotion: 'keep' }, () =>
+    move(100),
+  );
+  ui.frame(10);
+  for (const now of [210, 220, 240]) {
+    ui.frame(now);
+    expect(renderer.frame.commands[1]).toBe(0);
+  }
+  ui.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
+  ui.frame(241);
+  expect(renderer.frame.commands[1]).toBe(100);
+  ui.setMotion(defaultPlatformMotion);
+  ui.frame(242);
+  expect(renderer.frame.commands[1]).toBe(100);
+  move(50);
+  await settle();
+  ui.frame(250);
+  expect(renderer.frame.commands[1]).toBe(50);
   ui.destroy();
 });
