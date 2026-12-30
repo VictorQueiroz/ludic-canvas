@@ -67,13 +67,30 @@ export async function renderedColors(
   colors: readonly (readonly number[])[],
 ) {
   const png = await page.screenshot({ clip, scale: 'css' });
-  const { width, height, channels, pixels } = decodeScreenshot(png);
+  return screenshotColors(decodeScreenshot(png), colors);
+}
+
+/** Count only the target's CSS pixels when a viewport capture doubles as evidence. */
+export function screenshotColors(
+  { width, height, channels, pixels }: ReturnType<typeof decodeScreenshot>,
+  colors: readonly (readonly number[])[],
+  clip?: { x: number; y: number; width: number; height: number },
+) {
+  const x = clip ? Math.round(clip.x) : 0;
+  const y = clip ? Math.round(clip.y) : 0;
+  const w = clip ? Math.ceil(clip.width) : width;
+  const h = clip ? Math.ceil(clip.height) : height;
+  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height)
+    throw new Error('Expected the full sample inside the screenshot');
   const counts = colors.map(() => 0);
   let light = 0;
-  for (let i = 0; i < pixels.length; i += channels) {
-    for (const [index, color] of colors.entries())
-      if (color.every((value, channel) => Math.abs(value - pixels[i + channel]!) <= 3)) counts[index]!++;
-    if (pixels[i]! > 170 && pixels[i + 1]! > 170 && pixels[i + 2]! > 150) light++;
+  for (let row = y; row < y + h; row++) {
+    const start = (row * width + x) * channels;
+    for (let i = start; i < start + w * channels; i += channels) {
+      for (const [index, color] of colors.entries())
+        if (color.every((value, channel) => Math.abs(value - pixels[i + channel]!) <= 3)) counts[index]!++;
+      if (pixels[i]! > 170 && pixels[i + 1]! > 170 && pixels[i + 2]! > 150) light++;
+    }
   }
-  return { counts, light, pixels: width * height };
+  return { counts, light, pixels: w * h };
 }
