@@ -501,6 +501,86 @@ it('resumes replay once focus, press and hover settle at ordinary frame interval
   }
 });
 
+it('samples state blends on the frame clock, independent of cadence and repeated paint passes', () => {
+  const s = surface();
+  const child = s.add(s.root, { ...button(), hoverStyle: { opacity: 0.4 }, pressStyle: { translateX: 8 } });
+  s.paint(0);
+  child.hovered = child.pressed = child.focused = true;
+  s.paint(10);
+  expect(child.hoverT).toBe(0);
+  expect(s.painter.canRetain(true)).toBe(false);
+  for (const elapsed of [10, 32, 64, 112, 200, 300]) {
+    s.frame.dt = 0;
+    const once = s.paint(10 + elapsed);
+    expect(Math.abs(child.hoverT - (1 - Math.exp(-0.014 * elapsed)))).toBeLessThan(0.015);
+    expect(Math.abs(child.pressT - (1 - Math.exp(-0.022 * elapsed)))).toBeLessThan(0.015);
+    expect(child.focusT).toBe(child.hoverT);
+    s.frame.dt = 1;
+    expect(s.paint(10 + elapsed)).toEqual(once);
+  }
+  s.paint(500);
+  expect(s.painter.canRetain(true)).toBe(true);
+  child.focused = false;
+  s.paint(501);
+  expect(s.paint(901).quads).toBe(2);
+  expect(s.paint(951).quads).toBe(1);
+  expect(s.painter.canRetain(true)).toBe(true);
+});
+
+it('retargets state colors continuously without restarting a base transition on each sample', () => {
+  const s = surface();
+  const child = s.add(s.root, {
+    ...button('#000000'),
+    hoverStyle: { background: '#ffffff' },
+    pressStyle: { background: '#ff0000' },
+    transition: 1000,
+  });
+  const rect = vi.spyOn(s.batch, 'rect');
+  const color = (now: number) => {
+    s.paint(now);
+    return rect.mock.lastCall![4];
+  };
+  color(0);
+  child.hovered = true;
+  color(10);
+  const at = color(90);
+  expect(at[1]).toBeGreaterThan(0.5);
+  expect(at[1]).toBeCloseTo(child.hoverT, 6);
+  child.hovered = false;
+  child.pressed = true;
+  expect(color(90)).toEqual(at);
+  const later = color(130);
+  expect(later[1]).toBeLessThan(at[1]);
+  expect(later[0]).toBeGreaterThan(later[1]);
+  expect(color(550)).toEqual([1, 0, 0, 1]);
+  expect(s.painter.canRetain(true)).toBe(true);
+});
+
+it('scales state durations, snapping running blends under reduction or a zero scale', () => {
+  const s = surface();
+  const child = s.add(s.root, { ...button(), hoverStyle: { opacity: 0.2 } });
+  s.frame.motion = { duration: 100, curve: [0, 0, 1, 1], reducedMotion: false, animationScale: 2 };
+  s.paint(0);
+  child.hovered = true;
+  s.paint(10);
+  s.paint(110);
+  expect(Math.abs(child.hoverT - (1 - Math.exp(-0.7)))).toBeLessThan(0.015);
+  s.frame.motion = { ...s.frame.motion, animationScale: 0 };
+  s.paint(111);
+  expect(child.hoverT).toBe(1);
+  expect(s.painter.canRetain(true)).toBe(true);
+  s.frame.motion = { ...s.frame.motion, animationScale: 1 };
+  child.hovered = false;
+  s.paint(120);
+  s.paint(140);
+  expect(child.hoverT).toBeGreaterThan(0);
+  expect(child.hoverT).toBeLessThan(1);
+  s.frame.reducedMotion = true;
+  s.paint(141);
+  expect(child.hoverT).toBe(0);
+  expect(s.painter.canRetain(true)).toBe(true);
+});
+
 function cells(reusePaint: boolean, recording = false) {
   const s = surface(recording);
   s.frame.dpr = 1.25;

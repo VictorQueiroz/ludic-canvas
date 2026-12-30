@@ -29,6 +29,7 @@ import {
   type AnimatableProperty,
   type Transition,
 } from './motion/transition-spec.ts';
+import { blendSpec, type StateBlend } from './motion/state-blend.ts';
 import { retarget, settledTween, sampleTween } from './motion/channel.ts';
 
 export interface PaintFrame {
@@ -191,17 +192,41 @@ export class Painter {
   }
 
   #blend(node: HostNode) {
-    const dt = this.#f.dt;
-    const step = (cur: number, on: boolean, speed: number) => {
-      const target = Number(on);
-      const next = cur + (target - cur) * (this.#f.reducedMotion ? 1 : Math.min(1, dt * speed));
-      // Exponential blending can stall a few ulps short of the target. Settle
-      // in the painter so full and replayed branches use identical geometry.
-      return Math.abs(target - next) < 1e-12 ? target : next;
-    };
-    node.hoverT = step(node.hoverT, node.hovered && !node.props.disabled, 14);
-    node.pressT = step(node.pressT, node.pressed && !node.props.disabled, 22);
-    node.focusT = step(node.focusT, node.focused, 14);
+    const enabled = !node.props.disabled;
+    node.hoverT = this.#state(node, 'hover', node.hoverT, node.hovered && enabled, !!node.props.hoverStyle);
+    node.pressT = this.#state(node, 'press', node.pressT, node.pressed && enabled, !!node.props.pressStyle);
+    node.focusT = this.#state(node, 'focus', node.focusT, node.focused, true);
+  }
+
+  // Sample at absolute frame time: measuring, rasterizing a tile and painting
+  // the main surface may all visit this node at the same instant.
+  #state(node: HostNode, property: StateBlend, current: number, on: boolean, paints: boolean): number {
+    const target = Number(on);
+    const key = `blend:${property}`;
+    if (current === target && !node.tweens.has(key)) return target;
+    let tween = node.tweens.get(key);
+    if (!paints || !this.#scale || this.#f.reducedMotion) {
+      node.tweens.delete(key);
+      return target;
+    }
+    const now = this.#f.now;
+    if (tween?.to[0] !== target) {
+      tween = retarget(
+        tween ?? settledTween([current], now),
+        [target],
+        blendSpec(property, this.#scale),
+        now,
+        this.#defaults,
+      );
+      node.tweens.set(key, tween);
+    }
+    const sample = sampleTween(tween, now, this.#defaults);
+    if (!sample.running || tween.from[0] === target) {
+      node.tweens.delete(key);
+      return target;
+    }
+    if (this.#recording) this.#cache.markChanging();
+    return sample.value[0]!;
   }
 
   // ── Traversal ──────────────────────────────────────────────────────────────
@@ -403,11 +428,15 @@ export class Painter {
     )
       ? f.batch
       : emptyRenderer;
-    const hoverColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
-      let c = this.#color(base);
+    const stateColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
+      // Blend over the transitioning base, not into its model target. Otherwise
+      // every state sample starts another transition and consumes pending specs.
+      let c = this.#value(node, key, [...this.#color(base)], duration);
       const h = hover?.[key];
-      if (typeof h === 'string' && node.hoverT > 0.001) c = mixN(c, this.#color(h), node.hoverT) as unknown as Rgba;
-      return this.#value(node, key, [...c], duration) as unknown as Rgba;
+      const p = key === 'background' || key === 'borderColor' ? press?.[key] : undefined;
+      if (typeof h === 'string' && node.hoverT) c = mixN(c, this.#color(h), node.hoverT);
+      if (typeof p === 'string' && node.pressT) c = mixN(c, this.#color(p), node.pressT);
+      return c as unknown as Rgba;
     };
     const fade = (c: Rgba, a = opacity): Rgba => [c[0] * a, c[1] * a, c[2] * a, c[3] * a];
 
@@ -438,8 +467,8 @@ export class Painter {
       const bottom = fade(this.#color(style.background[1]));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, top, bottom, treatment, 0);
       else b.gradient(ax * d, ay * d, w * d, h * d, top, bottom, radius);
-    } else if (style.background || hover?.background) {
-      const color = fade(timeline?.background ?? hoverColor('background', style.background as string | undefined));
+    } else if (style.background || hover?.background || press?.background) {
+      const color = fade(timeline?.background ?? stateColor('background', style.background as string | undefined));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, 0);
       else b.rect(ax * d, ay * d, w * d, h * d, color, radius);
     }
@@ -491,12 +520,12 @@ export class Painter {
       }
     }
     const bw = style.borderWidth ?? (style.borderColor ? 1 : 0);
-    if (bw > 0 && (style.borderColor || hover?.borderColor)) {
-      const color = fade(hoverColor('borderColor', style.borderColor));
+    if (bw > 0 && (style.borderColor || hover?.borderColor || press?.borderColor)) {
+      const color = fade(stateColor('borderColor', style.borderColor));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, bw * d * scale);
       else b.ring(ax * d, ay * d, w * d, h * d, color, radius, bw * d * scale);
     }
-    if (node.focusT > 0.01 && this.#overlaps(clip, ax - 3, ay - 3, ax + w + 3, ay + h + 3)) {
+    if (node.focusT > 0 && this.#overlaps(clip, ax - 3, ay - 3, ax + w + 3, ay + h + 3)) {
       const pad = 3 * d;
       f.batch.ring(
         ax * d - pad,
@@ -529,13 +558,13 @@ export class Painter {
         ay,
         scale,
         opacity,
-        hoverColor,
+        stateColor,
         childClip,
         saved === true ? undefined : saved,
       );
     else if (node.type === 'texts') this.#texts(node, style, ax, ay, scale, opacity);
     else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
-    else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor, clip);
+    else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, stateColor, clip);
     else if (node.type === 'line')
       this.#line(
         node,
@@ -602,7 +631,7 @@ export class Painter {
     y: number,
     scale: number,
     opacity: number,
-    hoverColor: (k: 'color', base: string | undefined) => Rgba,
+    stateColor: (k: 'color', base: string | undefined) => Rgba,
     clip: Box | undefined,
     cached?: ShapedText,
   ) {
@@ -636,7 +665,7 @@ export class Painter {
         const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
         f.batch.textRun(run.id, x * d, (y + Math.max(1.5, ts.size * scale * 0.04)) * d, scale * d, shadow, shadow);
       }
-      const color = fade(hoverColor('color', style.color ?? f.textColor));
+      const color = fade(stateColor('color', style.color ?? f.textColor));
       const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
       f.batch.textRun(run.id, x * d, y * d, scale * d, color, emphasis);
       return;
@@ -645,7 +674,7 @@ export class Painter {
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>
       Math.max(1, font.distanceRange * ((size * d) / font.atlasEm));
-    const base = hoverColor('color', style.color ?? f.textColor);
+    const base = stateColor('color', style.color ?? f.textColor);
     const emph = this.#color(style.emphasisColor ?? f.emphasisColor);
     const weight = style.weight ?? 0;
     const oy = 0;
@@ -728,12 +757,12 @@ export class Painter {
     h: number,
     radius: number,
     opacity: number,
-    hoverColor: (k: 'tint', base: string | undefined) => Rgba,
+    stateColor: (k: 'tint', base: string | undefined) => Rgba,
     clip: Box | undefined,
   ) {
     const f = this.#f;
     const d = f.dpr;
-    const tint = hoverColor('tint', style.tint ?? '#ffffff');
+    const tint = stateColor('tint', style.tint ?? '#ffffff');
     const draw = (src: string | undefined, alpha: number) => {
       if (!src || alpha <= 0.001) return;
       const tex = this.#recording ? this.#cache.image(src, w * d, h * d) : f.textures.get(src, w * d, h * d);
