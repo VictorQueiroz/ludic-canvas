@@ -34,6 +34,7 @@ export class UiRuntime {
   #treeDirty = true;
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
+  selectionColor?: string;
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
   motion?: PlatformMotion;
   reducedMotion = false;
@@ -195,6 +196,7 @@ export class UiRuntime {
       time: now / 1000,
       dt,
       ...this.theme,
+      selectionColor: this.selectionColor,
       reducedMotion: this.reducedMotion,
       motion: this.motion,
     };

@@ -4,6 +4,7 @@ export { createUI } from './root.ts';
 export type {
   UIRoot,
   UIOptions,
+  TextSelectionOptions,
   UITheme,
   FontSource,
   FrameInfo,
