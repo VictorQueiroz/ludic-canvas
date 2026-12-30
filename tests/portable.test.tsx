@@ -3,6 +3,9 @@ import { createElement, createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   Button,
+  VirtualList,
+  createVirtualListHandle,
+  type VirtualItemState,
   Dialog,
   ScrollArea,
   TextInput,
@@ -12,6 +15,7 @@ import {
   DrawOp,
   DRAW_COMMAND_STRIDE,
   createPortableUI,
+  ManualClock,
   createHeadlessHost,
   RecordingRenderer,
   Font,
@@ -61,7 +65,119 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
   stopPropagation() {},
 });
 
+describe('clipped paint', () => {
+  it('keeps decorations touching a fractional scissor edge', async () => {
+    const { ui, renderer } = await fixture();
+    ui.render(
+      <View style={{ width: 100, height: 100, translateX: 10.75, overflow: 'hidden' }}>
+        <View style={{ width: 10, height: 20, translateX: -10, background: '#fff' }} />
+      </View>,
+    );
+    await settle();
+    ui.frame(0);
+    const { commands } = renderer.frame;
+    expect(commands[DRAW_COMMAND_STRIDE]).toBe(DrawOp.Rect);
+    expect(commands[DRAW_COMMAND_STRIDE + 1]).toBe(0.75);
+    ui.destroy();
+  });
+  it('bounds draw volume by the viewport rather than the number of mounted rows', async () => {
+    const { ui, renderer, host } = await fixture();
+    ui.render(
+      <ScrollArea label="Rows" style={{ width: 200, height: 100 }}>
+        {Array.from({ length: 100 }, (_, i) => (
+          <View key={i} style={{ height: 20, flexShrink: 0, background: '#fff' }}>
+            <Text style={{ fontSize: 12 }}>Row</Text>
+          </View>
+        ))}
+      </ScrollArea>,
+    );
+    await settle();
+    ui.frame(0);
+    expect(renderer.submittedQuads).toBeGreaterThanOrEqual(20);
+    expect(renderer.submittedQuads).toBeLessThan(30);
+    host.dispatch({ ...key(''), type: 'wheel', x: 30, y: 30, deltaX: 0, deltaY: 710, deltaZ: 0, deltaMode: 0 });
+    ui.frame(16);
+    expect(renderer.submittedQuads).toBeGreaterThanOrEqual(20);
+    expect(renderer.submittedQuads).toBeLessThan(30);
+    ui.destroy();
+  });
+
+  it('keeps overflowing children and glows but omits fully clipped paint', async () => {
+    const { ui, renderer } = await fixture();
+    ui.render(
+      <View style={{ width: 100, height: 100, overflow: 'hidden' }}>
+        <View style={{ position: 'absolute', top: 150, width: 20, height: 20, background: '#fff' }}>
+          <View style={{ position: 'absolute', top: -100, width: 10, height: 10, background: '#fff' }} />
+        </View>
+        <View style={{ position: 'absolute', top: 150, width: 20, height: 20, overflow: 'hidden' }}>
+          <View style={{ position: 'absolute', top: -100, width: 10, height: 10, background: '#fff' }} />
+        </View>
+        <View style={{ position: 'absolute', top: 110, width: 20, height: 20, glow: { color: '#fff', spread: 24 } }} />
+      </View>,
+    );
+    await settle();
+    ui.frame(0);
+    const ops = renderer.frame.commands.filter((_, i) => i % DRAW_COMMAND_STRIDE === 0);
+    expect([...ops].filter((op) => op === DrawOp.Rect)).toHaveLength(1);
+    expect([...ops]).toContain(DrawOp.Glow);
+    ui.destroy();
+  });
+});
 describe('portable UI contract', () => {
+  it('initializes a scroll region once from its viewport unless a command was queued', async () => {
+    const { ui } = await fixture();
+    const a = createScrollHandle(),
+      b = createScrollHandle();
+    const initial = vi.fn((height: number) => 500 - height);
+    b.scrollTo(12);
+    const scene = (height: number) => (
+      <View>
+        {[a, b].map((handle, i) => (
+          <ScrollArea label={String(i)} key={i} scrollHandle={handle} initialScrollOffset={initial} style={{ height }}>
+            <View style={{ height: 500, flexShrink: 0 }} />
+          </ScrollArea>
+        ))}
+      </View>
+    );
+    ui.render(scene(100));
+    await settle();
+    ui.frame(0);
+    expect(a.getSnapshot().offset).toBe(400);
+    expect(b.getSnapshot().offset).toBe(12);
+    a.scrollTo(50);
+    ui.render(scene(110));
+    await settle();
+    ui.frame(16);
+    expect(initial.mock.calls).toEqual([[100]]);
+    expect(a.getSnapshot().offset).toBe(50);
+    ui.destroy();
+  });
+
+  it('uses the pending target when revealing adjacent virtual rows before a frame', async () => {
+    const { ui } = await fixture();
+    const handle = createVirtualListHandle();
+    ui.render(
+      <VirtualList
+        label="Rows"
+        handle={handle}
+        items={Array.from({ length: 100 }, (_, i) => i)}
+        itemHeight={20}
+        getItemKey={(i) => i}
+        getItemLabel={String}
+        renderItem={(i) => <Text>{String(i)}</Text>}
+        style={{ height: 100 }}
+      />,
+    );
+    await settle();
+    ui.frame(0);
+    expect(handle.scrollToIndex(40, 'start')).toBe(true);
+    expect(handle.scrollToIndex(41)).toBe(true);
+    expect(handle.scroll.getSnapshot().offset).toBe(0);
+    ui.frame(16);
+    expect(handle.scroll.getSnapshot().offset).toBe(800);
+    ui.destroy();
+  });
+
   it('fits logical image dimensions independently of raster storage on portable hosts', async () => {
     const owned = await services();
     const ui = createPortableUI({
@@ -318,5 +434,299 @@ describe('portable UI contract', () => {
     ui.frame(48);
     expect(host.focused).toBe(host.semantics.find((n) => n.id === 'open')?.key);
     ui.destroy();
+  });
+});
+
+it('focus reveals an offscreen item through its attached host driver', async () => {
+  const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+  const owned = await services();
+  let offset = 0;
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => offset,
+    (_id, value) => {
+      offset = value;
+    },
+  );
+  const ui = createPortableUI({ ...owned, presentation });
+  const handle = createScrollHandle();
+  ui.render(
+    <ScrollArea scrollHandle={handle} label="List" style={{ height: 100, width: 200 }}>
+      <View style={{ height: 400, flexShrink: 0 }} />
+      <Button id="last" label="Last" style={{ height: 30, flexShrink: 0 }} onPress={() => {}} />
+    </ScrollArea>,
+  );
+  await settle();
+  ui.frame();
+  ui.frame();
+  expect(handle.getSnapshot().mode).toBe('native');
+  expect(ui.focus('last')).toBe(true);
+  ui.frame();
+  expect(offset).toBe(330);
+  expect(handle.getSnapshot().offset).toBe(offset);
+  ui.destroy();
+});
+
+it('reports caret geometry and routes preedit separately from key presses until unmount', async () => {
+  const { ui, host } = await fixture();
+  const seen: string[] = [];
+  ui.render(
+    <View
+      focusable
+      id="field"
+      label="Field"
+      style={{ width: 100, height: 36 }}
+      textCaret={{ x: 4, y: 3, height: 12 }}
+      onComposition={(event) => seen.push(event.text)}
+      onKeyDown={(event) => {
+        seen.push(event.key);
+        event.preventDefault();
+      }}
+    />,
+  );
+  await settle();
+  ui.frame(0);
+  expect(ui.focus('field')).toBe(true);
+  expect(host.textCaret).toEqual({ x: 4, y: 3, width: 1, height: 12 });
+  const send = () => {
+    host.dispatch({ type: 'composition', text: 'あ', start: 0, length: 1 });
+    return host.dispatch({ type: 'keydown', key: 'Escape' });
+  };
+  expect(send()).toBe(true);
+  ui.render(null);
+  await settle();
+  send();
+  expect(seen).toEqual(['あ', 'Escape']);
+  ui.frame(1);
+  expect(host.textCaret).toBeUndefined();
+  ui.destroy();
+});
+
+it('steps headless frames using an injected clock', () => {
+  const host = createHeadlessHost({ width: 100, height: 100 }, { clock: { now: () => 123 } });
+  const times: number[] = [];
+  host.scheduler.requestFrame((t) => times.push(t));
+  host.tick();
+  host.scheduler.requestFrame((t) => times.push(t));
+  host.tick(456);
+  expect(times).toEqual([123, 456]);
+});
+
+it('never rewinds the manual clock or accepts nonfinite steps', () => {
+  const clock = new ManualClock(5);
+  expect(clock.advance(12)).toBe(17);
+  expect(clock.set(18)).toBe(18);
+  expect(() => clock.set(16)).toThrow();
+  expect(() => clock.advance(Infinity)).toThrow();
+  expect(clock.now()).toBe(18);
+});
+
+describe('layout invalidation', () => {
+  it('reuses layout across equivalent renders and paint-only changes while updating hit geometry', async ({
+    onTestFinished,
+  }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    const calculate = vi.spyOn(owned.layout, 'calculate');
+    const full = vi.spyOn(owned.layout, 'readLayouts');
+    const moved = vi.spyOn(owned.layout, 'readChangedLayouts');
+    const onLayout = vi.fn();
+    async function paint(top: number, translateX: number, color: string, extra = false) {
+      ui.render(
+        <View style={{ width: 300, height: 120 }}>
+          <View
+            onLayout={onLayout}
+            label="Target"
+            onPress={() => {}}
+            style={{ position: 'absolute', top, width: 50, height: 30, translateX, background: color }}
+          />
+          {extra && <View style={{ width: 10, height: 10 }} />}
+        </View>,
+      );
+      await settle();
+      const profile = ui.frame().profile!;
+      await settle();
+      return profile;
+    }
+    expect((await paint(0, 0, '#111111')).layoutPasses).toBe(1);
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(true);
+    expect(await paint(0, 0, '#111111')).toMatchObject({ layoutPasses: 0, layoutMs: 0, readLayoutMs: 0 });
+    expect((await paint(0, 100, '#ff0000')).layoutPasses).toBe(0);
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(false);
+    expect(ui.isPointerOverUI({ x: 110, y: 10 })).toBe(true);
+    expect(calculate).toHaveBeenCalledTimes(1);
+    expect(full).toHaveBeenCalledTimes(1);
+    expect(moved).not.toHaveBeenCalled();
+    expect(onLayout).toHaveBeenCalledTimes(1);
+    expect((await paint(24, 100, '#ff0000')).layoutPasses).toBe(1);
+    expect(moved).toHaveLastReturnedWith(1);
+    expect(onLayout).toHaveBeenLastCalledWith({ x: 0, y: 24, width: 50, height: 30 });
+    expect((await paint(24, 100, '#ff0000', true)).mountedNodes).toBe(4);
+    expect((await paint(24, 100, '#ff0000')).mountedNodes).toBe(3);
+    expect(full).toHaveBeenCalledTimes(3);
+    expect(onLayout).toHaveBeenCalledTimes(2);
+  });
+
+  it('recollects regions that start or stop scrolling, and scrolls without measuring again', async ({
+    onTestFinished,
+  }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    const scroll = createScrollHandle();
+    const show = async (overflow: 'hidden' | 'scroll') => {
+      ui.render(
+        <View scrollHandle={scroll} style={{ width: 100, height: 100, overflow }}>
+          <View style={{ height: 300, flexShrink: 0 }}>
+            <View label="row" onPress={() => {}} style={{ position: 'absolute', top: 150, width: 90, height: 30 }} />
+          </View>
+        </View>,
+      );
+      await settle();
+      ui.frame();
+    };
+    await show('hidden');
+    expect(scroll.getSnapshot().connected).toBe(false);
+    await show('scroll');
+    expect(scroll.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 100, maxOffset: 200 });
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(true);
+    scroll.scrollTo(145);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+    expect(scroll.getSnapshot().offset).toBe(145);
+    expect(owned.host.semantics.find((n) => n.label === 'row')?.y).toBe(5);
+    await show('hidden');
+    expect(scroll.getSnapshot().connected).toBe(false);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+    await show('scroll');
+    expect(scroll.getSnapshot().connected).toBe(true);
+  });
+
+  it('remeasures text and responds independently to size, scale and readback failures', async ({ onTestFinished }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    async function label(text: string, fontSize: number) {
+      ui.render(<Text style={{ fontFamily: ['default'], fontSize }}>{text}</Text>);
+      await settle();
+      return ui.frame().profile?.layoutPasses;
+    }
+    expect(await label('A', 12)).toBe(1);
+    expect(await label('A', 12)).toBe(0);
+    expect(await label('AB', 12)).toBe(1);
+    expect(await label('AB', 18)).toBe(1);
+    ui.setTextScale(1.5);
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    owned.host.resize(400, 300, 2);
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    owned.host.resize(420, 300, 2);
+    vi.spyOn(owned.layout, 'readChangedLayouts').mockImplementationOnce(() => {
+      throw new Error('read failed');
+    });
+    expect(() => ui.frame()).toThrow('read failed');
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+  });
+
+  it('preserves per-frame calculations for layout hosts without a reuse contract', async ({ onTestFinished }) => {
+    const owned = await services();
+    Reflect.deleteProperty(owned.layout, 'canReuseLayout');
+    const calculate = vi.spyOn(owned.layout, 'calculate');
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    ui.render(<View />);
+    await settle();
+    ui.frame();
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    expect(calculate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('virtual row focus feedback', () => {
+  async function list() {
+    const { ui, host } = await fixture();
+    const handle = createVirtualListHandle();
+    const rows = new Map<string | number, VirtualItemState>();
+    const styles = new Map<string | number, VirtualItemState>();
+    async function show(items: readonly (string | number)[] | null, height = 80) {
+      rows.clear();
+      styles.clear();
+      ui.render(
+        <View>
+          <View id="outside" focusable label="Outside" style={{ width: 100, height: 20 }} />
+          {items && (
+            <VirtualList
+              label="Rows"
+              handle={handle}
+              items={items}
+              getItemLabel={(item) => typeof item + item}
+              getItemKey={(item) => item}
+              selectedKey={1}
+              itemHeight={20}
+              style={{ width: 100, height }}
+              rowStyle={(item, _, state) => {
+                styles.set(item, state);
+                return {};
+              }}
+              renderItem={(item, _, state) => {
+                rows.set(item, state);
+                return null;
+              }}
+            />
+          )}
+        </View>,
+      );
+      await settle();
+      ui.frame();
+      await settle();
+      ui.frame();
+    }
+    return { ui, host, handle, rows, styles, show };
+  }
+
+  it('reports actual focus separately from the tab stop and selection in both callbacks', async () => {
+    const { ui, handle, rows, styles, show } = await list();
+    try {
+      await show([1, '1']);
+      expect(rows.get(1)).toMatchObject({ active: true, selected: true, focused: false });
+      const pending = handle.focusKey('1');
+      ui.frame();
+      expect(await pending).toBe(true);
+      await settle();
+      expect(rows.get('1')).toMatchObject({ active: true, selected: false, focused: true });
+      expect(rows.get(1)).toMatchObject({ active: false, selected: true, focused: false });
+      expect(styles).toEqual(rows);
+      expect(ui.focus('outside')).toBe(true);
+      await settle();
+      expect(rows.get('1')).toMatchObject({ active: true, selected: false, focused: false });
+      expect(styles).toEqual(rows);
+    } finally {
+      ui.destroy();
+    }
+  });
+
+  it('does not restore stale focus after emptying, unmounting or collapsing a list', async () => {
+    const { ui, host, handle, rows, show } = await list();
+    try {
+      const scenarios = [
+        { items: [], height: 80 },
+        { items: null, height: 80 },
+        { items: [1], height: 0 },
+      ];
+      for (const { items, height } of scenarios) {
+        await show([1]);
+        const pending = handle.focusIndex(0);
+        ui.frame();
+        expect(await pending).toBe(true);
+        await settle();
+        expect(rows.get(1)?.focused).toBe(true);
+        await show(items, height);
+        await show([1]);
+        expect(host.focused).toBeUndefined();
+        expect(rows.get(1)).toMatchObject({ active: true, focused: false });
+      }
+    } finally {
+      ui.destroy();
+    }
   });
 });

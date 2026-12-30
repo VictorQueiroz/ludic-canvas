@@ -1,5 +1,12 @@
-import { easing, linear } from './curves.ts';
-import { defaultMotion, type AnimationSpec, type MotionDefaults, type MotionValue, type Sample } from './spec.ts';
+import { easing, linear, stepProgress, type Easing } from './curves.ts';
+import {
+  defaultMotion,
+  type AnimationSpec,
+  type Curve,
+  type MotionDefaults,
+  type MotionValue,
+  type Sample,
+} from './spec.ts';
 import { oscillator, settleTime, springParameters } from './spring.ts';
 import { fromVector, kindOf, settleThresholds, toVector, velocityThreshold } from './values.ts';
 
@@ -16,12 +23,29 @@ export type VectorSpec = AnimationSpec<readonly number[]>;
 const zeros = (n: number) => new Array<number>(n).fill(0);
 const DEFAULT_DECAY_RATE = 0.998;
 
+/** Has the sample reached this local millisecond position on the unrounded input clock? */
+type Reached = (position: number) => boolean;
+
+function easeAt(
+  easing: Easing,
+  curve: Curve | undefined,
+  progress: number,
+  reached: Reached | undefined,
+  start: number,
+  end: number,
+) {
+  if (!reached || typeof curve !== 'object' || !('steps' in curve)) return easing.at(progress);
+  return stepProgress(curve.steps, curve.jump, (step, count) =>
+    reached(step === count ? end : start + ((end - start) * step) / count),
+  );
+}
+
 interface Run {
   /** Milliseconds of one run: Infinity for a spring that never settles. */
   length: number;
   /** The value one run ends at. */
   end: number[];
-  at(t: number): { value: number[]; velocity: number[] };
+  at(t: number, reached?: Reached): { value: number[]; velocity: number[] };
 }
 
 function run(
@@ -47,10 +71,10 @@ function run(
       return {
         length: Math.max(0, duration),
         end: [...to],
-        at: (t) => {
+        at: (t, reached) => {
           if (!(duration > 0)) return { value: [...to], velocity: zeros(n) };
           const p = Math.min(1, Math.max(0, t / duration));
-          const eased = curve.at(p);
+          const eased = easeAt(curve, spec.curve, p, reached, 0, duration);
           const slope = (curve.slope(p) / duration) * 1000;
           return {
             value: from.map((f, i) => f + (to[i]! - f) * eased),
@@ -67,16 +91,20 @@ function run(
       return {
         length: Math.max(0, duration),
         end: [...frames[frames.length - 1]!.value],
-        at: (t) => {
+        at: (t, reached) => {
           const p = duration > 0 ? Math.min(1, Math.max(0, t / duration)) : 1;
           let i = 0;
-          while (i < frames.length - 2 && p >= frames[i + 1]!.offset) i++;
+          while (i < frames.length - 2) {
+            const offset = frames[i + 1]!.offset;
+            if (!(reached ? reached(offset * duration) : p >= offset)) break;
+            i++;
+          }
           const a = frames[i]!;
           const b = frames[i + 1]!;
           const span = b.offset - a.offset;
           const q = span > 0 ? Math.min(1, Math.max(0, (p - a.offset) / span)) : 1;
           const curve = easing(a.curve, defaults, linear);
-          const eased = curve.at(q);
+          const eased = easeAt(curve, a.curve, q, reached, a.offset * duration, b.offset * duration);
           const slope = span > 0 && duration > 0 ? (curve.slope(q) / (span * duration)) * 1000 : 0;
           return {
             value: a.value.map((f, k) => f + (b.value[k]! - f) * eased),
@@ -148,13 +176,16 @@ export function sampleVector(
   to: readonly number[],
   elapsed: number,
   initialVelocity?: readonly number[],
-  options: { thresholds?: readonly number[]; defaults?: MotionDefaults } = {},
+  options: { thresholds?: readonly number[]; defaults?: MotionDefaults; start?: number } = {},
 ): VectorSample {
   const n = from.length;
   const v0 = initialVelocity ?? zeros(n);
   const thresholds = options.thresholds ?? new Array<number>(n).fill(0.001);
   const speed = spec.speed ?? 1;
-  const t = (elapsed - (spec.delay ?? 0)) * speed;
+  // Keep the original clock until each boundary has been placed on it.
+  // Subtracting a fractional offset first can lose a repeat at a paused seek.
+  const start = options.start ?? 0;
+  const t = (elapsed - (start + (spec.delay ?? 0))) * speed;
   if (t < 0) return { value: [...from], velocity: zeros(n), settled: false };
   const motion = run(spec, from, to, v0, thresholds, options.defaults ?? defaultMotion);
   const runs = spec.repeat === 'forever' ? Infinity : 1 + Math.max(0, Math.floor(spec.repeat ?? 0));
@@ -169,13 +200,29 @@ export function sampleVector(
     return { value, velocity: velocity.map((v) => v * speed), settled: false };
   }
   if (!(motion.length > 0)) return runs === Infinity ? { ...finish(), settled: false } : finish();
-  // Compare on the same clock as activeDuration before rounding elapsed back to local time.
-  if (speed > 0 && runs !== Infinity && elapsed >= (spec.delay ?? 0) + (runs * motion.length) / speed) return finish();
-  const index = Math.floor(t / motion.length);
+  // Multiplying back by speed can round an exact run boundary into its
+  // neighbour. Compare on the same elapsed clock as activeDuration instead.
+  const boundary = (run: number, offset = 0) => {
+    // The final step and the next run must share one boundary, even when
+    // run * length + length rounds differently from (run + 1) * length.
+    const position = offset === motion.length ? (run + 1) * motion.length : run * motion.length + offset;
+    return start + ((spec.delay ?? 0) + position / speed);
+  };
+  if (speed > 0 && runs !== Infinity && elapsed >= boundary(runs)) return finish();
+  let index = Math.floor(t / motion.length);
+  if (speed > 0) {
+    if (index > 0 && elapsed < boundary(index)) --index;
+    else if (elapsed >= boundary(index + 1)) ++index;
+  }
   if (index >= runs) return finish();
-  const local = t - index * motion.length;
+  const local = speed > 0 ? Math.min(motion.length, (elapsed - boundary(index)) * speed) : 0;
   const reversed = reversedAt(index);
-  const { value, velocity } = motion.at(reversed ? motion.length - local : local);
+  // A seek at an exact step or keyframe can round to the opposite side when
+  // subtracting the run origin. Map the edge back to the timeline, including
+  // delay and speed, and retain equality in both playback directions.
+  const reached = (position: number) =>
+    reversed ? elapsed <= boundary(index, motion.length - position) : elapsed >= boundary(index, position);
+  const { value, velocity } = motion.at(reversed ? motion.length - local : local, speed > 0 ? reached : undefined);
   const scaled = velocity.map((v) => (reversed ? -v : v) * speed);
   // Add a cubic Hermite tangent for the incoming velocity.
   if (index === 0 && spec.type === 'timing' && spec.additive && initialVelocity && speed > 0) {
@@ -201,7 +248,7 @@ export function activeDuration(
   from: readonly number[],
   to: readonly number[],
   initialVelocity?: readonly number[],
-  options: { thresholds?: readonly number[]; defaults?: MotionDefaults } = {},
+  options: { thresholds?: readonly number[]; defaults?: MotionDefaults; start?: number } = {},
 ): number {
   const n = from.length;
   const v0 = initialVelocity ?? zeros(n);
@@ -224,6 +271,19 @@ export function sample<V extends MotionValue>(
   initialVelocity?: V,
   defaults: MotionDefaults = defaultMotion,
 ): Sample<V> {
+  return sampleOnClock(spec, from, to, elapsed, 0, initialVelocity, defaults);
+}
+
+/** Sample without rounding a timeline position to track-relative time. */
+export function sampleOnClock<V extends MotionValue>(
+  spec: AnimationSpec<V>,
+  from: V,
+  to: V,
+  time: number,
+  start: number,
+  initialVelocity: V | undefined,
+  defaults: MotionDefaults,
+): Sample<V> {
   const kind = kindOf(from);
   const vectorSpec: VectorSpec =
     spec.type === 'keyframes'
@@ -233,9 +293,9 @@ export function sample<V extends MotionValue>(
     vectorSpec,
     toVector(from),
     toVector(to),
-    elapsed,
+    time,
     initialVelocity === undefined ? undefined : toVector(initialVelocity),
-    { thresholds: settleThresholds(kind), defaults },
+    { thresholds: settleThresholds(kind), defaults, start },
   );
   return {
     value: fromVector(kind, result.value) as V,

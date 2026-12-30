@@ -18,7 +18,9 @@ test('forty thousand rows mount a bounded window and a distant jump paints in th
   expect(result.after.profile.mountedNodes).toBeLessThan(40);
   expect(result.moved).toBe(true);
   expect(result.tree).toContain('Row 39999');
-  expect(result.after.profile.layoutPasses).toBe(2);
+  // Only the new window needs layout; the previous window supplied the scroll geometry.
+  expect(result.before.profile.layoutPasses).toBe(0);
+  expect(result.after.profile.layoutPasses).toBe(1);
   expect(result.errors).toEqual([]);
 });
 
@@ -58,13 +60,15 @@ test('pixel scrolling inside one range does not render rows again and resizing u
     const c = (window as any).virtual;
     const before = c.renders;
     c.handle.scroll.scrollTo(10);
-    c.frame();
+    const scrolled = c.frame();
     const after = c.renders;
     document.querySelector('canvas')!.style.height = '120px';
     const resized = c.frame();
-    return { before, after, resized, state: c.handle.scroll.getSnapshot() };
+    return { before, after, scrolled, resized, state: c.handle.scroll.getSnapshot() };
   });
   expect(result.before).toBe(result.after);
+  expect(result.scrolled.profile.layoutPasses).toBe(0);
+  expect(result.resized.profile.layoutPasses).toBeGreaterThan(0);
   expect(result.state.viewportHeight).toBe(120);
   expect(result.resized.profile.mountedNodes).toBeLessThan(25);
 });
@@ -326,4 +330,40 @@ test('multi-selection is independent of keyboard focus and handled keys override
   const tree = await page.evaluate(() => JSON.stringify((window as any).virtual.root.inspect()));
   expect(tree).toContain('Picked 0');
   expect(tree).toContain('Picked 2');
+});
+
+test('lazy keys avoid a full scan and retained overscan absorbs small scrolls', async ({ page }) => {
+  await page.goto('/tests/browser/virtual/?lazy');
+  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  const result = await page.evaluate(() => {
+    const c = (window as any).virtual;
+    c.frame();
+    const renders = c.renders;
+    c.handle.scroll.scrollTo(40);
+    c.frame();
+    const retained = c.renders === renders;
+    c.handle.scrollToIndex(39999, 'end');
+    c.frame();
+    return { retained, reads: c.reads, errors: c.errors };
+  });
+  expect(result.retained).toBe(true);
+  expect(result.reads).toBeLessThan(200);
+  expect(result.errors).toEqual([]);
+  await expect(page.getByLabel('Row 39999', { exact: true })).toBeAttached();
+});
+
+test('wide windows retain distant interaction key hints', async ({ page }) => {
+  await page.goto('/tests/browser/virtual/?lazy&wide');
+  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  const reads = await page.evaluate(async () => {
+    const c = (window as any).virtual;
+    const focused = c.handle.focusIndex(30000);
+    c.frame();
+    if (!(await focused)) throw new Error('focus failed');
+    const start = c.reads;
+    c.handle.scrollToIndex(39000, 'start');
+    c.frame();
+    return c.reads - start;
+  });
+  expect(reads).toBeLessThan(1000);
 });

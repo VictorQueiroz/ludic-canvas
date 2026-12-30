@@ -1,5 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createProgram, createTexture } from '../src/gfx/gl.ts';
+import { acquireWebGL } from '../src/gfx/webgl.ts';
+
+describe('WebGL selection', () => {
+  it('reserves fallback for auto and leaves an explicitly supplied context in place', () => {
+    const canvas = {
+      getContext: vi.fn((name: string) => (name === 'webgl' ? gl : null)),
+    } as unknown as HTMLCanvasElement;
+    const gl = { canvas } as WebGLRenderingContext;
+    expect(acquireWebGL(canvas, 'auto')).toBe(gl);
+    expect(canvas.getContext).toHaveBeenCalledTimes(2);
+    expect(() => acquireWebGL(canvas, 'webgl2')).toThrow('WebGL 2 is unavailable');
+    expect(() => acquireWebGL(canvas, 'webgl2', gl)).toThrow('match');
+    expect(acquireWebGL(canvas, 'auto', gl)).toBe(gl);
+    expect(canvas.getContext).toHaveBeenCalledTimes(3);
+  });
+});
+
 function context() {
   const state = new Map<number, unknown>([
     [1, { engine: true }],

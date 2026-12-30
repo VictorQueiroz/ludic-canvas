@@ -1,3 +1,4 @@
+import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import { wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -16,6 +17,11 @@ export interface HostPointerEvent extends HostEvent {
   button: number;
   buttons: number;
   isPrimary?: boolean;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
+  timeStamp?: number;
 }
 export interface HostWheelEvent extends HostEvent {
   x: number;
@@ -38,6 +44,7 @@ export interface PointerSurface {
   size(): { width: number; height: number };
   focusSurface(): void;
   setCursor(cursor: string): void;
+  scheduler?: { now(): number };
   capturePointer(id: number): void;
   hasPointerCapture(id: number): boolean;
   releasePointer(id: number): void;
@@ -61,6 +68,7 @@ export class PointerRouter {
   #pressed: HostNode | undefined;
   #capture: HostNode | undefined;
   #pointerId: number | undefined;
+  readonly #tracker = new VelocityTracker();
   #lastEvent: HostPointerEvent | undefined;
   #drag: { node: HostNode; startY: number; scroll: number; moved: boolean } | undefined;
   #pointer: [number, number] | undefined;
@@ -141,7 +149,23 @@ export class PointerRouter {
     const path = new Set<HostNode>();
     for (let n = top; n && inside(n, this.modal); n = n.parent) if (pointerTarget(n) || n.props.onHover) path.add(n);
     this.setHovered(path);
-    this.surface.setCursor(top?.props.cursor ?? (top?.props.onPress ? 'pointer' : 'default'));
+    this.surface.setCursor(this.cursorAt(x, y));
+  }
+  /** The cursor at a point: the nearest explicit cursor, a pointer over anything pressable or the I-beam
+   *  over a text box, inherited from ancestors as CSS's is, so a hover or drag target inside a control
+   *  shows the control's cursor. */
+  cursorAt(x: number, y: number): string {
+    const top = this.hit(
+      x,
+      y,
+      (n) => pointerTarget(n) || Boolean(n.props.onHover) || n.props.cursor !== undefined || n.props.role === 'textbox',
+    );
+    for (let n = top; n && inside(n, this.modal); n = n.parent) {
+      if (n.props.cursor !== undefined) return n.props.cursor;
+      if (n.props.onPress && !n.props.disabled) return 'pointer';
+      if (n.props.role === 'textbox') return 'text';
+    }
+    return 'default';
   }
   setHovered(next: Set<HostNode>) {
     for (const n of this.#hovered)
@@ -158,6 +182,8 @@ export class PointerRouter {
   }
   dispatchPointer(type: PointerHandler, target: HostNode | undefined, e: HostPointerEvent): boolean {
     if (!target || target.destroyed) return false;
+    const velocity =
+      type === 'onPointerDown' || this.#pointerId !== e.pointerId ? { x: 0, y: 0 } : this.#tracker.velocity();
     const [x, y] = [e.x, e.y];
     let stopped = false,
       prevented = false;
@@ -169,6 +195,12 @@ export class PointerRouter {
         localY: (y - n.abs.y) / (n.abs.h / n.box.h || 1),
         pointerId: e.pointerId,
         pointerType: e.pointerType,
+        velocityX: velocity.x,
+        velocityY: velocity.y,
+        shiftKey: e.shiftKey ?? false,
+        ctrlKey: e.ctrlKey ?? false,
+        altKey: e.altKey ?? false,
+        metaKey: e.metaKey ?? false,
         button: e.button,
         buttons: e.buttons,
         preventDefault() {
@@ -201,6 +233,7 @@ export class PointerRouter {
     this.#lastEvent = e;
     const r = this.surface.size();
     if (r.width && r.height) this.onPointer((x / r.width) * 2 - 1, (y / r.height) * 2 - 1);
+    if (this.#pointerId === e.pointerId) this.#sample(e);
     const prevented = this.dispatchPointer('onPointerMove', this.#capture ?? this.hit(x, y, pointerTarget), e);
     if (this.#drag && !prevented) {
       const dy = y - this.#drag.startY;
@@ -224,6 +257,8 @@ export class PointerRouter {
     const scroller = this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false);
     this.#pointerId = e.pointerId;
     this.#capture = target;
+    this.#tracker.reset();
+    this.#sample(e);
     const prevented = this.dispatchPointer('onPointerDown', target, e);
     if (!prevented && target?.props.onPress) {
       this.#pressed = target;
@@ -238,6 +273,7 @@ export class PointerRouter {
     const [x, y] = [e.x, e.y],
       pressed = this.#pressed,
       dragged = this.#drag?.moved;
+    this.#sample(e);
     const prevented = this.dispatchPointer('onPointerUp', this.#capture, e);
     this.cancelPointer(undefined, false);
     if (!prevented && !dragged && pressed && !pressed.destroyed && this.hit(x, y, pointerTarget) === pressed)
@@ -246,6 +282,9 @@ export class PointerRouter {
       this.#pointer = undefined;
       this.setHovered(new Set());
     }
+  }
+  #sample(e: HostPointerEvent) {
+    this.#tracker.addPosition(e.timeStamp ?? this.surface.scheduler?.now() ?? 0, e.x, e.y);
   }
   cancelPointer(event = this.#lastEvent, dispatch = true) {
     if (dispatch && event) this.dispatchPointer('onPointerCancel', this.#capture, event);
