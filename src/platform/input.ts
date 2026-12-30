@@ -1,3 +1,4 @@
+import { setScrollPosition } from '../scroll.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ClientPoint, InputDriver, SurfacePoint } from './contracts.ts';
@@ -122,10 +123,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         bottom = Math.min(p.abs.y + p.abs.h, p.clip ? p.clip.y + p.clip.h : Infinity);
       const dy =
         node.abs.y < top ? node.abs.y - top : node.abs.y + node.abs.h > bottom ? node.abs.y + node.abs.h - bottom : 0;
-      p.scrollY = Math.max(
-        0,
-        Math.min(Math.max(0, p.contentHeight - p.box.h), p.scrollY + dy / (p.abs.h / p.box.h || 1)),
-      );
+      if (dy) setScrollPosition(p, p.scrollY + dy / (p.abs.h / p.box.h || 1));
     }
   }
   focus(id: string) {

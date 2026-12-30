@@ -320,3 +320,33 @@ describe('portable UI contract', () => {
     ui.destroy();
   });
 });
+
+it('focus reveals an offscreen item through its attached host driver', async () => {
+  const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+  const owned = await services();
+  let offset = 0;
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => offset,
+    (_id, value) => {
+      offset = value;
+    },
+  );
+  const ui = createPortableUI({ ...owned, presentation });
+  const handle = createScrollHandle();
+  ui.render(
+    <ScrollArea scrollHandle={handle} label="List" style={{ height: 100, width: 200 }}>
+      <View style={{ height: 400, flexShrink: 0 }} />
+      <Button id="last" label="Last" style={{ height: 30, flexShrink: 0 }} onPress={() => {}} />
+    </ScrollArea>,
+  );
+  await settle();
+  ui.frame();
+  ui.frame();
+  expect(handle.getSnapshot().mode).toBe('native');
+  expect(ui.focus('last')).toBe(true);
+  ui.frame();
+  expect(offset).toBe(330);
+  expect(handle.getSnapshot().offset).toBe(offset);
+  ui.destroy();
+});
