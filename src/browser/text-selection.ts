@@ -129,9 +129,13 @@ export class TextSelectionManager {
     }
     return 'text';
   }
-  sync(enabled: boolean, modal: HostNode | undefined) {
+  setEnabled(enabled: boolean) {
     this.#enabled = enabled;
-    if (modal !== this.#modal || !enabled) this.clear();
+    if (!enabled) this.clear();
+  }
+  sync(enabled: boolean, modal: HostNode | undefined) {
+    this.setEnabled(enabled);
+    if (modal !== this.#modal) this.clear();
     this.#modal = modal;
     const visible = new Set(this.painter.visible);
     const runs: Run[] = [];

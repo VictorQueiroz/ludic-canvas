@@ -225,7 +225,7 @@ export class InputSystem extends PointerRouter {
     this.#native?.setEnabled(enabled);
     if (enabled === this.enabled) return;
     if (!enabled) this.#cancelNativePointer();
-    if (!enabled) this.#selection.clear();
+    this.#selection.setEnabled(enabled);
     this.enabled = enabled;
     if (!enabled) {
       this.cancelPointer();
@@ -559,7 +559,10 @@ export class InputSystem extends PointerRouter {
         next !== element &&
         (next === this.#live ||
           (next instanceof HTMLElement &&
-            (next.hidden || dormant.has(next) || next.hasAttribute('data-ludic-scroll-tile'))))
+            (next.hidden ||
+              dormant.has(next) ||
+              next.hasAttribute('data-ludic-text-selection') ||
+              next.hasAttribute('data-ludic-scroll-tile'))))
       )
         next = next.nextSibling;
       if (next !== element) parent.insertBefore(element, next);

@@ -30,7 +30,7 @@ test('rendered text supports word, paragraph, directional drag and copy', async 
     const data = new DataTransfer();
     const event = new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true });
     document.querySelector('canvas')!.dispatchEvent(event);
-    return { text: data.getData('text/plain'), prevented: event.defaultPrevented };
+    return { text: event.clipboardData?.getData('text/plain'), prevented: event.defaultPrevented };
   });
   expect(copy).toEqual({ text: 'Alpha', prevented: true });
   await page.keyboard.press('Escape');
@@ -168,4 +168,17 @@ test('browser Copy command writes the selected text to the clipboard', async ({ 
   const text = await selected(page);
   await page.keyboard.press('ControlOrMeta+c');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+});
+
+test('suspended roots stop claiming and selecting text without another paint', async ({ page }) => {
+  const p = await point(page);
+  const occupied = () =>
+    page.evaluate(({ x, y }) => (window as any).selectionDemo.roots[0].isPointerOverUI({ clientX: x, clientY: y }), p);
+  expect(await occupied()).toBe(true);
+  await page
+    .locator('#one')
+    .evaluate((canvas) => canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true })));
+  expect(await occupied()).toBe(false);
+  await page.mouse.dblclick(p.x, p.y);
+  expect(await selected(page)).toBe('');
 });
