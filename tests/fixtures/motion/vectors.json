@@ -1,0 +1,3473 @@
+[
+  {
+    "name": "ease-out",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "ease-out",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 75,
+    "expect": {
+      "value": 0.578125,
+      "velocity": 5.625,
+      "settled": false
+    }
+  },
+  {
+    "name": "ease-out",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 150,
+    "expect": {
+      "value": 0.875,
+      "velocity": 2.5,
+      "settled": false
+    }
+  },
+  {
+    "name": "ease-out",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 299,
+    "expect": {
+      "value": 0.999999962963,
+      "velocity": 0.000111111111111,
+      "settled": false
+    }
+  },
+  {
+    "name": "ease-out",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 300,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "ease-out",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 400,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "linear",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear"
+    },
+    "from": 10,
+    "to": -10,
+    "elapsed": 0,
+    "expect": {
+      "value": 10,
+      "velocity": -100,
+      "settled": false
+    }
+  },
+  {
+    "name": "linear",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear"
+    },
+    "from": 10,
+    "to": -10,
+    "elapsed": 50,
+    "expect": {
+      "value": 5,
+      "velocity": -100,
+      "settled": false
+    }
+  },
+  {
+    "name": "linear",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear"
+    },
+    "from": 10,
+    "to": -10,
+    "elapsed": 100,
+    "expect": {
+      "value": 0,
+      "velocity": -100,
+      "settled": false
+    }
+  },
+  {
+    "name": "linear",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear"
+    },
+    "from": 10,
+    "to": -10,
+    "elapsed": 200,
+    "expect": {
+      "value": -10,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "platform",
+    "spec": {
+      "type": "timing",
+      "duration": "platform",
+      "curve": "platform"
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 160,
+      "settled": false
+    }
+  },
+  {
+    "name": "platform",
+    "spec": {
+      "type": "timing",
+      "duration": "platform",
+      "curve": "platform"
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 62.5,
+    "expect": {
+      "value": 40.8510593016,
+      "velocity": 883.153177166,
+      "settled": false
+    }
+  },
+  {
+    "name": "platform",
+    "spec": {
+      "type": "timing",
+      "duration": "platform",
+      "curve": "platform"
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 125,
+    "expect": {
+      "value": 80.2403387695,
+      "velocity": 397.656980807,
+      "settled": false
+    }
+  },
+  {
+    "name": "platform",
+    "spec": {
+      "type": "timing",
+      "duration": "platform",
+      "curve": "platform"
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 250,
+    "expect": {
+      "value": 100,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "cubic-bezier",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "cubicBezier": [0.42, 0, 0.58, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "cubic-bezier",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "cubicBezier": [0.42, 0, 0.58, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.129161900569,
+      "velocity": 2.6481542928,
+      "settled": false
+    }
+  },
+  {
+    "name": "cubic-bezier",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "cubicBezier": [0.42, 0, 0.58, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 200,
+    "expect": {
+      "value": 0.5,
+      "velocity": 4.31034482759,
+      "settled": false
+    }
+  },
+  {
+    "name": "cubic-bezier",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "cubicBezier": [0.42, 0, 0.58, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 300,
+    "expect": {
+      "value": 0.870838099431,
+      "velocity": 2.6481542928,
+      "settled": false
+    }
+  },
+  {
+    "name": "cubic-bezier",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "cubicBezier": [0.42, 0, 0.58, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 400,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "overshooting-bezier",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "cubicBezier": [0.34, 1.56, 0.64, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.816289114743,
+      "velocity": 5.09412296757,
+      "settled": false
+    }
+  },
+  {
+    "name": "overshooting-bezier",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "cubicBezier": [0.34, 1.56, 0.64, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 200,
+    "expect": {
+      "value": 1.08740067022,
+      "velocity": 0.754716894428,
+      "settled": false
+    }
+  },
+  {
+    "name": "overshooting-bezier",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "cubicBezier": [0.34, 1.56, 0.64, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 300,
+    "expect": {
+      "value": 1.05964685996,
+      "velocity": -0.849225294786,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-end",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-end",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 99,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-end",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.25,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-end",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 250,
+    "expect": {
+      "value": 0.5,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-end",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 399,
+    "expect": {
+      "value": 0.75,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-end",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 400,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "steps-start",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4,
+        "jump": "start"
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0.25,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-start",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4,
+        "jump": "start"
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 99,
+    "expect": {
+      "value": 0.25,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-start",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4,
+        "jump": "start"
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.5,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "steps-start",
+    "spec": {
+      "type": "timing",
+      "duration": 400,
+      "curve": {
+        "steps": 4,
+        "jump": "start"
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 399,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "zero-duration",
+    "spec": {
+      "type": "timing",
+      "duration": 0
+    },
+    "from": 3,
+    "to": 7,
+    "elapsed": 0,
+    "expect": {
+      "value": 7,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "zero-duration",
+    "spec": {
+      "type": "timing",
+      "duration": 0
+    },
+    "from": 3,
+    "to": 7,
+    "elapsed": 10,
+    "expect": {
+      "value": 7,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "delay",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear",
+      "delay": 100
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "delay",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear",
+      "delay": 100
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 50,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "delay",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear",
+      "delay": 100
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0,
+      "velocity": 5,
+      "settled": false
+    }
+  },
+  {
+    "name": "delay",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear",
+      "delay": 100
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 200,
+    "expect": {
+      "value": 0.5,
+      "velocity": 5,
+      "settled": false
+    }
+  },
+  {
+    "name": "delay",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear",
+      "delay": 100
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 300,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "speed",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear",
+      "speed": 2
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "speed",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear",
+      "speed": 2
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 50,
+    "expect": {
+      "value": 0.5,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "speed",
+    "spec": {
+      "type": "timing",
+      "duration": 200,
+      "curve": "linear",
+      "speed": 2
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "repeat",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 2
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 50,
+    "expect": {
+      "value": 0.5,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "repeat",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 2
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 150,
+    "expect": {
+      "value": 0.5,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "repeat",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 2
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 250,
+    "expect": {
+      "value": 0.5,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "repeat",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 2
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 300,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "repeat",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 2
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 350,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "autoreverse",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 50,
+    "expect": {
+      "value": 0.5,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "autoreverse",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 150,
+    "expect": {
+      "value": 0.5,
+      "velocity": -10,
+      "settled": false
+    }
+  },
+  {
+    "name": "autoreverse",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 199,
+    "expect": {
+      "value": 0.01,
+      "velocity": -10,
+      "settled": false
+    }
+  },
+  {
+    "name": "autoreverse",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 200,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "autoreverse",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 250,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "forever",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": "forever",
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 50,
+    "expect": {
+      "value": 0.5,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "forever",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": "forever",
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 150,
+    "expect": {
+      "value": 0.5,
+      "velocity": -10,
+      "settled": false
+    }
+  },
+  {
+    "name": "forever",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": "forever",
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 1050,
+    "expect": {
+      "value": 0.5,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "forever",
+    "spec": {
+      "type": "timing",
+      "duration": 100,
+      "curve": "linear",
+      "repeat": "forever",
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100250,
+    "expect": {
+      "value": 0.5,
+      "velocity": 10,
+      "settled": false
+    }
+  },
+  {
+    "name": "negative-delay",
+    "spec": {
+      "type": "timing",
+      "duration": 900,
+      "curve": "linear",
+      "repeat": "forever",
+      "delay": -300
+    },
+    "from": 0,
+    "to": 6.283185307179586,
+    "elapsed": 0,
+    "expect": {
+      "value": 2.09439510239,
+      "velocity": 6.98131700798,
+      "settled": false
+    }
+  },
+  {
+    "name": "negative-delay",
+    "spec": {
+      "type": "timing",
+      "duration": 900,
+      "curve": "linear",
+      "repeat": "forever",
+      "delay": -300
+    },
+    "from": 0,
+    "to": 6.283185307179586,
+    "elapsed": 600,
+    "expect": {
+      "value": 0,
+      "velocity": 6.98131700798,
+      "settled": false
+    }
+  },
+  {
+    "name": "negative-delay",
+    "spec": {
+      "type": "timing",
+      "duration": 900,
+      "curve": "linear",
+      "repeat": "forever",
+      "delay": -300
+    },
+    "from": 0,
+    "to": 6.283185307179586,
+    "elapsed": 700,
+    "expect": {
+      "value": 0.698131700798,
+      "velocity": 6.98131700798,
+      "settled": false
+    }
+  },
+  {
+    "name": "negative-delay",
+    "spec": {
+      "type": "timing",
+      "duration": 900,
+      "curve": "linear",
+      "repeat": "forever",
+      "delay": -300
+    },
+    "from": 0,
+    "to": 6.283185307179586,
+    "elapsed": 5000,
+    "expect": {
+      "value": 5.58505360638,
+      "velocity": 6.98131700798,
+      "settled": false
+    }
+  },
+  {
+    "name": "wave-loop",
+    "spec": {
+      "type": "keyframes",
+      "duration": 4833,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 1,
+          "curve": {
+            "cubicBezier": [0.37, 0, 0.63, 1]
+          }
+        },
+        {
+          "offset": 0.5,
+          "value": 0.6,
+          "curve": {
+            "cubicBezier": [0.37, 0, 0.63, 1]
+          }
+        },
+        {
+          "offset": 1,
+          "value": 1
+        }
+      ],
+      "repeat": "forever",
+      "delay": -1000
+    },
+    "from": 1,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0.854007868049,
+      "velocity": -0.252575854646,
+      "settled": false
+    }
+  },
+  {
+    "name": "wave-loop",
+    "spec": {
+      "type": "keyframes",
+      "duration": 4833,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 1,
+          "curve": {
+            "cubicBezier": [0.37, 0, 0.63, 1]
+          }
+        },
+        {
+          "offset": 0.5,
+          "value": 0.6,
+          "curve": {
+            "cubicBezier": [0.37, 0, 0.63, 1]
+          }
+        },
+        {
+          "offset": 1,
+          "value": 1
+        }
+      ],
+      "repeat": "forever",
+      "delay": -1000
+    },
+    "from": 1,
+    "to": 1,
+    "elapsed": 1416,
+    "expect": {
+      "value": 0.600000041696,
+      "velocity": -0.000166783325938,
+      "settled": false
+    }
+  },
+  {
+    "name": "wave-loop",
+    "spec": {
+      "type": "keyframes",
+      "duration": 4833,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 1,
+          "curve": {
+            "cubicBezier": [0.37, 0, 0.63, 1]
+          }
+        },
+        {
+          "offset": 0.5,
+          "value": 0.6,
+          "curve": {
+            "cubicBezier": [0.37, 0, 0.63, 1]
+          }
+        },
+        {
+          "offset": 1,
+          "value": 1
+        }
+      ],
+      "repeat": "forever",
+      "delay": -1000
+    },
+    "from": 1,
+    "to": 1,
+    "elapsed": 3000,
+    "expect": {
+      "value": 0.89450182618,
+      "velocity": 0.230422028541,
+      "settled": false
+    }
+  },
+  {
+    "name": "wave-loop",
+    "spec": {
+      "type": "keyframes",
+      "duration": 4833,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 1,
+          "curve": {
+            "cubicBezier": [0.37, 0, 0.63, 1]
+          }
+        },
+        {
+          "offset": 0.5,
+          "value": 0.6,
+          "curve": {
+            "cubicBezier": [0.37, 0, 0.63, 1]
+          }
+        },
+        {
+          "offset": 1,
+          "value": 1
+        }
+      ],
+      "repeat": "forever",
+      "delay": -1000
+    },
+    "from": 1,
+    "to": 1,
+    "elapsed": 20000,
+    "expect": {
+      "value": 0.68666242126,
+      "velocity": -0.214949638724,
+      "settled": false
+    }
+  },
+  {
+    "name": "transform-loop",
+    "spec": {
+      "type": "keyframes",
+      "duration": 4000,
+      "repeat": "forever",
+      "delay": -250,
+      "frames": [
+        {
+          "offset": 0,
+          "value": {
+            "translateX": 0,
+            "translateY": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        },
+        {
+          "offset": 0.5,
+          "value": {
+            "translateX": 100,
+            "translateY": 0,
+            "scaleX": 3,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        },
+        {
+          "offset": 1,
+          "value": {
+            "translateX": 196,
+            "translateY": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        }
+      ]
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "elapsed": 0,
+    "expect": {
+      "value": {
+        "translateX": 12.5,
+        "translateY": 0,
+        "scaleX": 1.25,
+        "scaleY": 1,
+        "rotation": 0
+      },
+      "velocity": {
+        "translateX": 50,
+        "translateY": 0,
+        "scaleX": 1,
+        "scaleY": 0,
+        "rotation": 0
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "transform-loop",
+    "spec": {
+      "type": "keyframes",
+      "duration": 4000,
+      "repeat": "forever",
+      "delay": -250,
+      "frames": [
+        {
+          "offset": 0,
+          "value": {
+            "translateX": 0,
+            "translateY": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        },
+        {
+          "offset": 0.5,
+          "value": {
+            "translateX": 100,
+            "translateY": 0,
+            "scaleX": 3,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        },
+        {
+          "offset": 1,
+          "value": {
+            "translateX": 196,
+            "translateY": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        }
+      ]
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "elapsed": 1750,
+    "expect": {
+      "value": {
+        "translateX": 100,
+        "translateY": 0,
+        "scaleX": 3,
+        "scaleY": 1,
+        "rotation": 0
+      },
+      "velocity": {
+        "translateX": 48,
+        "translateY": 0,
+        "scaleX": -1,
+        "scaleY": 0,
+        "rotation": 0
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "transform-loop",
+    "spec": {
+      "type": "keyframes",
+      "duration": 4000,
+      "repeat": "forever",
+      "delay": -250,
+      "frames": [
+        {
+          "offset": 0,
+          "value": {
+            "translateX": 0,
+            "translateY": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        },
+        {
+          "offset": 0.5,
+          "value": {
+            "translateX": 100,
+            "translateY": 0,
+            "scaleX": 3,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        },
+        {
+          "offset": 1,
+          "value": {
+            "translateX": 196,
+            "translateY": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        }
+      ]
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "elapsed": 2500,
+    "expect": {
+      "value": {
+        "translateX": 136,
+        "translateY": 0,
+        "scaleX": 2.25,
+        "scaleY": 1,
+        "rotation": 0
+      },
+      "velocity": {
+        "translateX": 48,
+        "translateY": 0,
+        "scaleX": -1,
+        "scaleY": 0,
+        "rotation": 0
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "transform-loop",
+    "spec": {
+      "type": "keyframes",
+      "duration": 4000,
+      "repeat": "forever",
+      "delay": -250,
+      "frames": [
+        {
+          "offset": 0,
+          "value": {
+            "translateX": 0,
+            "translateY": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        },
+        {
+          "offset": 0.5,
+          "value": {
+            "translateX": 100,
+            "translateY": 0,
+            "scaleX": 3,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        },
+        {
+          "offset": 1,
+          "value": {
+            "translateX": 196,
+            "translateY": 0,
+            "scaleX": 1,
+            "scaleY": 1,
+            "rotation": 0
+          }
+        }
+      ]
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "elapsed": 9000,
+    "expect": {
+      "value": {
+        "translateX": 62.5,
+        "translateY": 0,
+        "scaleX": 2.25,
+        "scaleY": 1,
+        "rotation": 0
+      },
+      "velocity": {
+        "translateX": 50,
+        "translateY": 0,
+        "scaleX": 1,
+        "scaleY": 0,
+        "rotation": 0
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "state-blend",
+    "spec": {
+      "type": "timing",
+      "duration": 443.9,
+      "curve": {
+        "cubicBezier": [0.1375, 0.8379, 0.2625, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 13.7279075959,
+      "settled": false
+    }
+  },
+  {
+    "name": "state-blend",
+    "spec": {
+      "type": "timing",
+      "duration": 443.9,
+      "curve": {
+        "cubicBezier": [0.1375, 0.8379, 0.2625, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 16,
+    "expect": {
+      "value": 0.203834447007,
+      "velocity": 11.6466806919,
+      "settled": false
+    }
+  },
+  {
+    "name": "state-blend",
+    "spec": {
+      "type": "timing",
+      "duration": 443.9,
+      "curve": {
+        "cubicBezier": [0.1375, 0.8379, 0.2625, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.754209406333,
+      "velocity": 3.16313707146,
+      "settled": false
+    }
+  },
+  {
+    "name": "state-blend",
+    "spec": {
+      "type": "timing",
+      "duration": 443.9,
+      "curve": {
+        "cubicBezier": [0.1375, 0.8379, 0.2625, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 250,
+    "expect": {
+      "value": 0.964208405073,
+      "velocity": 0.512269404735,
+      "settled": false
+    }
+  },
+  {
+    "name": "state-blend",
+    "spec": {
+      "type": "timing",
+      "duration": 443.9,
+      "curve": {
+        "cubicBezier": [0.1375, 0.8379, 0.2625, 1]
+      }
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 443.9,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "critical-spring",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 1
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "critical-spring",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 1
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 50,
+    "expect": {
+      "value": 0.185968904064,
+      "velocity": 5.62491119053,
+      "settled": false
+    }
+  },
+  {
+    "name": "critical-spring",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 1
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.465583948702,
+      "velocity": 5.12922295412,
+      "settled": false
+    }
+  },
+  {
+    "name": "critical-spring",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 1
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 200,
+    "expect": {
+      "value": 0.821025553586,
+      "velocity": 2.13252138942,
+      "settled": false
+    }
+  },
+  {
+    "name": "critical-spring",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 1
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 400,
+    "expect": {
+      "value": 0.986399068534,
+      "velocity": 0.184309210036,
+      "settled": false
+    }
+  },
+  {
+    "name": "critical-spring",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 1
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 800,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "critical-spring",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 1
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 5000,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "bouncy-spring",
+    "spec": {
+      "type": "spring",
+      "response": 500,
+      "dampingFraction": 0.5
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "bouncy-spring",
+    "spec": {
+      "type": "spring",
+      "response": 500,
+      "dampingFraction": 0.5
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 50,
+    "expect": {
+      "value": 15.6781541988,
+      "velocity": 548.662066984,
+      "settled": false
+    }
+  },
+  {
+    "name": "bouncy-spring",
+    "spec": {
+      "type": "spring",
+      "response": 500,
+      "dampingFraction": 0.5
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 125,
+    "expect": {
+      "value": 64.7327550682,
+      "velocity": 646.988143712,
+      "settled": false
+    }
+  },
+  {
+    "name": "bouncy-spring",
+    "spec": {
+      "type": "spring",
+      "response": 500,
+      "dampingFraction": 0.5
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 250,
+    "expect": {
+      "value": 114.069967414,
+      "velocity": 123.243537475,
+      "settled": false
+    }
+  },
+  {
+    "name": "bouncy-spring",
+    "spec": {
+      "type": "spring",
+      "response": 500,
+      "dampingFraction": 0.5
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 500,
+    "expect": {
+      "value": 98.9822129015,
+      "velocity": -46.7676490312,
+      "settled": false
+    }
+  },
+  {
+    "name": "bouncy-spring",
+    "spec": {
+      "type": "spring",
+      "response": 500,
+      "dampingFraction": 0.5
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 1000,
+    "expect": {
+      "value": 100.128147975,
+      "velocity": -2.69251899572,
+      "settled": false
+    }
+  },
+  {
+    "name": "bouncy-spring",
+    "spec": {
+      "type": "spring",
+      "response": 500,
+      "dampingFraction": 0.5
+    },
+    "from": 0,
+    "to": 100,
+    "elapsed": 10000,
+    "expect": {
+      "value": 100,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "overdamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 1.6
+    },
+    "from": 1,
+    "to": 0,
+    "elapsed": 0,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "overdamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 1.6
+    },
+    "from": 1,
+    "to": 0,
+    "elapsed": 30,
+    "expect": {
+      "value": 0.891330491556,
+      "velocity": -5.32518629737,
+      "settled": false
+    }
+  },
+  {
+    "name": "overdamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 1.6
+    },
+    "from": 1,
+    "to": 0,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.546449004183,
+      "velocity": -3.99829499217,
+      "settled": false
+    }
+  },
+  {
+    "name": "overdamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 1.6
+    },
+    "from": 1,
+    "to": 0,
+    "elapsed": 300,
+    "expect": {
+      "value": 0.125691755644,
+      "velocity": -0.924002103184,
+      "settled": false
+    }
+  },
+  {
+    "name": "overdamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 1.6
+    },
+    "from": 1,
+    "to": 0,
+    "elapsed": 1000,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "overdamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 1.6
+    },
+    "from": 1,
+    "to": 0,
+    "elapsed": 10000,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "physical-spring",
+    "spec": {
+      "type": "spring",
+      "mass": 1,
+      "stiffness": 100,
+      "damping": 10
+    },
+    "from": 0,
+    "to": 50,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "physical-spring",
+    "spec": {
+      "type": "spring",
+      "mass": 1,
+      "stiffness": 100,
+      "damping": 10
+    },
+    "from": 0,
+    "to": 50,
+    "elapsed": 100,
+    "expect": {
+      "value": 17.0149923304,
+      "velocity": 266.753597557,
+      "settled": false
+    }
+  },
+  {
+    "name": "physical-spring",
+    "spec": {
+      "type": "spring",
+      "mass": 1,
+      "stiffness": 100,
+      "damping": 10
+    },
+    "from": 0,
+    "to": 50,
+    "elapsed": 250,
+    "expect": {
+      "value": 51.1679789953,
+      "velocity": 137.054949353,
+      "settled": false
+    }
+  },
+  {
+    "name": "physical-spring",
+    "spec": {
+      "type": "spring",
+      "mass": 1,
+      "stiffness": 100,
+      "damping": 10
+    },
+    "from": 0,
+    "to": 50,
+    "elapsed": 600,
+    "expect": {
+      "value": 50.1144747004,
+      "velocity": -25.4461590982,
+      "settled": false
+    }
+  },
+  {
+    "name": "physical-spring",
+    "spec": {
+      "type": "spring",
+      "mass": 1,
+      "stiffness": 100,
+      "damping": 10
+    },
+    "from": 0,
+    "to": 50,
+    "elapsed": 1200,
+    "expect": {
+      "value": 50.1292393134,
+      "velocity": -1.17849636815,
+      "settled": false
+    }
+  },
+  {
+    "name": "physical-spring",
+    "spec": {
+      "type": "spring",
+      "mass": 1,
+      "stiffness": 100,
+      "damping": 10
+    },
+    "from": 0,
+    "to": 50,
+    "elapsed": 5000,
+    "expect": {
+      "value": 50,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "platform-spring",
+    "spec": {
+      "type": "spring"
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "platform-spring",
+    "spec": {
+      "type": "spring"
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.35773955647,
+      "velocity": 4.4943737624,
+      "settled": false
+    }
+  },
+  {
+    "name": "platform-spring",
+    "spec": {
+      "type": "spring"
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 250,
+    "expect": {
+      "value": 0.821025553586,
+      "velocity": 1.70601711154,
+      "settled": false
+    }
+  },
+  {
+    "name": "platform-spring",
+    "spec": {
+      "type": "spring"
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 3000,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "spring-with-velocity",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 0.8
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "initialVelocity": 12,
+    "expect": {
+      "value": 0,
+      "velocity": 12,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-with-velocity",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 0.8
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 40,
+    "initialVelocity": 12,
+    "expect": {
+      "value": 0.424175129002,
+      "velocity": 9.01625177366,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-with-velocity",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 0.8
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 120,
+    "initialVelocity": 12,
+    "expect": {
+      "value": 0.893713109953,
+      "velocity": 3.16997309131,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-with-velocity",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 0.8
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 400,
+    "initialVelocity": 12,
+    "expect": {
+      "value": 1.0055400643,
+      "velocity": -0.102960632504,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-from-rest-at-target",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 0.7
+    },
+    "from": 5,
+    "to": 5,
+    "elapsed": 0,
+    "initialVelocity": -30,
+    "expect": {
+      "value": 5,
+      "velocity": -30,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-from-rest-at-target",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 0.7
+    },
+    "from": 5,
+    "to": 5,
+    "elapsed": 60,
+    "initialVelocity": -30,
+    "expect": {
+      "value": 4.13810716773,
+      "velocity": -2.65023421561,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-from-rest-at-target",
+    "spec": {
+      "type": "spring",
+      "response": 400,
+      "dampingFraction": 0.7
+    },
+    "from": 5,
+    "to": 5,
+    "elapsed": 200,
+    "initialVelocity": -30,
+    "expect": {
+      "value": 4.76803557938,
+      "velocity": 4.6237887672,
+      "settled": false
+    }
+  },
+  {
+    "name": "undamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 1000,
+      "dampingFraction": 0
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "undamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 1000,
+      "dampingFraction": 0
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 250,
+    "expect": {
+      "value": 1,
+      "velocity": 6.28318530718,
+      "settled": false
+    }
+  },
+  {
+    "name": "undamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 1000,
+      "dampingFraction": 0
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 500,
+    "expect": {
+      "value": 2,
+      "velocity": 7.69468277489e-16,
+      "settled": false
+    }
+  },
+  {
+    "name": "undamped-spring",
+    "spec": {
+      "type": "spring",
+      "response": 1000,
+      "dampingFraction": 0
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 60000,
+    "expect": {
+      "value": 0,
+      "velocity": -2.70915060397e-13,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-delay-repeat",
+    "spec": {
+      "type": "spring",
+      "response": 200,
+      "dampingFraction": 1,
+      "delay": 50,
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-delay-repeat",
+    "spec": {
+      "type": "spring",
+      "response": 200,
+      "dampingFraction": 1,
+      "delay": 50,
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 0.465583948702,
+      "velocity": 10.2584459082,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-delay-repeat",
+    "spec": {
+      "type": "spring",
+      "response": 200,
+      "dampingFraction": 1,
+      "delay": 50,
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 400,
+    "expect": {
+      "value": 0.995178037486,
+      "velocity": -0.133604009301,
+      "settled": false
+    }
+  },
+  {
+    "name": "spring-delay-repeat",
+    "spec": {
+      "type": "spring",
+      "response": 200,
+      "dampingFraction": 1,
+      "delay": 50,
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 900,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "spring-delay-repeat",
+    "spec": {
+      "type": "spring",
+      "response": 200,
+      "dampingFraction": 1,
+      "delay": 50,
+      "repeat": 1,
+      "autoreverse": true
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 5000,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 400,
+      "frames": [
+        {
+          "offset": 0.25,
+          "value": 2,
+          "curve": {
+            "cubicBezier": [0.42, 0, 0.58, 1]
+          }
+        },
+        {
+          "offset": 0.75,
+          "value": -1,
+          "curve": "linear"
+        }
+      ]
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 0,
+    "expect": {
+      "value": 0,
+      "velocity": 20,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 400,
+      "frames": [
+        {
+          "offset": 0.25,
+          "value": 2,
+          "curve": {
+            "cubicBezier": [0.42, 0, 0.58, 1]
+          }
+        },
+        {
+          "offset": 0.75,
+          "value": -1,
+          "curve": "linear"
+        }
+      ]
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 50,
+    "expect": {
+      "value": 1,
+      "velocity": 20,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 400,
+      "frames": [
+        {
+          "offset": 0.25,
+          "value": 2,
+          "curve": {
+            "cubicBezier": [0.42, 0, 0.58, 1]
+          }
+        },
+        {
+          "offset": 0.75,
+          "value": -1,
+          "curve": "linear"
+        }
+      ]
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 100,
+    "expect": {
+      "value": 2,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 400,
+      "frames": [
+        {
+          "offset": 0.25,
+          "value": 2,
+          "curve": {
+            "cubicBezier": [0.42, 0, 0.58, 1]
+          }
+        },
+        {
+          "offset": 0.75,
+          "value": -1,
+          "curve": "linear"
+        }
+      ]
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 200,
+    "expect": {
+      "value": 0.5,
+      "velocity": -25.8620689655,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 400,
+      "frames": [
+        {
+          "offset": 0.25,
+          "value": 2,
+          "curve": {
+            "cubicBezier": [0.42, 0, 0.58, 1]
+          }
+        },
+        {
+          "offset": 0.75,
+          "value": -1,
+          "curve": "linear"
+        }
+      ]
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 300,
+    "expect": {
+      "value": -1,
+      "velocity": 20,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 400,
+      "frames": [
+        {
+          "offset": 0.25,
+          "value": 2,
+          "curve": {
+            "cubicBezier": [0.42, 0, 0.58, 1]
+          }
+        },
+        {
+          "offset": 0.75,
+          "value": -1,
+          "curve": "linear"
+        }
+      ]
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 350,
+    "expect": {
+      "value": 0,
+      "velocity": 20,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 400,
+      "frames": [
+        {
+          "offset": 0.25,
+          "value": 2,
+          "curve": {
+            "cubicBezier": [0.42, 0, 0.58, 1]
+          }
+        },
+        {
+          "offset": 0.75,
+          "value": -1,
+          "curve": "linear"
+        }
+      ]
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 400,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 400,
+      "frames": [
+        {
+          "offset": 0.25,
+          "value": 2,
+          "curve": {
+            "cubicBezier": [0.42, 0, 0.58, 1]
+          }
+        },
+        {
+          "offset": 0.75,
+          "value": -1,
+          "curve": "linear"
+        }
+      ]
+    },
+    "from": 0,
+    "to": 1,
+    "elapsed": 500,
+    "expect": {
+      "value": 1,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "keyframes-with-ends",
+    "spec": {
+      "type": "keyframes",
+      "duration": 100,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 4
+        },
+        {
+          "offset": 0.5,
+          "value": 8,
+          "curve": {
+            "steps": 2
+          }
+        },
+        {
+          "offset": 1,
+          "value": 0
+        }
+      ]
+    },
+    "from": 100,
+    "to": 200,
+    "elapsed": 0,
+    "expect": {
+      "value": 4,
+      "velocity": 80,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes-with-ends",
+    "spec": {
+      "type": "keyframes",
+      "duration": 100,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 4
+        },
+        {
+          "offset": 0.5,
+          "value": 8,
+          "curve": {
+            "steps": 2
+          }
+        },
+        {
+          "offset": 1,
+          "value": 0
+        }
+      ]
+    },
+    "from": 100,
+    "to": 200,
+    "elapsed": 25,
+    "expect": {
+      "value": 6,
+      "velocity": 80,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes-with-ends",
+    "spec": {
+      "type": "keyframes",
+      "duration": 100,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 4
+        },
+        {
+          "offset": 0.5,
+          "value": 8,
+          "curve": {
+            "steps": 2
+          }
+        },
+        {
+          "offset": 1,
+          "value": 0
+        }
+      ]
+    },
+    "from": 100,
+    "to": 200,
+    "elapsed": 50,
+    "expect": {
+      "value": 8,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes-with-ends",
+    "spec": {
+      "type": "keyframes",
+      "duration": 100,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 4
+        },
+        {
+          "offset": 0.5,
+          "value": 8,
+          "curve": {
+            "steps": 2
+          }
+        },
+        {
+          "offset": 1,
+          "value": 0
+        }
+      ]
+    },
+    "from": 100,
+    "to": 200,
+    "elapsed": 74,
+    "expect": {
+      "value": 8,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes-with-ends",
+    "spec": {
+      "type": "keyframes",
+      "duration": 100,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 4
+        },
+        {
+          "offset": 0.5,
+          "value": 8,
+          "curve": {
+            "steps": 2
+          }
+        },
+        {
+          "offset": 1,
+          "value": 0
+        }
+      ]
+    },
+    "from": 100,
+    "to": 200,
+    "elapsed": 76,
+    "expect": {
+      "value": 4,
+      "velocity": 0,
+      "settled": false
+    }
+  },
+  {
+    "name": "keyframes-with-ends",
+    "spec": {
+      "type": "keyframes",
+      "duration": 100,
+      "frames": [
+        {
+          "offset": 0,
+          "value": 4
+        },
+        {
+          "offset": 0.5,
+          "value": 8,
+          "curve": {
+            "steps": 2
+          }
+        },
+        {
+          "offset": 1,
+          "value": 0
+        }
+      ]
+    },
+    "from": 100,
+    "to": 200,
+    "elapsed": 100,
+    "expect": {
+      "value": 0,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "decay",
+    "spec": {
+      "type": "decay"
+    },
+    "from": 0,
+    "to": 0,
+    "elapsed": 0,
+    "initialVelocity": 1000,
+    "expect": {
+      "value": 0,
+      "velocity": 1000,
+      "settled": false
+    }
+  },
+  {
+    "name": "decay",
+    "spec": {
+      "type": "decay"
+    },
+    "from": 0,
+    "to": 0,
+    "elapsed": 100,
+    "initialVelocity": 1000,
+    "expect": {
+      "value": 90.625850789,
+      "velocity": 818.566804688,
+      "settled": false
+    }
+  },
+  {
+    "name": "decay",
+    "spec": {
+      "type": "decay"
+    },
+    "from": 0,
+    "to": 0,
+    "elapsed": 500,
+    "initialVelocity": 1000,
+    "expect": {
+      "value": 315.928022679,
+      "velocity": 367.511254857,
+      "settled": false
+    }
+  },
+  {
+    "name": "decay",
+    "spec": {
+      "type": "decay"
+    },
+    "from": 0,
+    "to": 0,
+    "elapsed": 2000,
+    "initialVelocity": 1000,
+    "expect": {
+      "value": 490.387744811,
+      "velocity": 18.2424252238,
+      "settled": false
+    }
+  },
+  {
+    "name": "decay",
+    "spec": {
+      "type": "decay"
+    },
+    "from": 0,
+    "to": 0,
+    "elapsed": 10000,
+    "initialVelocity": 1000,
+    "expect": {
+      "value": 499.499833166,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "fast-decay",
+    "spec": {
+      "type": "decay",
+      "rate": 0.99
+    },
+    "from": 20,
+    "to": 0,
+    "elapsed": 0,
+    "initialVelocity": -600,
+    "expect": {
+      "value": 20,
+      "velocity": -600,
+      "settled": false
+    }
+  },
+  {
+    "name": "fast-decay",
+    "spec": {
+      "type": "decay",
+      "rate": 0.99
+    },
+    "from": 20,
+    "to": 0,
+    "elapsed": 50,
+    "initialVelocity": -600,
+    "expect": {
+      "value": -3.58093930114,
+      "velocity": -363.003640283,
+      "settled": false
+    }
+  },
+  {
+    "name": "fast-decay",
+    "spec": {
+      "type": "decay",
+      "rate": 0.99
+    },
+    "from": 20,
+    "to": 0,
+    "elapsed": 200,
+    "initialVelocity": -600,
+    "expect": {
+      "value": -31.700978222,
+      "velocity": -80.3878049148,
+      "settled": false
+    }
+  },
+  {
+    "name": "fast-decay",
+    "spec": {
+      "type": "decay",
+      "rate": 0.99
+    },
+    "from": 20,
+    "to": 0,
+    "elapsed": 2000,
+    "initialVelocity": -600,
+    "expect": {
+      "value": -39.6994974841,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "decay-at-rest",
+    "spec": {
+      "type": "decay"
+    },
+    "from": 7,
+    "to": 0,
+    "elapsed": 0,
+    "initialVelocity": 0,
+    "expect": {
+      "value": 7,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "decay-at-rest",
+    "spec": {
+      "type": "decay"
+    },
+    "from": 7,
+    "to": 0,
+    "elapsed": 10,
+    "initialVelocity": 0,
+    "expect": {
+      "value": 7,
+      "velocity": 0,
+      "settled": true
+    }
+  },
+  {
+    "name": "point",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 0.9
+    },
+    "from": {
+      "x": 0,
+      "y": 0
+    },
+    "to": {
+      "x": 100,
+      "y": -40
+    },
+    "elapsed": 0,
+    "initialVelocity": {
+      "x": 200,
+      "y": 0
+    },
+    "expect": {
+      "value": {
+        "x": 0,
+        "y": 0
+      },
+      "velocity": {
+        "x": 200,
+        "y": 0
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "point",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 0.9
+    },
+    "from": {
+      "x": 0,
+      "y": 0
+    },
+    "to": {
+      "x": 100,
+      "y": -40
+    },
+    "elapsed": 80,
+    "initialVelocity": {
+      "x": 200,
+      "y": 0
+    },
+    "expect": {
+      "value": {
+        "x": 56.2540643922,
+        "y": -21.2075489189
+      },
+      "velocity": {
+        "x": 681.555412107,
+        "y": -283.82281013
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "point",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 0.9
+    },
+    "from": {
+      "x": 0,
+      "y": 0
+    },
+    "to": {
+      "x": 100,
+      "y": -40
+    },
+    "elapsed": 160,
+    "initialVelocity": {
+      "x": 200,
+      "y": 0
+    },
+    "expect": {
+      "value": {
+        "x": 90.4724795352,
+        "y": -35.7622011177
+      },
+      "velocity": {
+        "x": 214.979104213,
+        "y": -93.6056741166
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "point",
+    "spec": {
+      "type": "spring",
+      "response": 300,
+      "dampingFraction": 0.9
+    },
+    "from": {
+      "x": 0,
+      "y": 0
+    },
+    "to": {
+      "x": 100,
+      "y": -40
+    },
+    "elapsed": 3000,
+    "initialVelocity": {
+      "x": 200,
+      "y": 0
+    },
+    "expect": {
+      "value": {
+        "x": 100,
+        "y": -40
+      },
+      "velocity": {
+        "x": 0,
+        "y": 0
+      },
+      "settled": true
+    }
+  },
+  {
+    "name": "color",
+    "spec": {
+      "type": "timing",
+      "duration": 250,
+      "curve": "linear"
+    },
+    "from": [1, 0, 0, 1],
+    "to": [0, 0, 0.5, 0.5],
+    "elapsed": 0,
+    "expect": {
+      "value": [1, 0, 0, 1],
+      "velocity": [-4, 0, 2, -2],
+      "settled": false
+    }
+  },
+  {
+    "name": "color",
+    "spec": {
+      "type": "timing",
+      "duration": 250,
+      "curve": "linear"
+    },
+    "from": [1, 0, 0, 1],
+    "to": [0, 0, 0.5, 0.5],
+    "elapsed": 125,
+    "expect": {
+      "value": [0.5, 0, 0.25, 0.75],
+      "velocity": [-4, 0, 2, -2],
+      "settled": false
+    }
+  },
+  {
+    "name": "color",
+    "spec": {
+      "type": "timing",
+      "duration": 250,
+      "curve": "linear"
+    },
+    "from": [1, 0, 0, 1],
+    "to": [0, 0, 0.5, 0.5],
+    "elapsed": 250,
+    "expect": {
+      "value": [0, 0, 0.5, 0.5],
+      "velocity": [0, 0, 0, 0],
+      "settled": true
+    }
+  },
+  {
+    "name": "transform",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 40,
+      "translateY": -20,
+      "scaleX": 2,
+      "scaleY": 0.5,
+      "rotation": 1.5707963267948966
+    },
+    "elapsed": 0,
+    "expect": {
+      "value": {
+        "translateX": 0,
+        "translateY": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "rotation": 0
+      },
+      "velocity": {
+        "translateX": 400,
+        "translateY": -200,
+        "scaleX": 10,
+        "scaleY": -5,
+        "rotation": 15.7079632679
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "transform",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 40,
+      "translateY": -20,
+      "scaleX": 2,
+      "scaleY": 0.5,
+      "rotation": 1.5707963267948966
+    },
+    "elapsed": 100,
+    "expect": {
+      "value": {
+        "translateX": 28.1481481481,
+        "translateY": -14.0740740741,
+        "scaleX": 1.7037037037,
+        "scaleY": 0.648148148148,
+        "rotation": 1.10537519293
+      },
+      "velocity": {
+        "translateX": 177.777777778,
+        "translateY": -88.8888888889,
+        "scaleX": 4.44444444444,
+        "scaleY": -2.22222222222,
+        "rotation": 6.98131700798
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "transform",
+    "spec": {
+      "type": "timing",
+      "duration": 300
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 40,
+      "translateY": -20,
+      "scaleX": 2,
+      "scaleY": 0.5,
+      "rotation": 1.5707963267948966
+    },
+    "elapsed": 300,
+    "expect": {
+      "value": {
+        "translateX": 40,
+        "translateY": -20,
+        "scaleX": 2,
+        "scaleY": 0.5,
+        "rotation": 1.57079632679
+      },
+      "velocity": {
+        "translateX": 0,
+        "translateY": 0,
+        "scaleX": 0,
+        "scaleY": 0,
+        "rotation": 0
+      },
+      "settled": true
+    }
+  },
+  {
+    "name": "transform-spring",
+    "spec": {
+      "type": "spring",
+      "response": 350,
+      "dampingFraction": 0.75
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 10,
+      "translateY": 10,
+      "scaleX": 1.5,
+      "scaleY": 1.5,
+      "rotation": 1
+    },
+    "elapsed": 0,
+    "expect": {
+      "value": {
+        "translateX": 0,
+        "translateY": 0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "rotation": 0
+      },
+      "velocity": {
+        "translateX": 0,
+        "translateY": 0,
+        "scaleX": 0,
+        "scaleY": 0,
+        "rotation": 0
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "transform-spring",
+    "spec": {
+      "type": "spring",
+      "response": 350,
+      "dampingFraction": 0.75
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 10,
+      "translateY": 10,
+      "scaleX": 1.5,
+      "scaleY": 1.5,
+      "rotation": 1
+    },
+    "elapsed": 100,
+    "expect": {
+      "value": {
+        "translateX": 6.29082821217,
+        "translateY": 6.29082821217,
+        "scaleX": 1.31454141061,
+        "scaleY": 1.31454141061,
+        "rotation": 0.629082821217
+      },
+      "velocity": {
+        "translateX": 65.4875526237,
+        "translateY": 65.4875526237,
+        "scaleX": 3.27437763118,
+        "scaleY": 3.27437763118,
+        "rotation": 6.54875526237
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "transform-spring",
+    "spec": {
+      "type": "spring",
+      "response": 350,
+      "dampingFraction": 0.75
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 10,
+      "translateY": 10,
+      "scaleX": 1.5,
+      "scaleY": 1.5,
+      "rotation": 1
+    },
+    "elapsed": 250,
+    "expect": {
+      "value": {
+        "translateX": 10.2727002431,
+        "translateY": 10.2727002431,
+        "scaleX": 1.51363501215,
+        "scaleY": 1.51363501215,
+        "rotation": 1.02727002431
+      },
+      "velocity": {
+        "translateX": 1.61374213841,
+        "translateY": 1.61374213841,
+        "scaleX": 0.0806871069204,
+        "scaleY": 0.0806871069204,
+        "rotation": 0.161374213841
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "transform-spring",
+    "spec": {
+      "type": "spring",
+      "response": 350,
+      "dampingFraction": 0.75
+    },
+    "from": {
+      "translateX": 0,
+      "translateY": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "rotation": 0
+    },
+    "to": {
+      "translateX": 10,
+      "translateY": 10,
+      "scaleX": 1.5,
+      "scaleY": 1.5,
+      "rotation": 1
+    },
+    "elapsed": 4000,
+    "expect": {
+      "value": {
+        "translateX": 10,
+        "translateY": 10,
+        "scaleX": 1.5,
+        "scaleY": 1.5,
+        "rotation": 1
+      },
+      "velocity": {
+        "translateX": 0,
+        "translateY": 0,
+        "scaleX": 0,
+        "scaleY": 0,
+        "rotation": 0
+      },
+      "settled": true
+    }
+  },
+  {
+    "name": "point-keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 200,
+      "frames": [
+        {
+          "offset": 0.5,
+          "value": {
+            "x": 10,
+            "y": 10
+          }
+        }
+      ]
+    },
+    "from": {
+      "x": 0,
+      "y": 0
+    },
+    "to": {
+      "x": 20,
+      "y": 0
+    },
+    "elapsed": 50,
+    "expect": {
+      "value": {
+        "x": 5,
+        "y": 5
+      },
+      "velocity": {
+        "x": 100,
+        "y": 100
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "point-keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 200,
+      "frames": [
+        {
+          "offset": 0.5,
+          "value": {
+            "x": 10,
+            "y": 10
+          }
+        }
+      ]
+    },
+    "from": {
+      "x": 0,
+      "y": 0
+    },
+    "to": {
+      "x": 20,
+      "y": 0
+    },
+    "elapsed": 100,
+    "expect": {
+      "value": {
+        "x": 10,
+        "y": 10
+      },
+      "velocity": {
+        "x": 100,
+        "y": -100
+      },
+      "settled": false
+    }
+  },
+  {
+    "name": "point-keyframes",
+    "spec": {
+      "type": "keyframes",
+      "duration": 200,
+      "frames": [
+        {
+          "offset": 0.5,
+          "value": {
+            "x": 10,
+            "y": 10
+          }
+        }
+      ]
+    },
+    "from": {
+      "x": 0,
+      "y": 0
+    },
+    "to": {
+      "x": 20,
+      "y": 0
+    },
+    "elapsed": 150,
+    "expect": {
+      "value": {
+        "x": 15,
+        "y": 5
+      },
+      "velocity": {
+        "x": 100,
+        "y": -100
+      },
+      "settled": false
+    }
+  }
+]

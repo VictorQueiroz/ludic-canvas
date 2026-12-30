@@ -38,6 +38,15 @@ try {
   );
   // Normal install, including npm's normal lifecycle behavior.
   npm(['install', join(staging, packed.filename), '--no-audit', '--no-fund'], project);
+  execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      "import {sample,timing} from 'ludic-canvas/motion'; if (sample(timing(100, 'linear'),0,1,50).value !== 0.5) throw Error('Unexpected motion sample');",
+    ],
+    { cwd: project },
+  );
   const installed = join(project, 'node_modules/ludic-canvas');
   const metadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   const bin = join(installed, metadata.bin['ludic-canvas']);
