@@ -39,7 +39,7 @@ with no native tiles and identify the WebGL requirement for native scrolling.
 
 Browser roots default to `scrollMode: 'auto'`. Supported ScrollAreas and
 VirtualLists use actual DOM overflow containers containing bounded canvas tiles.
-The browser owns touch dragging, momentum and elastic overscroll. Tiles are
+By default the browser owns touch dragging, momentum and elastic overscroll. Tiles are
 painted from the same mounted HostNode tree and shared WebGL context/fonts;
 there is no second React root, additional WebGL context or independent frame loop.
 The existing semantic buttons own native clicks, focus and keyboard activation.
@@ -55,7 +55,19 @@ This avoids changing custom gesture ownership or editor lifetime.
 The browser host uses native overscroll locally without chaining to the page.
 Portable/native hosts retain their canvas/renderer scrolling path.
 
-On macOS and iOS a trackpad's rubber band applies to both presentations. Native
+With `createUI({ nativeElasticScroll: true })`, supported native regions
+suppress the browser's local bounce and stretch the clipped tile plane and
+semantic controls together. This is separate from canvas `elasticScroll`.
+Only cancelable wheel or single-touch input pulling beyond an edge starts a
+stretch. The browser keeps interior pans, momentum and noncancelable events;
+a pan already owned by the browser may reach an edge without stretching.
+After a pull takes over a touch, reversing first unwinds the stretch, then
+moves the native offset until that finger lifts. Pinch gestures and touch
+selection never start a pull. Logical scroll offsets stay clamped. Commands,
+reduced motion and teardown clear the effect. As with native scrolling,
+keep supplying frames to synchronize hit geometry with the moving tiles.
+
+By default on macOS and iOS a trackpad's rubber band applies to both presentations. Native
 regions are the browser's own scrollers (`overscroll-behavior-y: contain`), so
 they stretch and spring back exactly as a document's scroller does. Canvas regions
 draw it themselves (`scroll.ts` `RUBBER_BAND`), following WebKit's macOS
