@@ -1,3 +1,4 @@
+import { FixedText } from './support/fixed-text.ts';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { Font, FontBook } from '../src/gfx/font.ts';
@@ -545,11 +546,22 @@ it('rebuilds nested content across independent updates, decoration and input cha
   }
 });
 
-it('rejects native text, custom props and styled or interactive labels', () => {
+it('keeps native text runs out of reusable atlas cells', () => {
+  const s = cells(true);
+  const provider = new FixedText();
+  s.root.ctx.nativeText = provider;
+  const shape = vi.spyOn(s.frame.fonts, 'shape');
+  const first = s.paint();
+  expect(s.paint()).toEqual(first);
+  expect(shape).not.toHaveBeenCalled();
+  expect(s.label.reusablePaint).toBeUndefined();
+  expect(provider.runs.size).toBe(1);
+  s.root.destroy();
+  expect(provider.runs.size).toBe(0);
+});
+
+it('rejects custom props and styled or interactive labels', () => {
   for (const change of [
-    (s: ReturnType<typeof cells>) => {
-      Object.assign(s.root.ctx, { nativeText: {} });
-    },
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, onPress() {} }),
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, rich: true }),
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: { color: '#77aa88', shadow: true } }),

@@ -72,7 +72,7 @@ export function rememberPaint(node: HostNode, frame: PaintFrame, shape?: ShapedT
   if (
     node.type !== 'text' ||
     !shape ||
-    ('nativeText' in node.ctx && node.ctx.nativeText !== undefined) ||
+    node.ctx.nativeText !== undefined ||
     !style ||
     typeof (style as TextStyleProp).color !== 'string' ||
     !allowed(style, textStyles) ||

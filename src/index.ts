@@ -1,3 +1,4 @@
+export type { TextMetrics, TextMeasureStyle } from './runtime/text-metrics.ts';
 export { withAnimation } from './runtime/reconciler.ts';
 export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 export { createUI } from './root.ts';

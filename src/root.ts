@@ -1,3 +1,4 @@
+import { measureText } from './runtime/text-metrics.ts';
 import type { PlatformMotion } from './runtime/types.ts';
 import { loadFontJson } from './gfx/font-loading.ts';
 import { createElement, type ReactNode } from 'react';
@@ -598,6 +599,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       },
       isPointerOverUI(point) {
         return !destroyed && ui.input.isPointerOverUI(point);
+      },
+      measureText(text, style) {
+        ensureAlive();
+        return measureText(ui.ctx, text, style);
       },
       inspect() {
         ensureAlive();

@@ -373,6 +373,7 @@ for (const file of [
   'runtime/react-cache',
   'runtime/react-profile',
   'runtime/profile',
+  'runtime/text-metrics',
   'scroll',
   'virtual-list',
   'text-input',

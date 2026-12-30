@@ -1,3 +1,4 @@
+import { TextBatch, TextBatchHandle, type NativeTextProvider } from '../src/core.ts';
 import { readFile } from 'node:fs/promises';
 import { createElement, createRef, useState } from 'react';
 import assert from 'node:assert/strict';
@@ -825,6 +826,113 @@ it('never rewinds the manual clock or accepts nonfinite steps', () => {
   expect(() => clock.set(16)).toThrow();
   expect(() => clock.advance(Infinity)).toThrow();
   expect(clock.now()).toBe(18);
+});
+
+async function textFixture() {
+  const owned = await services();
+  const ids = new Set<number>();
+  let count = 0;
+  const nativeText: NativeTextProvider = {
+    shape(value, style) {
+      const id = ++count;
+      ids.add(id);
+      return { id, width: value.length * 5, height: style.size };
+    },
+    release(id) {
+      expect(ids.delete(id)).toBe(true);
+    },
+    range() {
+      return [[2, 0, 8, 10]];
+    },
+    carets() {
+      return [0, 5, 10];
+    },
+  };
+  owned.host.resize(400, 300, 2);
+  const ui = createPortableUI({ ...owned, nativeText });
+  return {
+    ui,
+    renderer: owned.renderer,
+    ids,
+    frame: () => ui.frame(),
+    destroy() {
+      ui.destroy();
+      expect(ids.size).toBe(0);
+    },
+  };
+}
+
+it('releases transient caret runs and paints native selection before the run', async () => {
+  const fixture = await textFixture();
+  expect(fixture.ui.measureText('AB').offsets).toEqual([0, 5, 10]);
+  expect(fixture.ids.size).toBe(0);
+  fixture.ui.render(<Text nativeSelection={{ start: 0, end: 1, color: '#fff', caretColor: '#fff' }}>AB</Text>);
+  await settle();
+  fixture.frame();
+  expect(fixture.renderer.frame.commands[0]).toBe(DrawOp.Rect);
+  expect(fixture.renderer.frame.commands[DRAW_COMMAND_STRIDE]).toBe(DrawOp.TextRun);
+  expect(fixture.renderer.frame.commands[DRAW_COMMAND_STRIDE + 4]).toBe(2);
+  fixture.destroy();
+});
+function records(ui: Awaited<ReturnType<typeof textFixture>>) {
+  const { commands } = ui.renderer.frame;
+  const found: { op: string; x: number; y: number; id: number }[] = [];
+  for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE) {
+    const op = commands[at];
+    if (op === DrawOp.Rect) found.push({ op: 'rect', x: commands[at + 1]!, y: commands[at + 2]!, id: 0 });
+    if (op === DrawOp.TextRun)
+      found.push({ op: 'text', id: commands[at + 1]!, x: commands[at + 2]!, y: commands[at + 3]! });
+  }
+  return found;
+}
+
+const text = (value: string, y: number) => ({ x: 5, y, height: 20, text: value, color: '#ff0000' });
+const render = async (batch: TextBatchHandle) => {
+  const fixture = await textFixture();
+  fixture.ui.render(<TextBatch batch={batch} style={{ left: 10, top: 20, width: 100, height: 50, fontSize: 10 }} />);
+  await settle();
+  fixture.frame();
+  return fixture;
+};
+it('a batch draws new content without a render, rectangles first and text centered in its row', async () => {
+  const batch = new TextBatchHandle();
+  const ui = await render(batch);
+  assert.deepEqual(records(ui), []);
+  batch.set({ rects: [{ x: 1, y: 2, width: 3, height: 4, color: '#00ff00' }], texts: [text('one', 0)] });
+  await ui.frame();
+  assert.deepEqual(
+    records(ui).map(({ op, x, y }) => [op, x, y]),
+    [
+      ['rect', 22, 44],
+      ['text', 30, 50],
+    ],
+  );
+  ui.destroy();
+});
+
+it('unchanged texts keep their shaped runs', async () => {
+  const batch = new TextBatchHandle();
+  const ui = await render(batch);
+  batch.set({ rects: [], texts: [text('one', 0), text('two', 20)] });
+  await ui.frame();
+  const [one, two] = records(ui);
+  batch.set({ rects: [], texts: [text('one', 0), text('twos', 20)] });
+  await ui.frame();
+  const [same, other] = records(ui);
+  assert.equal(same!.id, one!.id);
+  assert.notEqual(other!.id, two!.id);
+  ui.destroy();
+});
+
+it('atlas caret stops preserve trailing and repeated whitespace', async () => {
+  const { ui } = await fixture();
+  const spaces = ui.measureText('  ');
+  expect(spaces.offsets[1]).toBeGreaterThan(0);
+  expect(spaces.width).toBeCloseTo(2 * spaces.offsets[1]!);
+  const word = ui.measureText('A B');
+  expect(word.offsets[2]).toBeGreaterThan(word.offsets[1]!);
+  expect(word.offsets.at(-1)).toBe(word.width);
+  ui.destroy();
 });
 
 it('preserves focus, current handlers and selection across replay', async ({ onTestFinished }) => {

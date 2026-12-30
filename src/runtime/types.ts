@@ -1,3 +1,4 @@
+import type { TextBatchHandle } from './text-batch.ts';
 // Prop types for the four host primitives of the WebGL UI. Styles mix
 // Yoga layout properties with visual ones, React-Native style.
 
@@ -309,6 +310,8 @@ export interface ViewProps extends CommonProps {
 }
 
 export interface TextProps extends CommonProps {
+  /** UTF-16 selection or collapsed caret on hosts with native text. */
+  nativeSelection?: { start: number; end: number; color: string; caretColor: string };
   /** Opt into reuse for plain atlas labels. Unsupported styles use normal painting. */
   reusePaint?: boolean;
   style?: TextStyleProp;
@@ -338,6 +341,17 @@ export interface LineProps extends CommonProps {
 }
 
 /**
+ * Rows of text in one style with rectangles under them, drawn without a node per piece: an editor
+ * whose keys must not cost a React render and a layout. The owner fills `batch`, in the batch's own
+ * coordinates, and the next frame draws it. It takes its size from `style`, never from its text, and
+ * does no hit testing. It needs a native text provider.
+ */
+export interface TextBatchProps extends CommonProps {
+  style?: TextStyleProp;
+  batch: TextBatchHandle;
+}
+
+/**
  * Many rectangles from packed columns, drawn as `Rect` records without a node per rectangle: flame
  * graphs, heat maps and timelines. Rectangle `i` is (`x[i]`, `y[i]`, `width[i]`, `height[i]`) in
  * the batch's own coordinates, filled with `palette[colorIndex[i]]`. Rectangles are clipped to the
@@ -363,5 +377,8 @@ export interface RectBatchProps extends CommonProps {
   version?: number;
 }
 
-export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects';
-export type AnyProps = ViewProps & TextProps & Partial<ImageProps> & Partial<LineProps> & { editor?: EditorProps };
+export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects' | 'texts';
+export type AnyProps = ViewProps &
+  TextProps &
+  Partial<ImageProps> &
+  Partial<LineProps> & { editor?: EditorProps; batch?: TextBatchHandle };

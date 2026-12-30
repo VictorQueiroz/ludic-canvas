@@ -3,7 +3,7 @@ import { copyTimelineCommand } from './timeline-command.ts';
 import type { Font } from '../gfx/font.ts';
 import type { LayerProperties, Recording, RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
 
-import { DRAW_COMMAND_STRIDE, DrawOp, textured } from './draw-ops.ts';
+import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun } from './draw-ops.ts';
 import { LayerCache } from './layer-cache.ts';
 export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
 
@@ -173,7 +173,8 @@ export class CommandRenderer implements RenderContext {
       if (!dx && !dy) continue;
       if (op === DrawOp.Clip && (!data[at + 1] || fixed?.every((value, i) => Math.fround(value) === data[at + 2 + i])))
         continue;
-      const x = at + (op === DrawOp.Clip ? 2 : 1);
+      // Clip state and native run IDs precede the origin and must never move.
+      const x = at + (op === DrawOp.Clip || op === DrawOp.TextRun ? 2 : 1);
       data[x]! += dx;
       data[x + 1]! += dy;
       if (op === DrawOp.Line) {
@@ -281,6 +282,10 @@ export class CommandRenderer implements RenderContext {
       desaturate,
       texture.mask ? -1 : darken,
     ]);
+  }
+  textRun(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba) {
+    checkTextRun(id, scale);
+    this.#write(DrawOp.TextRun, [id, x, y, scale, ...color, ...emphasis]);
   }
   glyph(
     font: Font,

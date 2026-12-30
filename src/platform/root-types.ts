@@ -138,4 +138,9 @@ export interface UIRoot {
    */
   isPointerOverUI(point: SurfacePoint | ClientPoint): boolean;
   inspect(): unknown;
+  /** Unwrapped text and UTF-16 caret positions. */
+  measureText(
+    text: string,
+    style?: import('../runtime/text-metrics.ts').TextMeasureStyle,
+  ): import('../runtime/text-metrics.ts').TextMetrics;
 }

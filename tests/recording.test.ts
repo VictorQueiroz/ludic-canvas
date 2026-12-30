@@ -103,6 +103,35 @@ it('does not offer a failed submission as a replay source', () => {
   r.dispose();
 });
 
+it('moves text-run origins without shifting the host ID, style, or remapped image slot', () => {
+  const renderer = new RecordingRenderer();
+  const emphasis = [0.25, 0.5, 0.75, 1] as const;
+  renderer.begin(200, 100, 0);
+  renderer.image(a, 0, 0, 2, 2, uv, white);
+  const start = renderer.recording.position;
+  renderer.textRun(71, 13.5, 2.25, 2, white, emphasis);
+  renderer.image(b, 1, 2, 2, 2, uv, white);
+  const end = renderer.recording.position;
+  renderer.end();
+
+  renderer.begin(200, 100, 1);
+  expect(renderer.recording.replayMoved(start, end, 4, -1)).toBe(true);
+  renderer.end();
+  const { commands, resources } = renderer.frame;
+  expect([...commands.slice(1, 13)]).toEqual([71, 17.5, 1.25, 2, ...white, ...emphasis]);
+  expect([...commands.slice(stride + 1, stride + 3)]).toEqual([5, 1]);
+  expect(commands[stride + 13]).toBe(0);
+  expect(resources).toEqual([b]);
+  expect(renderer.submittedQuads).toBe(2);
+
+  renderer.begin(200, 100, 2);
+  expect(renderer.recording.replay(0, stride)).toBe(true);
+  renderer.end();
+  expect(renderer.frame.commands).toEqual(commands.slice(0, stride));
+  expect(renderer.frame.resources).toEqual([]);
+  renderer.dispose();
+});
+
 it('replays only emitted batch rectangles after growth and remaps neighboring textures', () => {
   const r = new RecordingRenderer();
   const count = 300;
