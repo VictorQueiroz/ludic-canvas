@@ -66,7 +66,7 @@ function App() {
           setSelected(value);
         }}
         itemHeight={height}
-        overscan={2}
+        overscan={new URLSearchParams(location.search).has('wide') ? 80 : 2}
         keyLookup={lazy ? 'lazy' : 'validated'}
         retainWindow={lazy}
         handle={handle}

@@ -433,7 +433,7 @@ export function VirtualList<T>({
     .sort((a, b) => a - b)
     .map((index) => {
       const item = items[index]!,
-        key = metadata.track(index),
+        key = metadata.key(index),
         label = getItemLabel(item, index);
       if (mountedKeys.has(key)) throw new Error(`Duplicate virtual item key: ${key}`);
       mountedKeys.add(key);
@@ -460,6 +460,7 @@ export function VirtualList<T>({
           pressStyle={rowPressStyle}
           onFocus={() => {
             store.focused = true;
+            metadata.track(index);
             publish(store, { ...store.snapshot, active: key });
           }}
           onBlur={() => {
@@ -470,6 +471,7 @@ export function VirtualList<T>({
           }
           onKeyDown={(event) => keyboard(event, index)}
           onPointerDown={nativeScrollCallback(() => {
+            metadata.track(index);
             publish(store, { ...store.snapshot, pointer: key });
             root.focus(id(key));
           })}

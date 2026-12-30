@@ -347,3 +347,19 @@ test('lazy keys avoid a full scan and retained overscan absorbs small scrolls', 
   expect(result.errors).toEqual([]);
   await expect(page.getByLabel('Row 39999', { exact: true })).toBeAttached();
 });
+
+test('wide windows retain distant interaction key hints', async ({ page }) => {
+  await page.goto('/tests/browser/virtual/?lazy&wide');
+  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  const reads = await page.evaluate(async () => {
+    const c = (window as any).virtual;
+    const focused = c.handle.focusIndex(30000);
+    c.frame();
+    if (!(await focused)) throw new Error('focus failed');
+    const start = c.reads;
+    c.handle.scrollToIndex(39000, 'start');
+    c.frame();
+    return c.reads - start;
+  });
+  expect(reads).toBeLessThan(1000);
+});
