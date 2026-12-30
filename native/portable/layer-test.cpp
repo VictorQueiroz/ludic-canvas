@@ -22,8 +22,64 @@ static void append(Commands &data, int op, float id = 0) {
     data[at + 8] = data[at + 11] = data[at + 12] = 1;
 }
 
+struct TestRun : lc::TextRun {
+  void paint(SkCanvas &, const SkPaint &, const SkPaint &) const override {}
+};
+
+static void checkText() {
+  List list;
+  lc::TextStore runs, other;
+  auto run = std::make_shared<TestRun>();
+  run->lines = {{0, 0, 18, {0, 6, 6, 12}}, {3, 18, 18, {12, 6, 0}}};
+  check(run->carets() == Commands({0, 6, 6, 12, 6, 0}));
+  check(run->range(1, 4) == std::vector<lc::TextRect>{{6, 0, 6, 18}, {6, 18, 6, 18}});
+  check(run->range(3, 3) == std::vector<lc::TextRect>{{12, 18, 0, 18}});
+  std::weak_ptr<const lc::TextRun> owned = run;
+  auto id = runs.add(run);
+  check(runs.get(id) == run);
+  run.reset();
+  Commands first;
+  append(first, 9, 1);
+  append(first, 8, id);
+  first[24 + 4] = 2;
+  append(first, 11);
+  auto reject = [&](const Commands &data, const lc::TextStore &store) {
+    try {
+      list.submit(2, data, {}, {}, store.runs());
+    } catch (const std::runtime_error &) {
+      check(list.commands().empty() && list.text().empty());
+      return;
+    }
+    throw std::runtime_error("Invalid text submission accepted");
+  };
+  reject(first, other);
+  for (float invalid : {0.f, 1.25f, 16777216.f}) {
+    auto bad = first;
+    bad[25] = invalid;
+    reject(bad, runs);
+  }
+  list.submit(2, first, {}, {}, runs.runs());
+  runs.release(id);
+  check(!owned.expired());
+  Commands reuse;
+  append(reuse, 10, 1);
+  list.submit(2, reuse, {}, {}, runs.runs());
+  check(list.text().at(id) == owned.lock());
+  reject(first, runs);
+  check(owned.expired());
+  Commands legacy;
+  append(legacy, 8, runs.add(std::make_shared<TestRun>()));
+  legacy[4] = 1;
+  list.submit(1, legacy, {}, {}, runs.runs());
+  check(list.text().size() == 1);
+  runs.clear();
+  list.clear();
+  check(list.text().empty());
+}
+
 int main() {
   try {
+    checkText();
     List list;
     std::unordered_map<uint32_t, Image> images{{1, std::make_shared<int>(7)}};
     std::weak_ptr<int> owned = images.at(1);

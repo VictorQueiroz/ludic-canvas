@@ -38,6 +38,15 @@ int main() {
     window.delegate = delegate;
     [window makeKeyAndOrderFront:nil];
 
+    const NSRect caret = NSMakeRect(12, 18, 1, 15);
+    view.caretRect = [NSValue valueWithRect:caret];
+    const NSRect screen = [view firstRectForCharacterRange:NSMakeRange(4, 0) actualRange:nullptr];
+    check(NSEqualRects([view convertRect:[window convertRectFromScreen:screen] fromView:nil], caret),
+          "custom caret returns logical coordinates converted to screen points");
+    view.caretRect = nil;
+    check(NSEqualRects([view firstRectForCharacterRange:NSMakeRange(4, 0) actualRange:nullptr], NSZeroRect),
+          "custom caret clears");
+
     [view sync:@[editor(@"text", @"controlled value")]];
     [view focusKey:1];
     NSTextField *field = (NSTextField *)view.editors[@1];

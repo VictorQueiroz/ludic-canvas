@@ -2,6 +2,7 @@
 #include "include/core/SkSurface.h"
 #include "renderer.hpp"
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 
@@ -152,6 +153,73 @@ int main() {
       check(SkColorGetR(pixel(14, 5)) > 200 && !pixel(4, 5));
       check(canvas->getSaveCount() == saves);
     }
+    // Draw a real shaped run on the macOS host, with both paints. An independent
+    // sample below also exercises command ownership on other raster test builds.
+#ifdef __APPLE__
+    lc::TextRequest request;
+    request.text = "A🙂 ";
+    request.width = std::numeric_limits<double>::infinity();
+    request.size = 12;
+    request.selection = true;
+    const auto metrics = lc::shapeText(request);
+    check(metrics->carets().size() == 5 && metrics->width > 0 && metrics->height == 12);
+    check(metrics->carets()[1] == metrics->carets()[2]);
+    check(metrics->range(0, 1).at(0)[2] > 0 && metrics->range(1, 1).at(0)[2] == 0);
+    request.text = std::string("A\0B", 3);
+    check(lc::shapeText(request)->carets().size() == 4);
+    request.text = "Hello\r\nworld";
+    const auto breaks = lc::shapeText(request);
+    check(breaks->height == 24 && breaks->carets().size() == 13);
+    request.text = "A\n";
+    const auto trailing = lc::shapeText(request);
+    check(trailing->height == 24 && trailing->range(2, 2).at(0)[1] == 12);
+    request.text = "";
+    check(lc::shapeText(request)->carets().size() == 1);
+    request.text = "A**B**";
+    request.selection = false;
+    request.rich = true;
+    const auto run = lc::shapeText(request);
+    lc::TextStore store;
+    const auto textId = store.add(run);
+    std::vector<float> text;
+    append(text, {8, float(textId), 2, 3, 1, 1, 0, 0, 1, 0, 1, 0, 1});
+    list.submit(1, text, {}, images, store.runs());
+    canvas->clear(SK_ColorTRANSPARENT);
+    renderer.draw(canvas, list, 0);
+    bool red = false, green = false;
+    for (int y = 0; y < 32; y++)
+      for (int x = 0; x < 32; x++) {
+        const auto c = pixel(x, y);
+        red |= SkColorGetR(c) > 150 && SkColorGetA(c) > 100;
+        green |= SkColorGetG(c) > 150 && SkColorGetA(c) > 100;
+      }
+    check(red && green);
+#endif
+    struct Markers : lc::TextRun {
+      void paint(SkCanvas &target, const SkPaint &normal, const SkPaint &emphasis) const override {
+        target.drawRect(SkRect::MakeXYWH(0, 0, 2, 2), normal);
+        target.drawRect(SkRect::MakeXYWH(3, 0, 2, 2), emphasis);
+      }
+    };
+    lc::TextStore registrations;
+    auto handle = registrations.add(std::make_shared<Markers>());
+    std::vector<float> labels;
+    append(labels, {9, 7, 2, 2, 16, 16, 0, 0, 1, 0, 0, 1, 1});
+    append(labels, {8, float(handle), 1, 2, 2, 0.5f, 0, 0, 0.5f, 0, 1, 0, 1});
+    append(labels, {11});
+    list.submit(2, labels, {}, images, registrations.runs());
+    registrations.clear();
+    labels.resize(24);
+    labels[0] = 10;
+    labels[2] = 10;
+    list.submit(2, labels, {}, images, registrations.runs());
+    canvas->clear(SK_ColorTRANSPARENT);
+    renderer.draw(canvas, list, 0);
+    check(SkColorGetR(pixel(12, 5)) > 200 && SkColorGetA(pixel(12, 5)) >= 127 &&
+          SkColorGetA(pixel(12, 5)) <= 129);
+    check(SkColorGetG(pixel(18, 5)) > 200 && !pixel(3, 5));
+    check(canvas->getSaveCount() == saves);
+    std::cout << "Skia text: retained placement, scaling and both colors passed.\n";
     std::cout << "Skia retained layers: transforms, clip, opacity and texture replay passed.\n";
     std::cout << "Skia raster: all eight drawing operations passed pixel checks.\n";
     std::cout << "Skia error recovery: rejected frame restores canvas state.\n";

@@ -39,6 +39,16 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
   for (size_t i = 0; i < commands.size(); i += stride) {
     const auto *p = &commands[i + 1];
     const auto op = static_cast<int>(commands[i]);
+    if (op == 8) {
+      SkAutoCanvasRestore textScope(canvas, true);
+      canvas->translate(p[1],p[2]);
+      canvas->scale(p[3],p[3]);
+      SkPaint normal, emphasis;
+      normal.setColor4f(color(p+4));
+      emphasis.setColor4f(color(p+8));
+      list.text().at(static_cast<uint32_t>(p[0]))->paint(*canvas,normal,emphasis);
+      continue;
+    }
     if (op == 9) {
       scopes.push_back(canvas->save());
       const float ax = p[5] * p[3], ay = p[6] * p[4];

@@ -10,6 +10,8 @@ import { nativeImages, type ImageBridge, type NativeAssets } from './native-imag
 import type { UIRoot } from './root-types.ts';
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
+  textVersion?: number;
+  textCaret?(surface: number, x?: number, y?: number, width?: number, height?: number): void;
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
   releaseText(surface: number, id: number): void;
   textRange(surface: number, id: number, start: number, end: number): ReturnType<NativeTextProvider['range']>;
@@ -68,9 +70,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   const bridge = __ludicNative;
   if (
     options.nativeText &&
-    ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
-      (method) => typeof method === 'function',
-    )
+    (bridge.textVersion !== 1 ||
+      ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
+        (method) => typeof method === 'function',
+      ))
   )
     throw new Error('Native text unavailable');
   const surface = bridge.createSurface(options.title ?? 'Ludic Canvas', options.width ?? 720, options.height ?? 640);
@@ -101,6 +104,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       return () => bridge.listen(surface, null);
     },
     syncSemantics,
+    ...(bridge.textCaret && {
+      syncTextCaret: (caret) =>
+        caret ? bridge.textCaret!(surface, caret.x, caret.y, caret.width, caret.height) : bridge.textCaret!(surface),
+    }),
     focus: (key) => bridge.focus(surface, key ?? 0),
     focusSurface: () => {
       bridge.focus(surface, 0);
