@@ -420,6 +420,7 @@ for (const mode of ['canvas', 'native'] as const)
         () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
       );
       expect(await selected(page)).toBe('Target');
+      await expect(page.locator('#one')).toBeFocused();
       expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
       await page.keyboard.press('Escape');
       await expect.poll(() => selected(page)).toBe('');
@@ -635,15 +636,77 @@ test('native scroll tiles use the root selection highlight and clear it again', 
   await expect(tile).toBeAttached();
   const hasHighlight = () =>
     tile.evaluate((el: HTMLCanvasElement) => {
+      // A replaced tile releases its backing store between locator resolution
+      // and evaluation. Neither highlight assertion can use that stale tile.
+      if (!el.isConnected || !el.width || !el.height) return undefined;
       const pixels = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
       for (let i = 0; i < pixels.length; i += 4) {
         if (pixels[i]! > 245 && pixels[i + 1]! < 5 && Math.abs(pixels[i + 2]! - 34) < 5) return true;
       }
       return false;
     });
-  expect(await hasHighlight()).toBe(false);
+  await expect.poll(hasHighlight).toBe(false);
   await page.evaluate(() => (window as any).selectionDemo.roots[0].selection.selectAll());
   await expect.poll(hasHighlight).toBe(true);
   await page.evaluate(() => (window as any).selectionDemo.roots[0].selection.clear());
   await expect.poll(hasHighlight).toBe(false);
+});
+
+test('tapping a selected word toggles the touch menu without clearing the range', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const cdp = await page.context().newCDPSession(page);
+  const p = await textPoint(page, 'first');
+  const start = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 27 }] });
+  const end = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  try {
+    await start();
+    await expect(menu).toBeVisible();
+    await end();
+    const word = await selected(page);
+    expect(word).not.toBe('');
+    for (const visible of [false, true]) {
+      await start();
+      await end();
+      await expect(menu).toHaveCount(Number(visible));
+      await expect(page.locator('[data-ludic-selection-handle]')).toHaveCount(2);
+      expect(await selected(page)).toBe(word);
+    }
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('scrolling the selected word out of view hides its menu until the handles settle back', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const geometry = await page.evaluate(() => (window as any).selectionDemo.boxes['one:scroll']);
+  const p = await point(page, 'one', geometry.x + 25, geometry.y + 20);
+  const cdp = await page.context().newCDPSession(page);
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  const scroll = (offset: number) =>
+    page.evaluate((offset) => (window as any).selectionDemo.scrolls.one.scrollTo(offset), offset);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 31 }] });
+    await expect(menu).toBeVisible();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await scroll(72);
+    await expect(page.locator('[data-ludic-selection-handle]').first()).toBeHidden();
+    await expect(menu).toBeHidden();
+    expect(await selected(page)).toBe('Log');
+    await scroll(0);
+    await expect(menu).toBeVisible();
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('callout suppression is scoped to a mounted selection surface', async ({ page }) => {
+  const canvas = page.locator('#one');
+  await expect(canvas).toHaveCSS('user-select', 'none');
+  await page.evaluate(() => (window as any).selectionDemo.roots[0].destroy());
+  expect(await canvas.evaluate((el) => el.style.userSelect)).toBe('');
+  await expect(page.locator('#two')).toHaveCSS('user-select', 'none');
 });

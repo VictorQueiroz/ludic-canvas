@@ -15,6 +15,8 @@ interface Position {
   offset: number;
   hit?: number;
 }
+const touchSlop = 10;
+const settleMs = 300;
 type Unit = 'character' | 'word' | 'paragraph';
 
 /** Browser clipboard/gesture bridge. Geometry and highlight painting remain in the renderer. */
@@ -46,9 +48,11 @@ export class TextSelectionManager {
   readonly #style: TextSelectionOptions;
   #modal?: HostNode;
   #longPress?: ReturnType<typeof setTimeout>;
-  #touch?: { id: number; x: number; y: number; node?: HostNode; text?: string };
+  #touch?: { id: number; x: number; y: number; node?: HostNode; text?: string; menuOpen?: boolean };
   #handles: HTMLButtonElement[] = [];
   #menu?: HTMLDivElement;
+  #settle?: ReturnType<typeof setTimeout>;
+  #followSelection = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -65,6 +69,22 @@ export class TextSelectionManager {
     this.painter = painter;
     this.accepts = accepts;
     this.activity = activity;
+    // Keep the browser callout off the drawing surface, not the clipboard
+    // proxy or native editors. Restore the host's inline rules on teardown.
+    if (this.#allowed)
+      for (const key of ['user-select', '-webkit-user-select', '-webkit-touch-callout']) {
+        const value = canvas.style.getPropertyValue(key);
+        const priority = canvas.style.getPropertyPriority(key);
+        if (value === 'none') continue;
+        canvas.style.setProperty(key, 'none');
+        this.#events.signal.addEventListener(
+          'abort',
+          () => {
+            if (canvas.style.getPropertyValue(key) === 'none') canvas.style.setProperty(key, value, priority);
+          },
+          { once: true },
+        );
+      }
     this.#proxy = document.createElement('span');
     this.#proxy.dataset.ludicTextSelection = '';
     this.#proxy.setAttribute('aria-hidden', 'true');
@@ -106,7 +126,7 @@ export class TextSelectionManager {
       (event) => {
         if (this.#editing(event.target) || (event.target !== canvas && !container.contains(event.target as Node)))
           this.clear();
-        else if (!this.#menu?.contains(event.target as Node)) this.#hideMenu();
+        else if (!this.#menu?.contains(event.target as Node) && this.#touch?.id !== event.pointerId) this.#hideMenu();
       },
       options,
     );
@@ -359,7 +379,14 @@ export class TextSelectionManager {
         if (this.#anchor) this.#touch = { id: event.pointerId, x, y };
         return false;
       }
-      this.#touch = { id: event.pointerId, x, y, node: point.node, text: this.#hits.get(point.node)!.layout.text };
+      this.#touch = {
+        id: event.pointerId,
+        x,
+        y,
+        menuOpen: !!this.#menu,
+        node: point.node,
+        text: this.#hits.get(point.node)!.layout.text,
+      };
       this.#longPress = setTimeout(() => {
         this.#longPress = undefined;
         if (!this.#touch || !this.#enabled || !this.#runs.some((run) => run.node === point.node)) return;
@@ -372,7 +399,7 @@ export class TextSelectionManager {
         this.#focus = end;
         this.#paint();
         this.#showHandles();
-        this.#showMenu(x, y - 46);
+        this.#showTouchMenu(x, y);
         onLongPress?.();
         if (event.target === this.canvas && this.#touch) {
           // Transfer capture from the pressed control to selection without dropping the finger.
@@ -419,7 +446,8 @@ export class TextSelectionManager {
     const rect = this.canvas.getBoundingClientRect(),
       x = event.clientX - rect.left,
       y = event.clientY - rect.top;
-    if (this.#touch?.id === event.pointerId && Math.hypot(x - this.#touch.x, y - this.#touch.y) > 8) this.cancel();
+    if (this.#touch?.id === event.pointerId && Math.hypot(x - this.#touch.x, y - this.#touch.y) > touchSlop)
+      this.cancel();
     if (this.#drag?.id === event.pointerId) {
       this.#drag.x = x;
       this.#drag.y = y;
@@ -439,9 +467,23 @@ export class TextSelectionManager {
       if (
         tap &&
         this.#anchor &&
-        Math.hypot(event.clientX - rect.left - touch.x, event.clientY - rect.top - touch.y) <= 8
+        Math.hypot(event.clientX - rect.left - touch.x, event.clientY - rect.top - touch.y) <= touchSlop
       ) {
-        this.clear();
+        const point = this.#at(touch.x, touch.y);
+        const hit = point && { node: point.node, offset: point.hit ?? point.offset };
+        const anchor = this.#anchor,
+          focus = this.#focus;
+        if (
+          this.#handles.length &&
+          hit &&
+          focus &&
+          ((this.#compare(anchor, hit) <= 0 && this.#compare(hit, focus) < 0) ||
+            (this.#compare(focus, hit) <= 0 && this.#compare(hit, anchor) < 0))
+        ) {
+          this.cancel();
+          if (touch.menuOpen) this.#hideMenu();
+          else this.#showTouchMenu(touch.x, touch.y);
+        } else this.clear();
         this.activity();
       } else this.cancel();
     }
@@ -581,7 +623,12 @@ export class TextSelectionManager {
       handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        this.#hideMenu();
         handle.setPointerCapture(e.pointerId);
+      });
+      handle.addEventListener('pointerup', () => {
+        this.#followSelection = true;
+        this.#settleMenu();
       });
       handle.addEventListener('pointermove', (e) => {
         if (!handle.hasPointerCapture(e.pointerId)) return;
@@ -633,14 +680,43 @@ export class TextSelectionManager {
       const y = run.node.abs.y + (line.y + line.height) * run.scale;
       const clip = run.node.clip;
       const visible = !clip || (x >= clip.x && x <= clip.x + clip.w && y >= clip.y && y <= clip.y + clip.h);
-      Object.assign(this.#handles[i]!.style, {
+      const style = this.#handles[i]!.style;
+      if (
+        this.#followSelection &&
+        (Math.abs(parseFloat(style.left) - x) > 0.05 ||
+          Math.abs(parseFloat(style.top) - y) > 0.05 ||
+          (style.visibility === 'visible') !== visible)
+      )
+        this.#settleMenu();
+      Object.assign(style, {
         left: `${x}px`,
         top: `${y}px`,
         visibility: visible ? 'visible' : 'hidden',
       });
     }
   }
+  #showTouchMenu(x: number, y: number) {
+    this.#showMenu(x, y >= 46 ? y - 46 : y + 42);
+    this.#followSelection = true;
+  }
+  #settleMenu() {
+    this.#menu?.remove();
+    this.#menu = undefined;
+    clearTimeout(this.#settle);
+    this.#settle = setTimeout(() => {
+      if (
+        !this.#followSelection ||
+        !this.#text ||
+        !this.#handles.length ||
+        this.#handles.some((h) => h.style.visibility !== 'visible')
+      )
+        return;
+      const start = this.#handles[0]!.style;
+      this.#showTouchMenu(parseFloat(start.left), parseFloat(start.top) - 12);
+    }, settleMs);
+  }
   #hideHandles() {
+    if (this.#followSelection) this.#hideMenu();
     for (const handle of this.#handles) handle.remove();
     this.#handles = [];
   }
@@ -688,6 +764,8 @@ export class TextSelectionManager {
     this.#menu = menu;
   }
   #hideMenu() {
+    this.#followSelection = false;
+    clearTimeout(this.#settle);
     this.#menu?.remove();
     this.#menu = undefined;
   }
