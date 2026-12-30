@@ -47,11 +47,11 @@ or browser-default qualification.
 
 ## Compatibility and failure behavior
 
-| ABI   | Required mask                                    | Result                          |
-| ----- | ------------------------------------------------ | ------------------------------- |
-| 1     | any subset of 1 (probe), 4 (mutations), 8 (read) | Explicit root, native or wasm32 |
-| 1     | any other bit                                    | Unsupported, no root            |
-| Other | any                                              | Unsupported, no root            |
+| ABI   | Required mask                                                 | Result                          |
+| ----- | ------------------------------------------------------------- | ------------------------------- |
+| 1     | any subset of 1 (probe), 4 (mutations), 8 (read), 16 (layout) | Explicit root, native or wasm32 |
+| 1     | any other bit                                                 | Unsupported, no root            |
+| Other | any                                                           | Unsupported, no root            |
 
 The adapter returns undefined on unsupported initialization so the caller
 can keep using TypeScript. After opening, never retry a submission on a
@@ -158,3 +158,31 @@ root's layout pass. Do not request these records during ordinary rendering.
   paint; completion never enters the engine as a JS callback. Release the
   provider on root destruction. Future native completions must match the
   requesting root generation and resource token before dispatch.
+
+## Root-owned layout candidate
+
+Both targets compile Yoga v3.2.1 from the same verified GitHub API archive.
+The SDK still produces an import-free reactor: the browser build suppresses
+the default Yoga stdio logger and traps on fatal library errors. No files,
+shared memory, clock services or per-leaf JS imports are needed.
+
+A scene owns its Yoga config, viewport and children. Node zero is the
+synthetic viewport. Use logical dimensions and the reference layout scale
+(normally DPR). Yoga rounds to its point grid; zero disables rounding.
+The contract covers a wrapping row, percentage widths, absolute quarter
+points on a 2x grid, display changes, reparenting and measured subtree
+removal. Native metrics providers are borrowed for one solve. In Wasm,
+supply measuredWidth and measuredHeight for fixed-metric text. Missing
+metrics fail layout rather than silently assigning a zero box. Dynamic
+wrapping still requires a width-aware provider; do not enable this path
+for arbitrary application text.
+
+Use the browser command above for a CPU call smoke comparison against
+assets/layout.wasm. It alternates viewport widths 100 times after 20
+warmups on 34 nodes, then adds and removes one measured leaf (35 → 34).
+On installed Chrome 159 desktop, rebuilding the tree on every solve took
+25.9 ms vs 6.8 ms reference total. Reusing it across viewport changes
+took 6.4 ms vs 13.6 ms in a second run. Reference variance alone rules
+out a performance conclusion. Neither sample includes visible presentation
+or qualifies a default change. The reference implementation still rebuilds
+on model changes and scans siblings; large-tree invalidation is separate.

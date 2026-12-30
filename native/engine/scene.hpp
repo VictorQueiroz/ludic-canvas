@@ -6,6 +6,7 @@
 
 namespace lc::engine {
 class Model;
+class Layout;
 using Root = std::uint32_t;
 struct Handle {
   Root owner;
@@ -25,6 +26,7 @@ class Engine {
   Engine& operator=(const Engine&) = delete;
 
   bool alive(Root root) const noexcept { return find(root) != nullptr; }
+  Layout* layout(Root root) noexcept;
   Model* model(Root root) noexcept;
   Root create() noexcept;
   bool destroy(Root root) noexcept;

@@ -12,6 +12,16 @@ fi
 echo "$digest  .toolchain/downloads/$archive" | sha256sum -c -
 tar -xzf ".toolchain/downloads/$archive" -C .toolchain
 
+# Same upstream Yoga v3.2.1 revision as the existing layout adapter.
+yoga=.toolchain/downloads/yoga-042f501.tar.gz
+if [[ ! -f $yoga ]]; then
+  gh api repos/facebook/yoga/tarball/042f5013152eb81c1552dec945b88f7b95ca350f > "$yoga.tmp"
+  mv "$yoga.tmp" "$yoga"
+fi
+echo "4129d2864d10db4506129bd2ff11b0c0c3aaaf0eda83a811f2770e10275ddb2a  $yoga" | sha256sum -c -
+mkdir -p .toolchain/yoga
+tar -xzf "$yoga" --strip-components=1 -C .toolchain/yoga
+
 node tools/engine/generate.ts --check
 cmake --version
 node --version
