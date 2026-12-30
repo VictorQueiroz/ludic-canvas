@@ -137,6 +137,17 @@ export interface RenderContext {
     treatment: Treatments,
     stroke: number,
   ): void;
+  /** Gaussian tint. Light contains the local center, sigma in pixels and floor fraction. */
+  innerGlow?(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: Rgba,
+    shape: Treatments,
+    light: readonly [number, number, number, number],
+    edgeFade: number,
+  ): void;
   /** Submit once with this frame. Present only on a timeline-capable layer host. */
   timeline?(command: TimelineCommand): void;
   /** Set this submission's complete animated-value bindings, even on layer reuse. */
@@ -199,6 +210,7 @@ export type ClientPoint = { clientX: number; clientY: number };
 
 /** Host interaction implementation, isolated from layout and painting. */
 export interface InputDriver {
+  readonly pointerPosition?: readonly [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void;
   onActivity: () => void;
   destroy(): void;

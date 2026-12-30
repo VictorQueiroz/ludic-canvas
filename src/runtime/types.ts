@@ -114,6 +114,11 @@ export interface VisualStyle<T = number | import('./motion/animated-value.ts').A
   /** Edge flares extend outside the layout box; horizontal ends take precedence. */
   edges?: Partial<Record<'top' | 'right' | 'bottom' | 'left', EdgeTreatment>>;
   glow?: GlowStyle;
+  /** Gaussian tint under the border. Center, sigma and plain-box edge fade are
+   * local points. Without a tracked pointer only the floor remains. */
+  innerGlow?: { sigma: number; color: string; floor?: number; edgeFade?: number } & (
+    { followPointer: true } | { followPointer?: false; x: number; y: number }
+  );
   breathe?: number; // 0..1 slow opacity oscillation
 }
 

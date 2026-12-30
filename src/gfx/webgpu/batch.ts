@@ -171,6 +171,29 @@ export class GpuBatch implements RenderContext {
     this.#data.set(shape, offset + 16);
   }
 
+  innerGlow(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: Rgba,
+    { flags, radii, overhang }: Treatments,
+    light: Rgba,
+    edgeFade: number,
+  ) {
+    if (color[3] <= 0) return;
+    this.#quad(
+      x,
+      y,
+      w,
+      h,
+      color,
+      [flags | (1 << 13), -edgeFade, Math.max(overhang.left, overhang.right), Math.max(overhang.top, overhang.bottom)],
+      radii,
+      light,
+    );
+  }
+
   surface(
     x: number,
     y: number,

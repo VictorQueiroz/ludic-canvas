@@ -128,6 +128,42 @@ describe('retained View placement', () => {
     ui.destroy();
   });
 
+  it('positions a pointer-following glow in a translated layer', async ({ onTestFinished }) => {
+    const owned = await services();
+    const renderer = new RecordingRenderer({ version: 2 });
+    const innerGlow = vi.fn();
+    Object.assign(renderer, { innerGlow });
+    const ui = createPortableUI({ ...owned, renderer });
+    onTestFinished(() => ui.destroy());
+    ui.render(
+      <View
+        layer
+        style={{
+          width: 80,
+          height: 50,
+          translateX: 25,
+          translateY: 12,
+          background: '#fff',
+          innerGlow: { followPointer: true, color: '#000', sigma: 5 },
+        }}
+      />,
+    );
+    await settle();
+    ui.frame(0);
+    owned.host.dispatch({
+      ...key(''),
+      type: 'pointermove',
+      pointerType: 'mouse',
+      pointerId: 1,
+      buttons: 0,
+      button: -1,
+      x: 32,
+      y: 24,
+    });
+    ui.frame(1);
+    expect(innerGlow.mock.lastCall![6]).toEqual([7, 12, 5, 0]);
+  });
+
   it('uses the presented transform for hit testing, pointer and wheel coordinates and ancestor clips', async () => {
     const owned = await services();
     const { host } = owned;

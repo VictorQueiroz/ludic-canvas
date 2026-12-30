@@ -190,6 +190,7 @@ export class NativeScrollManager implements ScrollPresentation {
         return blame(ancestor, 'browser-owned pointer and wheel gestures');
     }
     const visit = (n: HostNode): string | undefined => {
+      if (n.props.style?.innerGlow?.followPointer) return blame(n, 'canvas presentation for pointer lighting');
       if (n.props.editor) return blame(n, 'canvas presentation for native editors');
       if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
       if (n.props.onHover && !n.props.onPress && !n.props.focusable)
@@ -720,6 +721,7 @@ function paintsOverContent(n: HostNode) {
     (style.borderWidth ?? (style.borderColor ? 1 : 0)) > 0 ||
     style.shadow ||
     style.glow ||
+    style.innerGlow ||
     p.hoverStyle?.glow ||
     p.pressStyle?.glow ||
     p.hoverStyle?.background ||

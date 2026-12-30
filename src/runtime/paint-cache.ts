@@ -94,6 +94,7 @@ function canMove(nodes: HostNode[], start: number, count: number, clip: Box | un
       n.ctx.timelines?.values(n) ||
       s?.overflow === 'hidden' ||
       s?.glow ||
+      s?.innerGlow ||
       s?.edges ||
       n.focusT ||
       s?.scale !== undefined ||
@@ -165,6 +166,7 @@ export class PaintCache {
       frame.fonts,
       ...frame.fonts.all(),
     ];
+    if (frame.batch.innerGlow) inputs.push(frame.pointer?.[0], frame.pointer?.[1]);
     if (
       last &&
       last.recording === recording &&

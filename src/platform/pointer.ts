@@ -79,6 +79,9 @@ export class PointerRouter {
   readonly #lastLocal = new Map<HostNode, { localX: number; localY: number; scaleX: number }>();
   #drag: { node: HostNode; startX: number; startY: number; scroll: number; moved: boolean } | undefined;
   #pointer: [number, number] | undefined;
+  get pointerPosition() {
+    return this.#pointer;
+  }
   onPointer: (nx: number, ny: number) => void = () => {};
   onActivity: () => void = () => {};
   constructor(painter: Painter, surface: PointerSurface) {
