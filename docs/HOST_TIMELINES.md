@@ -163,3 +163,24 @@ change during playback also returns the root to local sampling. The handoff
 cancels submitted host timelines and continues from their accepted controls;
 it does not restart the animations or change hook ownership. Browser roots
 and the bundled native proof host keep local playback.
+
+## Routing view transitions
+
+For ordinary views the portable root can submit style changes with the layer
+model. The renderer must provide both layer methods, `animate` and `patch`,
+and the host must supply `presentedTransforms`. Return the player's animation
+events through `root.animationEvent?.(event)` in order. Only the matching
+layer, property and run ID can release a channel. Repaint the root after a
+rejected submission to retry the pending transaction.
+
+A bound value still owns its channel. The other supported model changes
+can run on the host, including opacity, translation, rotation, scale,
+solid backgrounds, borders and fill. The first paint establishes the model.
+A reversal starts from the current presentation, not the old target.
+
+Keep a mixed transition together on the local clock. This includes views
+with custom corner or edge treatments, gradients, glow, interaction styles,
+presence or move effects, and tracks with custom endpoints such as decay or
+autoreverse. Separate scroll presentations also keep transitions local.
+Host interaction fades use their own contract. The browser and bundled
+proof host do not need to implement style transactions.

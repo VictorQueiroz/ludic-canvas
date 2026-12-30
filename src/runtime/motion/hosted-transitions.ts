@@ -1,0 +1,233 @@
+import type { LayerAnimation, LayerAnimationEvent, LayerProperty, RenderContext } from '../../platform/contracts.ts';
+import type { AnimationSpec, MotionValue } from '../../motion/spec.ts';
+import type { HostNode } from '../nodes.ts';
+import type { PaintFrame } from '../paint.ts';
+import { settledTween } from './channel.ts';
+import {
+  animationScale,
+  motionDefaults,
+  resolveSpec,
+  transitionFor,
+  type AnimatableProperty,
+  type Transition,
+} from './transition-spec.ts';
+
+type Held = { node: HostNode; channels: Map<LayerProperty, LayerAnimation> };
+
+const properties = (key: AnimatableProperty): LayerProperty[] => {
+  switch (key) {
+    case 'scale':
+      return ['scaleX', 'scaleY'];
+    case 'rotate':
+      return ['rotation'];
+    case 'borderRadius':
+      return ['cornerRadius'];
+    case 'progress':
+      return [];
+    default:
+      return [key];
+  }
+};
+const value = (v: number[], unit: number): MotionValue =>
+  v.length === 4 ? [v[0]!, v[1]!, v[2]!, v[3]!] : v[0]! * unit;
+
+// These specs can finish away from their model. Keep the existing local
+// presentation until a subsequent model change replaces it.
+function customEndpoint(transition?: Transition): boolean {
+  if (!transition || typeof transition !== 'object') return false;
+  if ('type' in transition || 'duration' in transition)
+    return (
+      ('type' in transition && (transition.type === 'decay' || transition.type === 'keyframes')) ||
+      !!transition.autoreverse
+    );
+  return Object.values(transition).some(customEndpoint);
+}
+
+/** Only the model advances on a commit. The host owns the intermediate samples.
+ * Never consume a pending spec, or hold a layer, before the submission succeeds. */
+export class HostedTransitions {
+  #held = new Map<number, Held>();
+  // A settled host channel still presents its endpoint. Release it on the next
+  // accepted model unless that same transaction replaces it with a new target.
+  readonly #settled = new Map<string, LayerAnimation>();
+  #next = 0;
+  #changes: LayerAnimation[] = [];
+  #commit: (() => void)[] = [];
+  #moving = new Set<number>();
+  #frame!: PaintFrame;
+  #dpr = 0;
+  #deferred?: LayerAnimationEvent[];
+
+  begin(frame: PaintFrame) {
+    this.#frame = frame;
+    this.#changes = [];
+    this.#commit = [];
+    this.#moving.clear();
+  }
+  prepare(node: HostNode, parentOpacity: number, parentScale: number) {
+    const { style, transition, enter, disabled, hoverStyle, pressStyle } = node.props;
+    const held = this.#held.get(node.id);
+    if (!held && !transition && !node.transactions?.size) return false;
+    // A channel already sampled locally must finish there. Its current
+    // presentation may be different from the last committed target.
+    const local = () => {
+      for (const tween of node.tweens.values())
+        if (tween.spec || tween.from.some((value, i) => value !== tween.to[i])) return true;
+      return false;
+    };
+    const eligible =
+      node.type === 'view' &&
+      !node.phase &&
+      !node.retained &&
+      !node.props.exit &&
+      !node.props.move &&
+      !enter &&
+      !node.props.progressRing &&
+      !node.props.progressBar &&
+      !node.props.editor &&
+      !style?.glow &&
+      !style?.backdropBlur &&
+      !Array.isArray(style?.background) &&
+      !(style && 'innerGlow' in style) &&
+      !hoverStyle &&
+      !pressStyle &&
+      !node.ctx.timelines?.holds(node) &&
+      node.id <= 0xffffff &&
+      parentOpacity === 1 &&
+      parentScale === 1 &&
+      !node.ctx.timelines?.values(node) &&
+      !disabled &&
+      !local() &&
+      !customEndpoint(transition) &&
+      !(node.transactions?.size && [...node.transactions.values()].some(customEndpoint)) &&
+      !style?.corners &&
+      !style?.edges &&
+      !style?.breathe &&
+      !(style?.scale !== undefined && (style.scaleX !== undefined || style.scaleY !== undefined)) &&
+      (!held || this.#dpr === this.#frame.dpr);
+    if (!eligible && held) {
+      for (const { property, target } of held.channels.values())
+        this.#changes.push({ layer: node.id, property, target });
+      this.#commit.push(() => this.#held.delete(node.id));
+    }
+    return eligible;
+  }
+  moving(node: HostNode) {
+    return this.#held.has(node.id) || this.#moving.has(node.id);
+  }
+  #stage(node: HostNode, change: LayerAnimation) {
+    this.#changes.push(change);
+    if (change.id !== undefined) this.#moving.add(node.id);
+    this.#commit.push(() => {
+      let held = this.#held.get(node.id);
+      if (change.id !== undefined) {
+        if (!held) this.#held.set(node.id, (held = { node, channels: new Map() }));
+        held.channels.set(change.property, change);
+      } else if (held) {
+        held.channels.delete(change.property);
+        if (!held.channels.size) this.#held.delete(node.id);
+      }
+    });
+  }
+  bound(node: HostNode, key: AnimatableProperty) {
+    for (const property of properties(key))
+      if (this.#held.get(node.id)?.channels.has(property)) this.#stage(node, { layer: node.id, property, target: 0 });
+  }
+  channel(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition) {
+    const before = node.tweens.get(key)?.to;
+    const pending = node.transactions?.get(key);
+    if (pending !== undefined) this.#commit.push(() => node.transactions?.delete(key));
+    const { motion, reducedMotion, dpr, now } = this.#frame;
+    const scale = motion ? animationScale(motion) : 1;
+    const held = this.#held.get(node.id);
+    const same = before?.every((v, i) => v === target[i]);
+    if (same && (!held || (scale && !reducedMotion))) return;
+    const policy =
+      pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
+    const defaults = motionDefaults(motion);
+    if (!same) this.#commit.push(() => node.tweens.set(key, settledTween(target, now)));
+    if (!before) return;
+    let spec: AnimationSpec | undefined;
+    if (scale && (!reducedMotion || (typeof policy === 'object' && policy.reducedMotion === 'keep')))
+      spec = resolveSpec(policy, { defaults, scale, reducedMotion });
+    if (same && spec) return;
+    const unit = key === 'translateX' || key === 'translateY' || key === 'borderRadius' ? dpr : 1;
+    if (spec?.type === 'timing')
+      spec = {
+        ...spec,
+        duration: spec.duration === 'platform' ? defaults.duration : spec.duration,
+        ...(spec.curve === 'platform' ? { curve: { cubicBezier: defaults.curve } } : {}),
+      };
+    if (spec?.type === 'spring' && !('mass' in spec))
+      spec = {
+        ...spec,
+        response: spec.response ?? defaults.spring.response,
+        dampingFraction: spec.dampingFraction ?? defaults.spring.dampingFraction,
+      };
+    for (const property of properties(key)) {
+      if (same && !held?.channels.has(property)) continue;
+      this.#stage(node, {
+        layer: node.id,
+        property,
+        target: value(target, unit),
+        ...(spec ? { from: value(before, unit), spec, id: ++this.#next } : {}),
+      });
+    }
+  }
+
+  submit(batch: RenderContext) {
+    if (this.#settled.size) {
+      const stops = new Map(this.#settled);
+      for (const { layer, property } of this.#changes) stops.delete(layer + ':' + property);
+      for (const stop of stops.values()) batch.animate!(stop);
+    }
+    for (const change of this.#changes) batch.animate!(change);
+    // A synchronous bridge can report an instant animation from inside submit.
+    this.#deferred = [];
+  }
+  accepted() {
+    this.#settled.clear();
+    for (const commit of this.#commit) commit();
+    this.#dpr = this.#frame.dpr;
+    this.#commit = [];
+    this.#changes = [];
+    for (const [layer, held] of this.#held) if (held.node.destroyed) this.#held.delete(layer);
+    this.#flush();
+  }
+  rejected() {
+    this.#changes = [];
+    this.#commit = [];
+    this.#flush();
+  }
+  #flush() {
+    const events = this.#deferred;
+    this.#deferred = undefined;
+    if (events) for (const event of events) this.event(event);
+  }
+  event(event: LayerAnimationEvent) {
+    if (this.#deferred) {
+      this.#deferred.push(event);
+      return;
+    }
+    const held = this.#held.get(event.layer);
+    if (
+      !held ||
+      held.channels.get(event.property)?.id !== event.id ||
+      (event.phase !== 'completed' && event.phase !== 'interrupted')
+    )
+      return;
+    const { layer, property } = event;
+    if (event.phase === 'completed')
+      this.#settled.set(layer + ':' + property, { layer, property, target: held.channels.get(property)!.target });
+    held.channels.delete(event.property);
+    if (!held.channels.size) this.#held.delete(event.layer);
+    held.node.repaint();
+  }
+  clear() {
+    this.#held.clear();
+    this.#settled.clear();
+    this.#deferred = undefined;
+    this.#changes = [];
+    this.#commit = [];
+  }
+}

@@ -1,3 +1,4 @@
+import type { HostedTransitions } from './motion/hosted-transitions.ts';
 import { HostedValues } from './motion/hosted-values.ts';
 import { drawTime } from './motion/effects.ts';
 import { MotionPreferences } from './motion-preferences.ts';
@@ -40,6 +41,7 @@ export class UiRuntime {
   #presentedSize = this.#size;
   #scale = 0;
   #revision = 0;
+  transitions?: HostedTransitions;
   readonly #values: AnimatedValueSystem;
   #layoutDirty = true;
   #layoutVersion = 0;
@@ -201,6 +203,7 @@ export class UiRuntime {
     this.#nodes = [];
     this.#scrollNodes = [];
     try {
+      this.transitions?.clear();
       this.blends?.clear();
       this.input.destroy();
     } finally {
@@ -279,6 +282,7 @@ export class UiRuntime {
     const root = this.#root.root;
     const paintFrame: PaintFrame = {
       blends: this.blends,
+      transitions: this.transitions,
       resized: this.#presentedSize[0] !== cssW || this.#presentedSize[1] !== cssH,
       batch,
       textures,
@@ -426,6 +430,7 @@ export class UiRuntime {
     let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
     this.blends?.begin();
+    this.transitions?.begin(paintFrame);
     const paintStart = observer ? this.ctx.scheduler!.now() : 0;
     let accepted: (() => void) | undefined;
     try {
@@ -442,12 +447,14 @@ export class UiRuntime {
           { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active },
           true,
         );
+        this.transitions?.submit(batch);
         accepted = this.ctx.timelines?.stage(batch, now);
       } finally {
         if (observer) paintEnd = this.ctx.scheduler!.now();
         batch.end();
       }
     } catch (error) {
+      this.transitions?.rejected();
       this.blends?.finish(false);
       this.#painter.surface.finish(false);
       this.#painter.invalidateRecording();
@@ -456,6 +463,7 @@ export class UiRuntime {
     }
     this.#presentedSize = this.#size;
     this.#painter.surface.finish(true);
+    this.transitions?.accepted();
     this.blends?.finish(true);
     hosted?.finish(true);
     accepted?.();

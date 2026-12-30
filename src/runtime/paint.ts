@@ -45,6 +45,7 @@ import { retarget, settledTween, sampleTween } from './motion/channel.ts';
 
 type StatePaint = (key: 'background' | 'borderColor' | 'color' | 'tint', c: Rgba, alpha?: number) => Rgba;
 export interface PaintFrame {
+  transitions?: import('./motion/hosted-transitions.ts').HostedTransitions | undefined;
   blends?: import('./motion/hosted-blends.ts').HostedBlends;
   batch: RenderContext;
   textures: ImageProvider;
@@ -111,6 +112,7 @@ export class Painter {
   #armed = false;
   readonly #cache = new PaintCache(this.surface);
   #recording = false;
+  #delegate = false;
   #effect?: HostNode;
   #layer:
     | (LayerSpace & {
@@ -211,6 +213,7 @@ export class Painter {
       if (last) return last.spec ? sampleTween(last, node.shownOrigin!.now, this.#defaults).value : last.from;
     }
     if (!target.every((value) => typeof value === 'number')) {
+      if (this.#delegate && key !== 'progressBar' && key !== 'progressRing') this.#f.transitions!.bound(node, key);
       const bound = target[0];
       const system = node.ctx.animatedValues;
       if (target.length !== 1 || typeof bound !== 'object' || !system || !bound.belongsTo(system))
@@ -224,6 +227,10 @@ export class Painter {
       const sample = settledTween([value], this.#f.now);
       node.tweens.set(key, sample);
       return sample.from;
+    }
+    if (this.#delegate && key !== 'progressBar' && key !== 'progressRing') {
+      this.#f.transitions!.channel(node, key, target, transition);
+      return target;
     }
     // Eligible cells have no transitions. The walk clears this hint before
     // sampling a changed node, so its next transition can retarget normally.
@@ -394,9 +401,11 @@ export class Painter {
     if (this.#surface && (this.#armed || node.phase || node.shownLayout)) this.surface.stage(node, this.#armed);
     const effect = this.#effect;
     const parent = this.#layer;
+    const delegate = this.#delegate;
     try {
       this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
     } finally {
+      this.#delegate = delegate;
       this.#armed = armed;
       if (this.#effect !== effect) {
         this.#effect = effect;
@@ -495,7 +504,8 @@ export class Painter {
       return;
     }
     if (node.phase?.recovery) this.#f.blends?.recover(node, this.#f.now);
-    const candidate = node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
+    this.#delegate = this.#surface && !!this.#f.transitions?.prepare(node, parentOpacity, parentScale);
+    const candidate = !this.#delegate && node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
     const saved = candidate ? reusablePaint(node, this.#f) : undefined;
     if (!saved) {
       node.reusablePaint = undefined;
@@ -540,7 +550,7 @@ export class Painter {
       transformChannels.some((key) => typeof style[key] === 'object')
         ? values
         : undefined;
-    const hosted = bound || (!node.retained && node.ctx.timelines?.holds(node));
+    const timelineHosted = bound || (!node.retained && node.ctx.timelines?.holds(node));
     // Reuse the presentation object on the surface. Measurements and tile
     // passes must never overwrite the last painted pose.
     const pose = frozen ??
@@ -681,6 +691,7 @@ export class Painter {
     const moves = (state: Partial<ViewStyle> | undefined) =>
       state && transformChannels.some((key) => state[key] !== undefined);
     const alpha = opacity * (parent?.alpha ?? 1);
+    const hosted = timelineHosted || (this.#delegate && (f.transitions!.moving(node) || (alpha > 0.003 && scale > 0)));
     const worldScale = scale * (parent?.scale ?? 1);
     node.layerMatrix = undefined;
     // A placement-only layer keeps existing per-primitive opacity and dimensions.
@@ -937,6 +948,7 @@ export class Painter {
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, top, bottom, treatment, 0);
       else b.gradient(ax * d, ay * d, w * d, h * d, top, bottom, radius);
     } else if (style.background || hover?.background || press?.background || node.recoveringColor('background')) {
+      if (this.#delegate) b.patch?.('background');
       const color = timeline?.background
         ? fade(timeline.background)
         : statePaint('background', stateColor('background', style.background as string | undefined));
@@ -972,8 +984,16 @@ export class Painter {
     }
     if (node.props.fill !== undefined) {
       const [fill] = this.#value(node, 'fill', [Math.max(0, Math.min(1, node.props.fill))], duration || 350);
-      if (fill! > 0.001)
-        b.rect(ax * d, ay * d, w * fill! * d, h * d, fade(this.#color(node.props.fillColor ?? '#3be3c6')), radius);
+      if (this.#delegate) b.patch?.('fill', fill!);
+      if (this.#delegate || fill! > 0.001)
+        b.rect(
+          ax * d,
+          ay * d,
+          w * (this.#delegate ? 1 : fill!) * d,
+          h * d,
+          fade(this.#color(node.props.fillColor ?? '#3be3c6')),
+          radius,
+        );
     }
     const { progressRing, progressBar } = node.props;
     if (progressRing || progressBar) {
@@ -1028,12 +1048,14 @@ export class Painter {
       bw > 0 &&
       (style.borderColor || hover?.borderColor || press?.borderColor || node.recoveringColor('borderColor'))
     ) {
+      if (this.#delegate) b.patch?.('borderColor');
       const color = statePaint('borderColor', stateColor('borderColor', style.borderColor));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, bw * d * scale);
       else b.ring(ax * d, ay * d, w * d, h * d, color, radius, bw * d * scale);
     }
     if ((node.focusT > 0 || focusing) && this.#overlaps(clip, ax - 3, ay - 3, ax + w + 3, ay + h + 3)) {
       const pad = 3 * d;
+      if (this.#delegate) f.batch.patch?.('focusRing', pad);
       f.batch.ring(
         ax * d - pad,
         ay * d - pad,
