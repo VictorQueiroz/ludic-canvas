@@ -210,10 +210,14 @@ test('a bound axis overrides uniform scale without stealing the other axis', asy
   function Control() {
     const scale = useAnimatedValue(2);
     const horizontal = useAnimatedValue(3);
-    return <View ref={ref} style={{ ...style, scale, scaleX: horizontal }} />;
+    return <View ref={ref} exit={{ opacity: 0, animation: linear }} style={{ ...style, scale, scaleX: horizontal }} />;
   }
   ui.render(<Control />);
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect([...present(0).slice(11, 13)]).toEqual([3, 2]);
+  ui.render(null);
+  await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
   ui.frame();
   expect([...present(0).slice(11, 13)]).toEqual([3, 2]);
   ui.destroy();
@@ -321,4 +325,31 @@ test('unmount freezes a derived exit at the accepted presentation and survives r
   expect(frame[2]! + frame[9]!).toBe(100);
   expect(log.filter((c) => c.op === 'destroy')).toHaveLength(2);
   ui.destroy();
+});
+
+test('an entrance owns only its active channels before handing back to the graph', async ({ onTestFinished }) => {
+  const { ui, present, clock, frames } = fixture();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  function Panel() {
+    const value = useAnimatedValue(1);
+    return (
+      <View
+        ref={ref}
+        enter={{ opacity: 0, translateX: 0, scale: 0, animation: linear }}
+        style={{ ...style, opacity: value, translateX: value, scale: value, translateY: value }}
+      />
+    );
+  }
+  ui.render(<Panel />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect([...present(0).slice(8, 13)]).toEqual([0, 0, 2, 0, 0]);
+  expect(frames.at(-1)?.bindings).toHaveLength(1);
+  clock.set(50);
+  ui.frame();
+  expect([...present(50).slice(8, 13)]).toEqual([0.5, 1, 2, 0.5, 0.5]);
+  clock.set(100);
+  ui.frame();
+  expect(frames.at(-1)?.bindings).toHaveLength(5);
 });

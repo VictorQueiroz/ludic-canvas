@@ -568,7 +568,9 @@ export class Painter {
       pose.anchorY = axis('anchorY', 0.5);
       pose.hoverGlow = !style.glow && hover?.glow ? node.hoverT : 0;
     }
+    let controlled: Set<string> | undefined;
     if (!frozen && (node.props.enter || node.props.exit || node.phase)) {
+      if (bound) controlled = new Set();
       const running = present(
         node,
         pose,
@@ -576,6 +578,7 @@ export class Painter {
         { scale: this.#scale, defaults: this.#defaults, reducedMotion: this.#f.reducedMotion },
         this.#surface,
         this.#f.textColor,
+        controlled,
       );
       if (node.exiting && !running) return;
       if (running && this.#recording) this.#cache.markChanging();
@@ -744,7 +747,7 @@ export class Painter {
         cornerRadius: 0,
         clip: false,
       };
-      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, timeline);
+      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, timeline, controlled);
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
       // Placement-only layers translate the inherited culling bounds, not
