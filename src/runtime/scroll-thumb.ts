@@ -36,11 +36,14 @@ export function needsThumbPaint(thumb: ScrollThumb | undefined, now: number) {
 }
 
 export function showThumb(node: HostNode, now: number, defaults: MotionDefaults, scale: number) {
-  const state = (node.thumb ??= { offset: node.scrollY, paintedAt: now, rested: now, visible: true });
+  // Elastic motion displaces content even at a clamped logical offset.
+  // Use it for visibility, while geometry stays on the track.
+  const offset = node.scrollY + node.overscrollY;
+  const state = (node.thumb ??= { offset, paintedAt: now, rested: now, visible: true });
   state.paintedAt = now;
   state.sampledAt = node.ctx.scheduler?.now();
-  if (node.scrollY !== state.offset) {
-    state.offset = node.scrollY;
+  if (offset !== state.offset) {
+    state.offset = offset;
     if (state.rested !== undefined) state.rested = now;
   }
   const idle = state.rested === undefined ? 0 : now - state.rested;

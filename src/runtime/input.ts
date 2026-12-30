@@ -229,21 +229,17 @@ export class InputSystem extends PointerRouter {
       },
       false,
     );
-    window.addEventListener(
-      'blur',
-      () => {
-        this.#cancelNativePointer();
-        this.cancelPointer();
-      },
-      options,
-    );
+    const loseFocus = () => {
+      this.#cancelNativePointer();
+      this.cancelPointer();
+      // There may be no press to cancel, just a stationary mouse holding a track.
+      this.resetHover();
+    };
+    window.addEventListener('blur', loseFocus, options);
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (document.hidden) {
-          this.#cancelNativePointer();
-          this.cancelPointer();
-        }
+        if (document.hidden) loseFocus();
       },
       options,
     );

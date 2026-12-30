@@ -1745,6 +1745,7 @@ describe('canvas scroll thumb', () => {
       scroll,
       pointer,
       alpha,
+      host,
       resize,
       setTime: (time: number) => {
         clock = time;
@@ -1940,6 +1941,44 @@ describe('canvas scroll thumb', () => {
     ui.frame(1000);
     expect(alpha()).toBe(full);
     ui.frame(2500);
+    expect(alpha()).toBe(0);
+  });
+  it('restores the thumb during elastic motion at a clamped boundary and rests after the bounce', async ({
+    onTestFinished,
+  }) => {
+    const { ui, host, scroll, alpha } = await region(false, false, true);
+    onTestFinished(() => ui.destroy());
+    const full = alpha();
+    ui.frame(1100);
+    expect(alpha()).toBe(0);
+    const pull = (timeStamp: number) => {
+      const preventDefault = vi.fn();
+      host.dispatch({
+        ...key(''),
+        type: 'wheel',
+        x: 20,
+        y: 20,
+        deltaX: 0,
+        deltaY: -40,
+        deltaZ: 0,
+        deltaMode: 0,
+        elastic: true,
+        timeStamp,
+        preventDefault,
+      });
+      expect(preventDefault).toHaveBeenCalledOnce();
+      ui.frame(timeStamp);
+      expect(scroll.getSnapshot().offset).toBe(0);
+      expect(alpha()).toBe(full);
+    };
+    pull(1200);
+    pull(1850);
+    ui.frame(2000);
+    ui.frame(3000);
+    expect(alpha()).toBe(full);
+    ui.frame(3400);
+    expect(alpha()).toBe(full);
+    ui.frame(4000);
     expect(alpha()).toBe(0);
   });
   it('fades after rest and restores opacity on a new offset', async () => {
