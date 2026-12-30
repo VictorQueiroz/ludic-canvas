@@ -14,7 +14,7 @@ import { LayoutReadback } from './layout-readback.ts';
 import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
-import { updateScroll, prepareScroll, finishScrollFrame } from '../scroll.ts';
+import { updateScroll, prepareScroll, finishScrollFrame, stepOverscroll } from '../scroll.ts';
 import type { ScrollPresentation } from './presentation.ts';
 
 export class UiRuntime {
@@ -191,6 +191,8 @@ export class UiRuntime {
     }
 
     const readAt = profile ? this.ctx.scheduler!.now() : 0;
+    // Stretched canvas regions spring back (the rubber band, scroll.ts).
+    for (const n of nodes) if (n.overscrollY !== 0) stepOverscroll(n, now);
     this.#presentation?.capture(paintFrame, size);
     batch.begin(cssW * dpr, cssH * dpr, now / 1000, width, height);
     try {
