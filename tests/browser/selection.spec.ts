@@ -1052,3 +1052,32 @@ for (const state of ['visible', 'hidden', 'box-none', 'blurred', 'background']) 
     }
   });
 }
+
+for (const [agent, points, color, width, corner] of [
+  ['Macintosh', 5, 'rgb(0, 122, 255)', '4px', '50%'],
+  ['Android', 5, 'rgb(26, 115, 232)', '2px', '0px'],
+] as const) {
+  test(`touch selection defaults follow ${agent} with multiple contacts`, async ({ page, browserName, isMobile }) => {
+    test.skip(browserName !== 'chromium' || !isMobile, 'Trusted touch injection uses mobile Chromium.');
+    await page.addInitScript(
+      ({ agent, points }) => {
+        Object.defineProperties(navigator, { userAgent: { value: agent }, maxTouchPoints: { value: points } });
+      },
+      { agent, points },
+    );
+    await page.reload();
+    await page.waitForFunction(() => (window as any).selectionDemo?.ready);
+    const p = await textPoint(page, 'first');
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      const handle = page.locator('[data-ludic-selection-handle]').first();
+      await expect(handle).toHaveCSS('background-color', color);
+      await expect(handle).toHaveCSS('border-top-width', width);
+      await expect(handle).toHaveCSS('border-top-left-radius', corner);
+    } finally {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await session.detach();
+    }
+  });
+}
