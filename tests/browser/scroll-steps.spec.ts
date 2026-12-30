@@ -1,0 +1,102 @@
+import { expect, test } from '@playwright/test';
+
+for (const mode of ['native', 'canvas']) {
+  test(`smooth steps keep ${mode} keyboard and wheel ownership`, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=' + (mode === 'native' ? 'required' : 'canvas'));
+    const region = page.getByRole('region', { name: 'Native rows' });
+    await expect(region).toHaveAttribute('tabindex', '0');
+    await region.focus();
+    const result = await region.evaluate((el) => {
+      const { pause, root, scroll, errors } = (window as any).nativeScrolling;
+      pause();
+      const frame = (now: number) => {
+        root.frame(now);
+        return scroll.getSnapshot().offset;
+      };
+      const target = document.querySelector('[data-ludic-scroll]') ?? document.querySelector('canvas')!;
+      const now = performance.now();
+      const pressed = !el.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+      );
+      const initial = frame(now);
+      const handled = !target.dispatchEvent(
+        new WheelEvent('wheel', {
+          deltaMode: 1,
+          deltaY: 2,
+          clientX: 100,
+          clientY: 100,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      return { initial, pressed, handled, offset: frame(performance.now() + 1000), errors };
+    });
+    expect(result).toEqual({
+      initial: mode === 'native' ? 48 : 0,
+      pressed: true,
+      handled: mode === 'canvas',
+      offset: mode === 'native' ? 48 : 112,
+      errors: [],
+    });
+  });
+}
+
+for (const action of ['focus', 'editor', 'selection']) {
+  test(`a pending seek yields to ${action} on visible content`, async ({ page }) => {
+    const kind = action === 'editor' ? 'editor' : action === 'selection' ? 'canvas&step-selection' : 'canvas';
+    await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=' + kind);
+    const region = page.getByRole('region', { name: 'Native rows' });
+    await expect(region).toHaveAttribute('tabindex', '0');
+    expect(
+      await page.evaluate(() => {
+        const { pause, scroll } = (window as any).nativeScrolling;
+        pause();
+        return scroll.getSnapshot().mode;
+      }),
+    ).toBe('canvas');
+    if (action === 'editor') {
+      const editor = page.getByRole('textbox', { name: 'Editor' });
+      await editor.focus();
+      await expect(editor).toBeFocused();
+      // Keep focus on the editor, so the press itself must stop the seek.
+      const handled = await page
+        .locator('canvas')
+        .first()
+        .evaluate(
+          (canvas) =>
+            !canvas.dispatchEvent(
+              new WheelEvent('wheel', {
+                bubbles: true,
+                cancelable: true,
+                deltaMode: 2,
+                deltaY: 1,
+                clientX: 40,
+                clientY: 90,
+              }),
+            ),
+        );
+      expect(handled).toBe(true);
+      await editor.click();
+    } else {
+      await region.focus();
+      await page.keyboard.press('End');
+      if (action === 'focus') {
+        await page.keyboard.press('Tab');
+        await expect(region.getByRole('button', { name: 'Row 0', exact: true })).toBeFocused();
+      } else {
+        await page.mouse.move(8, 10);
+        await page.mouse.down();
+        await page.mouse.move(96, 10);
+        await page.mouse.up();
+        expect(await page.evaluate(() => (window as any).nativeScrolling.root.selection.text())).not.toBe('');
+      }
+    }
+    expect(
+      await page.evaluate(() => {
+        const { root, scroll } = (window as any).nativeScrolling;
+        root.frame(performance.now() + 1000);
+        return scroll.getSnapshot().offset;
+      }),
+    ).toBe(0);
+  });
+}

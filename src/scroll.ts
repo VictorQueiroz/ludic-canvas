@@ -241,11 +241,26 @@ export function interruptGlide(node: HostNode) {
   ctx?.touchGlide?.interrupt(node);
 }
 
+/**
+ * @internal Focus and direct text gestures take ownership even if the target
+ * is already visible. Don't write an unchanged offset back to a native host.
+ */
+export function interruptScrollPath(node: HostNode | undefined) {
+  for (let n = node; n; n = n.parent) {
+    if (n.props.style?.overflow === 'scroll') {
+      n.scrollSeek = undefined;
+      interruptGlide(n);
+    }
+    if (n.props.modal) break;
+  }
+}
+
 /** @internal Commands/focus share one writer; gestures are read without echoing scrollTop. */
 export function setScrollPosition(node: HostNode, offset: number, contact?: object) {
   if (!contact || node.ctx?.pendingGlide !== contact) interruptGlide(node);
   node.elastic = undefined;
   node.overscrollY = 0;
+  node.scrollSeek = undefined;
   node.scrollY = Math.max(0, Math.min(offset, Math.max(0, node.contentHeight - node.box.h)));
   node.scrollDriver?.setOffset(node.scrollY);
 }
@@ -372,6 +387,7 @@ export function wheelScroll(node: HostNode, delta: number, elastic: boolean, now
     setScrollPosition(node, before + delta);
     return node.scrollY !== before;
   }
+  node.scrollSeek = undefined;
   const state: ElasticState = (node.elastic ??= {
     lastInput: -Infinity,
     recent: [],

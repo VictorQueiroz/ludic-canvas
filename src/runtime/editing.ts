@@ -1,4 +1,5 @@
 import type { LightingPointers } from './lighting-pointers.ts';
+import { interruptScrollPath } from '../scroll.ts';
 import { attribute, property } from './attributes.ts';
 import type { HostNode } from './nodes.ts';
 
@@ -144,8 +145,16 @@ export class EditorManager {
     );
     element.addEventListener('focus', () => this.focusChanged(node, true), options);
     element.addEventListener('blur', () => this.focusChanged(node, false), options);
-    element.addEventListener('pointerdown', () => this.activity(), options);
+
     const target: HTMLElement = element;
+    target.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (entry.eligible && event.isPrimary && event.button === 0) interruptScrollPath(node);
+        this.activity();
+      },
+      options,
+    );
     const track = (event: PointerEvent) => {
       if (entry.eligible) this.#lighting.update(target, event, this.#local(event));
     };

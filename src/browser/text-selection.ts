@@ -5,7 +5,7 @@ import { HostNode } from '../runtime/nodes.ts';
 import type { NativeScrollManager } from './native-scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import { inside } from '../platform/pointer.ts';
-import { isNativeScrollCallback, setScrollPosition } from '../scroll.ts';
+import { interruptScrollPath, isNativeScrollCallback, setScrollPosition } from '../scroll.ts';
 
 interface Run {
   node: HostNode;
@@ -465,6 +465,7 @@ export class TextSelectionManager {
       this.clear();
       return false;
     }
+    interruptScrollPath(point.node);
     // A direct selection press skips ordinary control routing. Touch and
     // native overlays already process their presses before taking capture.
     if (event.target === this.canvas) this.trackTooltip(x, y, true);

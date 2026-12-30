@@ -52,7 +52,8 @@ function parentOf(node: HostNode) {
   for (let p = node; !p.props.modal && p.parent;) {
     p = p.parent;
     // Across distinct transformed layers the vertical axes need not agree.
-    if (p.props.style?.overflow === 'scroll') return p.hitLayer === node.hitLayer && participates(p) ? p : undefined;
+    if (p.props.style?.overflow === 'scroll')
+      return p.hitLayer === node.hitLayer && !p.scrollSeek && participates(p) ? p : undefined;
   }
 }
 

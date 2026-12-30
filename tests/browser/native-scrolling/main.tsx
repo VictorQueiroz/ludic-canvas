@@ -217,6 +217,7 @@ function App() {
           onBlur={params.has('focus-log') ? () => regionFocus.push('blur') : undefined}
           keyboardScroll={params.has('keys') && kind !== 'key-off'}
           onPress={kind === 'key-press' || params.has('press-region') ? () => select(0) : undefined}
+          smoothScrollSteps={params.has('steps')}
           scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
@@ -295,6 +296,9 @@ function App() {
             </View>
           ) : null}
           {kind === 'unlabeled' ? <View onPress={() => {}} style={{ height: 40, flexShrink: 0 }} /> : null}
+          {params.has('step-selection') ? (
+            <Text style={{ fontSize: 20, height: 40, flexShrink: 0 }}>Selectable first line</Text>
+          ) : null}
           {kind === 'editor' ? (
             <TextInput label="Editor" value="keep selection" onValueChange={() => {}} readOnly />
           ) : null}

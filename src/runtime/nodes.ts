@@ -227,6 +227,7 @@ export class HostNode {
   #retire() {
     if (this.retained) return;
     this.retained = true;
+    this.scrollSeek = undefined;
     interruptGlide(this);
     this.textSelection = undefined;
     this.props.batch?.detach(this);
@@ -480,6 +481,8 @@ export class HostNode {
   scrollInitialized = false;
   scrollY = 0;
   paintedScrollY = 0;
+  /** The destination is reserved before the host supplies its start time. */
+  scrollSeek?: { target: number; time?: number } | undefined;
   /**
    * Elastic overscroll of a canvas-scrolled region (macOS/iOS rubber band): how far the content shows past its
    * top (negative) or bottom (positive) end, in layout pixels. Visual only; scrollY stays in range.
@@ -716,6 +719,15 @@ export class HostNode {
     if (this.type === 'texts' && prev.batch !== next.batch) prev.batch?.detach(this);
     this.reusablePaint = undefined;
     this.props = next;
+    if (
+      this.scrollSeek &&
+      (!next.smoothScrollSteps ||
+        next.disabled ||
+        next.style?.overflow !== 'scroll' ||
+        next.scrollMode !== prev.scrollMode ||
+        next.scrollHandle !== prev.scrollHandle)
+    )
+      this.scrollSeek = undefined;
     const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
     if (scrollChanged) {
       this.elastic = undefined;
@@ -749,6 +761,7 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.scrollSeek = undefined;
     interruptGlide(this);
     this.releasePreviousChildren();
     for (const entry of this.#nativeRuns) if (entry) entry.provider.release(entry.run.id);

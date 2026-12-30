@@ -10,7 +10,8 @@ import { TooltipTracker } from './tooltip.ts';
 import { canGlide, TouchGlide } from './touch-glide.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
-import { interruptGlide, setScrollPosition, wheelScroll } from '../scroll.ts';
+import { scrollStep, stepTarget } from './scroll-steps.ts';
+import { interruptScrollPath, setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { UIPointerEvent, UIWheelEvent, WheelPhase } from '../runtime/types.ts';
 
@@ -497,6 +498,7 @@ export class PointerRouter {
       }
       if (distance > 8) {
         this.#drag.moved = true;
+        node.scrollSeek = undefined;
         if (this.#pressed) this.#pressed.pressed = false;
       }
       // dy is already in layer-local coordinates under a presented transform.
@@ -511,11 +513,8 @@ export class PointerRouter {
   }
   protected beforePress() {}
   protected interruptFocus(node: HostNode) {
-    if (node.props.modal || (!node.ctx.pendingGlide && !node.ctx.touchGlide)) return;
-    for (let p = node.parent; p; p = p.parent) {
-      if (p.props.style?.overflow === 'scroll') interruptGlide(p);
-      if (p.props.modal) break;
-    }
+    if (node.props.modal) return;
+    interruptScrollPath(node.parent);
   }
   #stopGlide() {
     if (this.#glideRoot) this.#glideRoot.touchGlide = undefined;
@@ -561,6 +560,7 @@ export class PointerRouter {
     // before pointerdown. Reserve velocity before any of those callbacks.
     const initial =
       e.pointerType === 'touch' ? this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false) : undefined;
+    interruptScrollPath(initial);
     if (initial && canGlide(initial)) {
       this.#starting = e.pointerId;
       this.#drag = {
@@ -601,6 +601,7 @@ export class PointerRouter {
     }
     const target = this.hit(x, y, pointerTarget);
     const scroller = this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false);
+    if (scroller !== initial) interruptScrollPath(scroller);
     this.#pointerId = e.pointerId;
     this.#capture = target;
     this.#lastLocal.clear();
@@ -767,7 +768,19 @@ export class PointerRouter {
     for (const n of path) {
       if (n.unmounted || n.props.disabled || n.props.style?.overflow !== 'scroll') continue;
       const delta = e.deltaY * (deltaMode === 1 ? 32 : deltaMode === 2 ? n.box.h : 1);
-      if (wheelScroll(n, delta, Boolean(e.elastic) && deltaMode === 0, e.timeStamp ?? 0)) {
+      if (!delta || !Number.isFinite(delta)) continue;
+      const discrete =
+        n.props.smoothScrollSteps &&
+        !n.scrollDriver &&
+        (deltaMode === 1 || deltaMode === 2) &&
+        (!e.phase || e.phase === 'none') &&
+        (!e.momentumPhase || e.momentumPhase === 'none');
+      let handled: boolean;
+      if (discrete) {
+        const current = stepTarget(n);
+        handled = scrollStep(n, current + delta, current);
+      } else handled = wheelScroll(n, delta, Boolean(e.elastic) && deltaMode === 0, e.timeStamp ?? 0);
+      if (handled) {
         e.preventDefault();
         return;
       }

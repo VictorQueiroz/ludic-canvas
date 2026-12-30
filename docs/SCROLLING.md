@@ -41,12 +41,24 @@ scrolling and existing control navigation are unchanged without the opt-in.
 With the region or a descendant focused, Up/Down scroll by 48 logical pixels,
 Page Up/Down by 85% of the viewport, and Home/End to the limits. Space pages
 down and Shift+Space pages up unless Space activates a control. Steps are
-immediate and repeatable. Editors, composition, modified shortcuts and handlers
+immediate and repeatable by default. Editors, composition, modified shortcuts and handlers
 that call `preventDefault()` or `stopPropagation()` keep their keys. At an edge
 the nearest opted-in ancestor can take over; scrolling never crosses a modal
 or a non-participating scroll region. Only movement cancels the platform default.
 On browser-native surfaces, the starting offset is read directly from the
 viewport, including movement since the last frame.
+
+Set `smoothScrollSteps` to ease line and page wheel events on canvas regions.
+Add `keyboardScroll` as well to ease keyboard navigation. The two options are
+independent; neither changes browser-native scrolling ownership. Pixel deltas,
+continuous gesture phases and platform momentum stay direct.
+
+Repeated steps accumulate against the clamped destination, not the intermediate
+offset. Each frame closes the remaining distance exponentially (55 ms time
+constant) and snaps within half a logical pixel. Reduced motion applies the
+destination immediately. A press in the region, precise scrolling or a handle
+command interrupts the seek. Commands and focus reveal remain immediate.
+Keep supplying frames while scrolling; no independent timer is started.
 
 A synchronous listener can queue another command on any mounted region of the
 same root. The runtime settles it before painting, even without a React commit.

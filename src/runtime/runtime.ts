@@ -23,6 +23,7 @@ import { LayoutReadback } from './layout-readback.ts';
 import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
+import { advanceSeek } from '../platform/scroll-steps.ts';
 import { updateScroll, prepareScroll, finishScrollFrame, hasPendingScroll, stepOverscroll } from '../scroll.ts';
 import type { ScrollPresentation } from './presentation.ts';
 
@@ -145,7 +146,7 @@ export class UiRuntime {
     if (this.ctx.touchGlide) return false;
     if (this.#presentation && this.#presentation.moved?.() !== false) return false;
     for (const node of this.#scrollNodes) {
-      if (node.overscrollY || node.scrollY !== node.paintedScrollY) return false;
+      if (node.scrollSeek || node.overscrollY || node.scrollY !== node.paintedScrollY) return false;
       if (node.props.scrollHandle && hasPendingScroll(node.props.scrollHandle)) return false;
       if (node.scrollSnapshot?.mode !== (node.scrollDriver ? 'native' : 'canvas')) return false;
     }
@@ -318,6 +319,7 @@ export class UiRuntime {
       let followers: Map<AnimatedValue, HostNode> | undefined;
       for (const n of this.#scrollNodes) {
         prepareScroll(n, this.#layoutVersion);
+        if (n.scrollSeek) advanceSeek(n, now);
         const value = n.props.scrollValue;
         if (value === undefined) continue;
         if (!(value instanceof AnimatedValue) || !value.belongsTo(this.#values))
