@@ -141,3 +141,29 @@ test('a transparent pass-through overlay keeps native scrolling; a real overlap 
   expect(report.culprit).toMatch(/^"Overlay" \(view \d+ at 0,0 160x100\)$/);
   expect(report.advice.join(' ')).toMatch(/"Overlay" .* prevents it/);
 });
+
+test('a changed numeric child repaints the containing region', async ({ page }) => {
+  await open(page, 'counter');
+  const before = await page.evaluate(() => (window as any).nativeScrolling.committed);
+  await page.evaluate(() => (window as any).nativeScrolling.bump());
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+  expect(await copied(page)).toBeGreaterThan(0);
+});
+
+test('flowing lines refresh tiles along their painted span', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=flow');
+  await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+  await page.evaluate(() => (window as any).nativeScrolling.pause());
+  await copied(page);
+  expect(await copied(page)).toBeGreaterThan(1);
+});
+
+for (const kind of ['border', 'meter']) {
+  test('painted ' + kind + ' overlays preserve canvas stacking', async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind + '&reduced');
+    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    expect(await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0].presentation)).toBe(
+      'canvas',
+    );
+  });
+}

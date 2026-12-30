@@ -209,17 +209,17 @@ export class HostNode {
 
   update(next: AnyProps) {
     const prev = this.props;
+    const before = this.#textCache;
     if (prev.scrollHandle !== next.scrollHandle || next.style?.overflow !== 'scroll')
       detachScroll(prev.scrollHandle, this);
     this.props = next;
     applyLayout(this.ctx.layout, this.yoga, layoutOf(prev), layoutOf(next));
     if (this.type === 'text') {
-      const before = this.#textCache;
       this.#textCache = textOf(this);
       if (before !== this.#textCache || textStyleChanged(prev, next)) this.ctx.layout.markDirty(this.yoga);
     }
     // A re-render that only recreates callbacks or equal style objects changes no pixels.
-    if (!samePaint(prev, next)) {
+    if (before !== this.#textCache || !samePaint(prev, next)) {
       this.propsRevision++;
       this.touch();
     }

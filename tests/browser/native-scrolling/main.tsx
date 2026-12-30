@@ -9,6 +9,7 @@ import {
   View,
   TextInput,
   Image,
+  Line,
 } from '../../../src/index.ts';
 
 const canvas = document.querySelector('canvas')!;
@@ -79,6 +80,7 @@ function App() {
               : '#203040',
       }}
     >
+      {index === 0 && kind === 'counter' ? <Text>{outside}</Text> : null}
       <Text>{`Row ${index}${selected === index ? ' selected' : ''}`}</Text>
       {index === 0 && kind === 'live' ? <Image src={live.id} style={{ width: 32, height: 32 }} /> : null}
       {index === 0 && kind === 'image' ? <Image src={STATIC_IMAGE} style={{ width: 32, height: 32 }} /> : null}
@@ -113,6 +115,7 @@ function App() {
             scale: kind === 'scale' ? 0.9 : 1,
           }}
         >
+          {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
             <View
               label="Hover target"
@@ -149,6 +152,20 @@ function App() {
           ) : null}
         </ScrollArea>
       )}
+      {kind === 'border' || kind === 'meter' ? (
+        <View
+          pointerEvents="none"
+          fill={kind === 'meter' ? 0.5 : undefined}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: 80,
+            height: 50,
+            borderColor: kind === 'border' ? '#ffffff' : undefined,
+          }}
+        />
+      ) : null}
       {kind === 'veil' ? (
         <View
           pointerEvents="box-none"

@@ -448,9 +448,10 @@ export class NativeScrollManager implements ScrollPresentation {
             : (after ?? before ?? '').startsWith('i')
               ? 'image'
               : 'interaction';
-          const top = n.abs.y - node.abs.y + node.paintedScrollY - EFFECT_MARGIN;
-          const bottom = top + n.abs.h + EFFECT_MARGIN * 2;
-          if (this.#clearRange(entry, top, bottom)) count(stats, 'partial', cause);
+          const [start, end] = paintedSpan(n);
+          const origin = node.abs.y - node.paintedScrollY;
+          if (this.#clearRange(entry, start - origin - EFFECT_MARGIN, end - origin + EFFECT_MARGIN))
+            count(stats, 'partial', cause);
         }
       }
       entry.states = states;
@@ -718,10 +719,23 @@ function coversContent(n: HostNode) {
   if (p.pointerEvents !== 'none' && p.pointerEvents !== 'box-none' && p.onHover) return true;
   return Boolean(
     style.background ||
-    (style.borderWidth ?? 0) > 0 ||
+    p.fill !== undefined ||
+    (style.borderWidth ?? (style.borderColor ? 1 : 0)) > 0 ||
     style.shadow ||
     style.glow ||
     p.hoverStyle?.background ||
     p.pressStyle?.background,
   );
+}
+
+/** A line paints from its parent's content origin, not its own layout box. */
+function paintedSpan(node: HostNode): [number, number] {
+  const { from, to, relative, width } = node.props;
+  const parent = node.parent;
+  if (node.type !== 'line' || !parent || !from || !to) return [node.abs.y, node.abs.y + node.abs.h];
+  const scale = parent.box.h ? parent.abs.h / parent.box.h : parent.box.w ? parent.abs.w / parent.box.w : 1;
+  const origin = parent.abs.y - parent.paintedScrollY * scale;
+  const unit = relative ? parent.abs.h : scale;
+  const radius = ((width ?? 1.5) * scale) / 2;
+  return [origin + Math.min(from[1], to[1]) * unit - radius, origin + Math.max(from[1], to[1]) * unit + radius];
 }
