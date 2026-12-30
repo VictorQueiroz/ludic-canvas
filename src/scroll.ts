@@ -8,6 +8,7 @@ export interface ScrollDriver {
   setExtent(contentHeight: number, viewportHeight: number): void;
   getOffset(): number;
   setOffset(offset: number): void;
+  elasticOffset?(logicalOffset: number): number;
 }
 
 const nativeCallbacks = new WeakSet<object>();

@@ -15,6 +15,7 @@ export type {
 export type {
   LayoutBackend,
   RenderContext,
+  Recording,
   TextureResource,
   ImageProvider,
   Scheduler,
