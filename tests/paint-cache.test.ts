@@ -1057,7 +1057,7 @@ it('aligns portable arc scanlines to the final device grid through nested fracti
   }
 });
 
-it('measures outgoing scroll content in surface coordinates and reprojects it per tile without moving the exit', () => {
+it('reprojects the measured exit through scrolling and re-layout without moving it within its content tiles', () => {
   const { root, add, frame, batch, paint, painter } = surface(false);
   const viewport = add(root, { style: { overflow: 'scroll' } }, { x: 40, y: 70, w: 180, h: 130 });
   viewport.scrollY = 35;
@@ -1088,13 +1088,19 @@ it('measures outgoing scroll content in surface coordinates and reprojects it pe
     for (let at = 0; at < commands.length; at += stride)
       if (commands[at] === DrawOp.Rect) return [commands[at + 1], commands[at + 2], commands[at + 8]];
   }
+  painter.measure(root, frame);
   const first = tile(90);
   const second = tile(110);
   paint(50);
-  expect(child.abs).toMatchObject({ x: 60, y: 162 });
+  expect(child.abs).toMatchObject({ x: 60, y: 152 });
   expect(measured).toEqual(child.abs);
-  expect(first).toEqual([20, 47, 0.5]);
-  expect(second).toEqual([20, 27, 0.5]);
+  expect(first).toEqual([20, 37, 0.5]);
+  expect(second).toEqual([20, 17, 0.5]);
+  expect(tile(90)).toEqual(first);
+  viewport.scrollY = 55;
+  paint(75);
+  expect(child.abs.y).toBe(142);
+  expect(tile(90)).toEqual([20, 37, 0.25]);
 });
 
 it('measures outgoing subtrees in paint order without restoring modal or hit eligibility', () => {
@@ -1116,4 +1122,60 @@ it('measures outgoing subtrees in paint order without restoring modal or hit eli
   expect(ids(painter.hitList)).toEqual(ids([back, front]));
   frame.now = 100;
   expect(ids(painter.measure(root, frame))).toEqual(ids([root, back, front]));
+});
+
+it.for([
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+] as const)('applies nested scroll deltas once when a layer changes from %s to %s', ([before, after]) => {
+  const { root, add, paint } = surface(false, 2);
+  const area = { style: { overflow: 'scroll' as const } };
+  const outer = add(root, area, { x: 0, y: 0, w: 240, h: 180 });
+  const middle = add(outer, { layer: before }, { x: 0, y: 30, w: 180, h: 120 });
+  const inner = add(middle, area, { x: 0, y: 10, w: 150, h: 100 });
+  const child = add(
+    inner,
+    { style: { background: '#fff' }, exit: { opacity: 0, duration: 100 } },
+    { x: 0, y: 70, w: 20, h: 10 },
+  );
+  outer.scrollY = 7;
+  inner.scrollY = 8;
+  paint(0);
+  expect(child.abs.y).toBe(95);
+  child.beginExit();
+  middle.update({ layer: after });
+  outer.scrollY = 17;
+  inner.scrollY = 13;
+  paint(0);
+  expect(child.abs.y).toBe(80);
+  outer.scrollY = 8;
+  inner.scrollY = 9;
+  paint(40);
+  expect(child.abs.y).toBe(93);
+});
+
+it('keeps a retiring viewport frozen while surviving outer scroll and elastic offsets carry its exit', () => {
+  const { root, add, paint } = surface(false);
+  const outer = add(root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 300, h: 200 });
+  const inner = add(
+    outer,
+    { style: { overflow: 'scroll' }, exit: { opacity: 0, duration: 100 } },
+    { x: 0, y: 30, w: 220, h: 150 },
+  );
+  const child = add(inner, button(), { x: 0, y: 60, w: 20, h: 10 });
+  inner.scrollY = 10;
+  outer.scrollY = 20;
+  paint(0);
+  expect(child.abs.y).toBe(60);
+  inner.beginExit();
+  inner.scrollY = 40;
+  outer.scrollY = 30;
+  outer.overscrollY = 3;
+  paint(0);
+  expect(child.abs.y).toBe(47);
+  outer.overscrollY = 0;
+  paint(50);
+  expect(child.abs.y).toBe(50);
 });

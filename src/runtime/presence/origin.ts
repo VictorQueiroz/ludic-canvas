@@ -1,3 +1,4 @@
+import type { HostNode } from '../nodes.ts';
 import type { LayerProperties } from '../../platform/contracts.ts';
 import { layerTransform, relativeBounds, type LayerTransform } from '../../platform/layer-geometry.ts';
 
@@ -20,13 +21,28 @@ export interface Origin {
   suppressed?: boolean;
   space?: LayerSpace;
   line?: { w: number; h: number };
+  scroll?: { y: number; scale: number; layer: number | undefined };
+}
+
+// The layout origin is frozen, but surviving scroll regions continue to
+// carry their content. Use accepted offsets (not a virtual window's changing
+// origin) and convert each delta in the space where it was last painted.
+// A surviving layer already carries all movement outside its own space.
+function scrollDelta(node: HostNode, layer: number | undefined) {
+  let delta = 0;
+  for (let p = node.parent; p; p = p.parent) {
+    const basis = p.shownOrigin?.scroll;
+    if (basis && basis.layer === layer && !p.retained && p.props.style?.overflow === 'scroll')
+      delta += (basis.y - p.paintedScrollY) * basis.scale;
+  }
+  return delta;
 }
 
 /** Freeze the exit in the nearest surviving layer, not in surface space:
  * a moving ancestor must still carry it. On promotion/demotion, convert
  * through the old and new ancestor poses, including any change in units
  * when a placement-only layer starts or stops compositing its scale. */
-export function rebase(origin: Origin, space: LayerSpace | undefined, tile?: { x: number; y: number }) {
+export function rebase(node: HostNode, origin: Origin, space: LayerSpace | undefined, tile?: { x: number; y: number }) {
   let previous = origin.space;
   let current = space;
   if (previous?.id !== current?.id) {
@@ -43,11 +59,13 @@ export function rebase(origin: Origin, space: LayerSpace | undefined, tile?: { x
     let local = { x: origin.x, y: origin.y, w: 0, h: 0 };
     let scale = origin.scale;
     for (let old = origin.space; old && old !== previous; old = old.parent) {
+      local.y += scrollDelta(node, old.id);
       local = relativeBounds(undefined, layerTransform(old.props, old.dpr), local);
       scale *= Math.sqrt(old.props.scaleX * old.props.scaleY);
     }
     for (let added = space; added && added !== current; added = added.parent)
       scale /= Math.sqrt(added.props.scaleX * added.props.scaleY);
+    local.y += scrollDelta(node, previous?.id);
     if (!current && tile) {
       local.x -= tile.x;
       local.y -= tile.y;
@@ -65,6 +83,6 @@ export function rebase(origin: Origin, space: LayerSpace | undefined, tile?: { x
     origin.scale = scale * ratio;
     origin.x = x;
     origin.y = y;
-  }
+  } else origin.y += scrollDelta(node, previous?.id);
   origin.space = space;
 }

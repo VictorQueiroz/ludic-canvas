@@ -42,18 +42,30 @@ test('a fading blocker releases native scrolling while its outgoing pixels remai
   const samples = await page.evaluate(() => {
     const c = (window as any).nativeScrolling;
     const now = performance.now();
-    return [0, 600].map((delta) => {
-      c.root.frame(now + delta);
-      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile]');
+    return [0, 150, 200, 600].map((delta) => {
+      if (delta === 150) c.scroll.scrollTo(30);
+      const info = c.root.frame(now + delta);
+      // Refreshed tiles are appended after untouched neighbors, not in row order.
+      const tile = [...document.querySelectorAll<HTMLCanvasElement>('[data-ludic-scroll-tile]')].find(
+        (t) => t.style.top === '0px',
+      );
       if (!tile) return null;
       const dpr = tile.width / 320;
-      return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
+      const pixel = (y: number) => [...tile.getContext('2d')!.getImageData(200 * dpr, y * dpr, 1, 1).data];
+      return {
+        color: pixel(20),
+        next: pixel(50),
+        copies: info.nativeScroll.copiedTiles,
+        offset: c.scroll.getSnapshot().offset,
+      };
     });
   });
-  expect(samples).toEqual([
-    [128, 64, 32, 255],
-    [32, 48, 64, 255],
-  ]);
+  expect(samples[0]?.color).toEqual([128, 64, 32, 255]);
+  expect(samples[1]?.offset).toBeCloseTo(30, 0);
+  expect(samples[1]?.color[0]).toBeGreaterThan(32);
+  expect(samples[1]?.next).toEqual([24, 40, 56, 255]);
+  expect(samples[2]?.copies).toBe(1);
+  expect(samples[3]?.color).toEqual([32, 48, 64, 255]);
 });
 
 test('native tiles repaint the final animation state after a delayed frame', async ({ page }) => {

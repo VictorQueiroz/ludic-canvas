@@ -1660,3 +1660,47 @@ test('a delegated ancestor can reveal children from a collapsed model scale', as
   expect(renderer.frame.timelines?.length).toBe(2);
   expect(commands(renderer.frame, DrawOp.Rect)).toHaveLength(1);
 });
+
+test('a virtual window rebase changes the live origin but only scroll movement carries the exit', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const scroll = createScrollHandle();
+  const base = 40_000_000;
+  const scene = (show: boolean) => (
+    <View
+      style={{ overflow: 'scroll', width: 150, height: 120 }}
+      scrollContent={{ height: base + 1000, origin: base + (show ? 0 : 100) }}
+      scrollHandle={scroll}
+    >
+      {show && item('row', { style: { top: 85, width: 40, height: 20, background: '#fff' } })}
+    </View>
+  );
+  const y = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Rect)[0]![2];
+  scroll.scrollTo(base + 10);
+  expect(y(await ui.render(scene(true)))).toBe(75);
+  scroll.scrollTo(base + 30);
+  expect(y(await ui.render(scene(false)))).toBe(55);
+  expect(y(await ui.flush(() => scroll.scrollTo(base + 40)))).toBe(45);
+  expect(y(ui.at(50))).toBe(45);
+});
+
+test('clamping a shortened extent carries the outgoing row by the accepted offset', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const scroll = createScrollHandle();
+  const scene = (show: boolean) => (
+    <View style={{ overflow: 'scroll', width: 150, height: 100 }} scrollHandle={scroll}>
+      {show && item('row', { style: { top: 80, width: 40, height: 15, background: '#fff' } })}
+      <View style={{ height: show ? 250 : 120 }} />
+    </View>
+  );
+  await ui.render(scene(true));
+  await ui.flush(() => scroll.scrollTo(50));
+  const y = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Rect)[0]![2];
+  expect(y(ui.at(0))).toBe(30);
+  expect(y(await ui.render(scene(false)))).toBe(60);
+  expect(scroll.getSnapshot().offset).toBe(20);
+  expect(y(ui.at(50))).toBe(60);
+});

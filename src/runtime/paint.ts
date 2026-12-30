@@ -486,7 +486,7 @@ export class Painter {
     }
     if (node.phase?.origin) {
       const saved = this.#surface ? node.phase.origin : { ...node.phase.origin };
-      rebase(saved, this.#layer, this.#tile);
+      rebase(node, saved, this.#layer, this.#tile);
       parentScale = saved.scale;
       px = saved.x;
       py = saved.y;
@@ -606,7 +606,10 @@ export class Painter {
     node.abs = this.#layer ? layerBounds(this.#layer.matrix, box) : box;
     node.paintedOpacity = alpha;
     node.paintedScale = worldScale;
-    node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
+    node.paintedScrollY =
+      node.retained && node.shownOrigin?.scroll
+        ? node.shownOrigin.scroll.y
+        : node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
     const suppressed = !hosted && (alpha <= 0.003 || scale <= 0);
     if (this.#surface && !node.retained && node.shownOrigin) node.shownOrigin.suppressed = suppressed;
@@ -863,6 +866,16 @@ export class Painter {
         this.#node(child, ax, ay + oy * scale, opacity, childClip, scale, inputEnabled && pe !== 'none');
     } finally {
       this.#f = previousFrame;
+    }
+    // Only advance the basis once every child has consumed the same delta.
+    // Repeated measurements and individual native tiles are read-only.
+    if (this.#surface && !node.retained && node.shownOrigin) {
+      if (style.overflow === 'scroll') {
+        const basis = (node.shownOrigin.scroll ??= { y: 0, scale: 1, layer: undefined });
+        basis.y = node.paintedScrollY;
+        basis.scale = scale;
+        basis.layer = node.hitLayer;
+      } else if (node.shownOrigin.scroll) node.shownOrigin.scroll = undefined;
     }
     if (childClip !== clip) f.batch.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
