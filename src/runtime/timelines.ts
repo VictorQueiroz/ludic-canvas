@@ -122,8 +122,9 @@ export class TimelineRegistry {
         node.id > 0xffffff ||
         node.props.disabled ||
         style?.breathe ||
-        style?.scaleX !== undefined ||
-        style?.scaleY !== undefined
+        [style, node.props.hoverStyle, node.props.pressStyle].some(
+          (state) => state?.scaleX !== undefined || state?.scaleY !== undefined,
+        )
       )
         return false;
       for (let parent = node.parent; parent; parent = parent.parent) {

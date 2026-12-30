@@ -20,7 +20,7 @@ import { expectLayer, LayerSnapshots } from '../support/layer-snapshots.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
 const style = { width: 60, height: 40, background: '#ff0000' };
-async function fixture({ transforms = true, timelines = true, hidden = false } = {}) {
+async function fixture({ transforms = true, timelines = true, hidden = false, interaction = '' } = {}) {
   const clock = new ManualClock();
   const host = createHeadlessHost({ width: 240, height: 160, scale: 2 }, { clock });
   const layers = new LayerSnapshots();
@@ -42,7 +42,14 @@ async function fixture({ transforms = true, timelines = true, hidden = false } =
     child = createRef<NodeHandle>();
   ui.render(
     <View ref={parent} style={{ ...style, opacity: hidden ? 0 : 1, translateX: 4 }}>
-      <View ref={child} style={style} label="Target" onPress={() => {}} />
+      <View
+        ref={child}
+        style={style}
+        hoverStyle={interaction === 'hover' ? { scaleX: 0.5 } : undefined}
+        pressStyle={interaction === 'press' ? { scaleY: 0.5 } : undefined}
+        label="Target"
+        onPress={() => {}}
+      />
     </View>,
   );
   await vi.waitFor(() => expect(child.current).not.toBeNull(), { interval: 2 });
@@ -278,3 +285,35 @@ test('keeps a scale spring collapsed during negative overshoot instead of reflec
   expect(f.layers.layer(f.child)).toBeUndefined();
   expect(f.frames.every((frame) => !frame.timelines?.length)).toBe(true);
 });
+
+test.for(['hover', 'press'])(
+  'multiplies the %s axis by the uniform timeline scale',
+  async (interaction, { onTestFinished }) => {
+    const f = await fixture({ interaction });
+    onTestFinished(f.ui.destroy);
+    f.ui.setReducedMotion(true);
+    f.host.dispatch({
+      type: interaction === 'hover' ? 'pointermove' : 'pointerdown',
+      pointerId: 1,
+      pointerType: 'mouse',
+      x: 34,
+      y: 20,
+      button: 0,
+      buttons: interaction === 'hover' ? 0 : 1,
+      defaultPrevented: false,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    f.frame(0);
+    f.ui.setReducedMotion(false);
+    const action = createTimeline(animate(f.child, { scale: [1, 2] }, linear));
+    action.play();
+    f.frame(0);
+    f.frame(50);
+    f.present(50);
+    expectLayer(f.layers.layer(f.child), {
+      scaleX: interaction === 'hover' ? 0.75 : 1.5,
+      scaleY: interaction === 'press' ? 0.75 : 1.5,
+    });
+  },
+);
