@@ -1,4 +1,5 @@
 import type { HostNode } from './runtime/nodes.ts';
+import type { Dim } from './runtime/types.ts';
 
 /** auto uses browser-native scrolling where supported, with canvas fallback. */
 export type ScrollMode = 'auto' | 'canvas' | 'native';
@@ -98,15 +99,62 @@ function emit(state: Store, node: HostNode) {
     }
   }
 }
+function spacing(value: Dim | undefined, width: number) {
+  if (value === undefined || value === 'auto') return 0;
+  const points = typeof value === 'number' ? value : (parseFloat(value) * width) / 100;
+  return Number.isFinite(points) ? Math.max(0, points) : 0;
+}
+
+// Compatibility estimate for earlier reactors and custom layout adapters
+// without margin readback. A shrink-wrapped box can be narrower than the
+// space Yoga used, so always prefer the resolved margin when available.
+function innerWidth(node: HostNode): number {
+  const style = node.props.style;
+  const horizontal = style?.paddingX ?? style?.padding;
+  const left = style?.paddingLeft ?? horizontal;
+  const right = style?.paddingRight ?? horizontal;
+  const owner =
+    node.parent && (typeof left === 'string' || typeof right === 'string')
+      ? style?.position === 'absolute'
+        ? node.parent.box.w
+        : innerWidth(node.parent)
+      : 0;
+  return Math.max(0, node.box.w - spacing(left, owner) - spacing(right, owner));
+}
+
+function flowExtent(node: HostNode) {
+  // Yoga zeros an entire display:none subtree, including otherwise fixed
+  // margins. A zero-height viewport alone can still have scrollable content.
+  if (node.box.h === 0) {
+    for (let parent: HostNode | undefined = node; parent; parent = parent.parent)
+      if (parent.props.style?.display === 'none') return 0;
+  }
+  let bottom = 0;
+  let width: number | undefined;
+  for (const child of node.children) {
+    if (!('box' in child) || child.unmounted) continue;
+    const style = child.props.style;
+    if (style?.display === 'none') continue;
+    const margin = style?.marginBottom ?? style?.marginY ?? style?.margin;
+    let edge = child.box.y + child.box.h;
+    // Negative margins can overlap siblings, but must not clip the child's own box.
+    if (margin !== undefined && margin !== 'auto' && style?.position !== 'absolute' && child.type !== 'line')
+      edge +=
+        typeof margin === 'number'
+          ? spacing(margin, 0)
+          : Math.max(0, node.ctx.layout.marginBottom?.(child.yoga) ?? spacing(margin, (width ??= innerWidth(node))));
+    bottom = Math.max(bottom, edge);
+  }
+  return Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
+}
+
 /** @internal Publish after layout, before paint. */
-export function prepareScroll(node: HostNode) {
+export function prepareScroll(node: HostNode, layoutVersion: number) {
   if (node.props.style?.overflow !== 'scroll') return;
   if (node.props.scrollMode !== undefined && !['auto', 'canvas', 'native'].includes(node.props.scrollMode))
     throw new Error('Unknown scrollMode');
   if (node.props.scrollMode === 'native' && !node.ctx.nativeScrollSupported)
     throw new Error('Native scrolling requires a supported browser root');
-  let bottom = 0;
-  for (const child of node.children) if ('box' in child) bottom = Math.max(bottom, child.box.y + child.box.h);
   const content = node.props.scrollContent;
   if (content) {
     if (!Number.isFinite(content.height) || content.height < 0 || !Number.isFinite(content.origin))
@@ -124,7 +172,15 @@ export function prepareScroll(node: HostNode) {
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
   }
-  node.contentHeight = content?.height ?? Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
+  // Resolved margins can change even if a shrink-wrapped box does not.
+  // Re-read on calculation, never on a scroll-only frame or command retry.
+  if (content) {
+    node.contentHeight = content.height;
+    node.scrollExtentVersion = undefined;
+  } else if (node.scrollExtentVersion !== layoutVersion) {
+    node.contentHeight = flowExtent(node);
+    node.scrollExtentVersion = layoutVersion;
+  }
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
   node.scrollDriver?.setExtent(node.contentHeight, node.box.h);
@@ -152,9 +208,24 @@ export function prepareScroll(node: HostNode) {
   node.scrollY = Math.max(0, Math.min(node.scrollY, maxOffset));
 }
 
+// A contact and its subsequent coast share ownership of the scroll route.
+// A command on a parent must also stop a child from handing it residual travel.
+export function interruptGlide(node: HostNode) {
+  const ctx = node.ctx;
+  if (ctx?.pendingGlide) {
+    for (let n: HostNode | undefined = ctx.pendingGlide.node; n; n = n.parent) {
+      if (n === node) {
+        delete ctx.pendingGlide;
+        break;
+      }
+    }
+  }
+  ctx?.touchGlide?.interrupt(node);
+}
+
 /** @internal Commands/focus share one writer; gestures are read without echoing scrollTop. */
-export function setScrollPosition(node: HostNode, offset: number) {
-  node.ctx?.touchGlide?.interrupt(node);
+export function setScrollPosition(node: HostNode, offset: number, contact?: object) {
+  if (!contact || node.ctx?.pendingGlide !== contact) interruptGlide(node);
   node.elastic = undefined;
   node.overscrollY = 0;
   node.scrollY = Math.max(0, Math.min(offset, Math.max(0, node.contentHeight - node.box.h)));
@@ -277,7 +348,7 @@ export function wheelScroll(node: HostNode, delta: number, elastic: boolean, now
   const max = Math.max(0, node.contentHeight - node.box.h);
   const extent = node.box.h;
   if (!delta || !Number.isFinite(delta)) return false;
-  node.ctx?.touchGlide?.interrupt(node);
+  interruptGlide(node);
   if (!elastic || node.ctx.motionPreferences?.reducedMotion || node.scrollDriver || max === 0 || extent <= 0) {
     const before = node.scrollY;
     setScrollPosition(node, before + delta);
@@ -410,7 +481,7 @@ export function updateScroll(node: HostNode, notifications: (() => void)[], publ
     node.scrollEventQueued = true;
     queueMicrotask(() => {
       node.scrollEventQueued = false;
-      if (node.destroyed) return;
+      if (node.unmounted) return;
       try {
         node.props.onScroll?.(node.scrollSnapshot!);
       } catch (error) {

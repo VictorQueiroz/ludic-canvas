@@ -56,3 +56,4 @@ export {
   type AnimatedChannel,
 } from '../runtime/motion/values.ts';
 export { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
+export { PanGlide } from './pan-glide.ts';

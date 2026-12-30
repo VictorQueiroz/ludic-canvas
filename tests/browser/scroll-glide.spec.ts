@@ -1,13 +1,23 @@
 import { expect, test } from '@playwright/test';
 import { panTouch } from './touch-pan.ts';
 
-for (const kind of ['release', 'focus', 'focus-on-release', 'stale', 'reduced', 'default', 'native']) {
+for (const kind of [
+  'release',
+  'focus',
+  'focus-on-start',
+  'focus-on-move',
+  'focus-on-release',
+  'stale',
+  'reduced',
+  'default',
+  'native',
+]) {
   test(`trusted touch scroll ownership: ${kind}`, async ({ page, browserName, isMobile }) => {
     test.skip(browserName !== 'chromium' || !isMobile, 'Trusted touch drags require the mobile Chromium project.');
     const native = kind === 'native';
     const params = new URLSearchParams({ kind: native ? 'required' : 'canvas' });
     if (kind !== 'default') params.set('coast', '');
-    if (kind === 'focus-on-release') params.set('focus-on-release', '');
+    if (kind.startsWith('focus-on-')) params.set(kind, '');
     if (kind === 'reduced') params.set('reduced', '');
     await page.goto('/tests/browser/native-scrolling/?' + params);
     await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
@@ -46,7 +56,7 @@ for (const kind of ['release', 'focus', 'focus-on-release', 'stale', 'reduced', 
     } finally {
       await session.detach();
     }
-    if (kind === 'focus' || kind === 'focus-on-release') {
+    if (kind.startsWith('focus')) {
       // The live offset is 100, so this row needs no corrective scroll.
       const item = page.getByRole('button', { name: 'Row 4', exact: true });
       if (kind === 'focus') await item.focus();

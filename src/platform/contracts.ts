@@ -58,12 +58,18 @@ export interface LayoutBackend {
   calculate(root: number, width: number, height: number): void;
   hasNewLayout(node: number): boolean;
   paddingBottom(node: number): number;
+  /** Yoga-resolved bottom margin, including percentages based on the available space before shrink-wrapping. */
+  marginBottom?(node: number): number | undefined;
   /** Optional bulk read: update out in place, fill moved with changed row indices and return their count. */
   readChangedLayouts?(nodes: Uint32Array, out: Float32Array, moved: Uint32Array): number;
   readLayouts(nodes: Uint32Array, out: Float32Array): void;
 }
 
 export interface RectRun {
+  /** Snap flat fills to device pixels within the batch bounds. */
+  pixelSnap?: boolean;
+  /** Local pixels to surface pixels at paint time, for axis-aligned snapping. */
+  snapTransform?: readonly [scaleX: number, scaleY: number, offsetX: number, offsetY: number];
   x: ArrayLike<number>;
   y: ArrayLike<number>;
   width: ArrayLike<number>;

@@ -16,11 +16,13 @@ export type {
   ScrollDiagnostics,
 } from './root.ts';
 export { useLiveImage, type LiveDraw } from './live-image.ts';
+export { createSystemTextMask, type SystemTextMaskOptions, type SystemTextMask } from './browser/system-text-mask.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export type { ReactCacheCounts } from './runtime/react-cache.ts';
 export type { FrameMetrics, FrameObserver, FrameRegion, ReactWork } from './runtime/observer.ts';
 export { profileRegion } from './runtime/react-profile.ts';
 export type { SurfacePoint, ClientPoint } from './platform/contracts.ts';
+export { rasterizeStrokeMask, type StrokeMask, type MaskStroke } from './stroke-mask.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
 export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';
@@ -62,6 +64,7 @@ export type {
   TextStyleProp,
   ImageStyleProp,
   Enter,
+  Exit,
   Dim,
 } from './runtime/types.ts';
 export { createAssetResolver } from './assets.ts';
@@ -113,3 +116,13 @@ export {
   type MotionCompositor,
   type MotionCompositorOptions,
 } from './browser/motion-compositor.ts';
+export {
+  symmetric,
+  asymmetric,
+  fade,
+  slide,
+  scale,
+  combine,
+  type Presence,
+  type PresenceTiming,
+} from './runtime/presence/transitions.ts';

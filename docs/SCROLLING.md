@@ -16,11 +16,37 @@ and clears pending commands. A detached handle may be attached to a new region.
 CSS pixels before visual transforms, independent of DPR. Resizing, wheel, touch,
 focus reveal and programmatic commands all use the same layout and clamping.
 
+The content extent includes the furthest child bottom edge plus the region's
+bottom padding. An in-flow child also contributes its positive bottom margin
+(percentage margins use Yoga's resolved value, including when the available
+width exceeds a shrink-wrapped region's final width). Custom layout backends
+can supply `marginBottom(node)`; older backends and layout modules fall back
+to an estimate based on the region's inner width. Absolute children contribute
+their box, not extra margin. Negative margins can move siblings but never shorten
+the scroll range below a child's bottom edge. An explicit `scrollContent.height`
+still owns the extent of a logical window.
+
 `subscribe(listener)` is a synchronous external-store subscription and returns
 an unsubscribe function. Listeners may read the snapshot; use React's
 `useSyncExternalStore` for a component subscription. Application notifications can
 instead use `onScroll`, coalesced asynchronously after the frame. Do not destroy
 the root or reenter `frame()` inside a synchronous store listener.
+
+To put a region in the tab order, use
+`<ScrollArea keyboardScroll label="Inventory" style={{ height: 240 }}>` or
+set `keyboardScroll` on a labelled `View` with `overflow: 'scroll'`. Set
+`tabIndex={-1}` for programmatic focus only. The default is off; browser
+scrolling and existing control navigation are unchanged without the opt-in.
+
+With the region or a descendant focused, Up/Down scroll by 48 logical pixels,
+Page Up/Down by 85% of the viewport, and Home/End to the limits. Space pages
+down and Shift+Space pages up unless Space activates a control. Steps are
+immediate and repeatable. Editors, composition, modified shortcuts and handlers
+that call `preventDefault()` or `stopPropagation()` keep their keys. At an edge
+the nearest opted-in ancestor can take over; scrolling never crosses a modal
+or a non-participating scroll region. Only movement cancels the platform default.
+On browser-native surfaces, the starting offset is read directly from the
+viewport, including movement since the last frame.
 
 A synchronous listener can queue another command on any mounted region of the
 same root. The runtime settles it before painting, even without a React commit.
@@ -59,7 +85,7 @@ with no native tiles and identify the WebGL requirement for native scrolling.
 
 Browser roots default to `scrollMode: 'auto'`. Supported ScrollAreas and
 VirtualLists use actual DOM overflow containers containing bounded canvas tiles.
-The browser owns touch dragging, momentum and elastic overscroll. Tiles are
+By default the browser owns touch dragging, momentum and elastic overscroll. Tiles are
 painted from the same mounted HostNode tree and shared WebGL context/fonts;
 there is no second React root, additional WebGL context or independent frame loop.
 The existing semantic buttons own native clicks, focus and keyboard activation.
@@ -75,7 +101,19 @@ This avoids changing custom gesture ownership or editor lifetime.
 The browser host uses native overscroll locally without chaining to the page.
 Portable/native hosts retain their canvas/renderer scrolling path.
 
-On macOS and iOS a trackpad's rubber band applies to both presentations. Native
+With `createUI({ nativeElasticScroll: true })`, supported native regions
+suppress the browser's local bounce and stretch the clipped tile plane and
+semantic controls together. This is separate from canvas `elasticScroll`.
+Only cancelable wheel or single-touch input pulling beyond an edge starts a
+stretch. The browser keeps interior pans, momentum and noncancelable events;
+a pan already owned by the browser may reach an edge without stretching.
+After a pull takes over a touch, reversing first unwinds the stretch, then
+moves the native offset until that finger lifts. Pinch gestures and touch
+selection never start a pull. Logical scroll offsets stay clamped. Commands,
+reduced motion and teardown clear the effect. As with native scrolling,
+keep supplying frames to synchronize hit geometry with the moving tiles.
+
+By default on macOS and iOS a trackpad's rubber band applies to both presentations. Native
 regions are the browser's own scrollers (`overscroll-behavior-y: contain`), so
 they stretch and spring back exactly as a document's scroller does. Canvas regions
 draw it themselves (`scroll.ts` `RUBBER_BAND`), following WebKit's macOS

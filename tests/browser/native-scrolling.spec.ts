@@ -29,6 +29,45 @@ test('native scroll pixels and pointer targets stay above a positioned canvas la
   expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
 });
 
+test('a fading blocker releases native scrolling while its outgoing pixels remain on the tile', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=leaving-block');
+  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  const commit = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    c.change('simple');
+    return c.committed;
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(commit);
+  const samples = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    const now = performance.now();
+    return [0, 150, 200, 600].map((delta) => {
+      if (delta === 150) c.scroll.scrollTo(30);
+      const info = c.root.frame(now + delta);
+      // Refreshed tiles are appended after untouched neighbors, not in row order.
+      const tile = [...document.querySelectorAll<HTMLCanvasElement>('[data-ludic-scroll-tile]')].find(
+        (t) => t.style.top === '0px',
+      );
+      if (!tile) return null;
+      const dpr = tile.width / 320;
+      const pixel = (y: number) => [...tile.getContext('2d')!.getImageData(200 * dpr, y * dpr, 1, 1).data];
+      return {
+        color: pixel(20),
+        next: pixel(50),
+        copies: info.nativeScroll.copiedTiles,
+        offset: c.scroll.getSnapshot().offset,
+      };
+    });
+  });
+  expect(samples[0]?.color).toEqual([128, 64, 32, 255]);
+  expect(samples[1]?.offset).toBeCloseTo(30, 0);
+  expect(samples[1]?.color[0]).toBeGreaterThan(32);
+  expect(samples[1]?.next).toEqual([24, 40, 56, 255]);
+  expect(samples[2]?.copies).toBe(1);
+  expect(samples[3]?.color).toEqual([32, 48, 64, 255]);
+});
+
 test('native tiles repaint the final animation state after a delayed frame', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=transition-red');
   await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();

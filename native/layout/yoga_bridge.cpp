@@ -96,6 +96,10 @@ LC_EXPORT(lcl_padding_bottom) float lcl_padding_bottom(std::uint32_t n) {
   return YGNodeLayoutGetPadding(node(n), YGEdgeBottom);
 }
 
+LC_EXPORT(lcl_margin_bottom) float lcl_margin_bottom(std::uint32_t n) {
+  return YGNodeLayoutGetMargin(node(n), YGEdgeBottom);
+}
+
 // Batch read: for each handle writes [left, top, width, height] (relative to
 // the parent) into `out`, and acknowledges the new layout.
 LC_EXPORT(lcl_read_layouts)

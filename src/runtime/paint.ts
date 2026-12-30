@@ -1,3 +1,5 @@
+import { SurfaceJournal } from './presence/surface.ts';
+import { copyRows, rememberRects } from './presence/content.ts';
 import { selectedBreakWidth } from './selection-break.ts';
 import { resolveTreatments, roundedBox } from './treatments.ts';
 import type { PlatformMotion } from './types.ts';
@@ -6,6 +8,7 @@ import type { PlatformMotion } from './types.ts';
 // press blending) so React never re-renders for motion.
 
 import { intersect, layerBounds, layerTransform, unproject, type LayerTransform } from '../platform/layer-geometry.ts';
+import { placeExit, type LayerSpace, type Origin } from './presence/origin.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from '../platform/contracts.ts';
@@ -18,22 +21,10 @@ import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
 import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
 import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
+import { present, transformChannels } from './presence/motion.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
-const transformChannels = [
-  'opacity',
-  'translateX',
-  'translateY',
-  'scale',
-  'scaleX',
-  'scaleY',
-  'rotate',
-  'anchorX',
-  'anchorY',
-] as const;
-
-const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 const mixN = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
 import { defaultMotion } from '../motion/spec.ts';
 import {
@@ -66,6 +57,14 @@ export interface PaintFrame {
   reducedMotion: boolean;
   nativeScrolling?: ReadonlySet<HostNode>;
 }
+
+const measureLayers: RenderContext = {
+  ...emptyRenderer,
+  openLayer() {},
+  closeLayer() {
+    return false;
+  },
+};
 
 export class Painter {
   /** Interactive nodes in paint order, for hit-testing (last = topmost). */
@@ -101,18 +100,18 @@ export class Painter {
   needsThumbPaint(now: number) {
     return this.#indicators.some((thumb) => needsThumbPaint(thumb, now));
   }
-  readonly #cache = new PaintCache();
+  readonly surface = new SurfaceJournal();
+  #armed = false;
+  readonly #cache = new PaintCache(this.surface);
   #recording = false;
   #layer:
-    | {
+    | (LayerSpace & {
         alpha: number;
         scale: number;
-        id: number;
-        matrix: LayerTransform;
         clip: Box | undefined;
         cull: Box | undefined;
         omitIfEmpty: boolean;
-      }
+      })
     | undefined;
   walked = 0;
   /** Used by input when the host has not overridden the submitted transforms. */
@@ -126,7 +125,7 @@ export class Painter {
     this.#cache.invalidate();
   }
 
-  paint(root: HostNode, frame: PaintFrame) {
+  paint(root: HostNode, frame: PaintFrame, staged = false) {
     this.#configureMotion(frame);
     this.#f = frame;
     this.#indicators.length = 0;
@@ -134,21 +133,39 @@ export class Painter {
     this.hitList = [];
     this.visible = [];
     this.walked = 0;
-    this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
+    this.#surface = frame.batch !== emptyRenderer && frame.batch !== measureLayers;
+    if (this.#surface) this.surface.begin(root);
+    if (root.ctx.exits?.size) {
+      this.#cache.invalidate();
+      this.#recording = false;
+      if (this.#surface) for (const exit of root.ctx.exits) exit.inMotion = false;
+    } else this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
     if (this.#recording) this.#cache.finish();
+    if (this.#surface && !staged) this.surface.finish(true);
     this.transforms = undefined;
     if (frame.batch.openLayer)
       for (const node of this.visible) if (node.layerMatrix) (this.transforms ??= {})[node.id] = node.layerMatrix;
   }
 
-  measure(root: HostNode, frame: PaintFrame) {
-    this.paint(root, { ...frame, batch: emptyRenderer, nativeScrolling: undefined });
+  #measured?: HostNode[];
+  /** Full stacking order for paint-only clients. Exits can cover later DOM
+   * surfaces without regaining focus, hit testing or semantic ownership. */
+  measure(root: HostNode, frame: PaintFrame): readonly HostNode[] {
+    const batch = frame.batch.openLayer && frame.batch.closeLayer ? measureLayers : emptyRenderer;
+    if (root.ctx.exits?.size) this.#measured = [];
+    try {
+      this.paint(root, { ...frame, batch, nativeScrolling: undefined });
+      return this.#measured ?? this.visible;
+    } finally {
+      this.#measured = undefined;
+    }
   }
 
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
   paintScrollContent(node: HostNode, frame: PaintFrame, offset: number, height: number) {
     this.#configureMotion(frame);
+    this.#surface = false;
     this.#recording = false;
     this.#f = { ...frame, dt: 0, nativeScrolling: undefined };
     this.imageBounds.clear();
@@ -156,7 +173,17 @@ export class Painter {
     this.visible = [];
     const clip = { x: 0, y: 0, w: node.box.w, h: height };
     frame.batch.setClip([0, 0, node.box.w * frame.dpr, height * frame.dpr]);
-    for (const child of node.paintOrder()) this.#node(child, 0, -offset, node.paintedOpacity, clip, 1, false);
+    // The top-level native viewport is unscaled. Its tiles paint in content
+    // coordinates, unlike measurement and the surface's retained origins.
+    this.#tile = {
+      x: node.abs.x,
+      y: node.abs.y + (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY + offset,
+    };
+    try {
+      for (const child of node.paintOrder()) this.#node(child, 0, -offset, node.paintedOpacity, clip, 1, false);
+    } finally {
+      this.#tile = undefined;
+    }
   }
 
   // ── Animation ──────────────────────────────────────────────────────────────
@@ -168,6 +195,12 @@ export class Painter {
     target: (number | AnimatedNode)[],
     transition: Transition,
   ): number[] {
+    // Retired nodes have lost their hook owners. Read the last presented
+    // channel at its paint time, without reacquiring a binding or retargeting.
+    if (node.retained) {
+      const last = node.tweens.get(key);
+      if (last) return last.spec ? sampleTween(last, node.shownOrigin!.now, this.#defaults).value : last.from;
+    }
     if (!target.every((value) => typeof value === 'number')) {
       const bound = target[0];
       const system = node.ctx.animatedValues;
@@ -223,15 +256,6 @@ export class Painter {
     const sample = sampleTween(tween, now, this.#defaults);
     if (this.#recording && sample.running) this.#cache.markChanging();
     return sample.value;
-  }
-
-  #enter(node: HostNode, key: 'opacity' | 'translateX' | 'translateY' | 'scale', value: number): number {
-    const enter = node.props.enter;
-    if (!this.#scale || this.#f.reducedMotion || !enter || enter[key] === undefined) return value;
-    const t = ((this.#f.now - node.mountedAt) / this.#scale - (enter.delay ?? 0)) / (enter.duration ?? 420);
-    if (t >= 1) return value;
-    if (this.#recording) this.#cache.markChanging();
-    return enter[key]! + (value - enter[key]!) * ease(Math.max(0, t));
   }
 
   #blend(node: HostNode) {
@@ -293,6 +317,8 @@ export class Painter {
     );
   }
 
+  #tile?: { x: number; y: number };
+  #surface = false;
   #node(
     node: HostNode,
     px: number,
@@ -305,6 +331,7 @@ export class Painter {
     if (
       this.#recording &&
       this.#cache.enter(node, {
+        armed: this.#armed || !!node.props.exit,
         layer: this.#layer,
         x: px,
         y: py,
@@ -316,17 +343,77 @@ export class Painter {
     )
       return;
     this.walked++;
+    const armed = this.#armed;
+    this.#armed = armed || !!node.props.exit;
+    if (this.#surface && (this.#armed || node.phase || node.shownLayout)) this.surface.stage(node, this.#armed);
     const parent = this.#layer;
     try {
       this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
     } finally {
+      this.#armed = armed;
       if (parent !== this.#layer) {
-        const omit = this.#layer?.omitIfEmpty;
+        const top = this.#layer;
         this.#layer = parent;
-        this.#f.batch.closeLayer!(omit);
+        // An exiting subtree can have an affine correction outside its own layer.
+        for (let layer: LayerSpace | undefined = top; layer && layer !== parent; layer = layer.parent)
+          this.#f.batch.closeLayer!(layer === top ? top.omitIfEmpty : true);
       }
     }
     if (this.#recording) this.#cache.leave(node);
+  }
+
+  #bridge(node: HostNode, saved: Origin, clip: Box | undefined) {
+    const { batch, dpr } = this.#f;
+    const steps = saved.correction?.steps;
+    if (!steps || !batch.openLayer || !batch.closeLayer) return false;
+    const ids = (saved.wrappers ??= []);
+    const missing = steps.length - ids.length;
+    if (missing > 0 && (node.ctx.nextNodeId ?? 0) + missing > 0xffffff) return false;
+    for (const [i, step] of steps.entries()) {
+      const parent = this.#layer;
+      const mask = parent && clip ? layerBounds(parent.matrix, clip) : clip;
+      const props = {
+        x: i ? 0 : saved.x * dpr,
+        y: i ? 0 : saved.y * dpr,
+        w: node.box.w * saved.scale * dpr,
+        h: node.box.h * saved.scale * dpr,
+        anchorX: 0,
+        anchorY: 0,
+        opacity: 1,
+        translateX: 0,
+        translateY: 0,
+        ...step,
+        cornerRadius: 0,
+        clip: false,
+      };
+      // Measurements need stable local spaces but must not consume real ids.
+      let id = ids[i];
+      if (id === undefined) {
+        if (batch === measureLayers) id = -(node.id * 2 + i);
+        else {
+          id = (node.ctx.nextNodeId ?? 0) + 1;
+          node.ctx.nextNodeId = id;
+          ids.push(id);
+        }
+      }
+      batch.openLayer(id, props);
+      this.#layer = {
+        id,
+        group: true,
+        parent,
+        units: saved.scale,
+        props,
+        dpr,
+        cull: undefined,
+        omitIfEmpty: true,
+        matrix: layerTransform(props, dpr, parent?.matrix),
+        clip: parent?.clip ? (mask ? intersect(parent.clip, mask) : parent.clip) : mask,
+        alpha: parent?.alpha ?? 1,
+        scale: parent?.scale ?? 1,
+      };
+      clip = undefined;
+    }
+    return true;
   }
 
   #draw(
@@ -338,14 +425,25 @@ export class Painter {
     parentScale: number,
     inputEnabled: boolean,
   ) {
-    if (node.hidden || node.destroyed) return;
+    // A keyed return inherits the interrupted model tweens. Resume them at
+    // the last sampled time, before measurement or a tile can settle them.
+    const phase = node.phase;
+    if (phase && !phase.exit && !node.retained && phase.start === undefined && node.shownOrigin) {
+      phase.start = this.#f.now;
+      const elapsed = phase.start - node.shownOrigin.now;
+      for (const tween of node.tweens.values()) if (tween.spec) tween.start += elapsed;
+    }
+    if (node.destroyed || (node.retained && !node.shown)) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
-    if (style.display === 'none') return;
+    if (node.hidden || style.display === 'none') {
+      if (this.#surface && node.shownOrigin) this.surface.suppress(node.shownOrigin, true);
+      return;
+    }
     const candidate = node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
     const saved = candidate ? reusablePaint(node, this.#f) : undefined;
     if (!saved) {
       node.reusablePaint = undefined;
-      this.#blend(node);
+      if (!node.retained) this.#blend(node);
     }
 
     const duration = node.props.transition ?? 0;
@@ -360,17 +458,6 @@ export class Painter {
       return v;
     };
 
-    const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
-    const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
-    const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
-    const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
-    const hosted = node.ctx.timelines?.holds(node);
-    const timeline = node.ctx.timelines?.values(node);
-    let opacity = (timeline?.opacity ?? this.#enter(node, 'opacity', pick('opacity', baseOpacity!))) * parentOpacity;
-    if (style.breathe && this.#decorationTime !== undefined)
-      opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
-    if (node.props.disabled) opacity *= 0.45;
-    const localScale = Math.max(0, timeline?.scale ?? this.#enter(node, 'scale', pick('scale', sc!)));
     const transitions = transitionAnimates(node.props.transition);
     const axis = (key: 'scaleX' | 'scaleY' | 'anchorX' | 'anchorY' | 'rotate', fallback: number) => {
       if (!node.tweens.has(key)) {
@@ -381,18 +468,114 @@ export class Painter {
       }
       return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
     };
-    const sx = Math.max(0, axis('scaleX', 1)) * localScale;
-    const sy = Math.max(0, axis('scaleY', 1)) * localScale;
-    const rotation = axis('rotate', 0);
-    const anchorX = axis('anchorX', 0.5);
-    const anchorY = axis('anchorY', 0.5);
+    // Only the exiting node drives a new pose. Descendants stay at the
+    // presentation they had when their owner was removed.
+    const frozen = node.retained && !node.exiting ? node.shown : undefined;
+    const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
+    const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
+    const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
+    const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
+    const hosted = !node.retained && node.ctx.timelines?.holds(node);
+    // Reuse the presentation object on the surface. Measurements and tile
+    // passes must never overwrite the last painted pose.
+    const pose = frozen ??
+      (this.#surface ? node.shown : undefined) ?? {
+        opacity: 1,
+        translateX: 0,
+        translateY: 0,
+        scale: 1,
+        scaleX: 1,
+        scaleY: 1,
+        rotate: 0,
+        anchorX: 0.5,
+        anchorY: 0.5,
+        hoverGlow: 0,
+      };
+    if (!frozen) {
+      pose.opacity = pick('opacity', baseOpacity!);
+      pose.translateX = pick('translateX', tx!);
+      pose.translateY = pick('translateY', ty!);
+      pose.scale = pick('scale', sc!);
+      pose.scaleX = axis('scaleX', 1);
+      pose.scaleY = axis('scaleY', 1);
+      pose.rotate = axis('rotate', 0);
+      pose.anchorX = axis('anchorX', 0.5);
+      pose.anchorY = axis('anchorY', 0.5);
+      pose.hoverGlow = !style.glow && hover?.glow ? node.hoverT : 0;
+    }
+    if (!frozen && (node.props.enter || node.props.exit || node.phase)) {
+      const running = present(
+        node,
+        pose,
+        this.#f.now,
+        { scale: this.#scale, defaults: this.#defaults, reducedMotion: this.#f.reducedMotion },
+        this.#surface,
+        this.#f.textColor,
+      );
+      if (node.exiting && !running) return;
+      if (running && this.#recording) this.#cache.markChanging();
+    }
+    const timeline = node.retained ? node.retainedTimeline : node.ctx.timelines?.values(node);
+    if (timeline && !node.retained) {
+      pose.opacity = timeline.opacity ?? pose.opacity;
+      pose.translateX = timeline.translateX ?? pose.translateX;
+      pose.translateY = timeline.translateY ?? pose.translateY;
+      pose.scale = timeline.scale ?? pose.scale;
+    }
+    const {
+      opacity: localOpacity,
+      translateX: dx,
+      translateY: dy,
+      scale: zoom,
+      scaleX,
+      scaleY,
+      rotate: rotation,
+      anchorX,
+      anchorY,
+    } = pose;
+    if (this.#surface) {
+      node.shown = pose;
+      if (!node.retained) {
+        node.retainedTimeline = timeline;
+        node.shownColors = timeline?.background ? { background: timeline.background } : undefined;
+        const origin = (node.shownOrigin ??= { x: px, y: py, now: this.#f.now, scale: parentScale });
+        if (node.type === 'line' && node.props.relative && node.parent) {
+          const { w, h } = node.parent.box;
+          const basis = (origin.line ??= { w, h });
+          basis.w = w;
+          basis.h = h;
+        }
+        if (origin.correction) origin.correction = undefined;
+        if (origin.attachment) origin.attachment = undefined;
+        origin.scale = parentScale;
+        origin.space = this.#layer;
+        origin.now = this.#f.now;
+        origin.x = px;
+        origin.y = py;
+      }
+    }
+    if (node.phase?.origin) {
+      const saved = this.#surface ? node.phase.origin : { ...node.phase.origin };
+      placeExit(node, saved, px, py, parentScale, this.#layer, this.#tile);
+      parentScale = saved.scale;
+      if (saved.correction && this.#bridge(node, saved, clip)) {
+        px = py = 0;
+        clip = undefined;
+      } else {
+        px = saved.x;
+        py = saved.y;
+      }
+    }
+    let opacity = localOpacity * parentOpacity;
+    if (style.breathe && this.#decorationTime !== undefined)
+      opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
+    if (node.retainedDisabled ?? node.props.disabled) opacity *= 0.45;
+    const localScale = Math.max(0, zoom);
+    const sx = Math.max(0, scaleX) * localScale;
+    const sy = Math.max(0, scaleY) * localScale;
     let scale = parentScale * (sx === sy ? sx : Math.sqrt(sx * sy));
-    const x =
-      px +
-      (node.box.x + (timeline?.translateX ?? this.#enter(node, 'translateX', pick('translateX', tx!)))) * parentScale;
-    const y =
-      py +
-      (node.box.y + (timeline?.translateY ?? this.#enter(node, 'translateY', pick('translateY', ty!)))) * parentScale;
+    const x = px + (node.box.x + dx) * parentScale;
+    const y = py + (node.box.y + dy) * parentScale;
     let w = node.box.w * scale,
       h = node.box.h * scale;
     let ax = x + (node.box.w * parentScale - w) * anchorX,
@@ -411,13 +594,16 @@ export class Painter {
     // For motion or affine transforms the host composites the local content as
     // one group: changing the header alone can then reuse its display list.
     const group = Boolean(
-      sx !== sy ||
+      scaleX !== 1 ||
+      scaleY !== 1 ||
+      anchorX !== 0.5 ||
+      anchorY !== 0.5 ||
       rotation !== 0 ||
       style.anchorX !== undefined ||
       style.anchorY !== undefined ||
       style.scaleX !== undefined ||
       style.scaleY !== undefined ||
-      timeline ||
+      (!node.exiting && timeline) ||
       typeof style.opacity === 'object' ||
       typeof style.scale === 'object' ||
       typeof style.translateX === 'object' ||
@@ -472,6 +658,11 @@ export class Painter {
       if (!group && !node.ctx.hostPlacesLayers)
         bounds = clip && parent?.cull ? intersect(clip, parent.cull) : (clip ?? parent?.cull);
       this.#layer = {
+        parent,
+        group,
+        units: scale,
+        props,
+        dpr: d,
         id: node.id,
         cull: bounds && { x: bounds.x - ax, y: bounds.y - ay, w: bounds.w, h: bounds.h },
         omitIfEmpty: !!bounds && !this.#overlaps(clip, ax, ay, ax + w, ay + h),
@@ -480,6 +671,7 @@ export class Painter {
         alpha: group && !hosted ? alpha : (parent?.alpha ?? 1),
         scale: worldScale / scale,
       };
+      if (this.#surface && hosted) this.surface.track(node, this.#layer);
       if (group) opacity = 1;
       ax = ay = 0;
       clip = undefined;
@@ -490,10 +682,17 @@ export class Painter {
     node.abs = this.#layer ? layerBounds(this.#layer.matrix, box) : box;
     node.paintedOpacity = alpha;
     node.paintedScale = worldScale;
-    node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
+    node.paintedScrollY =
+      node.retained && node.shownOrigin?.scroll
+        ? node.shownOrigin.scroll.y
+        : node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
-    if (!hosted && (alpha <= 0.003 || scale <= 0)) return;
-    this.visible.push(node);
+    const suppressed = !hosted && (alpha <= 0.003 || scale <= 0);
+    if (this.#surface && !node.retained && node.shownOrigin) this.surface.suppress(node.shownOrigin, suppressed);
+    if (suppressed) return;
+    this.#measured?.push(node);
+    if (node.retained) inputEnabled = false;
+    else this.visible.push(node);
     const pe = node.props.pointerEvents ?? 'auto';
     if (
       inputEnabled &&
@@ -547,21 +746,25 @@ export class Painter {
     const stateColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
       // Blend over the transitioning base, not into its model target. Otherwise
       // every state sample starts another transition and consumes pending specs.
-      let c = this.#value(node, key, [...this.#color(base)], duration);
+      const held = node.retained && node.shownColors?.[key];
+      if (held) return held;
+      const model = this.#value(node, key, [...this.#color(base)], duration);
+      let c = model;
       const h = hover?.[key];
       const p = key === 'background' || key === 'borderColor' ? press?.[key] : undefined;
       if (typeof h === 'string' && node.hoverT) c = mixN(c, this.#color(h), node.hoverT);
       if (typeof p === 'string' && node.pressT) c = mixN(c, this.#color(p), node.pressT);
+      if (this.#surface && !node.retained && c !== model) (node.shownColors ??= {})[key] = c as unknown as Rgba;
       return c as unknown as Rgba;
     };
     const fade = (c: Rgba, a = opacity): Rgba => [c[0] * a, c[1] * a, c[2] * a, c[3] * a];
 
     // Glow sits behind everything else of this node.
-    const glow = style.glow ?? (node.hoverT > 0.01 ? hover?.glow : undefined);
+    const glow = style.glow ?? (pose.hoverGlow > 0.01 ? hover?.glow : undefined);
     if (glow) {
       const spread = (glow.spread ?? 24) * d * scale;
       const g = this.#color(glow.color);
-      const strength = style.glow ? 1 : node.hoverT;
+      const strength = style.glow ? 1 : pose.hoverGlow;
       const reach = spread / d;
       const glowY = ay + (Number.isFinite(glow.offsetY) ? glow.offsetY! * scale : 0);
       if (this.#overlaps(clip, ax - reach, glowY - reach, ax + w + reach, glowY + h + reach))
@@ -591,7 +794,7 @@ export class Painter {
       const bottom = fade(this.#color(style.background[1]));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, top, bottom, treatment, 0);
       else b.gradient(ax * d, ay * d, w * d, h * d, top, bottom, radius);
-    } else if (style.background || hover?.background || press?.background) {
+    } else if (style.background || hover?.background || press?.background || node.recoveringColor('background')) {
       const color = fade(timeline?.background ?? stateColor('background', style.background as string | undefined));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, 0);
       else b.rect(ax * d, ay * d, w * d, h * d, color, radius);
@@ -671,7 +874,10 @@ export class Painter {
       }
     }
     const bw = style.borderWidth ?? (style.borderColor ? 1 : 0);
-    if (bw > 0 && (style.borderColor || hover?.borderColor || press?.borderColor)) {
+    if (
+      bw > 0 &&
+      (style.borderColor || hover?.borderColor || press?.borderColor || node.recoveringColor('borderColor'))
+    ) {
       const color = fade(stateColor('borderColor', style.borderColor));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, bw * d * scale);
       else b.ring(ax * d, ay * d, w * d, h * d, color, radius, bw * d * scale);
@@ -719,12 +925,13 @@ export class Painter {
     else if (node.type === 'line')
       this.#line(
         node,
-        px + (timeline?.translateX ?? 0) * parentScale,
-        py + (timeline?.translateY ?? 0) * parentScale,
+        // Endpoints are in the parent's coordinate system, not the Yoga box.
+        px + dx * parentScale,
+        py + dy * parentScale,
         opacity,
-        node.parent?.box,
+        node.phase?.origin?.line ?? node.parent?.box,
         parentScale,
-        Math.max(0, timeline?.scale ?? 1),
+        localScale,
       );
 
     if (candidate && !saved) node.reusablePaint = rememberPaint(node, f, shaped);
@@ -738,6 +945,13 @@ export class Painter {
     } finally {
       this.#f = previousFrame;
     }
+    if (this.#surface && !node.retained && node.shownOrigin && (style.overflow === 'scroll' || node.shownOrigin.scroll))
+      this.surface.scroll(
+        node.shownOrigin,
+        style.overflow === 'scroll' ? node.paintedScrollY : undefined,
+        scale,
+        node.hitLayer,
+      );
     if (childClip !== clip) f.batch.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
     if (!native && !node.scrollDriver && style.overflow === 'scroll' && h > 0 && node.contentHeight > node.box.h + 1) {
@@ -764,9 +978,14 @@ export class Painter {
   #texts(node: HostNode, style: TextStyleProp, x: number, y: number, scale: number, opacity: number) {
     const { batch } = this.#f;
     const provider = node.ctx.nativeText;
-    node.props.batch?.attach(node);
-    const content = node.props.batch?.content;
+    const runs = node.batchRuns!;
+    if (!node.retained) node.props.batch?.attach(node);
+    let content = node.retained ? runs.shown : node.props.batch?.content;
     if (!content || !provider || !batch.textRun) return;
+    if (this.#surface && !node.retained) {
+      runs.owned = this.#armed;
+      content = runs.shown = runs.owned ? copyRows(content) : content;
+    }
     const d = this.#f.dpr;
     const snap = (value: number) => Math.round(value * d) * scale;
     const fade = (color: string): Rgba => {
@@ -777,9 +996,9 @@ export class Painter {
       const w = snap(left + width) - snap(left);
       batch.rect(x * d + snap(left), y * d + snap(top), Math.max(1, w), snap(top + height) - snap(top), fade(color));
     }
-    const runs = node.batchRuns!.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
+    const shaped = runs.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
     for (const { x: left, y: top, height, text, color } of content.texts) {
-      const run = runs.get(text)!;
+      const run = shaped.get(text)!;
       const c = fade(color);
       batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale * d, c, c);
     }
@@ -1023,32 +1242,48 @@ export class Painter {
     opacity: number,
     drawClip: Box | undefined,
   ) {
-    const p = node.props as unknown as RectBatchProps;
-    const { x: xs, y: ys, width, height, colorIndex, palette } = p;
-    if (!xs || !ys || !width || !height || !colorIndex || !palette) return;
+    const p: RectBatchProps | undefined = node.retained ? node.shownRects : (node.props as unknown as RectBatchProps);
+    if (!p) return;
+    if (!p.x || !p.y || !p.width || !p.height || !p.colorIndex || !p.palette) return;
     if (w <= 0 || h <= 0 || scale <= 0 || opacity <= 0) return;
+    const count = Math.min(
+      p.count ?? Infinity,
+      p.x.length,
+      p.y.length,
+      p.width.length,
+      p.height.length,
+      p.colorIndex.length,
+    );
+    const radius = (p.radius ?? 0) * scale * this.#f.dpr;
+    if (!Number.isSafeInteger(count) || count < 0 || !Number.isFinite(radius) || radius < 0)
+      throw new Error('Invalid rectangle batch count or radius');
+    if (this.#surface && !node.retained)
+      node.shownRects = this.#armed ? rememberRects(node.spareRects, p, count) : undefined;
+    const { x: xs, y: ys, width, height, colorIndex, palette } = this.#surface ? (node.shownRects ?? p) : p;
     const d = this.#f.dpr;
     const colors = palette.map((color): Rgba | undefined => {
       const c = this.#color(color);
       return c[3] * opacity > 0 ? [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity] : undefined;
     });
+    const matrix = this.#layer?.matrix;
+    const pixelSnap = !!p.pixelSnap && (!matrix || (matrix[0] > 0 && matrix[3] > 0 && !matrix[1] && !matrix[2]));
     const run: RectRun = {
+      pixelSnap,
+      ...(pixelSnap && matrix ? { snapTransform: [matrix[0], matrix[3], matrix[4] * d, matrix[5] * d] as const } : {}),
       x: xs,
       y: ys,
       width,
       height,
       colorIndex,
       colors,
-      count: Math.min(p.count ?? Infinity, xs.length, ys.length, width.length, height.length, colorIndex.length),
+      count,
       originX: x * d,
       originY: y * d,
       scale: scale * d,
       right: w / scale,
       bottom: h / scale,
-      radius: (p.radius ?? 0) * scale * d,
+      radius,
     };
-    if (!Number.isSafeInteger(run.count) || run.count < 0 || !Number.isFinite(run.radius) || run.radius < 0)
-      throw new Error('Invalid rectangle batch count or radius');
     if (!this.#overlaps(drawClip, x, y, x + w, y + h)) return;
     const batch = this.#f.batch;
     // Rounded rectangles keep their shape, so the node's bounds clip them.
@@ -1067,7 +1302,7 @@ export class Painter {
     px: number,
     py: number,
     opacity: number,
-    parent: Box | undefined,
+    parent: Pick<Box, 'w' | 'h'> | undefined,
     parentScale: number,
     localScale: number,
   ) {
@@ -1075,12 +1310,26 @@ export class Painter {
     const d = f.dpr;
     const p = node.props;
     if (!p.from || !p.to) return;
+    if (this.#surface && !node.retained)
+      node.shownLine = this.#armed ? { from: [...p.from], to: [...p.to] } : undefined;
     const sx = p.relative && parent ? parent.w : 1;
     const sy = p.relative && parent ? parent.h : 1;
-    const from = [p.from[0] * sx, p.from[1] * sy];
-    const to = [p.to[0] * sx, p.to[1] * sy];
+    const start = (this.#surface && node.shownLine?.from) || p.from;
+    const end = (this.#surface && node.shownLine?.to) || p.to;
+    const from = [start[0] * sx, start[1] * sy];
+    const to = [end[0] * sx, end[1] * sy];
     // Line endpoints are relative to the parent, not the primitive's empty Yoga box.
     const scale = parentScale * localScale;
+    // Native scrolling measures with the empty renderer before deciding
+    // which tiles to refresh. Keep its bounds on the exact same pose.
+    if ((f.batch === emptyRenderer || f.batch === measureLayers) && !this.#surface) {
+      const bounds = (node.strokeBounds ??= { x: 0, y: 0, w: 0, h: 0 });
+      bounds.w = (Math.abs(to[0]! - from[0]!) + (p.width ?? 1.5)) * scale;
+      bounds.h = (Math.abs(to[1]! - from[1]!) + (p.width ?? 1.5)) * scale;
+      bounds.x = px + ((from[0]! + to[0]!) * parentScale - bounds.w) / 2;
+      bounds.y = py + ((from[1]! + to[1]!) * parentScale - bounds.h) / 2;
+      if (this.#layer) node.strokeBounds = layerBounds(this.#layer.matrix, bounds);
+    }
     px += ((parentScale - scale) * (from[0]! + to[0]!)) / 2;
     py += ((parentScale - scale) * (from[1]! + to[1]!)) / 2;
     const c = this.#color(p.color ?? f.emphasisColor);

@@ -2,6 +2,7 @@ import type { TextBatchHandle } from './text-batch.ts';
 // Prop types for the four host primitives of the WebGL UI. Styles mix
 // Yoga layout properties with visual ones, React-Native style.
 
+import type { AnimationSpec, KeyframesSpec } from '../motion/spec.ts';
 import type { ReactNode, Ref } from 'react';
 import type { FontFamily } from '../gfx/font.ts';
 import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
@@ -151,6 +152,8 @@ export interface TextVisualStyle {
   textTransform?: 'none' | 'uppercase';
   weight?: number; // -0.1 … 0.15 SDF bias (thicker/thinner)
   shadow?: boolean;
+  /** Atlas text only. Omit for legacy word wrapping; none still honors explicit newlines. */
+  textWrap?: 'normal' | 'anywhere' | 'none';
   maxLines?: number;
   /** Truncated maxLines text can end with an ellipsis. Default: clip. */
   textOverflow?: 'clip' | 'ellipsis';
@@ -177,8 +180,12 @@ export interface Enter {
   translateY?: number;
   scale?: number;
   delay?: number;
-  duration?: number;
+  duration?: number | 'platform';
+  edge?: 'top' | 'bottom' | 'left' | 'right';
+  animation?: Exclude<AnimationSpec, KeyframesSpec>;
+  reducedMotion?: 'instant' | 'crossfade' | 'keep';
 }
+export type Exit = Enter;
 
 export interface Interactive {
   /** Stable application identifier for root.focus(). */
@@ -351,6 +358,8 @@ export interface CommonProps extends Interactive {
   /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */
   transition?: Transition;
   enter?: Enter;
+  /** Leave layout immediately and animate the last painted subtree without input. */
+  exit?: Exit;
   /** Draw order among siblings (higher on top). */
   zIndex?: number;
   children?: ReactNode;
@@ -374,6 +383,8 @@ export interface ViewProps extends CommonProps {
   initialScrollOffset?: (viewportHeight: number) => number;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;
+  /** Make a vertical scroll region focusable and handle unclaimed arrows, page keys, Space, Home and End. Off by default. */
+  keyboardScroll?: boolean;
   /** Coalesced layout/offset notification after the frame. */
   onScroll?: (snapshot: ScrollSnapshot) => void;
   /** 0..1 horizontal fill drawn inside the box (bars). Animated with `transition`. */
@@ -450,6 +461,9 @@ export interface TextBatchProps extends CommonProps {
  * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.
  */
 export interface RectBatchProps extends CommonProps {
+  /** Snap flat fills to device pixels at paint time, keeping hairlines visible inside the batch.
+   * Rounded corners, rotation and reflected layers skip snapping. Subsequent compositor transforms move the painted result. */
+  pixelSnap?: boolean;
   style?: ViewStyle;
   x: ArrayLike<number>;
   y: ArrayLike<number>;

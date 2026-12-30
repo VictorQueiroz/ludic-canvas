@@ -1,9 +1,11 @@
+import { nativeEdge } from './native-edge.ts';
 import { selectedBreakWidth } from '../runtime/selection-break.ts';
 import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
 import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
+import { attribute } from '../runtime/attributes.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
@@ -29,6 +31,7 @@ interface Entry {
   host: HTMLDivElement;
   viewport: HTMLDivElement;
   content: HTMLDivElement;
+  edge?: ReturnType<typeof nativeEdge>;
   tiles: Map<number, HTMLCanvasElement>;
   plan: NativeTilePlan;
   key: string;
@@ -95,7 +98,13 @@ export class NativeScrollManager implements ScrollPresentation {
   readonly canvas: HTMLCanvasElement;
   readonly container: HTMLElement;
   readonly gl: WebGLRenderingContext;
-  readonly options: { mode: ScrollMode; budget: number; ownedContext: boolean; clear: () => void };
+  readonly options: {
+    edge?: () => boolean;
+    mode: ScrollMode;
+    budget: number;
+    ownedContext: boolean;
+    clear: () => void;
+  };
   readonly active = new Set<HostNode>();
   readonly info: NativeScrollInfo = {
     regions: 0,
@@ -128,7 +137,7 @@ export class NativeScrollManager implements ScrollPresentation {
     canvas: HTMLCanvasElement,
     container: HTMLElement,
     gl: WebGLRenderingContext,
-    options: { mode: ScrollMode; budget: number; ownedContext: boolean; clear: () => void },
+    options: NativeScrollManager['options'],
   ) {
     this.canvas = canvas;
     this.container = container;
@@ -159,7 +168,12 @@ export class NativeScrollManager implements ScrollPresentation {
     );
   }
 
-  #unsupported(node: HostNode, { visible, hitList }: Painter, pixelSize: number): string | undefined {
+  #unsupported(
+    node: HostNode,
+    painted: readonly HostNode[],
+    hitList: readonly HostNode[],
+    pixelSize: number,
+  ): string | undefined {
     this.#culprit = undefined;
     this.#extentNote = undefined;
     const blame = (culprit: HostNode, reason: string) => {
@@ -198,20 +212,24 @@ export class NativeScrollManager implements ScrollPresentation {
       const blur = n.props.style?.backdropBlur ?? 0;
       if (blur > 0 && Number.isFinite(blur)) return blame(n, 'canvas presentation for backdrop blur');
       if (n.props.style?.innerGlow?.followPointer) return blame(n, 'canvas presentation for pointer lighting');
-      if (n.props.editor) return blame(n, 'canvas presentation for native editors');
-      if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
-      if (n.props.onHover && !n.props.onPress && !n.props.focusable)
-        return blame(n, 'canvas presentation for hover-only targets without a native event surface');
-      if (
-        (n.props.onPress || n.props.focusable) &&
-        (!(n.props.label ?? labelOf(n)).trim() ||
-          ['region', 'dialog', 'listbox', 'tablist'].includes(n.props.role ?? ''))
-      )
-        return blame(n, 'labeled pressable controls with distinct button/option semantics');
       if (n !== node && n.props.style?.overflow && n.props.style.overflow !== 'visible')
         return blame(n, 'content without nested scrolling or clipping');
-      if (n.props.onWheel || pointerHandlers.some((key) => n.props[key] && !isNativeScrollCallback(n.props[key])))
-        return blame(n, 'browser-owned pointer and wheel gestures');
+      // Retired content can still require a paint fallback, but it no
+      // longer owns an editor, hit surface or native event handlers.
+      if (!n.unmounted) {
+        if (n.props.editor) return blame(n, 'canvas presentation for native editors');
+        if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
+        if (n.props.onHover && !n.props.onPress && !n.props.focusable)
+          return blame(n, 'canvas presentation for hover-only targets without a native event surface');
+        if (
+          (n.props.onPress || n.props.focusable) &&
+          (!(n.props.label ?? labelOf(n)).trim() ||
+            ['region', 'dialog', 'listbox', 'tablist'].includes(n.props.role ?? ''))
+        )
+          return blame(n, 'labeled pressable controls with distinct button/option semantics');
+        if (n.props.onWheel || pointerHandlers.some((key) => n.props[key] && !isNativeScrollCallback(n.props[key])))
+          return blame(n, 'browser-owned pointer and wheel gestures');
+      }
       for (const child of n.children)
         if (child instanceof HostNode) {
           const reason = visit(child);
@@ -220,9 +238,9 @@ export class NativeScrollManager implements ScrollPresentation {
     };
     const reason = visit(node);
     if (reason) return reason;
-    const at = visible.indexOf(node);
-    for (let i = at + 1; i < visible.length; i++) {
-      const other = visible[i]!;
+    const at = painted.indexOf(node);
+    for (let i = at + 1; i < painted.length; i++) {
+      const other = painted[i]!;
       if (inside(other, node) || inside(node, other)) continue;
       // A clipped pane may still sample pixels just outside its own clip.
       // Expand the source region before intersecting it with the visible mask.
@@ -270,6 +288,7 @@ export class NativeScrollManager implements ScrollPresentation {
     const entry = this.#entries.get(node);
     if (!entry) return;
     node.scrollY = Math.max(0, Math.min(node.scrollY, Math.max(0, node.contentHeight - node.box.h)));
+    entry.edge?.dispose();
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
     this.#clearTiles(entry);
@@ -289,7 +308,18 @@ export class NativeScrollManager implements ScrollPresentation {
     // The scroll range is the content Ludic measured: contain paint so nothing inside (an invisible control
     // mirror placed from a stale box) can make the browser's range taller and push the region off native.
     content.style.cssText = 'position:relative;width:100%;pointer-events:none;contain:paint';
-    viewport.append(content);
+    content.dataset.ludicScrollContent = '';
+    let edge: Entry['edge'];
+    const enabled = this.options.edge;
+    if (enabled) {
+      // Clip transformed overflow without extending the scrollable area.
+      viewport.style.overscrollBehaviorY = 'none';
+      const clip = document.createElement('div');
+      clip.style.overflow = 'clip';
+      clip.append(content);
+      viewport.append(clip);
+      edge = nativeEdge(viewport, content, () => this.#enabled && !document.hidden && enabled());
+    } else viewport.append(content);
     host.append(viewport);
     this.container.append(host);
     const entry: Entry = {
@@ -297,6 +327,7 @@ export class NativeScrollManager implements ScrollPresentation {
       host,
       viewport,
       content,
+      edge,
       tiles: new Map(),
       plan,
       key: '',
@@ -314,6 +345,7 @@ export class NativeScrollManager implements ScrollPresentation {
       setExtent: (height, viewportHeight) => {
         // Only a real change touches the DOM: a write while iOS scrolls with momentum costs a style pass.
         if (entry.contentHeight === height && host.style.height === `${viewportHeight}px`) return;
+        edge?.reset();
         if (representable) fallbackOffset = viewport.scrollTop;
         entry.contentHeight = height;
         content.style.height = `${height}px`;
@@ -321,7 +353,9 @@ export class NativeScrollManager implements ScrollPresentation {
         representable = Math.abs(viewport.scrollHeight - Math.max(height, viewport.clientHeight)) <= 1;
       },
       getOffset: () => (representable ? viewport.scrollTop : fallbackOffset),
+      elasticOffset: edge?.current,
       setOffset: (offset) => {
+        edge?.reset();
         fallbackOffset = offset;
         if (representable) viewport.scrollTop = offset;
       },
@@ -342,7 +376,7 @@ export class NativeScrollManager implements ScrollPresentation {
     this.#viewport.h = size.cssHeight ?? size.height / size.dpr;
     this.#seen.clear();
     for (const node of nodes)
-      if (node.props.style?.overflow === 'scroll' && !node.destroyed && !node.hidden)
+      if (node.props.style?.overflow === 'scroll' && !node.unmounted && !node.hidden)
         this.#seen.set(node, {
           reason: node.props.scrollContent
             ? 'a layout extent without scrollContent'
@@ -361,13 +395,13 @@ export class NativeScrollManager implements ScrollPresentation {
       for (const node of this.#entries.keys()) this.#retire(node);
       return false;
     }
-    painter.measure(root, frame);
+    const painted = painter.measure(root, frame);
     const wanted = new Set<HostNode>();
     const modal = painter.visible.findLast((node) => Boolean(node.props.modal));
     let remaining = this.options.budget;
     for (const node of candidates) {
       if (
-        node.destroyed ||
+        node.unmounted ||
         node.hidden ||
         node.props.disabled ||
         node.paintedOpacity <= 0.003 ||
@@ -379,7 +413,7 @@ export class NativeScrollManager implements ScrollPresentation {
       )
         continue;
       const mode = node.props.scrollMode ?? this.options.mode;
-      const reason = this.#unsupported(node, painter, frame.pixelSize ?? 1 / frame.dpr);
+      const reason = this.#unsupported(node, painted, painter.hitList, frame.pixelSize ?? 1 / frame.dpr);
       const tileHeight = Math.min(384, Math.floor(size.height / frame.dpr));
       const plan = reason
         ? undefined
@@ -400,6 +434,8 @@ export class NativeScrollManager implements ScrollPresentation {
       remaining -= plan.bytes;
       const existing = this.#entries.get(node);
       const entry = existing ?? this.#create(node, plan);
+      // The labelled host is the tab stop. Some engines also tab into overflow containers.
+      attribute(entry.viewport, 'tabindex', node.props.keyboardScroll ? '-1' : undefined);
       const a = node.abs;
       const hostCss = `position:absolute;left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px;overflow:hidden;pointer-events:auto;visibility:${this.#enabled ? 'visible' : 'hidden'};`;
       // Write only what changed: the browser owns the scroll (momentum, iOS bounce); a frame that rewrites
@@ -615,7 +651,7 @@ export class NativeScrollManager implements ScrollPresentation {
     // measurement. Its visibility list accounts for hidden and transparent ancestors.
     const visible = new Set(this.#rootPainter?.visible);
     for (const [node, seen] of this.#seen) {
-      if (node.destroyed || !visible.has(node) || !overlaps(node, this.#viewport)) continue;
+      if (node.unmounted || !visible.has(node) || !overlaps(node, this.#viewport)) continue;
       out.push(regionDiagnostics(node, seen, this.#entries.get(node)));
     }
     return out;
@@ -623,9 +659,13 @@ export class NativeScrollManager implements ScrollPresentation {
   afterPaint() {
     for (const entry of this.#retired.splice(0)) entry.host.remove();
   }
+  resetEdges() {
+    for (const entry of this.#entries.values()) entry.edge?.reset();
+  }
   setEnabled(enabled: boolean) {
     this.#enabled = enabled;
     for (const entry of this.#entries.values()) {
+      if (!enabled) entry.edge?.reset();
       entry.host.style.visibility = enabled ? 'visible' : 'hidden';
       entry.host.style.pointerEvents = enabled ? 'auto' : 'none';
     }
@@ -657,11 +697,15 @@ export class NativeScrollManager implements ScrollPresentation {
 function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = motionDefaults(frame?.motion)): string {
   const now = frame?.now ?? performance.now();
   const moving =
+    n.retained ||
     (indeterminate(n.props) && frame?.motion?.animationScale !== 0) ||
     movingDecoration(n, frame) ||
+    n.phase ||
+    n.inMotion ||
     (n.props.enter &&
       now - n.mountedAt <
-        ((n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) *
+        ((n.props.enter.delay ?? 0) +
+          (n.props.enter.duration === 'platform' ? defaults.duration : (n.props.enter.duration ?? 420))) *
           (frame?.motion ? animationScale(frame.motion) : 1)) ||
     // Hover and press paint only through hoverStyle and pressStyle; a focus ring paints on any focused node.
     (Boolean(n.props.hoverStyle) && Math.abs(n.hoverT - Number(n.hovered && !n.props.disabled)) > 0.001) ||
@@ -671,7 +715,7 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
   let state = moving ? `t${now}` : '';
   // Track the sampled values, not the clock: snaps can share a timestamp and
   // idle bindings must not invalidate tiles every frame.
-  const style = n.props.style;
+  const style = n.retained ? undefined : n.props.style;
   if (typeof style?.opacity === 'object') state += `vo${style.opacity.value};`;
   if (typeof style?.translateX === 'object') state += `vx${style.translateX.value};`;
   if (typeof style?.translateY === 'object') state += `vy${style.translateY.value};`;
@@ -717,6 +761,7 @@ function describe(n: HostNode) {
   let label = (n.props.label ?? labelOf(n) ?? '').trim();
   if (!label) {
     const visit = (m: HostNode): string => {
+      if (m.unmounted) return '';
       if (m.type === 'text') return m.text.trim();
       for (const child of m.children)
         if (child instanceof HostNode) {
@@ -741,6 +786,8 @@ function paintsOverContent(n: HostNode) {
     n.focusT > 0 ||
     style.overflow === 'scroll' ||
     style.background ||
+    n.recoveringColor('background') ||
+    n.ctx.timelines?.values(n)?.background ||
     p.fill !== undefined ||
     p.progressBar ||
     p.progressRing ||
@@ -806,25 +853,12 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   }
   // Strokes use parent-relative endpoints, but a line's focus ring and other
   // effects still paint at its own layout box.
-  const { from, to, relative, width } = node.props;
-  const parent = node.parent;
-  if (node.type === 'line' && parent && from && to) {
-    const parentScale = parent.paintedScale;
-    const offset =
-      parent.props.style?.overflow === 'scroll' ? (parent.props.scrollContent?.origin ?? 0) - parent.paintedScrollY : 0;
-    const origin = parent.abs.y + offset * parentScale;
-    const unit = relative ? parent.abs.h : parentScale;
-    const unitX = relative ? parent.abs.w : parentScale;
-    // Match the painter: scale the stroke about its midpoint in parent space.
-    const timeline = node.ctx.timelines?.values(node);
-    const scale = Math.max(0, timeline?.scale ?? 1);
-    const x = parent.abs.x + (timeline?.translateX ?? 0) * parentScale + ((from[0] + to[0]) * unitX * (1 - scale)) / 2;
-    const y = origin + (timeline?.translateY ?? 0) * parentScale + ((from[1] + to[1]) * unit * (1 - scale)) / 2;
-    const radius = ((width ?? 1.5) * parentScale * scale) / 2 + pixelSize;
-    const strokeLeft = x + Math.min(from[0], to[0]) * unitX * scale - radius;
-    const strokeRight = x + Math.max(from[0], to[0]) * unitX * scale + radius;
-    const strokeTop = y + Math.min(from[1], to[1]) * unit * scale - radius;
-    const strokeBottom = y + Math.max(from[1], to[1]) * unit * scale + radius;
+  const stroke = node.strokeBounds;
+  if (stroke) {
+    const strokeLeft = stroke.x - pixelSize;
+    const strokeRight = stroke.x + stroke.w + pixelSize;
+    const strokeTop = stroke.y - pixelSize;
+    const strokeBottom = stroke.y + stroke.h + pixelSize;
     // An undecorated moving stroke should not dirty every tile back to its layout origin.
     const { style, pressStyle, hoverStyle, fill } = node.props;
     if (!style && !pressStyle && !hoverStyle && fill === undefined && !node.focused && node.focusT === 0)
@@ -842,7 +876,7 @@ export function webGPUScrollDiagnostics(visible: readonly HostNode[]): ScrollDia
   const viewport = visible[0]?.abs;
   if (!viewport) return [];
   return visible
-    .filter((node) => !node.destroyed && node.props.style?.overflow === 'scroll' && overlaps(node, viewport))
+    .filter((node) => !node.unmounted && node.props.style?.overflow === 'scroll' && overlaps(node, viewport))
     .map((node) => regionDiagnostics(node, { reason: 'a WebGL root (WebGPU uses canvas scrolling)', budget: false }));
 }
 
@@ -851,6 +885,7 @@ function regionDiagnostics(node: HostNode, seen: PresentationReason, entry?: Ent
     images = 0,
     animated = 0;
   const visit = (n: HostNode) => {
+    if (n.unmounted) return;
     nodes++;
     if (n.type === 'image') images++;
     if (rasterState(n, undefined)?.startsWith('t')) animated++;

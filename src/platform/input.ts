@@ -1,4 +1,5 @@
 import type { FocusTarget } from './root-types.ts';
+import { keyboardRegion, scrollByKey } from './scroll-keys.ts';
 import { focusPath, scopeOf } from './focus.ts';
 import { layerBounds, projectLayers } from './layer-geometry.ts';
 import { HostNode } from '../runtime/nodes.ts';
@@ -20,7 +21,7 @@ const groups = new Set([
   'progressbar',
   'tooltip',
 ]);
-const group = (n: HostNode) => groups.has(n.props.role ?? '');
+const group = (n: HostNode) => groups.has(n.props.role ?? '') || keyboardRegion(n);
 const preferred = new Set(['textbox', 'combobox', 'option', 'treeitem', 'row', 'gridcell']);
 interface Request {
   id: string;
@@ -35,7 +36,7 @@ function labelOf(n: HostNode): string {
     (n.type === 'text'
       ? n.text.replace(/\*\*/g, '')
       : n.children
-          .filter((child): child is HostNode => child instanceof HostNode)
+          .filter((child): child is HostNode => child instanceof HostNode && !child.unmounted)
           .map(labelOf)
           .join(' ')
           .trim())
@@ -65,7 +66,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #destroyed = false;
   #projected: ReturnType<typeof projectLayers> | undefined;
   #present(node: HostNode) {
-    return !this.#projected || node.hitLayer === undefined || this.#projected.has(node);
+    return !node.unmounted && (!this.#projected || node.hitLayer === undefined || this.#projected.has(node));
   }
   constructor(painter: Painter, host: PlatformHost, commit: (callback: () => void) => void) {
     super(painter, host);
@@ -107,7 +108,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       case 'activate': {
         const node = e.key === undefined ? undefined : this.#nodes.get(e.key);
         if (this.#canFocus(node)) {
-          this.#host.focus(node.id);
+          this.#host.focus(node.semanticKey);
           this.#commit(() => node.props.onPress?.());
         }
         break;
@@ -129,7 +130,6 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.enabled &&
       node &&
       this.#present(node) &&
-      !node.destroyed &&
       !node.props.disabled &&
       inside(node, this.modal) &&
       this.painter.hitList.includes(node),
@@ -138,9 +138,8 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #canFocus(n: HostNode | undefined): n is HostNode {
     return (
       n !== undefined &&
-      control(n) &&
-      !group(n) &&
-      this.#nodes.get(n.id) === n &&
+      (keyboardRegion(n) || (control(n) && !group(n))) &&
+      this.#nodes.get(n.semanticKey) === n &&
       this.#eligible(n) &&
       focusPath(n, false, this.#projected)
     );
@@ -160,7 +159,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#focused = next;
     if (before) {
       before.focused = false;
-      if (!before.destroyed) this.call(before.props.onBlur);
+      if (!before.unmounted) this.call(before.props.onBlur);
     }
     if (next && this.#focused === next) {
       next.focused = true;
@@ -189,10 +188,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     const target = this.#find(request);
     if (target) {
       if (target === this.#focused) this.#reveal(target);
-      return this.#host.focus(target.id);
+      return this.#host.focus(target.semanticKey);
     }
     // An existing, disabled or modal-blocked control is not a missing control.
-    const existing = this.painter.visible.find((n) => !n.destroyed && n.props.id === id);
+    const existing = this.painter.visible.find((n) => !n.unmounted && n.props.id === id);
     if (!existing || (within && inside(existing, this.modal))) this.#pending = request;
     return false;
   }
@@ -213,18 +212,18 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     return this.#beforePress ?? this.focused();
   }
   focused(): FocusTarget {
-    const node = this.#focused;
+    const node = this.#focused?.unmounted ? undefined : this.#focused;
     const id = node?.props.id;
     const scopes = new Set<string>();
     for (let p = node?.parent; p; p = p.parent) if (p.props.id !== undefined) scopes.add(p.props.id);
     return {
       id,
-      none: (!node || node.destroyed) && !this.#pending,
+      none: !node && !this.#pending,
       within: (scope) => scopes.has(scope),
       restore: () => {
         if (this.#destroyed || !this.enabled) return;
         this.#pending = undefined;
-        this.#host.focus(this.#canFocus(node) && node.props.id === id ? node.id : undefined);
+        this.#host.focus(this.#canFocus(node) && node.props.id === id ? node.semanticKey : undefined);
       },
     };
   }
@@ -251,9 +250,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   navigate(direction: 'up' | 'down' | 'left' | 'right') {
     const candidates = this.#controls();
     if (!candidates.length) return false;
-    const current = this.#focused;
+    const current = this.#eligible(this.#focused) ? this.#focused : undefined;
     for (let n = current; n && inside(n, this.modal); n = n.parent) if (n.props.onNavigate?.(direction)) return true;
-    if (!current) return this.#host.focus(candidates[0]!.id);
+    if (!current) return this.#host.focus(candidates[0]!.semanticKey);
     const from = this.#projected?.get(current)?.abs ?? current.abs;
     let best: HostNode | undefined,
       score = Infinity;
@@ -270,7 +269,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         score = distance;
       }
     }
-    return best ? this.#host.focus(best.id) : false;
+    return best ? this.#host.focus(best.semanticKey) : false;
   }
   /**
    * An input method's preedit, as the DOM's compositionupdate: its own event, never a key, so no
@@ -301,7 +300,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       editor = focused?.props.editor;
     if (editor) {
       e.stopPropagation();
-      if (e.isComposing || this.#composing.has(focused!.id)) return;
+      if (e.isComposing || this.#composing.has(focused!.semanticKey)) return;
       if (e.key !== 'Tab' && e.key !== 'Escape') {
         if (
           e.key === 'Enter' &&
@@ -347,10 +346,11 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         ];
       if (next) {
         e.preventDefault();
-        this.#host.focus(next.id);
+        this.#host.focus(next.semanticKey);
       }
       return;
     }
+    if (focused && focused === this.#focused && scrollByKey(focused, this.modal, e)) return;
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     if (focused && (e.key === 'Enter' || e.key === ' ')) {
       if (this.activateFocused()) e.preventDefault();
@@ -393,10 +393,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       editor = p.editor;
     const { abs, clip } = this.#projected?.get(n) ?? n;
     const result: SemanticNode = {
-      key: n.id,
-      parent: parent?.id,
+      key: n.semanticKey,
+      parent: parent?.semanticKey,
       id: p.id,
-      role: editor ? 'textbox' : (p.role ?? (n.type === 'text' ? 'text' : 'button')),
+      role: editor ? 'textbox' : (p.role ?? (keyboardRegion(n) ? 'region' : n.type === 'text' ? 'text' : 'button')),
       label: labelOf(n),
       x: abs.x,
       y: abs.y,
@@ -418,7 +418,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     };
     if (editor) {
       const { binding: _binding, onValueChange: _change, onSubmit: _submit, ...description } = editor;
-      const composition = this.#composing.get(n.id);
+      const composition = this.#composing.get(n.semanticKey);
       if (composition) {
         if (editor.value !== composition.prop && editor.value !== composition.value) composition.pending = editor.value;
         composition.prop = editor.value;
@@ -434,7 +434,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
           padding: (editor.textStyle?.padding ?? 10) * (abs.w / n.box.w || 1),
         },
       };
-      if (!composition) this.#reported.set(n.id, editor.value);
+      if (!composition) this.#reported.set(n.semanticKey, editor.value);
     }
     return result;
   }
@@ -459,75 +459,84 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#textCaret = next;
     this.#host.syncTextCaret?.(next);
   }
+  protected override currentModal() {
+    return this.painter.visible.findLast((n) => this.#present(n) && n.props.modal);
+  }
   afterPaint(painted = true) {
     const transforms = this.#host.presentedTransforms?.();
     // A host snapshot is authoritative even when empty: omitted layers may
     // have disappeared. Only use submitted placements without a snapshot.
     const placement = transforms ?? this.painter.transforms;
     this.#projected = placement ? projectLayers(this.painter.visible, placement) : undefined;
-    const modal = this.painter.visible.findLast((n) => this.#present(n) && Boolean(n.props.modal));
-    const changed = modal !== this.modal;
+    const modal = this.currentModal();
+    const previous = this.paintedModal;
+    const changed = modal !== previous;
     const restore: number[] = [];
     if (changed) {
       this.cancelPointer();
+      if (this.#destroyed) return;
       const removed = (n: HostNode) => !this.#present(n) || !this.painter.visible.includes(n);
       if (modal && !this.#returns.has(modal))
-        this.#returns.set(modal, this.modal && removed(this.modal) ? this.#returns.get(this.modal) : this.#focused?.id);
+        this.#returns.set(
+          modal,
+          previous && removed(previous) ? this.#returns.get(previous) : this.#focused?.semanticKey,
+        );
       for (const [scope, target] of [...this.#returns].reverse())
         if (removed(scope)) {
           if (target !== undefined) restore.push(target);
           this.#returns.delete(scope);
         }
-      this.modal = modal;
+      this.paintedModal = modal;
     }
     this.#nodes.clear();
     let auto: HostNode | undefined;
     const semantics: SemanticNode[] = [];
+    // Editors and host actions use mount keys, not the layer ids a revival may reuse.
+    for (const [key, n] of this.#editors)
+      if (n.unmounted) {
+        if (n.props.editor) n.props.editor.binding.current = null;
+        this.#editors.delete(key);
+        this.#composing.delete(key);
+        this.#reported.delete(key);
+      }
     for (const n of this.painter.visible) {
-      if (n.destroyed || n.props.role === 'presentation' || !(group(n) || control(n) || n.type === 'text')) continue;
+      if (n.unmounted || n.props.role === 'presentation' || !(group(n) || control(n) || n.type === 'text')) continue;
       if (n.type === 'text') {
         let owner = n.parent;
         while (owner && !control(owner)) owner = owner.parent;
         if (owner) continue;
       }
       if (!labelOf(n) && !group(n)) continue;
-      this.#nodes.set(n.id, n);
+      this.#nodes.set(n.semanticKey, n);
       if (painted && n.props.autoFocus && !this.#autoFocused.has(n) && this.#canFocus(n)) {
         this.#autoFocused.add(n);
         auto ??= n;
       }
       if (n.props.editor) {
-        if (!this.#editors.has(n.id)) {
-          this.#editors.set(n.id, n);
+        if (!this.#editors.has(n.semanticKey)) {
+          this.#editors.set(n.semanticKey, n);
           n.props.editor.binding.current = {
-            focus: () => this.#canFocus(n) && this.#host.focus(n.id),
+            focus: () => this.#canFocus(n) && this.#host.focus(n.semanticKey),
             blur: () => {
               if (this.#focused === n) this.#host.focus(undefined);
             },
-            select: () => this.#canFocus(n) && this.#host.selectEditor(n.id),
+            select: () => this.#canFocus(n) && this.#host.selectEditor(n.semanticKey),
           };
         }
       }
       semantics.push(this.#semantic(n, !inside(n, modal) && !inside(modal ?? n, n)));
     }
-    for (const [key, n] of this.#editors) {
-      if (n.destroyed) {
-        if (n.props.editor) n.props.editor.binding.current = null;
-        this.#editors.delete(key);
-        this.#composing.delete(key);
-        this.#reported.delete(key);
-      } else if (!this.#nodes.has(key)) semantics.push(this.#semantic(n, true));
-    }
+    for (const [key, n] of this.#editors) if (!this.#nodes.has(key)) semantics.push(this.#semantic(n, true));
     this.#host.syncSemantics(semantics);
     const requested = painted ? this.#requested(auto) : undefined;
-    if (requested) this.#paintFocus(requested.id);
+    if (requested) this.#paintFocus(requested.semanticKey);
     else if (changed || (this.#focused && !this.#canFocus(this.#focused)) || (modal && !this.#focused)) {
       const target = restore.map((id) => this.#nodes.get(id)).find((n) => this.#canFocus(n));
       this.#paintFocus(
         this.#eligible(target)
-          ? target.id
+          ? target.semanticKey
           : modal
-            ? this.#controls().find((n) => (n.props.tabIndex ?? 0) >= 0)?.id
+            ? this.#controls().find((n) => (n.props.tabIndex ?? 0) >= 0)?.semanticKey
             : undefined,
       );
     }
@@ -554,7 +563,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.cancelPointer();
       this.resetHover();
       this.#setFocus(undefined);
-      if (!this.#destroyed) this.#host.syncSemantics([...this.#nodes.values()].map((n) => this.#semantic(n, true)));
+      if (!this.#destroyed)
+        this.#host.syncSemantics(
+          [...this.#nodes.values()].filter((n) => !n.unmounted).map((n) => this.#semantic(n, true)),
+        );
     }
   }
   destroy() {

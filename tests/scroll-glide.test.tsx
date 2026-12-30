@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { Activity, createRef, useEffect } from 'react';
 import type { HostNode } from '../src/runtime/nodes.ts';
 import { createMotionHarness } from './support/motion-harness.ts';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import {
   animate,
   createTimeline,
@@ -228,7 +228,7 @@ it.each(['continue', 'pinch', 'pre-cancelled'])(
   },
 );
 
-it.each(['activity', 'display', 'opacity', 'scale', 'pointerEvents'])(
+it.each(['activity', 'display', 'opacity', 'faded', 'combined', 'scale', 'negative', 'collapsed', 'pointerEvents'])(
   'cancels a nested coast without handing off or restarting when an ancestor changes %s',
   async (kind) => {
     const ui = createMotionHarness({ retainFrame: true });
@@ -237,15 +237,28 @@ it.each(['activity', 'display', 'opacity', 'scale', 'pointerEvents'])(
       inner = createScrollHandle();
     const draw = (hide: boolean) =>
       ui.render(
-        <ScrollArea touchMomentum label="Outer" scrollHandle={outer} style={{ height: 120 }}>
+        <ScrollArea
+          touchMomentum
+          label="Outer"
+          scrollHandle={outer}
+          style={{ height: 120, opacity: hide && kind === 'combined' ? 0.05 : 1 }}
+        >
           <Activity mode={hide && kind === 'activity' ? 'hidden' : 'visible'}>
             <View
               pointerEvents={hide && kind === 'pointerEvents' ? 'none' : 'auto'}
               style={{
                 height: 800,
                 display: hide && kind === 'display' ? 'none' : 'flex',
-                opacity: hide && kind === 'opacity' ? 0 : 1,
-                scale: hide && kind === 'scale' ? 0 : 1,
+                opacity:
+                  hide && kind === 'opacity'
+                    ? 0
+                    : hide && kind === 'faded'
+                      ? 0.001
+                      : hide && kind === 'combined'
+                        ? 0.05
+                        : 1,
+                scale: hide && kind === 'scale' ? 0 : hide && kind === 'negative' ? -1 : 1,
+                scaleX: hide && kind === 'collapsed' ? -1 : 1,
               }}
             >
               <ScrollArea touchMomentum label="Inner" scrollHandle={inner} style={{ height: 100 }}>
@@ -341,22 +354,117 @@ it('follows a host-visible layer even when the base model is transparent', async
   expect(frame(250)).toBeGreaterThan(200);
 });
 
-it.each(['pointer-up', 'coast'])('stops momentum when focus moves to a visible child during %s', async (when) => {
-  let focused = false;
-  const { ui, event, frame } = await fixture({
-    onPointerUp() {
-      if (when === 'pointer-up') focused = ui.focus('item');
-    },
-    children: (
-      <View id="item" label="Item" focusable style={{ position: 'absolute', top: 60, width: 100, height: 30 }} />
-    ),
+it.each(['pointer-down', 'first-move', 'pointer-up', 'coast'])(
+  'stops momentum when focus moves to a visible child during %s',
+  async (when) => {
+    let focused = false;
+    const { ui, event, frame } = await fixture({
+      onPointerDown() {
+        if (when === 'pointer-down') focused = ui.focus('item');
+      },
+      onPointerMove() {
+        if (when === 'first-move') focused = ui.focus('item');
+      },
+      onPointerUp() {
+        if (when === 'pointer-up') focused = ui.focus('item');
+      },
+      children: (
+        <View id="item" label="Item" focusable style={{ position: 'absolute', top: 60, width: 100, height: 30 }} />
+      ),
+    });
+    event('pointerdown', 0, 90);
+    event('pointermove', 20, 50);
+    expect(frame(20)).toBe(40);
+    event('pointerup', 20, 50);
+    expect(frame(20)).toBe(40);
+    if (when === 'coast') focused = ui.focus('item');
+    expect(focused).toBe(true);
+    expect(frame(800)).toBe(40);
+  },
+);
+
+it.each(['held', 'released'])('does not advance a %s unmounted region during its exit', async (phase) => {
+  const ref = createRef<HostNode>();
+  const { ui, flick, frame, event } = await fixture({
+    ref,
+    exit: { opacity: 0, animation: { type: 'timing', duration: 500, curve: 'linear' } },
   });
+  const node = ref.current!;
+  if (phase === 'held') {
+    event('pointerdown', 0, 90);
+    event('pointermove', 50, 40);
+    expect(frame(50)).toBe(50);
+  } else {
+    expect(flick()).toBe(50);
+    expect(node.ctx.touchGlide).toBeDefined();
+  }
+  ui.render(null);
+  await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
+  if (phase === 'held') event('pointerup', 60, 40);
+  frame(80);
+  expect(node.retained).toBe(true);
+  expect(node.scrollY).toBe(50);
+  expect(node.ctx.touchGlide).toBeUndefined();
+});
+
+it('respects an explicit scroll command from the release callback', async () => {
+  const { inner, event, frame } = await fixture({ onPointerUp: () => inner.scrollTo(80) });
   event('pointerdown', 0, 90);
   event('pointermove', 20, 50);
   expect(frame(20)).toBe(40);
   event('pointerup', 20, 50);
+  expect(frame(20)).toBe(80);
+  expect(frame(800)).toBe(80);
+});
+
+it.each(['wheel', 'command'])('does not relaunch a held drag after a %s', async (kind) => {
+  const { inner, event, frame } = await fixture();
+  event('pointerdown', 0, 90);
+  event('pointermove', 20, 50);
   expect(frame(20)).toBe(40);
-  if (when === 'coast') focused = ui.focus('item');
-  expect(focused).toBe(true);
-  expect(frame(800)).toBe(40);
+  if (kind === 'wheel') event('wheel', 21, 40, { deltaY: 8 });
+  else inner.scrollTo(48);
+  expect(frame(22)).toBe(48);
+  event('pointerup', 25, 50);
+  expect(frame(800)).toBe(48);
+});
+
+it('drops launch velocity if an ancestor hides and reappears between samples', async () => {
+  const ref = createRef<HostNode>();
+  const { event, frame } = await fixture({ ref }, 1200, false);
+  event('pointerdown', 0, 90);
+  event('pointermove', 50, 40);
+  expect(frame(50)).toBe(50);
+  const parent = ref.current!.parent!;
+  parent.hidden = true;
+  parent.hidden = false;
+  event('pointerup', 50, 40);
+  expect(frame(250)).toBe(50);
+});
+
+it('does not apply a stale move to a replacement contact', async () => {
+  const { event, frame } = await fixture({
+    onPointerMove(e) {
+      if (e.pointerId !== 1) return;
+      event('pointercancel', 51, 40, { pointerId: 1 });
+      event('pointerdown', 52, 90, { pointerId: 2 });
+    },
+  });
+  event('pointerdown', 0, 90, { pointerId: 1 });
+  event('pointermove', 50, 40, { pointerId: 1 });
+  expect(frame(53)).toBe(0);
+  event('pointermove', 70, 70, { pointerId: 2 });
+  expect(frame(70)).toBe(20);
+  event('pointerup', 70, 70, { pointerId: 2 });
+  expect(frame(250)).toBeGreaterThan(20);
+});
+
+it('stops before handing travel to a layer hidden by the current timeline sample', async () => {
+  const ref = createRef<HostNode>();
+  const { flick, frame } = await fixture({ ref });
+  createTimeline(animate(ref, { opacity: [1, 0] }, { type: 'timing', duration: 100, curve: 'linear' })).play();
+  frame(0);
+  expect(flick()).toBe(50);
+  expect(frame(250)).toBe(50);
+  expect(ref.current!.paintedOpacity).toBe(0);
 });

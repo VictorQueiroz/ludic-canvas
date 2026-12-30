@@ -114,7 +114,7 @@ export const label = (name: string, placement: TimelinePlacement = {}): Timeline
 
 function nodeOf(target: TimelineTarget): HostNode {
   const handle = 'current' in target ? target.current : target;
-  if (!(handle instanceof HostNode) || handle.destroyed || !handle.parent)
+  if (!(handle instanceof HostNode) || handle.unmounted || !handle.parent)
     throw new Error('A timeline target is not a mounted node');
   return handle;
 }

@@ -1,3 +1,4 @@
+import { detachContent } from './presence/content.ts';
 import { BatchRuns } from './text-batch.ts';
 import type { NativeTextProvider, NativeTextRun } from '../platform/contracts.ts';
 // Host nodes: what the reconciler creates. Each node owns a Yoga node in
@@ -23,8 +24,11 @@ import {
 } from '../wasm/abi.ts';
 import type { LayoutBackend as YogaLayout, Scheduler } from '../platform/contracts.ts';
 import type { FontBook, TextStyle } from '../gfx/font.ts';
+import { identitySlot, sameIdentity, type Identity } from './presence/identity.ts';
+import type { Origin } from './presence/origin.ts';
+import type { Phase, Pose, ShownColors } from './presence/motion.ts';
 import type { AnyProps, Dim, HostType, LayoutStyle, TextStyleProp } from './types.ts';
-import { detachScroll, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
+import { detachScroll, interruptGlide, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
 
 export interface Box {
   x: number;
@@ -48,7 +52,11 @@ export interface RuntimeContext {
   invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
   nextNodeId?: number;
+  /** Contact permitted to release momentum until another writer takes over. */
+  pendingGlide?: { node: HostNode };
   touchGlide?: import('../platform/touch-glide.ts').TouchGlide | undefined;
+  exits?: Set<HostNode>;
+  pendingBranches?: Set<HostNode>;
   nativeScrollSupported?: boolean;
   hostPlacesLayers?: boolean;
 }
@@ -66,7 +74,323 @@ export class TextInstance {
 }
 
 export class HostNode {
-  readonly id: number;
+  id: number;
+  // Delayed host events belong to this mount, even when it revives a layer id.
+  readonly semanticKey: number;
+  identity?: Identity;
+  phase?: Phase;
+  shown?: Pose;
+  declare spareRects?: import('./presence/content.ts').RectSnapshot;
+  declare shownLayout?: {
+    box: Box;
+    props: AnyProps;
+    text: string;
+    tweens: HostNode['tweens'];
+    disabled: boolean;
+    hidden: boolean;
+    hoverT: number;
+    pressT: number;
+    focusT: number;
+    viewport?: Pick<HostNode, 'scrollY' | 'overscrollY' | 'contentHeight' | 'thumb'>;
+    revival?: Phase;
+  };
+  declare retainedDisabled?: boolean;
+  rememberLayout(sample: HostNode = this) {
+    const saved: NonNullable<HostNode['shownLayout']> = (this.shownLayout ??= {
+      box: { ...sample.box },
+      props: sample.props,
+      text: sample.text,
+      tweens: new Map(),
+      disabled: false,
+      hidden: false,
+      hoverT: 0,
+      pressT: 0,
+      focusT: 0,
+    });
+    // Measurement can already resume the inherited clocks, before a surface
+    // attempt. Keep the pristine phase until its first accepted submission.
+    saved.revival = sample !== this && this.phase ? { ...this.phase } : undefined;
+    Object.assign(saved.box, sample.box);
+    saved.props = sample.props;
+    saved.text = sample.text;
+    saved.disabled = sample.retainedDisabled ?? !!sample.props.disabled;
+    // These are paint inputs, not the live focus, hover or capture owners.
+    // They can advance during measurement, before a submit is attempted.
+    saved.hidden = sample.hidden;
+    saved.hoverT = sample.hoverT;
+    saved.pressT = sample.pressT;
+    saved.focusT = sample.focusT;
+    if (sample.props.style?.overflow === 'scroll') {
+      const viewport = (saved.viewport ??= { scrollY: 0, overscrollY: 0, contentHeight: 0 });
+      viewport.scrollY = sample.scrollY;
+      viewport.overscrollY = sample.overscrollY;
+      viewport.contentHeight = sample.contentHeight;
+      viewport.thumb = sample.thumb && Object.assign(viewport.thumb ?? {}, sample.thumb);
+    } else saved.viewport = undefined;
+    // Retargets replace the channel. Settling a running tween can also
+    // mutate it in place, even during measurement. Preserve active clocks
+    // by value, but share stable records and their immutable vectors.
+    const backup = saved.tweens;
+    for (const key of backup.keys()) if (!sample.tweens.has(key)) backup.delete(key);
+    for (const [key, tween] of sample.tweens) {
+      const held = backup.get(key);
+      if (
+        held === tween ||
+        (held &&
+          held.spec === tween.spec &&
+          held.start === tween.start &&
+          held.from === tween.from &&
+          held.to === tween.to)
+      )
+        continue;
+      backup.set(key, tween.spec || tween.from !== tween.to ? { ...tween } : tween);
+    }
+  }
+  declare shownRects?: import('./presence/content.ts').RectSnapshot;
+  declare shownLine?: Pick<import('./types.ts').LineProps, 'from' | 'to'>;
+  /** Sampled interaction and timeline colors, before inherited opacity. */
+  shownColors?: ShownColors;
+  retainedTimeline?: ReturnType<TimelineRegistry['values']>;
+  inMotion = false;
+  get exiting() {
+    return this.phase?.exit === true;
+  }
+  recoveringColor(key: 'background' | 'borderColor') {
+    if (this.shownColors?.[key]) return true;
+    // Only revived nodes skip mount timing. Keep empty wrappers off the tween lookup path.
+    if (this.mountedAt !== -Infinity) return false;
+    const fill = this.tweens.get(key);
+    return !!(fill?.settleOnTarget && fill.spec);
+  }
+  retained = false;
+  shownOrigin?: Origin;
+  /** Retained nodes still paint but no longer own controls or application callbacks. */
+  get unmounted() {
+    return this.destroyed || this.retained;
+  }
+  // Only fork the child list on the first structural change after an
+  // accepted paint. Moves retain their mount; actual removals immediately
+  // detach controls and Yoga, keeping only a paintable branch until submit.
+  declare private priorChildren?: Set<HostNode>;
+  #rememberChildren(sample: HostNode) {
+    this.priorChildren = new Set(sample.children.filter((c): c is HostNode => c instanceof HostNode));
+    (this.ctx.pendingBranches ??= new Set()).add(this);
+  }
+  #beforeMutation() {
+    if (this.shownLayout && !this.priorChildren) this.#rememberChildren(this);
+  }
+  #park() {
+    // A detached rollback snapshot has no frame clock. Nested exits must
+    // not pin command production either; reclaim their original phases
+    // only if the branch becomes the selected presentation again.
+    if (!this.ctx.exits?.size) return;
+    this.ctx.exits.delete(this);
+    for (const child of this.children) if (child instanceof HostNode && child.parent === this) child.#park();
+  }
+  releasePreviousChildren() {
+    if (!this.priorChildren) return;
+    this.ctx.pendingBranches?.delete(this);
+    for (const child of this.priorChildren) if (!child.parent && child.retained) child.destroy();
+    this.priorChildren = undefined;
+  }
+  // A keyed return can leave again before the host accepts it. Only the
+  // selected presentation owns these retired children; an older snapshot
+  // may still reference them, but must not free them on a successful retry.
+  #claimPaint(parent: HostNode) {
+    this.parent = parent;
+    if (this.exiting) (this.ctx.exits ??= new Set()).add(this);
+    for (const child of this.children) if (child instanceof HostNode) child.#claimPaint(this);
+  }
+  #retireChildren() {
+    const prior = this.priorChildren;
+    if (prior) {
+      this.ctx.pendingBranches?.delete(this);
+      this.priorChildren = undefined;
+      for (const child of prior) {
+        if (child.destroyed) prior.delete(child);
+        else if (child.retained) child.#claimPaint(this);
+      }
+      for (const child of this.children) {
+        if (child instanceof HostNode && prior.has(child)) continue;
+        child.parent = undefined;
+        if (child instanceof HostNode) child.destroy();
+      }
+      // Paint only. Do not put these children back in Yoga or React.
+      this.children = Array.from(prior);
+      for (const child of this.children) child.parent = this;
+    }
+    for (const child of this.children) if (child instanceof HostNode) child.#retire();
+  }
+  #retire() {
+    if (this.retained) return;
+    this.retained = true;
+    interruptGlide(this);
+    this.textSelection = undefined;
+    this.props.batch?.detach(this);
+    const current = this.ctx.timelines?.remove(this) ?? this.retainedTimeline;
+    this.retainedTimeline = current;
+    if (current?.background) (this.shownColors ??= {}).background = current.background;
+    if (current && this.shown) {
+      this.shown.opacity = current.opacity ?? this.shown.opacity;
+      this.shown.translateX = current.translateX ?? this.shown.translateX;
+      this.shown.translateY = current.translateY ?? this.shown.translateY;
+      this.shown.scale = current.scale ?? this.shown.scale;
+    }
+    this.hovered = this.pressed = false;
+    this.releaseEditor?.();
+    this.releaseEditor = undefined;
+    detachScroll(this.props.scrollHandle, this);
+    // A layout-effect commit can change or even replace the model again
+    // before painting. Detach live resources first, then retain the last
+    // accepted layout and paint inputs under the current exit declaration.
+    if (this.shownLayout) {
+      const { box, props, text, tweens, disabled } = this.shownLayout;
+      this.tweens = tweens;
+      this.retainedDisabled = disabled;
+      this.#hidden = this.shownLayout.hidden;
+      this.hoverT = this.shownLayout.hoverT;
+      this.pressT = this.shownLayout.pressT;
+      this.focusT = this.shownLayout.focusT;
+      if (this.shownLayout.viewport) Object.assign(this, this.shownLayout.viewport);
+      if (props !== this.props) {
+        // Never transfer ownership of callbacks or controls between mounts.
+        const paint = { ...this.props };
+        for (const key of [
+          'style',
+          'zIndex',
+          'layer',
+          'scrollContent',
+          'hoverStyle',
+          'pressStyle',
+          'progressBar',
+          'progressRing',
+          'fill',
+          'fillColor',
+          'rich',
+          'nativeSelection',
+          'src',
+          'src2',
+          'mix',
+          'from',
+          'to',
+          'relative',
+          'width',
+          'color',
+          'dash',
+          'speed',
+        ] as const)
+          Object.assign(paint, { [key]: props[key] });
+        this.props = paint;
+      }
+      this.#textCache = text;
+      this.box = box;
+      this.shownLayout = undefined;
+    }
+    if (this.spareRects) this.spareRects = undefined;
+    detachContent(this);
+    this.#retireChildren();
+  }
+
+  beginExit() {
+    if (
+      !this.parent ||
+      this.parent.type === 'text' ||
+      this.destroyed ||
+      !this.props.exit ||
+      !this.shown ||
+      this.exiting
+    )
+      return false;
+    // A pruned branch can retain old descendant samples for replay. Only
+    // the last surface traversal determines whether they could be visible.
+    for (let n: HostNode | undefined = this; n; n = n.parent) if (n.shownOrigin?.suppressed) return false;
+    const parent = this.parent;
+    this.ctx.layout.remove(parent.yoga, this.yoga);
+    this.#retire();
+    this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin };
+    (this.ctx.exits ??= new Set()).add(this);
+    this.#touch();
+    this.ctx.invalidate('tree');
+    return true;
+  }
+  #revive(child: HostNode) {
+    if (!child.identity || !this.ctx.exits?.size) return;
+    const old = this.children.find(
+      (n): n is HostNode =>
+        n instanceof HostNode && n.exiting && n.type === child.type && sameIdentity(child.identity, n.identity),
+    );
+    if (!old?.shown) return;
+    this.#restore(child, old);
+    if (child.priorChildren && !this.priorChildren?.has(old) && old.children.length) {
+      // When the returning parent itself is withdrawn before its first
+      // accepted frame, its previous descendants are still the painted ones.
+      // Freeing the old Yoga node unlinks any remaining layout children;
+      // a previous exit may already have detached them for painting.
+      for (const c of old.children)
+        if (c.parent === old) {
+          c.parent = undefined;
+          if (c instanceof HostNode) c.#park();
+        }
+      old.children.length = 0;
+    }
+    this.remove(old);
+  }
+
+  #restore(child: HostNode, old: HostNode, recovery = old.props.exit) {
+    if (!old.shown || old.destroyed || old.hidden || old.props.style?.display === 'none') return;
+    // Transfer presentation only. The replacement owns its own Yoga node,
+    // props, input handlers, bindings, editor, text runs and scroll handles.
+    // A retiring ancestor can still need the old branch after a rejected
+    // return. Never advance its suspended clocks or mutate its placement.
+    for (const [key, tween] of old.tweens) child.tweens.set(key, { ...tween });
+    child.id = old.id;
+    child.mountedAt = -Infinity;
+    child.phase = { exit: false, from: { ...old.shown } };
+    child.shown = { ...old.shown };
+    const origin = old.shownOrigin;
+    child.shownOrigin = origin && {
+      ...origin,
+      line: origin.line && { ...origin.line },
+      scroll: origin.scroll && { ...origin.scroll },
+    };
+    child.shownLine = old.shownLine;
+    child.shownRects = old.shownRects;
+    if (child.batchRuns && old.batchRuns) {
+      child.batchRuns.shown = old.batchRuns.shown;
+      child.batchRuns.owned = old.batchRuns.owned;
+    }
+    // The old hover/press/focus clocks belong to controls which have left.
+    // Keep model tweens; the first new sample identifies any remaining gap.
+    for (const key of ['blend:hover', 'blend:press', 'blend:focus']) child.tweens.delete(key);
+    child.shownColors = old.shownColors && { ...old.shownColors };
+    if (recovery) child.phase.recovery = { owner: recovery, colors: old.shownColors };
+    child.rememberLayout(old);
+    if (old.children.length || child.children.length) child.#rememberChildren(old);
+    if (!old.children.length || !child.children.length) return;
+
+    // Each host parent is a separate React key scope. Index the slots so a
+    // reversed list doesn't scan all previous siblings once per child.
+    const siblings = new Map<string, HostNode[]>();
+    for (const previous of old.children) {
+      if (!(previous instanceof HostNode) || !previous.identity) continue;
+      const key = identitySlot(previous.identity);
+      const group = siblings.get(key);
+      if (group) group.push(previous);
+      else siblings.set(key, [previous]);
+    }
+    for (const next of child.children) {
+      if (!(next instanceof HostNode) || !next.identity) continue;
+      const key = identitySlot(next.identity);
+      // A retiring wrapper and its replacement can share the same slot.
+      const group = siblings.get(key);
+      if (!group) continue;
+      const matches = group.filter((n) => n.type === next.type && sameIdentity(n.identity, next.identity));
+      if (matches.length !== 1) continue;
+      const previous = matches[0]!;
+      group.splice(group.indexOf(previous), 1);
+      this.#restore(next, previous, previous.exiting ? previous.props.exit : recovery);
+    }
+  }
   readonly type: HostType;
   readonly yoga: number;
   readonly ctx: RuntimeContext;
@@ -80,7 +404,7 @@ export class HostNode {
   set hidden(value: boolean) {
     if (value === this.#hidden) return;
     this.#hidden = value;
-    if (value) this.ctx.touchGlide?.interrupt(this);
+    if (value) interruptGlide(this);
     this.#touch();
   }
   destroyed = false;
@@ -94,6 +418,7 @@ export class HostNode {
   /** An opened layer owns the submitted local-to-surface transform, including on replay. */
   layerMatrix: import('../platform/layer-geometry.ts').LayerTransform | undefined;
   layerBox: Box | undefined;
+  declare strokeBounds?: Box;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;
   /** Inherited scale, even when both layout dimensions are zero. */
@@ -161,6 +486,7 @@ export class HostNode {
   scrollRenderRange?: { start: number; end: number };
   scrollPublishedRange?: { start: number; end: number };
   contentHeight = 0;
+  scrollExtentVersion?: number;
   scrollSnapshot?: ScrollSnapshot;
   scrollEventQueued = false;
   mountedAt: number;
@@ -198,6 +524,7 @@ export class HostNode {
 
   constructor(type: HostType, props: AnyProps, ctx: RuntimeContext) {
     this.id = ctx.nextNodeId = (ctx.nextNodeId ?? 0) + 1;
+    this.semanticKey = this.id;
     this.type = type;
     this.ctx = ctx;
     this.mountedAt = ctx.scheduler?.now() ?? performance.now();
@@ -228,6 +555,7 @@ export class HostNode {
   textStyle(): TextStyle {
     const s = (this.props.style ?? {}) as TextStyleProp;
     const previous = this.#resolvedTextStyle;
+    const wrap = this.ctx.nativeText ? undefined : s.textWrap;
     const font = s.fontFamily ?? (this.ctx.nativeText ? '' : this.ctx.fonts.defaultName);
     const size = (s.fontSize ?? 16) * this.ctx.textScale;
     if (
@@ -240,6 +568,7 @@ export class HostNode {
       previous.align === (s.textAlign ?? 'left') &&
       previous.upper === (s.textTransform === 'uppercase') &&
       previous.rich === Boolean(this.props.rich) &&
+      previous.wrap === wrap &&
       previous.maxLines === s.maxLines &&
       previous.ellipsis === (s.textOverflow === 'ellipsis')
     )
@@ -253,6 +582,7 @@ export class HostNode {
       align: s.textAlign ?? 'left',
       upper: s.textTransform === 'uppercase',
       rich: Boolean(this.props.rich),
+      ...(wrap !== undefined ? { wrap } : {}),
       ...(s.maxLines !== undefined ? { maxLines: s.maxLines } : {}),
       ellipsis: s.textOverflow === 'ellipsis',
     });
@@ -320,7 +650,9 @@ export class HostNode {
   }
 
   insert(child: HostNode | TextInstance, before: HostNode | TextInstance | undefined) {
+    this.#beforeMutation();
     if (child.parent) child.parent.remove(child, false);
+    else if (child instanceof HostNode) this.#revive(child);
     const index = before ? this.children.indexOf(before) : -1;
     if (index >= 0) this.children.splice(index, 0, child);
     else this.children.push(child);
@@ -329,7 +661,7 @@ export class HostNode {
       // Yoga only knows host nodes; text instances live inside <text>.
       const yogaIndex = this.children
         .slice(0, index >= 0 ? index : this.children.length - 1)
-        .filter((c) => c instanceof HostNode).length;
+        .filter((c) => c instanceof HostNode && !c.exiting).length;
       if (this.type !== 'text') this.ctx.layout.insert(this.yoga, child.yoga, yogaIndex);
     } else {
       this.textChanged();
@@ -338,14 +670,21 @@ export class HostNode {
     this.ctx.invalidate(child instanceof HostNode ? 'tree' : undefined);
   }
 
-  remove(child: HostNode | TextInstance, destroy = true) {
+  remove(child: HostNode | TextInstance, destroy: boolean | 'completed' = true) {
     const i = this.children.indexOf(child);
     if (i < 0) return;
+    if (destroy === 'completed' && child instanceof HostNode) this.priorChildren?.delete(child);
+    else this.#beforeMutation();
     this.children.splice(i, 1);
     child.parent = undefined;
     if (child instanceof HostNode) {
-      if (this.type !== 'text') this.ctx.layout.remove(this.yoga, child.yoga);
-      if (destroy) child.destroy();
+      if (!child.exiting && this.type !== 'text') this.ctx.layout.remove(this.yoga, child.yoga);
+      if (destroy) {
+        if (this.priorChildren?.has(child)) {
+          child.#retire();
+          child.#park();
+        } else child.destroy();
+      }
     } else {
       this.textChanged();
     }
@@ -401,15 +740,27 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    interruptGlide(this);
+    this.releasePreviousChildren();
     for (const entry of this.#nativeRuns) if (entry) entry.provider.release(entry.run.id);
     this.#nativeRuns.length = 0;
     this.batchRuns?.release(this.ctx.nativeText);
-    this.props.batch?.detach(this);
-
+    if (this.shownRects) this.shownRects = undefined;
+    if (this.spareRects) this.spareRects = undefined;
+    if (this.shownLayout) this.shownLayout = undefined;
+    if (!this.retained) {
+      this.props.batch?.detach(this);
+      detachScroll(this.props.scrollHandle, this);
+    }
+    this.ctx.exits?.delete(this);
     this.ctx.timelines?.remove(this);
     this.releaseEditor?.();
-    detachScroll(this.props.scrollHandle, this);
-    for (const c of this.children) if (c instanceof HostNode) c.destroy();
+    for (const c of this.children) {
+      if (c.parent !== this) continue;
+      c.parent = undefined;
+      if (c instanceof HostNode) c.destroy();
+    }
+    this.children.length = 0;
     if (this.#measureId) this.ctx.layout.releaseMeasure(this.#measureId);
     this.ctx.layout.free(this.yoga);
   }
@@ -486,6 +837,7 @@ function textStyleChanged(a: AnyProps, b: AnyProps) {
     sa.letterSpacing !== sb.letterSpacing ||
     sa.textTransform !== sb.textTransform ||
     sa.maxLines !== sb.maxLines ||
+    sa.textWrap !== sb.textWrap ||
     sa.textOverflow !== sb.textOverflow ||
     sa.textAlign !== sb.textAlign ||
     a.rich !== b.rich

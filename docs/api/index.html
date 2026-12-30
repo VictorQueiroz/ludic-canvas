@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>API reference · Ludic Canvas</title><meta name="description" content="Build React interfaces for browser games with Yoga WebAssembly layout and WebGL rendering. Guides, interactive examples and a generated TypeScript API reference."><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="canonical" href="https://libraries.ludic-canvas.victorqueiroz.dev/api/"><link rel="stylesheet" href="/style.css"></head><body class=""><a class="skip" href="#main">Skip to content</a><header><a class="brand" href="/"><span class="mark">lc</span> Ludic Canvas<span class="version">0.10.3</span></a><nav aria-label="Main navigation"><a  href="/">Overview</a><a  href="/guide/">Guide</a><a  href="/components/">Components</a><a aria-current="page" href="/api/">API reference</a><a  href="/play/">Play</a><a  href="/performance/">Performance</a><a href="https://github.com/VictorQueiroz/ludic-canvas">GitHub <span aria-hidden="true">↗</span></a></nav></header><div class="document-layout"><aside aria-label="On this page"><details class="page-toc" open><summary>On this page</summary><div><span class="aside-title">PUBLIC EXPORTS</span>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>API reference · Ludic Canvas</title><meta name="description" content="Build React interfaces for browser games with Yoga WebAssembly layout and WebGL rendering. Guides, interactive examples and a generated TypeScript API reference."><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="canonical" href="https://libraries.ludic-canvas.victorqueiroz.dev/api/"><link rel="stylesheet" href="/style.css"></head><body class=""><a class="skip" href="#main">Skip to content</a><header><a class="brand" href="/"><span class="mark">lc</span> Ludic Canvas<span class="version">0.11.0</span></a><nav aria-label="Main navigation"><a  href="/">Overview</a><a  href="/guide/">Guide</a><a  href="/components/">Components</a><a aria-current="page" href="/api/">API reference</a><a  href="/play/">Play</a><a  href="/performance/">Performance</a><a href="https://github.com/VictorQueiroz/ludic-canvas">GitHub <span aria-hidden="true">↗</span></a></nav></header><div class="document-layout"><aside aria-label="On this page"><details class="page-toc" open><summary>On this page</summary><div><span class="aside-title">PUBLIC EXPORTS</span>
 <a href="#SelectionPlatform">SelectionPlatform</a>
 <a href="#TextSelectionOptions">TextSelectionOptions</a>
 <a href="#UIOptions">UIOptions</a>
@@ -22,6 +22,12 @@
 <a href="#useKeyboardInset">useKeyboardInset</a>
 <a href="#LiveDraw">LiveDraw</a>
 <a href="#useLiveImage">useLiveImage</a>
+<a href="#MaskStroke">MaskStroke</a>
+<a href="#StrokeMask">StrokeMask</a>
+<a href="#rasterizeStrokeMask">rasterizeStrokeMask</a>
+<a href="#SystemTextMaskOptions">SystemTextMaskOptions</a>
+<a href="#SystemTextMask">SystemTextMask</a>
+<a href="#createSystemTextMask">createSystemTextMask</a>
 <a href="#TimelineTarget">TimelineTarget</a>
 <a href="#TimelineChannel">TimelineChannel</a>
 <a href="#TimelineValues">TimelineValues</a>
@@ -87,6 +93,7 @@
 <a href="#TextStyleProp">TextStyleProp</a>
 <a href="#ImageStyleProp">ImageStyleProp</a>
 <a href="#Enter">Enter</a>
+<a href="#Exit">Exit</a>
 <a href="#Interactive">Interactive</a>
 <a href="#UIEvent">UIEvent</a>
 <a href="#UIPointerEvent">UIPointerEvent</a>
@@ -104,6 +111,14 @@
 <a href="#ImageProps">ImageProps</a>
 <a href="#LineProps">LineProps</a>
 <a href="#RectBatchProps">RectBatchProps</a>
+<a href="#Presence">Presence</a>
+<a href="#PresenceTiming">PresenceTiming</a>
+<a href="#symmetric">symmetric</a>
+<a href="#asymmetric">asymmetric</a>
+<a href="#fade">fade</a>
+<a href="#slide">slide</a>
+<a href="#scale">scale</a>
+<a href="#combine">combine</a>
 <a href="#TransitionSpec">TransitionSpec</a>
 <a href="#AnimatableProperty">AnimatableProperty</a>
 <a href="#Transition">Transition</a>
@@ -138,7 +153,7 @@
 <a href="#FontDiagnostic">FontDiagnostic</a>
 <a href="#AtlasJson">AtlasJson</a>
 <a href="#ResourceLimits">ResourceLimits</a>
-</div></details></aside><main id="main" class="document"><p class="eyebrow">REFERENCE / GENERATED FROM TYPESCRIPT</p><h1>The public API.</h1><p class="lead">Exact signatures, types and property documentation for version 0.10.3.</p><p>Generated from package declarations. Optional properties use <code>?</code>. Dimensions use CSS pixels unless stated otherwise. Import these symbols from <code>ludic-canvas</code> unless otherwise noted. ReactNode and ComponentType refer to the standard React types. FontName is a string identifying one of your registered faces. Internal renderer, layout and GPU classes are intentionally private.</p>
+</div></details></aside><main id="main" class="document"><p class="eyebrow">REFERENCE / GENERATED FROM TYPESCRIPT</p><h1>The public API.</h1><p class="lead">Exact signatures, types and property documentation for version 0.11.0.</p><p>Generated from package declarations. Optional properties use <code>?</code>. Dimensions use CSS pixels unless stated otherwise. Import these symbols from <code>ludic-canvas</code> unless otherwise noted. ReactNode and ComponentType refer to the standard React types. FontName is a string identifying one of your registered faces. Internal renderer, layout and GPU classes are intentionally private.</p>
 <section id="SelectionPlatform" class="api-entry">
 <h2>SelectionPlatform<a class="anchor" href="#SelectionPlatform" aria-label="Link to SelectionPlatform">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-api-SelectionPlatform-caption" class="code-title">SelectionPlatform</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-SelectionPlatform" aria-label="Copy SelectionPlatform code" hidden>Copy</button></span></figcaption><pre id="code-api-SelectionPlatform" aria-labelledby="code-api-SelectionPlatform-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Presentation of browser text highlights and touch controls. */</span></span>
@@ -169,6 +184,8 @@
 <span class="line"><span style="color:#8B949E">     * scroll views do (natively scrolled regions get the browser's own). Default: on macOS and iOS.</span></span>
 <span class="line"><span style="color:#8B949E">     */</span></span>
 <span class="line"><span style="color:#FFA657">    elasticScroll</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Opt in to clipped edge stretch on native tiles for cancelable wheel and touch pulls. Off by default. */</span></span>
+<span class="line"><span style="color:#FFA657">    nativeElasticScroll</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */</span></span>
 <span class="line"><span style="color:#FFA657">    nativeScrollBudgetBytes</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** WebGL 1 by default. 'auto' tries WebGL 2 before WebGL 1, preferring WebGPU first with explicit canvas scrolling and no shared context. */</span></span>
@@ -500,6 +517,78 @@
 <span class="line"><span style="color:#8B949E"> * display's pixel ratio (at most `maxDpr`); the next frame shows the new pixels. Browser roots only.</span></span>
 <span class="line"><span style="color:#8B949E"> */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> useLiveImage</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">draw</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> LiveDraw</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">deps</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> DependencyList</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">maxDpr</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#FF7B72"> |</span><span style="color:#79C0FF"> undefined</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="MaskStroke" class="api-entry">
+<h2>MaskStroke<a class="anchor" href="#MaskStroke" aria-label="Link to MaskStroke">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-MaskStroke-caption" class="code-title">MaskStroke</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-MaskStroke" aria-label="Copy MaskStroke code" hidden>Copy</button></span></figcaption><pre id="code-api-MaskStroke" aria-labelledby="code-api-MaskStroke-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** One round-capped path. Overlapping segments of a path never darken its joins. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> MaskStroke</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Polyline vertices, or a start followed by two control points and an endpoint per cubic. */</span></span>
+<span class="line"><span style="color:#FFA657">    points</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#E6EDF3"> (</span><span style="color:#FF7B72">readonly</span><span style="color:#E6EDF3"> [</span><span style="color:#FFA657">x</span><span style="color:#E6EDF3">: </span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">y</span><span style="color:#E6EDF3">: </span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">])[];</span></span>
+<span class="line"><span style="color:#FFA657">    curve</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'polyline'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'cubic'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** In drawing units. Default 1. */</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** From 0 to 1. Default 1. */</span></span>
+<span class="line"><span style="color:#FFA657">    opacity</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="StrokeMask" class="api-entry">
+<h2>StrokeMask<a class="anchor" href="#StrokeMask" aria-label="Link to StrokeMask">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-StrokeMask-caption" class="code-title">StrokeMask</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-StrokeMask" aria-label="Copy StrokeMask code" hidden>Copy</button></span></figcaption><pre id="code-api-StrokeMask" aria-labelledby="code-api-StrokeMask-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A single-color drawing in a logical box. Strokes composite in source order. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> StrokeMask</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    strokes</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FFA657"> MaskStroke</span><span style="color:#E6EDF3">[];</span></span>
+<span class="line"><span style="color:#8B949E">    /** Uniform centered fit. Default contain. */</span></span>
+<span class="line"><span style="color:#FFA657">    fit</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'contain'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'cover'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Fade from full coverage at the top to zero at this fraction of the output height, in (0, 1]. */</span></span>
+<span class="line"><span style="color:#FFA657">    fadeEnd</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="rasterizeStrokeMask" class="api-entry">
+<h2>rasterizeStrokeMask<a class="anchor" href="#rasterizeStrokeMask" aria-label="Link to rasterizeStrokeMask">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-rasterizeStrokeMask-caption" class="code-title">rasterizeStrokeMask</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-rasterizeStrokeMask" aria-label="Copy rasterizeStrokeMask code" hidden>Copy</button></span></figcaption><pre id="code-api-rasterizeStrokeMask" aria-labelledby="code-api-rasterizeStrokeMask-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Rasterize white, straight RGBA pixels in top-down rows. Use Image tint for color.</span></span>
+<span class="line"><span style="color:#8B949E"> * Output is limited to 8192 per axis and 4 million pixels. Rejects excessive</span></span>
+<span class="line"><span style="color:#8B949E"> * geometry and raster work. Generate on size or path changes, not every frame.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> rasterizeStrokeMask</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">mask</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> StrokeMask</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Uint8Array</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="SystemTextMaskOptions" class="api-entry">
+<h2>SystemTextMaskOptions<a class="anchor" href="#SystemTextMaskOptions" aria-label="Link to SystemTextMaskOptions">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-SystemTextMaskOptions-caption" class="code-title">SystemTextMaskOptions</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-SystemTextMaskOptions" aria-label="Copy SystemTextMaskOptions code" hidden>Copy</button></span></figcaption><pre id="code-api-SystemTextMaskOptions" aria-labelledby="code-api-SystemTextMaskOptions-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Fixed logical box for a browser system-font paragraph. Dimensions are in CSS pixels. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> SystemTextMaskOptions</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Logical width, 1–8192 pixels. */</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** System font size, 1–1024 pixels. */</span></span>
+<span class="line"><span style="color:#FFA657">    fontSize</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** One to 256 lines, at most 8192 pixels in total. */</span></span>
+<span class="line"><span style="color:#FFA657">    maxLines</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Line height in pixels, at least the font size. Defaults to 1.38 times fontSize. */</span></span>
+<span class="line"><span style="color:#FFA657">    lineHeight</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    bold</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Requested pixels per CSS pixel. Defaults to one. */</span></span>
+<span class="line"><span style="color:#FFA657">    pixelRatio</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="SystemTextMask" class="api-entry">
+<h2>SystemTextMask<a class="anchor" href="#SystemTextMask" aria-label="Link to SystemTextMask">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-SystemTextMask-caption" class="code-title">SystemTextMask</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-SystemTextMask" aria-label="Copy SystemTextMask code" hidden>Copy</button></span></figcaption><pre id="code-api-SystemTextMask" aria-labelledby="code-api-SystemTextMask-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Caller-owned white alpha mask, ready for createLiveImage and Image tint. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> SystemTextMask</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    canvas</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> HTMLCanvasElement</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    lineCount</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    truncated</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="createSystemTextMask" class="api-entry">
+<h2>createSystemTextMask<a class="anchor" href="#createSystemTextMask" aria-label="Link to createSystemTextMask">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-createSystemTextMask-caption" class="code-title">createSystemTextMask</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-createSystemTextMask" aria-label="Copy createSystemTextMask code" hidden>Copy</button></span></figcaption><pre id="code-api-createSystemTextMask" aria-labelledby="code-api-createSystemTextMask-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Rasterize up to 8192 UTF-16 units with browser system fonts and Intl.Segmenter.</span></span>
+<span class="line"><span style="color:#8B949E"> * No root registration, shared cache or changes to the default atlas path.</span></span>
+<span class="line"><span style="color:#8B949E"> * Wraps at grapheme boundaries, clips to maxLines and caps each bitmap edge at 1024 pixels.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> createSystemTextMask</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">text</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">options</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> SystemTextMaskOptions</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> SystemTextMask</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="TimelineTarget" class="api-entry">
 <h2>TimelineTarget<a class="anchor" href="#TimelineTarget" aria-label="Link to TimelineTarget">#</a></h2>
@@ -1085,6 +1174,8 @@
 <span class="line"><span style="color:#FFA657">    textTransform</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'none'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'uppercase'</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    weight</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    shadow</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Atlas text only. Omit for legacy word wrapping; none still honors explicit newlines. */</span></span>
+<span class="line"><span style="color:#FFA657">    textWrap</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'normal'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'anywhere'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'none'</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    maxLines</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Truncated maxLines text can end with an ellipsis. Default: clip. */</span></span>
 <span class="line"><span style="color:#FFA657">    textOverflow</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'clip'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'ellipsis'</span><span style="color:#E6EDF3">;</span></span>
@@ -1123,8 +1214,15 @@
 <span class="line"><span style="color:#FFA657">    translateY</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    scale</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    delay</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    duration</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    duration</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'platform'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    edge</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'top'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottom'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'left'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'right'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    animation</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Exclude</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">AnimationSpec</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">KeyframesSpec</span><span style="color:#E6EDF3">>;</span></span>
+<span class="line"><span style="color:#FFA657">    reducedMotion</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'instant'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'crossfade'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'keep'</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="Exit" class="api-entry">
+<h2>Exit<a class="anchor" href="#Exit" aria-label="Link to Exit">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-Exit-caption" class="code-title">Exit</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-Exit" aria-label="Copy Exit code" hidden>Copy</button></span></figcaption><pre id="code-api-Exit" aria-labelledby="code-api-Exit-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> Exit</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="Interactive" class="api-entry">
 <h2>Interactive<a class="anchor" href="#Interactive" aria-label="Link to Interactive">#</a></h2>
@@ -1301,6 +1399,8 @@
 <span class="line"><span style="color:#8B949E">    /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */</span></span>
 <span class="line"><span style="color:#FFA657">    transition</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Transition</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    enter</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Leave layout immediately and animate the last painted subtree without input. */</span></span>
+<span class="line"><span style="color:#FFA657">    exit</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Exit</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Draw order among siblings (higher on top). */</span></span>
 <span class="line"><span style="color:#FFA657">    zIndex</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    children</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ReactNode</span><span style="color:#E6EDF3">;</span></span>
@@ -1329,6 +1429,8 @@
 <span class="line"><span style="color:#D2A8FF">    initialScrollOffset</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> (</span><span style="color:#FFA657">viewportHeight</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">) </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */</span></span>
 <span class="line"><span style="color:#FFA657">    scrollMode</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ScrollMode</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Make a vertical scroll region focusable and handle unclaimed arrows, page keys, Space, Home and End. Off by default. */</span></span>
+<span class="line"><span style="color:#FFA657">    keyboardScroll</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Coalesced layout/offset notification after the frame. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    onScroll</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> (</span><span style="color:#FFA657">snapshot</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ScrollSnapshot</span><span style="color:#E6EDF3">) </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** 0..1 horizontal fill drawn inside the box (bars). Animated with `transition`. */</span></span>
@@ -1411,6 +1513,9 @@
 <span class="line"><span style="color:#8B949E"> * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.</span></span>
 <span class="line"><span style="color:#8B949E"> */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> RectBatchProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> CommonProps</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Snap flat fills to device pixels at paint time, keeping hairlines visible inside the batch.</span></span>
+<span class="line"><span style="color:#8B949E">     * Rounded corners, rotation and reflected layers skip snapping. Subsequent compositor transforms move the painted result. */</span></span>
+<span class="line"><span style="color:#FFA657">    pixelSnap</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    style</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ViewStyle</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    x</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ArrayLike</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
 <span class="line"><span style="color:#FFA657">    y</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ArrayLike</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
@@ -1427,6 +1532,54 @@
 <span class="line"><span style="color:#8B949E">    /** Changes when the columns change in place, so the batch draws again. */</span></span>
 <span class="line"><span style="color:#FFA657">    version</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="Presence" class="api-entry">
+<h2>Presence<a class="anchor" href="#Presence" aria-label="Link to Presence">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-Presence-caption" class="code-title">Presence</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-Presence" aria-label="Copy Presence code" hidden>Copy</button></span></figcaption><pre id="code-api-Presence" aria-labelledby="code-api-Presence-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A node's enter and exit parts, as the `enter` and `exit` props take them. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    enter</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    exit</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Exit</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="PresenceTiming" class="api-entry">
+<h2>PresenceTiming<a class="anchor" href="#PresenceTiming" aria-label="Link to PresenceTiming">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-PresenceTiming-caption" class="code-title">PresenceTiming</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-PresenceTiming" aria-label="Copy PresenceTiming code" hidden>Copy</button></span></figcaption><pre id="code-api-PresenceTiming" aria-labelledby="code-api-PresenceTiming-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** How a part moves: its duration or spec (`animation`), delay and Reduce Motion rule. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> PresenceTiming</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> Pick</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Enter</span><span style="color:#E6EDF3">, </span><span style="color:#A5D6FF">'duration'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'animation'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'delay'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'reducedMotion'</span><span style="color:#E6EDF3">>;</span></span></code></pre></figure>
+</section>
+<section id="symmetric" class="api-entry">
+<h2>symmetric<a class="anchor" href="#symmetric" aria-label="Link to symmetric">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-symmetric-caption" class="code-title">symmetric</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-symmetric" aria-label="Copy symmetric code" hidden>Copy</button></span></figcaption><pre id="code-api-symmetric" aria-labelledby="code-api-symmetric-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** The same part in and out: the node enters from it and exits to it. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> symmetric</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">part</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="asymmetric" class="api-entry">
+<h2>asymmetric<a class="anchor" href="#asymmetric" aria-label="Link to asymmetric">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-asymmetric-caption" class="code-title">asymmetric</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-asymmetric" aria-label="Copy asymmetric code" hidden>Copy</button></span></figcaption><pre id="code-api-asymmetric" aria-labelledby="code-api-asymmetric-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Different parts in and out, for appearance and removal. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> asymmetric</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">parts</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="fade" class="api-entry">
+<h2>fade<a class="anchor" href="#fade" aria-label="Link to fade">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-fade-caption" class="code-title">fade</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-fade" aria-label="Copy fade code" hidden>Copy</button></span></figcaption><pre id="code-api-fade" aria-labelledby="code-api-fade-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Fades the node in from transparent and out to transparent. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> fade</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">timing</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PresenceTiming</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="slide" class="api-entry">
+<h2>slide<a class="anchor" href="#slide" aria-label="Link to slide">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-slide-caption" class="code-title">slide</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-slide" aria-label="Copy slide code" hidden>Copy</button></span></figcaption><pre id="code-api-slide" aria-labelledby="code-api-slide-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Moves the node in from an edge and out toward it, by its own laid-out size or by `distance`</span></span>
+<span class="line"><span style="color:#8B949E"> * logical units.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> slide</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">edge</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> NonNullable</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Enter</span><span style="color:#E6EDF3">[</span><span style="color:#A5D6FF">'edge'</span><span style="color:#E6EDF3">]>, </span><span style="color:#FFA657">options</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PresenceTiming</span><span style="color:#FF7B72"> &#x26;</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    distance</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">})</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="scale" class="api-entry">
+<h2>scale<a class="anchor" href="#scale" aria-label="Link to scale">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-scale-caption" class="code-title">scale</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-scale" aria-label="Copy scale code" hidden>Copy</button></span></figcaption><pre id="code-api-scale" aria-labelledby="code-api-scale-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Scales the node in from `from` and out to it, about its center. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> scale</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">from</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">timing</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PresenceTiming</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="combine" class="api-entry">
+<h2>combine<a class="anchor" href="#combine" aria-label="Link to combine">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-combine-caption" class="code-title">combine</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-combine" aria-label="Copy combine code" hidden>Copy</button></span></figcaption><pre id="code-api-combine" aria-labelledby="code-api-combine-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Merges transitions part by part; a later one wins where they set the same field. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> combine</span><span style="color:#E6EDF3">(</span><span style="color:#FF7B72">...</span><span style="color:#FFA657">presences</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">[])</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="TransitionSpec" class="api-entry">
 <h2>TransitionSpec<a class="anchor" href="#TransitionSpec" aria-label="Link to TransitionSpec">#</a></h2>
@@ -1571,7 +1724,7 @@
 <section id="TextMeasureStyle" class="api-entry">
 <h2>TextMeasureStyle<a class="anchor" href="#TextMeasureStyle" aria-label="Link to TextMeasureStyle">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-api-TextMeasureStyle-caption" class="code-title">TextMeasureStyle</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-TextMeasureStyle" aria-label="Copy TextMeasureStyle code" hidden>Copy</button></span></figcaption><pre id="code-api-TextMeasureStyle" aria-labelledby="code-api-TextMeasureStyle-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** The text style properties that change single-line metrics. */</span></span>
-<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> TextMeasureStyle</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> Pick</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">TextVisualStyle</span><span style="color:#E6EDF3">, </span><span style="color:#A5D6FF">'fontFamily'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'fontSize'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'fontKerning'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'letterSpacing'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'lineHeight'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'weight'</span><span style="color:#E6EDF3">>;</span></span></code></pre></figure>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> TextMeasureStyle</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> Pick</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">TextVisualStyle</span><span style="color:#E6EDF3">, </span><span style="color:#A5D6FF">'fontFamily'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'fontSize'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'fontKerning'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'letterSpacing'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'lineHeight'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'weight'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'textWrap'</span><span style="color:#E6EDF3">>;</span></span></code></pre></figure>
 </section>
 <section id="TextMetrics" class="api-entry">
 <h2>TextMetrics<a class="anchor" href="#TextMetrics" aria-label="Link to TextMetrics">#</a></h2>

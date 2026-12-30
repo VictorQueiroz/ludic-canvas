@@ -250,7 +250,35 @@ const midway = sample(timing(200, 'linear'), 0, 100, 100);
 const next = sample(spring(), midway.value, 150, 16, midway.velocity);`,
       'typescript',
       'Retarget a moving value',
-    )}<p>Use the returned <code>value</code> in the next frame. Stop sampling when <code>settled</code> is true. For sequences and parallel tracks, resolve the description with <code>resolveTimeline</code> and pass the result to <code>sampleTimeline</code>.</p>`,
+    )}<p>Use the returned <code>value</code> in the next frame. Stop sampling when <code>settled</code> is true. For sequences and parallel tracks, resolve the description with <code>resolveTimeline</code> and pass the result to <code>sampleTimeline</code>.</p>
+<h3>Continue a two-axis pan</h3>
+<p>Use <code>PanGlide</code> for an unbounded surface, not a scroll region with native inertia. Keep one mutable position object per surface. Use logical points for coordinates and deltas, and monotonic milliseconds from the same clock for all events and frames.</p>${code(
+      `import { PanGlide } from 'ludic-canvas/motion';
+
+const pan = new PanGlide();
+const position = { x: 0, y: 0 };
+
+function down(now: number) {
+  pan.start(now);
+}
+function drag(dx: number, dy: number, now: number) {
+  position.x += dx;
+  position.y += dy;
+  pan.track(dx, dy, now);
+}
+function up(now: number, reducedMotion: boolean) {
+  return pan.release(position, now, reducedMotion);
+}
+function frame(now: number, reducedMotion: boolean) {
+  const moving = pan.tick(position, now, reducedMotion);
+  // Draw at position even on the final frame.
+  return moving;
+}`,
+      'typescript',
+      'Gesture callbacks for an application-owned loop',
+    )}
+<p><code>release</code> and <code>tick</code> return whether another frame is needed. Pass the same position object to both. Replacing it, calling <code>stop()</code> on pointer cancellation or starting another gesture stops the old glide. Reduced motion defaults to false; pass your current preference at release and on each frame to stop without jumping.</p>
+<p>The tracker uses an 8 ms minimum sample interval, caps each axis at 3 points/ms and gives the new velocity 70% weight. It skips releases slower than 0.08 points/ms or more than 75 ms after the last sample. Remaining distance falls by a factor of <em>e</em> every 80 ms; each axis settles within half a point of its target.</p>`,
   ],
   [
     'webgpu',
@@ -314,6 +342,25 @@ player.resize(320, 180, devicePixelRatio);
       'One rotating stroke',
     )}<p>Layers have unique IDs and center coordinates. Use numeric channels for translation, scale, opacity, corner radius and rotation in radians; normalized anchors default to the center. Individual transform tracks override the corresponding fields of a combined transform track. Animated backgrounds use premultiplied RGBA tuples. Scenes are snapshotted once. Use <code>pause()</code>, <code>seek(ms)</code> and <code>play()</code> for playback. Reduced motion at creation suppresses playback, but not explicit seeks. Set CSS dimensions separately and call <code>resize</code> on size or pixel-ratio changes. Always call <code>destroy</code> on teardown. A transferred canvas cannot be reused; replace it to restart, including after a worker failure.</p>`,
   ],
+  [
+    'presence',
+    'Entering and leaving',
+    `<p>Spread a transition on the element you conditionally render. Keep its parent mounted. On removal, the siblings reflow immediately. The departing subtree still paints but no longer receives input, focus or accessibility actions.</p><p>React still runs cleanup on removal. Keep resources needed by the exit in a surviving parent. For example, call <code>useLiveImage</code> in that parent and pass its <code>src</code> to the departing Image. A hook inside the departing subtree releases its texture before the exit can draw it.</p><p>Put <code>exit</code> on the subtree while it is visible. This lets the painter save the last painted rectangle columns, palette, text rows and line endpoints before a producer reuses them. A packed batch under an exit therefore costs extra storage proportional to the rows in the batch. If you add the exit and remove the branch in the same commit cycle, keep the buffers unchanged through removal.</p><p>A returning element gets fresh controls and scroll ownership. Its animated properties resume, but Yoga places it in the current layout. With the exit armed, a rejected frame leaves the last accepted paint order and content. These saved visuals do not restore React state, callbacks or controls. An earlier child exit travels with its parent if the parent also leaves.</p>${code(
+      `import { View, combine, fade, slide } from 'ludic-canvas';
+
+const reveal = combine(
+  fade({ duration: 180, reducedMotion: 'crossfade' }),
+  slide('bottom', { distance: 16 }),
+);
+
+function Notice({ open }: { open: boolean }) {
+  return open ? <View key="notice" {...reveal}
+    style={{ width: 160, height: 40, background: '#77e0ca' }} /> : null;
+}`,
+      'tsx',
+      'Slide and fade a notice',
+    )}<p>With the same key, component type and parent, returning before removal finishes resumes from the last painted pose. A different key starts independently. Use <code>asymmetric({ enter, exit })</code> for different poses. A slide defaults to the measured width or height. Later parts of <code>combine</code> override earlier fields, including timing.</p><p>Specify milliseconds, <code>duration: 'platform'</code> or an <code>animation</code> spec. Use a finite exit: paused and endless tracks do not extend the lifetime. Reduced motion defaults to a stationary fade for these helpers, at platform duration for spatial effects. Legacy entry-only offsets still appear instantly. Use <code>instant</code> to skip a transition or <code>keep</code> to preserve it.</p>`,
+  ],
   ['text-entry', 'Native text entry', editingGuide(code, version)],
   [
     'input',
@@ -373,6 +420,8 @@ for (const file of [
   'platform/contracts',
   'context',
   'live-image',
+  'stroke-mask',
+  'browser/system-text-mask',
   'timeline',
   'browser/motion-compositor',
   'controls',
@@ -381,6 +430,7 @@ for (const file of [
   'assets',
   'defaults',
   'runtime/types',
+  'runtime/presence/transitions',
   'runtime/motion/transition-spec',
   'runtime/reconciler',
   'runtime/observer',

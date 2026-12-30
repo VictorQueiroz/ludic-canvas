@@ -55,6 +55,7 @@ redraw();
 const STATIC_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNg+M+AghEEGBgAAP0GAf8w4XqVAAAAAElFTkSuQmCC';
 let committed = 0;
+const regionFocus: string[] = [];
 let snap = () => {};
 let sampleOffset = () => 0;
 const marker = <View style={{ height: 32, flexShrink: 0, background: '#ff0000' }} />;
@@ -98,6 +99,7 @@ function App() {
                 : undefined
             : undefined,
         height: 40,
+        marginBottom: index === 199 && params.has('margin') ? '10%' : undefined,
         flexShrink: 0,
         opacity: kind === 'transition-hidden' ? 0 : 1,
         glow:
@@ -180,7 +182,10 @@ function App() {
               : undefined,
       }}
       onPointerUp={params.has('focus-on-release') ? () => root.focus('row-4') : undefined}
-      onPointerDown={kind === 'gesture' ? () => {} : undefined}
+      onPointerMove={params.has('focus-on-move') ? () => root.focus('row-4') : undefined}
+      onPointerDown={
+        params.has('focus-on-start') ? () => root.focus('row-4') : kind === 'gesture' ? () => {} : undefined
+      }
     >
       {kind === 'outside' ? (
         <View style={{ height: 24, flexShrink: 0 }}>
@@ -201,6 +206,10 @@ function App() {
       ) : (
         <ScrollArea
           label="Native rows"
+          onFocus={params.has('focus-log') ? () => regionFocus.push('focus') : undefined}
+          onBlur={params.has('focus-log') ? () => regionFocus.push('blur') : undefined}
+          keyboardScroll={params.has('keys') && kind !== 'key-off'}
+          onPress={kind === 'key-press' || params.has('press-region') ? () => select(0) : undefined}
           scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
@@ -254,6 +263,18 @@ function App() {
           ) : null}
           {kind === 'focus-line' ? <Line id="line" label="Path" focusable from={[0, 500]} to={[120, 800]} /> : null}
           {kind === 'timeline' ? <Line ref={timelineLine} from={[0, 20]} to={[120, 25]} /> : null}
+          {kind === 'exiting-line' ? (
+            <Line
+              from={[0, 20]}
+              to={[120, 20]}
+              width={6}
+              exit={{
+                translateY: 600,
+                animation: { type: 'timing', curve: 'linear', duration: 1000 },
+                reducedMotion: 'keep',
+              }}
+            />
+          ) : null}
           {kind === 'distant-flow' ? <Line from={[0, 310]} to={[120, 330]} dash={8} speed={30} /> : null}
           {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
@@ -276,10 +297,11 @@ function App() {
             </ScrollArea>
           ) : null}
           {rows}
-          {kind === 'block' ? (
+          {kind === 'block' || kind === 'leaving-block' ? (
             <View
               block
               label="Blocking overlay"
+              exit={kind === 'leaving-block' ? { opacity: 0, duration: 500, reducedMotion: 'keep' } : undefined}
               style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: 40, background: '#804020' }}
             />
           ) : null}
@@ -377,6 +399,28 @@ function App() {
           )}
         </View>
       ) : null}
+      {kind.startsWith('retire-') ? (
+        <View
+          style={{ position: 'absolute', top: 0, left: 0, width: 160, height: 100 }}
+          exit={{ opacity: 0, duration: 500, reducedMotion: 'keep' }}
+        >
+          <View
+            label="Retiring overlay"
+            onPress={() => {}}
+            style={{
+              width: 160,
+              height: 100,
+              background: kind === 'retire-fill' ? '#ff0000' : undefined,
+              backdropBlur: kind === 'retire-blur' ? 6 : undefined,
+            }}
+          />
+        </View>
+      ) : null}
+      {kind === 'key-modal' ? (
+        <View modal style={{ position: 'absolute', top: 0, left: 0, width: 200, height: 100 }}>
+          <View label="Close dialog" onPress={() => setKind('auto')} style={{ height: 40 }} />
+        </View>
+      ) : null}
       {kind === 'veil' ? (
         <View
           pointerEvents="box-none"
@@ -434,6 +478,7 @@ Object.assign(window, {
     pause: () => cancelAnimationFrame(raf),
     contextLoss: canvas.getContext('webgl')!.getExtension('WEBGL_lose_context'),
     destroy,
+    regionFocus,
     change: (kind: string) => change(kind),
     bump: () => bump(),
     redraw,

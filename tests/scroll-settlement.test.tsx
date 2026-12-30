@@ -10,6 +10,7 @@ import {
   ScrollArea,
   View,
   type ScrollHandle,
+  type ViewStyle,
 } from '../src/core.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 
@@ -154,3 +155,145 @@ it.each([true, false])(
     expect(detached.getSnapshot().connected).toBe(false);
   },
 );
+
+it('includes trailing in-flow spacing without hiding content or counting absolute margins', async () => {
+  const { ui, render } = await fixture();
+  const handle = createScrollHandle();
+  const measure = async (style: ViewStyle) => {
+    await render(
+      <ScrollArea label="Content" scrollHandle={handle} style={{ width: 200, height: 100, paddingBottom: 12 }}>
+        <View style={{ height: 300, flexShrink: 0, ...style }} />
+        <View style={{ display: 'none', height: 900, marginBottom: 900 }} />
+      </ScrollArea>,
+    );
+    handle.scrollTo(1000);
+    ui.frame();
+    return handle.getSnapshot().offset;
+  };
+  expect(await measure({ marginBottom: 16 })).toBe(228);
+  expect(await measure({ margin: 12, marginY: 8, marginTop: 0 })).toBe(220);
+  expect(await measure({ margin: 10, marginY: 6, marginBottom: 0 })).toBe(218);
+  expect(await measure({ margin: 10, marginBottom: 'auto' })).toBe(222);
+  expect(await measure({ marginBottom: -20 })).toBe(212);
+  expect(await measure({ position: 'absolute', top: 20, marginBottom: 100 })).toBe(232);
+});
+
+it('resolves percentage margins against the inner width without changing logical extents', async () => {
+  const { ui, render } = await fixture();
+  const handle = createScrollHandle();
+  for (const logical of [false, true]) {
+    await render(
+      <View style={{ width: 360, paddingX: 20 }}>
+        <ScrollArea
+          label="Content"
+          scrollHandle={handle}
+          scrollContent={logical ? { height: 500, origin: 0 } : undefined}
+          style={{ height: 100, width: 200, paddingX: '10%', paddingRight: 8 }}
+        >
+          <View style={{ height: 300, flexShrink: 0, marginBottom: '10%' }} />
+        </ScrollArea>
+      </View>,
+    );
+    ui.frame();
+    expect(handle.getSnapshot().contentHeight).toBe(logical ? 500 : 316);
+  }
+});
+
+it('uses Yoga’s available width for percentage margins even when the viewport shrink-wraps', async () => {
+  const { ui, render } = await fixture();
+  const handle = createScrollHandle();
+  for (const width of [400, 300]) {
+    await render(
+      <View style={{ width, alignItems: 'flex-start' }}>
+        <ScrollArea label="Shrink" scrollHandle={handle} style={{ height: 100 }}>
+          <View style={{ width: 50, height: 300, flexShrink: 0, marginBottom: '10%' }} />
+        </ScrollArea>
+      </View>,
+    );
+    handle.scrollTo(999);
+    ui.frame();
+    expect(handle.getSnapshot()).toMatchObject({
+      viewportWidth: 50,
+      contentHeight: 300 + width / 10,
+      offset: 200 + width / 10,
+    });
+  }
+});
+
+it('reads margins only for percentage flow edges on a fresh calculation', async () => {
+  const { ui, render, layout } = await fixture();
+  const margin = vi.spyOn(layout, 'marginBottom');
+  const handle = createScrollHandle();
+  const scene = (width: number, logical = false) => (
+    <ScrollArea
+      label="Content"
+      scrollHandle={handle}
+      style={{ width, height: 100 }}
+      scrollContent={logical ? { height: 500, origin: 0 } : undefined}
+    >
+      <View style={{ height: 20, flexShrink: 0, marginBottom: 10 }} />
+      <View style={{ height: 300, flexShrink: 0, marginBottom: '10%' }} />
+      <View style={{ height: 900, display: 'none', marginBottom: '20%' }} />
+      <View style={{ height: 10, position: 'absolute', marginBottom: '30%' }} />
+    </ScrollArea>
+  );
+  await render(scene(250));
+  ui.frame();
+  expect(margin).toHaveBeenCalledTimes(1);
+  handle.scrollBy(10);
+  ui.frame();
+  ui.frame();
+  expect(margin).toHaveBeenCalledTimes(1);
+  await render(scene(300, true));
+  ui.frame();
+  expect(handle.getSnapshot().contentHeight).toBe(500);
+  expect(margin).toHaveBeenCalledTimes(1);
+  await render(scene(300));
+  ui.frame();
+  expect(handle.getSnapshot().contentHeight).toBe(360);
+  expect(margin).toHaveBeenCalledTimes(2);
+});
+
+it.for(['resolved', 'legacy'])('suppresses margins throughout a display-none subtree (%s)', async (backend) => {
+  const { ui, layout } = await fixture();
+  const handle = createScrollHandle();
+  const margin = vi.spyOn(layout, 'marginBottom');
+  if (backend === 'legacy') margin.mockReturnValue(undefined);
+  type State = 'visible' | 'ancestor' | 'region' | 'transparent' | 'empty';
+  function Scene({ state, ready }: { state: State; ready: () => void }) {
+    useLayoutEffect(ready, [ready]);
+    return (
+      <View style={{ display: state === 'ancestor' ? 'none' : 'flex', opacity: state === 'transparent' ? 0 : 1 }}>
+        <View>
+          <ScrollArea
+            label="Content"
+            scrollHandle={handle}
+            style={{ width: 200, height: state === 'empty' ? 0 : 100, display: state === 'region' ? 'none' : 'flex' }}
+          >
+            <View style={{ height: 300, flexShrink: 0, marginBottom: 50 }} />
+            <View style={{ height: 10, flexShrink: 0, marginBottom: '10%' }} />
+          </ScrollArea>
+        </View>
+      </View>
+    );
+  }
+  const show = async (state: State) => {
+    await new Promise<void>((ready) => ui.render(<Scene state={state} ready={ready} />));
+    ui.frame();
+    return handle.getSnapshot();
+  };
+  for (const hidden of ['ancestor', 'region'] as const) {
+    expect(await show('visible')).toMatchObject({ contentHeight: 380 });
+    handle.scrollTo(25);
+    ui.frame();
+    expect(handle.getSnapshot().offset).toBe(25);
+    margin.mockClear();
+    expect(await show(hidden)).toMatchObject({ contentHeight: 0, offset: 0, maxOffset: 0 });
+    handle.scrollTo(25);
+    ui.frame();
+    expect(handle.getSnapshot().offset).toBe(0);
+    expect(margin).not.toHaveBeenCalled();
+  }
+  expect(await show('transparent')).toMatchObject({ contentHeight: 380, offset: 0 });
+  expect(await show('empty')).toMatchObject({ contentHeight: 380, viewportHeight: 0 });
+});

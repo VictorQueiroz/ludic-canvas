@@ -59,6 +59,7 @@ export type { FrameProfile } from './runtime/profile.ts';
 export type { ReactCacheCounts } from './runtime/react-cache.ts';
 export type { FrameMetrics, FrameObserver, FrameRegion, ReactWork } from './runtime/observer.ts';
 export { profileRegion } from './runtime/react-profile.ts';
+export { rasterizeStrokeMask, type StrokeMask, type MaskStroke } from './stroke-mask.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
 export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';
@@ -100,6 +101,7 @@ export type {
   TextStyleProp,
   ImageStyleProp,
   Enter,
+  Exit,
   Dim,
 } from './runtime/types.ts';
 export { createAssetResolver } from './assets.ts';
@@ -143,3 +145,13 @@ export {
 
 export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';
 export type { Treatments } from './runtime/treatments.ts';
+export {
+  symmetric,
+  asymmetric,
+  fade,
+  slide,
+  scale,
+  combine,
+  type Presence,
+  type PresenceTiming,
+} from './runtime/presence/transitions.ts';

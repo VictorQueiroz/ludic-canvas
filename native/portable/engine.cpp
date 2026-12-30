@@ -160,6 +160,13 @@ Engine::Engine() {
     }
     return jsi::Value(0);
   });
+  bind("layoutMarginBottom", 2, [this](auto &rt, const auto &, const auto *args, size_t) {
+    const auto found = layouts_.find(static_cast<uint32_t>(args[0].asNumber()));
+    if (found == layouts_.end())
+      throw jsi::JSError(rt, "Invalid layout context");
+    const auto node = found->second->node(static_cast<uint32_t>(args[1].asNumber()));
+    return jsi::Value(static_cast<double>(YGNodeLayoutGetMargin(node, YGEdgeBottom)));
+  });
   bind("readLayouts", 3, [this](auto &rt, const auto &, const auto *args, size_t) {
     auto found = layouts_.find(static_cast<uint32_t>(args[0].asNumber()));
     if (found == layouts_.end())
