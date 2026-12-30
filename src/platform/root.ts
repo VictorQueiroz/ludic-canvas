@@ -178,6 +178,12 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       options.presentation?.setEnabled(true);
       runtime.input.setEnabled(true);
       images.tick();
+      // A host may attach independent placement after creating the root.
+      // Invalidate both retained frames and subtree replay at the boundary.
+      if (!!runtime.ctx.hostPlacesLayers !== !!host.presentedTransforms) {
+        runtime.ctx.hostPlacesLayers = !!host.presentedTransforms;
+        runtime.repaintAll();
+      }
       if (retaining && !previous) runtime.repaintAll();
       if (previous && last !== undefined) {
         const maintenance = now - previous.at >= 1000;

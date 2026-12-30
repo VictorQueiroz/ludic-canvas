@@ -191,9 +191,12 @@ export class CommandRenderer implements RenderContext {
       this.closeLayer = (omitIfEmpty = false) => {
         if (!this.#open) throw new Error('Draw outside a frame');
         const reuse = layers.close(this.#data, this.#resources, this.#length, omitIfEmpty);
-        if (reuse === undefined) this.#length -= DRAW_COMMAND_STRIDE;
-        else this.#write(DrawOp.LayerClose, []);
-        return reuse ?? false;
+        if (typeof reuse === 'number') {
+          this.#length = reuse;
+          return false;
+        }
+        this.#write(DrawOp.LayerClose, []);
+        return reuse;
       };
     }
     this.submit = submit;
