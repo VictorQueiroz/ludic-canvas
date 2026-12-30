@@ -1,4 +1,4 @@
-import type { PlatformMotion } from './types.ts';
+import { MotionPreferences } from './motion-preferences.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
 import type { FrameObserver, ReactWork } from './observer.ts';
@@ -42,8 +42,13 @@ export class UiRuntime {
   #scrollNodes: HostNode[] = [];
   selectionColor?: string;
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
-  motion?: PlatformMotion;
-  reducedMotion = false;
+  readonly preferences = new MotionPreferences();
+  get motion() {
+    return this.preferences.motion;
+  }
+  get reducedMotion() {
+    return this.preferences.reducedMotion;
+  }
 
   #observer: FrameObserver | undefined;
   constructor(options: RuntimeDependencies) {
@@ -256,9 +261,9 @@ export class UiRuntime {
       time: now / 1000,
       dt,
       ...this.theme,
+      motion: this.motion,
       selectionColor: this.selectionColor,
       reducedMotion: this.reducedMotion,
-      motion: this.motion,
     };
     let measured = false;
     const changed = new Set<HostNode>();

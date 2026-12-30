@@ -145,7 +145,11 @@ export class Painter {
     let tween = node.tweens.get(key);
     const changed = tween?.to.some((v, i) => v !== target[i]);
     // A completed autoreverse, decay or keyframe may rest away from its model target.
-    if (tween && !changed && !tween.spec) return tween.from;
+    if (tween && !changed && !tween.spec) {
+      // A zero scale resets even settled keep animations to their model.
+      if (!this.#scale) tween.from = tween.to;
+      return tween.from;
+    }
     // Pending specs live for one target change. Once running, the tween
     // itself owns its reduced-motion policy, not the node's next default.
     const policy = !changed && tween?.spec ? tween.spec : property;

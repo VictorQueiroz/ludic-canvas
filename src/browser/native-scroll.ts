@@ -436,7 +436,7 @@ export class NativeScrollManager implements ScrollPresentation {
       // only the tiles a changed node covers.
       let ancestors = '';
       for (let p = node.parent; p; p = p.parent) ancestors += `${p.propsRevision},`;
-      const key = `${revision}/${node.revision}/${ancestors}/${node.box.w}/${node.box.h}/${node.contentHeight}/${frame.dpr}/${tileHeight}/${node.paintedOpacity}/${frame.textColor}/${frame.emphasisColor}/${frame.focusRing}/${frame.reducedMotion}`;
+      const key = `${revision}/${node.revision}/${ancestors}/${node.box.w}/${node.box.h}/${node.contentHeight}/${frame.dpr}/${tileHeight}/${node.paintedOpacity}/${frame.textColor}/${frame.emphasisColor}/${frame.focusRing}/${frame.reducedMotion}/${frame.motion?.animationScale}`;
       const defaults = motionDefaults(frame.motion);
       const states = new Map<HostNode, RasterSnapshot>();
       const origin = node.abs.y - node.paintedScrollY;

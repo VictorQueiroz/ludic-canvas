@@ -160,6 +160,7 @@ export class PaintCache {
       frame.textColor,
       frame.emphasisColor,
       frame.reducedMotion,
+      frame.motion?.animationScale,
       root.ctx.textScale,
       frame.fonts,
       ...frame.fonts.all(),
