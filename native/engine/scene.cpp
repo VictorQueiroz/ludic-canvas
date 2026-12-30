@@ -1,6 +1,7 @@
 #include "scene.hpp"
 
 #include <cstdlib>
+#include <cstring>
 #include <new>
 
 namespace lc::engine {
@@ -105,6 +106,7 @@ bool Engine::reserve(Root root, std::uint32_t bytes) noexcept {
   auto* next = static_cast<std::byte*>(std::realloc(s->bytes, bytes));
   if (!next) return false;
   if (!s->size) ++live;
+  std::memset(next + s->size, 0, bytes - s->size);
   s->size = bytes;
   s->bytes = next;
   return true;
