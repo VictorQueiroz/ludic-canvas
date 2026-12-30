@@ -12,6 +12,7 @@ import {
   DrawOp,
   DRAW_COMMAND_STRIDE,
   createPortableUI,
+  ManualClock,
   createHeadlessHost,
   RecordingRenderer,
   Font,
@@ -319,4 +320,88 @@ describe('portable UI contract', () => {
     expect(host.focused).toBe(host.semantics.find((n) => n.id === 'open')?.key);
     ui.destroy();
   });
+});
+
+it('focus reveals an offscreen item through its attached host driver', async () => {
+  const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+  const owned = await services();
+  let offset = 0;
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => offset,
+    (_id, value) => {
+      offset = value;
+    },
+  );
+  const ui = createPortableUI({ ...owned, presentation });
+  const handle = createScrollHandle();
+  ui.render(
+    <ScrollArea scrollHandle={handle} label="List" style={{ height: 100, width: 200 }}>
+      <View style={{ height: 400, flexShrink: 0 }} />
+      <Button id="last" label="Last" style={{ height: 30, flexShrink: 0 }} onPress={() => {}} />
+    </ScrollArea>,
+  );
+  await settle();
+  ui.frame();
+  ui.frame();
+  expect(handle.getSnapshot().mode).toBe('native');
+  expect(ui.focus('last')).toBe(true);
+  ui.frame();
+  expect(offset).toBe(330);
+  expect(handle.getSnapshot().offset).toBe(offset);
+  ui.destroy();
+});
+
+it('reports caret geometry and routes preedit separately from key presses until unmount', async () => {
+  const { ui, host } = await fixture();
+  const seen: string[] = [];
+  ui.render(
+    <View
+      focusable
+      id="field"
+      label="Field"
+      style={{ width: 100, height: 36 }}
+      textCaret={{ x: 4, y: 3, height: 12 }}
+      onComposition={(event) => seen.push(event.text)}
+      onKeyDown={(event) => {
+        seen.push(event.key);
+        event.preventDefault();
+      }}
+    />,
+  );
+  await settle();
+  ui.frame(0);
+  expect(ui.focus('field')).toBe(true);
+  expect(host.textCaret).toEqual({ x: 4, y: 3, width: 1, height: 12 });
+  const send = () => {
+    host.dispatch({ type: 'composition', text: 'あ', start: 0, length: 1 });
+    return host.dispatch({ type: 'keydown', key: 'Escape' });
+  };
+  expect(send()).toBe(true);
+  ui.render(null);
+  await settle();
+  send();
+  expect(seen).toEqual(['あ', 'Escape']);
+  ui.frame(1);
+  expect(host.textCaret).toBeUndefined();
+  ui.destroy();
+});
+
+it('steps headless frames using an injected clock', () => {
+  const host = createHeadlessHost({ width: 100, height: 100 }, { clock: { now: () => 123 } });
+  const times: number[] = [];
+  host.scheduler.requestFrame((t) => times.push(t));
+  host.tick();
+  host.scheduler.requestFrame((t) => times.push(t));
+  host.tick(456);
+  expect(times).toEqual([123, 456]);
+});
+
+it('never rewinds the manual clock or accepts nonfinite steps', () => {
+  const clock = new ManualClock(5);
+  expect(clock.advance(12)).toBe(17);
+  expect(clock.set(18)).toBe(18);
+  expect(() => clock.set(16)).toThrow();
+  expect(() => clock.advance(Infinity)).toThrow();
+  expect(clock.now()).toBe(18);
 });
