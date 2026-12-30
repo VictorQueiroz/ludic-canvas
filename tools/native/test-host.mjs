@@ -19,6 +19,7 @@ strictEqual(controls.signal, null, 'AppKit control contracts crashed');
 strictEqual(controls.status, 0, `AppKit control contracts failed: ${controls.stderr}`);
 match(controls.stdout, /AppKit editor replacement and window focus contracts passed/);
 for (const [fixture, expected] of [
+  ['host-layers', 'expected exit after layer contract passed'],
   ['host-dispose-error', 'expected error after surface disposal'],
   ['host-startup-error', 'expected host startup failure with live resources'],
 ]) {
