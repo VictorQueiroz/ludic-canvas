@@ -62,6 +62,7 @@ export class TextSelectionManager {
   readonly #handleDrags = new Map<number, HTMLButtonElement>();
   readonly #lighting: LightingPointers;
   #menu?: HTMLDivElement;
+  #context?: { x: number; y: number; node: HostNode; text: string };
   #settle?: ReturnType<typeof setTimeout>;
   #followSelection = false;
 
@@ -109,10 +110,18 @@ export class TextSelectionManager {
       surface.addEventListener(
         'contextmenu',
         (event) => {
-          if (!this.#enabled || !this.#text || this.#editing(event.target)) return;
+          if (!this.#enabled || this.#editing(event.target)) return;
           event.preventDefault();
+          // Touch owns the long-press menu. Some engines also send a mouse
+          // context event before releasing the original touch.
+          if (this.#touch || ('pointerType' in event && event.pointerType === 'touch')) return;
           const rect = canvas.getBoundingClientRect();
-          this.#showMenu(event.clientX - rect.left, event.clientY - rect.top);
+          const x = event.clientX - rect.left,
+            y = event.clientY - rect.top;
+          const point = this.#text ? undefined : this.#at(x, y);
+          if (!this.#text && !point) return this.#hideMenu();
+          this.#showMenu(x, y);
+          if (point) this.#context = { x, y, node: point.node, text: this.#hits.get(point.node)!.layout.text };
         },
         options,
       );
@@ -236,6 +245,10 @@ export class TextSelectionManager {
     this.#runs = runs;
     this.#hits.clear();
     for (const run of runs) this.#hits.set(run.node, run);
+    if (this.#context) {
+      const { x, y, node, text } = this.#context;
+      if (this.#text || this.#hits.get(node)?.layout.text !== text || this.#at(x, y)?.node !== node) this.#hideMenu();
+    }
     const now = performance.now();
     if (this.#drag) {
       const elapsed = Math.min(50, now - (this.#lastFrame || now));
@@ -784,22 +797,28 @@ export class TextSelectionManager {
     menu.style.cssText = `position:absolute;left:${Math.max(0, Math.min(x, rect.width - 170))}px;top:${Math.max(0, Math.min(y, rect.height - 44))}px;display:flex;gap:4px;padding:4px;background:#18253c;border:1px solid #61718f;border-radius:6px;pointer-events:auto;user-select:none;z-index:2147483647`;
     if (this.#style.platform === 'ios') menu.style.borderRadius = '12px';
     if (this.#style.platform === 'android') menu.style.borderRadius = '2px';
-    const button = (label: string, action: () => void) => {
+    const button = (label: string, action: () => void, disabled = false) => {
       const control = document.createElement('button');
       control.type = 'button';
       control.textContent = label;
       control.setAttribute('role', 'menuitem');
       control.style.cssText =
         'appearance:none;position:static;transform:none;margin:0;padding:8px 12px;width:auto;height:auto;border:0;border-radius:3px;background:#233754;color:white;font:14px system-ui;cursor:pointer';
+      control.disabled = disabled;
+      if (disabled) Object.assign(control.style, { opacity: '0.5', cursor: 'default' });
       control.addEventListener('pointerdown', (e) => e.preventDefault());
       control.addEventListener('click', action);
       menu.append(control);
     };
-    button('Copy', () => {
-      void this.controls.copy().catch(() => {});
-      this.#hideMenu();
-      this.canvas.focus({ preventScroll: true });
-    });
+    button(
+      'Copy',
+      () => {
+        void this.controls.copy().catch(() => {});
+        this.#hideMenu();
+        this.canvas.focus({ preventScroll: true });
+      },
+      !this.#text,
+    );
     button('Select all', () => {
       this.controls.selectAll();
       this.#hideMenu();
@@ -816,6 +835,7 @@ export class TextSelectionManager {
     this.#menu = menu;
   }
   #hideMenu() {
+    this.#context = undefined;
     this.#followSelection = false;
     clearTimeout(this.#settle);
     this.#menu?.remove();

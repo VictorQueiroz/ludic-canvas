@@ -89,6 +89,39 @@ test('Shift click extends across Text elements and selection policies are respec
   await expect.poll(() => selected(page)).toBe('Select this whole reference: LC-2048');
 });
 
+test('context actions offer Select all before a range exists', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Uses the secondary mouse button.');
+  const p = await textPoint(page, 'first');
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: 'Select all' }).click();
+  await expect.poll(() => selected(page)).toContain('Alpha');
+  await expect(menu).toHaveCount(0);
+});
+
+test('blank canvas and touch suppress browser callouts only on selection-enabled roots', async ({ page }) => {
+  await page.goto('/tests/browser/selection/?customSelection');
+  await page.waitForFunction(() => (window as any).selectionDemo?.ready);
+  const p = await textPoint(page, 'first');
+  const prevented = await page.evaluate((p) => {
+    function request(id: string, pointerType: string, clientX: number, clientY: number) {
+      const canvas = document.getElementById(id)!;
+      return !canvas.dispatchEvent(
+        new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType, clientX, clientY }),
+      );
+    }
+    const rect = document.getElementById('one')!.getBoundingClientRect();
+    return [
+      request('one', 'mouse', rect.left + 505, rect.top + 20),
+      request('one', 'touch', p.x, p.y),
+      request('two', 'mouse', p.x, p.y),
+    ];
+  }, p);
+  expect(prevented).toEqual([true, true, false]);
+  await expect(page.getByRole('menu', { name: 'Text selection' })).toHaveCount(0);
+});
+
 test('replacing selected content cancels stale ranges and context menus', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Uses mouse gestures.');
   const p = await textPoint(page, 'first');
