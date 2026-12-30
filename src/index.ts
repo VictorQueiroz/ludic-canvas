@@ -1,3 +1,4 @@
+export type { TooltipStore, HoveredTooltip } from './platform/tooltip.ts';
 export { createUI } from './root.ts';
 export type { UIRoot, UIOptions, UITheme, FontSource, FrameInfo, NativeScrollInfo, LiveImage } from './root.ts';
 export { useLiveImage, type LiveDraw } from './live-image.ts';

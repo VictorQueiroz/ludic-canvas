@@ -1,3 +1,4 @@
+import { TooltipTracker } from './tooltip.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import { wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -57,6 +58,8 @@ export class PointerRouter {
   protected readonly surface: PointerSurface;
   protected enabled = true;
   protected modal: HostNode | undefined;
+  readonly tooltips = new TooltipTracker();
+  #pressedTooltip?: HostNode;
   #hovered = new Set<HostNode>();
   #pressed: HostNode | undefined;
   #capture: HostNode | undefined;
@@ -82,6 +85,8 @@ export class PointerRouter {
   }
   protected resetHover() {
     this.#pointer = undefined;
+    this.#pressedTooltip = undefined;
+    this.tooltips.set(undefined);
     this.setHovered(new Set());
   }
   isSurfaceOccupied(x: number, y: number): boolean {
@@ -136,7 +141,26 @@ export class PointerRouter {
       return matches && !n.props.disabled ? n : undefined;
     }
   }
+  protected updateTooltip(x: number, y: number, press = false) {
+    let node = this.surfaceAt(x, y);
+    while (node && inside(node, this.modal) && !node.props.tooltip) node = node.parent;
+    if (node && !inside(node, this.modal)) node = undefined;
+    if (press) this.#pressedTooltip = node;
+    else if (node !== this.#pressedTooltip) this.#pressedTooltip = undefined;
+    this.tooltips.set(
+      node && node !== this.#pressedTooltip
+        ? {
+            text: node.props.tooltip!,
+            x: node.abs.x,
+            y: node.abs.y,
+            width: node.abs.w,
+            height: node.abs.h,
+          }
+        : undefined,
+    );
+  }
   hover(x: number, y: number) {
+    this.updateTooltip(x, y);
     const top = this.hit(x, y, (n) => pointerTarget(n) || Boolean(n.props.onHover));
     const path = new Set<HostNode>();
     for (let n = top; n && inside(n, this.modal); n = n.parent) if (pointerTarget(n) || n.props.onHover) path.add(n);
@@ -219,6 +243,7 @@ export class PointerRouter {
     const [x, y] = [e.x, e.y];
     this.#pointer = [x, y];
     this.#lastEvent = e;
+    this.updateTooltip(x, y, true);
     this.hover(x, y);
     const target = this.hit(x, y, pointerTarget);
     const scroller = this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false);
@@ -243,8 +268,7 @@ export class PointerRouter {
     if (!prevented && !dragged && pressed && !pressed.destroyed && this.hit(x, y, pointerTarget) === pressed)
       this.call(pressed.props.onPress);
     if (e.pointerType !== 'mouse') {
-      this.#pointer = undefined;
-      this.setHovered(new Set());
+      this.resetHover();
     }
   }
   cancelPointer(event = this.#lastEvent, dispatch = true) {

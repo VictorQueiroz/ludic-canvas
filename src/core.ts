@@ -1,3 +1,4 @@
+export type { TooltipStore, HoveredTooltip } from './platform/tooltip.ts';
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';
 export type { PortableUIOptions, PortableImages } from './platform/root.ts';

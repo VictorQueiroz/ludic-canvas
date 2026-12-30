@@ -166,7 +166,8 @@ export class Painter {
     if (
       inputEnabled &&
       pe === 'auto' &&
-      (node.props.onPress ||
+      (node.props.tooltip ||
+        node.props.onPress ||
         node.props.focusable ||
         node.props.onPointerDown ||
         node.props.onPointerMove ||

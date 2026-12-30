@@ -1,3 +1,4 @@
+import { noTooltips } from './platform/tooltip.ts';
 import { loadFontJson } from './gfx/font-loading.ts';
 import { createElement, type ReactNode } from 'react';
 import { UIRootContext } from './context.ts';
@@ -342,6 +343,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (destroyed) throw new Error('UI has been destroyed');
     };
     const root: UIRoot = {
+      tooltips: ui.input.tooltips ?? noTooltips,
       render(element) {
         ensureAlive();
         ui.render(createElement(UIRootContext.Provider, { value: root }, element));

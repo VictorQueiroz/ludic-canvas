@@ -96,6 +96,7 @@ export type ClientPoint = { clientX: number; clientY: number };
 
 /** Host interaction implementation, isolated from layout and painting. */
 export interface InputDriver {
+  readonly tooltips?: import('./tooltip.ts').TooltipStore;
   onPointer: (nx: number, ny: number) => void;
   onActivity: () => void;
   destroy(): void;

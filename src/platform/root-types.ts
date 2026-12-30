@@ -1,3 +1,4 @@
+import type { TooltipStore } from './tooltip.ts';
 import type { ReactNode } from 'react';
 import type { AtlasJson } from '../gfx/font.ts';
 import type { FrameProfile } from '../runtime/profile.ts';
@@ -56,6 +57,8 @@ export interface LiveImage {
 
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot {
+  /** Current hovered hint and its root-local geometry. */
+  readonly tooltips: TooltipStore;
   /** Schedule an update. State, context and ordinary React hooks work inside the tree. */
   render(element: ReactNode): void;
   /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */

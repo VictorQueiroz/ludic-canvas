@@ -119,7 +119,15 @@ export class InputSystem extends PointerRouter {
       this.#nativePressed = { node, event: input };
       this.dispatchPointer(handler, node, input);
     };
-    listen(a11y, 'pointerdown', (event) => nativePointer(event, 'onPointerDown'));
+    listen(a11y, 'pointermove', (event) => {
+      if (this.#native?.containsTarget(event.target) && event.pointerType !== 'touch')
+        this.updateTooltip(...this.#local(event));
+    });
+    listen(a11y, 'pointerleave', () => this.pointerLeave());
+    listen(a11y, 'pointerdown', (event) => {
+      if (this.#native?.containsTarget(event.target)) this.updateTooltip(...this.#local(event), true);
+      nativePointer(event, 'onPointerDown');
+    });
     listen(a11y, 'pointerup', (event) => nativePointer(event, 'onPointerUp'));
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
@@ -168,7 +176,7 @@ export class InputSystem extends PointerRouter {
     this.#events.abort();
     this.#editors.destroy();
     this.cancelPointer();
-    this.setHovered(new Set());
+    this.resetHover();
     for (const button of this.#controls.values()) button.remove();
     this.#controls.clear();
     for (const group of this.#groups.values()) group.remove();

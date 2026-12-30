@@ -251,6 +251,7 @@ const entries = [];
 for (const file of [
   'root',
   'platform/root-types',
+  'platform/tooltip',
   'platform/contracts',
   'context',
   'live-image',

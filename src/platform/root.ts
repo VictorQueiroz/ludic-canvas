@@ -1,3 +1,4 @@
+import { noTooltips } from './tooltip.ts';
 import { createElement } from 'react';
 import { UIRootContext } from '../context.ts';
 import type { FontBook } from '../gfx/font.ts';
@@ -82,6 +83,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     if (destroyed) throw new Error('UI has been destroyed');
   };
   const root: UIRoot = {
+    tooltips: runtime.input.tooltips ?? noTooltips,
     render(element) {
       alive();
       runtime.render(createElement(UIRootContext.Provider, { value: root }, element));
