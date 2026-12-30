@@ -5,6 +5,7 @@ import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
 import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
+import { attribute } from '../runtime/attributes.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
@@ -424,6 +425,8 @@ export class NativeScrollManager implements ScrollPresentation {
       remaining -= plan.bytes;
       const existing = this.#entries.get(node);
       const entry = existing ?? this.#create(node, plan);
+      // The labelled host is the tab stop. Some engines also tab into overflow containers.
+      attribute(entry.viewport, 'tabindex', node.props.keyboardScroll ? '-1' : undefined);
       const a = node.abs;
       const hostCss = `position:absolute;left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px;overflow:hidden;pointer-events:auto;visibility:${this.#enabled ? 'visible' : 'hidden'};`;
       // Write only what changed: the browser owns the scroll (momentum, iOS bounce); a frame that rewrites
