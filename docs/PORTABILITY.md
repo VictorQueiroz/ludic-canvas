@@ -186,6 +186,15 @@ not a synthetic key press. Provide `textCaret` in local coordinates for hosts
 implementing `syncTextCaret`. The headless host records the transformed rectangle
 as `host.textCaret`. This does not replace the browser's native editing controls.
 
+### Paint clipping
+
+The shared painter tests draw bounds against inherited clips. It checks
+glyphs and their shadows separately, including ink outside the layout box.
+Glow and focus outlines use their expanded bounds. This reduces submissions
+without changing layout, keyboard traversal, image requests or transition
+sampling. A clipped parent is not in itself proof that its children are
+invisible: an overflowing child may reach back into the viewport.
+
 ## Text runs and batches
 
 Use `ui.measureText(text, style)` for unwrapped width, height and a caret

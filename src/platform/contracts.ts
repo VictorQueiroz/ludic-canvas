@@ -33,6 +33,8 @@ export type MeasureFn = (width: number, widthMode: number, height: number, heigh
 
 /** Each root owns an independent layout context; numeric handles are not native pointers. */
 export interface LayoutBackend {
+  /** Opt in when only tree, style, text or viewport changes can invalidate calculated boxes. */
+  readonly canReuseLayout?: boolean;
   dispose(): void;
   setPointScale(scale: number): void;
   create(): number;
