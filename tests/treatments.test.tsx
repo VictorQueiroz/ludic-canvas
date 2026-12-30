@@ -1,6 +1,17 @@
+import { createRef } from 'react';
 import { test, vi, expect } from 'vitest';
 import assert from 'node:assert/strict';
-import { View, DrawOp, type EdgeEnd, type ViewStyle, type RenderContext } from '../src/core.ts';
+import {
+  View,
+  DrawOp,
+  animate,
+  useTimeline,
+  type NodeHandle,
+  type TimelineHandle,
+  type EdgeEnd,
+  type ViewStyle,
+  type RenderContext,
+} from '../src/core.ts';
 import { resolveTreatments } from '../src/runtime/treatments.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
 
@@ -107,4 +118,28 @@ test('renderers without treatment support keep their ordinary rounded commands',
     [0, 2],
     [32, 2],
   ]);
+});
+
+test('treated surfaces use the timeline background rather than the static paint target', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const surface = vi.fn<NonNullable<RenderContext['surface']>>();
+  Object.assign(ui.renderer, { surface });
+  const panel = createRef<NodeHandle>();
+  let handle!: TimelineHandle;
+  function Panel() {
+    handle = useTimeline(
+      () => animate(panel, { background: '#00ff00' }, { type: 'timing', duration: 100, curve: 'linear' }),
+      [],
+    );
+    return <View ref={panel} style={tab} />;
+  }
+  await ui.render(<Panel />);
+  handle.play();
+  ui.at(10);
+  surface.mockClear();
+  ui.at(110);
+  const fill = surface.mock.calls.find((c) => c[7] === 0)!;
+  expect(fill[4]).toEqual([0, 1, 0, 1]);
+  expect(fill[5]).toEqual(fill[4]);
 });
