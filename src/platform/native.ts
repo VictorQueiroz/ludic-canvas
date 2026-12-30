@@ -1,3 +1,4 @@
+import { nativeSemantics } from './native-semantics.ts';
 import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { CommandRenderer } from './commands.ts';
@@ -65,6 +66,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   let captured: number | undefined,
     disposed = false;
   let root: UIRoot | undefined;
+  const syncSemantics = nativeSemantics((json) => bridge.semantics(surface, json));
   const host: PlatformHost = {
     scheduler: {
       now: () => performance.now(),
@@ -79,13 +81,15 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
           root?.destroy();
           return true;
         }
+        // A rejected controlled edit must restore the previous value even when the model did not change.
+        if (raw.type === 'edit' || raw.type === 'focus' || raw.type === 'blur') syncSemantics.invalidate();
         const event = hostEvent(raw);
         callback(event);
         return event.defaultPrevented;
       });
       return () => bridge.listen(surface, null);
     },
-    syncSemantics: (nodes) => bridge.semantics(surface, JSON.stringify(nodes)),
+    syncSemantics,
     focus: (key) => bridge.focus(surface, key ?? 0),
     focusSurface: () => {
       bridge.focus(surface, 0);
