@@ -110,7 +110,7 @@ export class Painter {
   #armed = false;
   readonly #cache = new PaintCache(this.surface);
   #recording = false;
-  #breathing?: HostNode;
+  #effect?: HostNode;
   #layer:
     | (LayerSpace & {
         alpha: number;
@@ -266,16 +266,37 @@ export class Painter {
     return sample.value;
   }
 
-  #blend(node: HostNode) {
+  #blend(node: HostNode, parentOpacity: number) {
     const enabled = !node.props.disabled;
-    node.hoverT = this.#state(node, 'hover', node.hoverT, node.hovered && enabled, !!node.props.hoverStyle);
-    node.pressT = this.#state(node, 'press', node.pressT, node.pressed && enabled, !!node.props.pressStyle);
-    node.focusT = this.#state(node, 'focus', node.focusT, node.focused, true);
+    node.hoverT = this.#state(
+      node,
+      'hover',
+      node.hoverT,
+      node.hovered && enabled,
+      !!node.props.hoverStyle,
+      parentOpacity,
+    );
+    node.pressT = this.#state(
+      node,
+      'press',
+      node.pressT,
+      node.pressed && enabled,
+      !!node.props.pressStyle,
+      parentOpacity,
+    );
+    node.focusT = this.#state(node, 'focus', node.focusT, node.focused, true, parentOpacity);
   }
 
   // Sample at absolute frame time: measuring, rasterizing a tile and painting
   // the main surface may all visit this node at the same instant.
-  #state(node: HostNode, property: StateBlend, current: number, on: boolean, paints: boolean): number {
+  #state(
+    node: HostNode,
+    property: StateBlend,
+    current: number,
+    on: boolean,
+    paints: boolean,
+    parentOpacity: number,
+  ): number {
     const target = on ? 1 : 0;
     const key = `blend:${property}`;
     const { batch, blends, reducedMotion } = this.#f;
@@ -289,6 +310,8 @@ export class Painter {
         target,
         paints && !reducedMotion && !!this.#scale && !node.tweens.has(key),
         this.#scale,
+        batch,
+        parentOpacity,
       )
     )
       return target;
@@ -368,14 +391,14 @@ export class Painter {
     const armed = this.#armed;
     this.#armed = armed || !!node.props.exit;
     if (this.#surface && (this.#armed || node.phase || node.shownLayout)) this.surface.stage(node, this.#armed);
-    const breathing = this.#breathing;
+    const effect = this.#effect;
     const parent = this.#layer;
     try {
       this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
     } finally {
       this.#armed = armed;
-      if (this.#breathing !== breathing) {
-        this.#breathing = breathing;
+      if (this.#effect !== effect) {
+        this.#effect = effect;
         this.#f.batch.closeLayer!();
       }
       if (parent !== this.#layer) {
@@ -475,7 +498,7 @@ export class Painter {
     const saved = candidate ? reusablePaint(node, this.#f) : undefined;
     if (!saved) {
       node.reusablePaint = undefined;
-      if (!node.retained) this.#blend(node);
+      if (!node.retained) this.#blend(node, parentOpacity * (this.#layer?.alpha ?? 1));
     }
 
     const duration = node.props.transition ?? 0;
@@ -638,6 +661,10 @@ export class Painter {
       ay = y + (node.box.h * parentScale - h) * anchorY;
     const f = this.#f;
     const d = f.dpr;
+    const blends = f.batch.blend ? f.blends : undefined;
+    const hovering = blends?.active(node, 'hover'),
+      pressing = blends?.active(node, 'press'),
+      focusing = blends?.active(node, 'focus');
     const parent = this.#layer;
     const parentClip = parent && clip ? layerBounds(parent.matrix, clip) : clip;
     node.clip = parent?.clip ? (parentClip ? intersect(parent.clip, parentClip) : parent.clip) : parentClip;
@@ -696,7 +723,9 @@ export class Painter {
         h: h * d,
         anchorX,
         anchorY,
-        opacity: group ? opacity : 1,
+        // Keep placement and hit testing on the node layer. The transient
+        // fill layer alone applies the animated alpha until its run retires.
+        opacity: group && !hovering?.fade && !pressing?.fade ? opacity : 1,
         translateX: hosted ? (x - originX) * d : 0,
         translateY: hosted ? (y - originY) * d : 0,
         scaleX: group ? sx : 1,
@@ -757,7 +786,12 @@ export class Painter {
         target: 1,
         spec: breatheSpec(amplitude, node.id, time, this.#scale),
       }));
-      this.#breathing = node;
+      this.#effect = node;
+    } else if (hovering?.fade || pressing?.fade) {
+      // Fade the fill and any incoming or outgoing focus ring as a single
+      // group, without changing the placement layer or the node's hit mask.
+      blends!.openFade(f.batch, hovering?.fade ? hovering : pressing!);
+      this.#effect = node;
     }
     const pe = node.props.pointerEvents ?? 'auto';
     if (
@@ -809,10 +843,6 @@ export class Painter {
     )
       ? f.batch
       : emptyRenderer;
-    const blends = f.batch.blend ? f.blends : undefined;
-    const hovering = blends?.active(node, 'hover'),
-      pressing = blends?.active(node, 'press'),
-      focusing = blends?.active(node, 'focus');
     const stateColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
       // Blend over the transitioning base, not into its model target. Otherwise
       // every state sample starts another transition and consumes pending specs.
