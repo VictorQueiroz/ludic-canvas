@@ -35,7 +35,12 @@ export function createRetainedHarness() {
     model.read(frame);
     record(frame);
   });
-  const ui = createMotionHarness({ renderer, retainFrame: true, presentedTransforms: () => undefined });
+  const ui = createMotionHarness({
+    renderer,
+    retainFrame: true,
+    presentedTransforms: () => undefined,
+    presentedValues: () => values.snapshot(),
+  });
   return {
     ...ui,
     transactions,
