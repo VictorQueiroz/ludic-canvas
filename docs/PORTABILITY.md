@@ -171,3 +171,17 @@ The embedding design was researched through DeepWiki for `facebook/hermes` and
 and [Skia headers](https://github.com/google/skia/tree/607de4b035dcf7fdbaafb66c6cc04f22009ff4d4/include).
 Generated examples were treated as leads: the actual pinned JSI, microtask and
 Skia APIs determine the implementation.
+
+### Headless timing and text composition
+
+Pass a `ManualClock` from `ludic-canvas/core` as the second argument
+`{ clock }` to `createHeadlessHost`. Advance it in milliseconds and call
+`host.tick()` to run pending frame callbacks. An explicit tick time overrides
+the clock for that tick. Partial key and pointer events receive the same
+defaults as the native bridge; dispatch returns whether default handling was prevented.
+
+Portable hosts can send a `composition` event to a focused custom control.
+Its `onComposition` handler receives preedit text and a code-point selection,
+not a synthetic key press. Provide `textCaret` in local coordinates for hosts
+implementing `syncTextCaret`. The headless host records the transformed rectangle
+as `host.textCaret`. This does not replace the browser's native editing controls.

@@ -66,9 +66,11 @@ test('gallery selection supports deep links and browser history', async ({ page 
   await expect(player).toHaveAttribute('data-example', 'kestrel-survey');
   await page.getByRole('button', { name: /Orbital Relay/ }).click();
   await expect(page).toHaveURL(/example=orbital-relay/);
+  const stacked = await page.evaluate(() => matchMedia('(max-width: 1100px)').matches);
   await page.goBack();
   await expect(page).toHaveURL(/example=kestrel-survey/);
   await expect(player).toHaveAttribute('data-example', 'kestrel-survey');
+  if (stacked) await expectPlayerVisible(player);
   await expect(
     page.frameLocator('#example-player').getByRole('button', { name: 'Pause survey', exact: true }),
   ).toBeAttached();
@@ -82,6 +84,7 @@ test('gallery selection supports deep links and browser history', async ({ page 
   }
   await page.goForward();
   await expect(player).toHaveAttribute('data-example', 'orbital-relay');
+  if (stacked) await expectPlayerVisible(player);
   await expect(
     page.frameLocator('#example-player').getByRole('button', { name: 'Launch courier', exact: true }),
   ).toBeAttached();

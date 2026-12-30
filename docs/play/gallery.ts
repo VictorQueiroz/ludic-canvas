@@ -17,6 +17,7 @@ if (query.get('embed') === '1') {
       image.decode().catch(() => undefined),
     ),
   ]);
+  const stacked = matchMedia('(max-width: 1100px)');
   let selected = '';
   let selection = 0;
   const select = (id: string | null, navigate: boolean) => {
@@ -37,7 +38,7 @@ if (query.get('embed') === '1') {
     player.dataset.example = game;
     void galleryReady.then(() => {
       if (revision !== selection) return;
-      if (requested && matchMedia('(max-width: 1100px)').matches) {
+      if (requested && stacked.matches) {
         // Reveal against settled gallery dimensions before starting the game.
         // The document already reserves anchor padding. Position relative to
         // the actual sticky header instead of adding both offsets.
@@ -60,6 +61,9 @@ if (query.get('embed') === '1') {
       url.searchParams.set('example', game);
       history.pushState(null, '', url);
     }
+    // A restored card-click offset would override the reveal after popstate
+    // and hide the iframe. Leave desktop and unselected entries to the browser.
+    history.scrollRestoration = requested && stacked.matches ? 'manual' : 'auto';
   };
   cards.forEach((card) => card.addEventListener('click', () => select(card.dataset.game!, true)));
   window.addEventListener('popstate', () => select(new URLSearchParams(location.search).get('example'), false));
