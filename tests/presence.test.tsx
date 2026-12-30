@@ -17,6 +17,7 @@ import {
   Text,
   createScrollHandle,
   useAnimatedValue,
+  useTimeline,
   View,
   DrawOp,
   combine,
@@ -1058,3 +1059,143 @@ test.for([false, true])(
     else expect(end?.[8] ?? 0).toBe(0);
   },
 );
+
+test.for([false, true])(
+  'hook disposal preserves the presentation until the exit is painted (host: %s)',
+  async (hosted, { onTestFinished }) => {
+    const { clock, renderer, root } = timelineRoot(hosted, 1);
+    onTestFinished(root.destroy);
+    const ref = createRef<NodeHandle>();
+    const onFinished = vi.fn();
+    let finished!: Promise<boolean>;
+    function Scene() {
+      const handle = useTimeline(() => animate(ref, { translateX: [0, 80], background: '#0000ff' }, timing), [], {
+        active: true,
+        onFinished,
+      });
+      useLayoutEffect(() => {
+        finished = handle.finished;
+      }, [handle]);
+      return (
+        <View
+          ref={ref}
+          exit={{ opacity: 0, animation: timing }}
+          style={{ width: 40, height: 20, background: '#f00' }}
+        />
+      );
+    }
+    root.render(<Scene />);
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    root.frame();
+    clock.set(50);
+    if (!hosted) root.frame();
+    root.render(null);
+    await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
+    expect(await finished).toBe(false);
+    root.frame();
+    if (hosted) expect(renderer.frame.timelines?.map((command) => command.type)).toEqual(['cancel']);
+    const rect = () => commands(renderer.frame, DrawOp.Rect)[0]!;
+    expect(rect()[1]).toBe(40);
+    expect([...rect().slice(5, 9)]).toEqual([0.5, 0, 0.5, 1]);
+    clock.set(100);
+    root.frame();
+    expect([...rect().slice(5, 9)]).toEqual([0.25, 0, 0.25, 0.5]);
+    clock.set(150);
+    root.frame();
+    expect(rect()).toBeUndefined();
+    expect(onFinished).not.toHaveBeenCalled();
+  },
+);
+
+test.for(['hover', 'press'] as const)(
+  'revives the sampled %s background without restoring interaction ownership',
+  async (state, { onTestFinished }) => {
+    const ui = createMotionHarness({ retainFrame: true });
+    onTestFinished(ui.destroy);
+    const nested = state === 'press';
+    const scene = (background?: string) => {
+      const exit = { opacity: 0, animation: timing };
+      const tile = (
+        <View
+          key="tile"
+          onPress={() => {}}
+          exit={nested ? undefined : exit}
+          hoverStyle={state === 'hover' ? { background: '#00f' } : undefined}
+          pressStyle={state === 'press' ? { background: '#00f' } : undefined}
+          style={{ width: 100, height: 50, background }}
+        />
+      );
+      return nested ? (
+        <View key="parent" exit={exit}>
+          {tile}
+        </View>
+      ) : (
+        tile
+      );
+    };
+    const color = (frame: ReturnType<typeof ui.at>) => [...commands(frame, DrawOp.Rect)[0]!.slice(5, 9)];
+    const pointer = { pointerId: 1, pointerType: 'mouse', x: 10, y: 10, button: 0 } as const;
+    await ui.render(scene('#f00'));
+    ui.host.dispatch({ type: nested ? 'pointerdown' : 'pointermove', ...pointer });
+    ui.at(0);
+    expect(color(ui.at(500))).toEqual([0, 0, 1, 1]);
+    await ui.render(null);
+    ui.host.dispatch({ type: 'pointerup', ...pointer, x: 250 });
+    ui.host.dispatch({ type: 'pointermove', ...pointer, x: 250 });
+    const held = color(ui.at(550));
+    expect(held).toEqual([0, 0, 0.5, 0.5]);
+    const returning = scene(nested ? undefined : '#f00');
+    expect(color(await ui.render(returning))).toEqual(held);
+    expect(color(ui.at(600))).toEqual(nested ? [0, 0, 0.375, 0.375] : [0.375, 0, 0.375, 0.75]);
+    await ui.render(null);
+    const again = color(ui.at(650));
+    expect(color(await ui.render(returning))).toEqual(again);
+    const final = commands(ui.at(800), DrawOp.Rect)[0];
+    if (nested) expect(final?.[8] ?? 0).toBe(0);
+    else expect([...final!.slice(5, 9)]).toEqual([1, 0, 0, 1]);
+  },
+);
+
+test('a painted cancellation cannot leak back into a later exit', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  await ui.render(
+    <View ref={ref} exit={{ opacity: 0, animation: timing }} style={{ width: 40, height: 20, background: '#f00' }} />,
+  );
+  const action = createTimeline(animate(ref, { background: '#0000ff', translateX: [0, 80] }, timing));
+  action.seek(50);
+  expect(commands(ui.at(0), DrawOp.Rect)[0]![1]).toBe(40);
+  action.cancel();
+  expect(commands(ui.at(1), DrawOp.Rect)[0]![1]).toBe(0);
+  await ui.render(null);
+  const held = commands(ui.at(51), DrawOp.Rect)[0]!;
+  expect(held[1]).toBe(0);
+  expect([...held.slice(5, 9)]).toEqual([0.5, 0, 0, 0.5]);
+});
+
+test('a partially blended translucent fill is sampled before inherited opacity', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const scene = (
+    <View style={{ opacity: 0.5 }} key="outer" exit={{ translateX: 12, animation: timing }}>
+      <View
+        style={{ width: 100, height: 40, background: '#ff000080' }}
+        hoverStyle={{ background: '#0000ff40' }}
+        onPress={() => {}}
+      />
+    </View>
+  );
+  await ui.render(scene);
+  ui.host.dispatch({ type: 'pointermove', pointerType: 'mouse', pointerId: 1, x: 10, y: 10 });
+  ui.at(0);
+  const before = commands(ui.at(50), DrawOp.Rect)[0]!.slice(5, 9);
+  expect(before[0]).toBeGreaterThan(0);
+  expect(before[2]).toBeGreaterThan(0);
+  await ui.render(null);
+  ui.host.dispatch({ type: 'pointermove', pointerType: 'mouse', pointerId: 1, x: 250, y: 10 });
+  expect(commands(ui.at(100), DrawOp.Rect)[0]!.slice(5, 9)).toEqual(before);
+  expect(commands(await ui.render(scene), DrawOp.Rect)[0]!.slice(5, 9)).toEqual(before);
+  expect(commands(ui.at(150), DrawOp.Rect)[0]![7]).toBeCloseTo(before[2]! / 2);
+  expect(commands(ui.at(200), DrawOp.Rect)[0]![7]).toBe(0);
+});

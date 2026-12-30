@@ -412,6 +412,7 @@ export class Painter {
       shown.translateY = dy;
       shown.scale = zoom;
       if (!node.retained) {
+        node.shownFill = timeline?.background;
         const origin = (node.shownOrigin ??= { x: px, y: py, now: this.#f.now });
         origin.now = this.#f.now;
         origin.x = px;
@@ -599,11 +600,14 @@ export class Painter {
     const stateColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
       // Blend over the transitioning base, not into its model target. Otherwise
       // every state sample starts another transition and consumes pending specs.
-      let c = this.#value(node, key, [...this.#color(base)], duration);
+      if (key === 'background' && node.retained && node.shownFill) return node.shownFill;
+      const model = this.#value(node, key, [...this.#color(base)], duration);
+      let c = model;
       const h = hover?.[key];
       const p = key === 'background' || key === 'borderColor' ? press?.[key] : undefined;
       if (typeof h === 'string' && node.hoverT) c = mixN(c, this.#color(h), node.hoverT);
       if (typeof p === 'string' && node.pressT) c = mixN(c, this.#color(p), node.pressT);
+      if (this.#surface && !node.retained && key === 'background' && c !== model) node.shownFill = c as unknown as Rgba;
       return c as unknown as Rgba;
     };
     const fade = (c: Rgba, a = opacity): Rgba => [c[0] * a, c[1] * a, c[2] * a, c[3] * a];
@@ -642,7 +646,7 @@ export class Painter {
       const bottom = fade(this.#color(style.background[1]));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, top, bottom, treatment, 0);
       else b.gradient(ax * d, ay * d, w * d, h * d, top, bottom, radius);
-    } else if (style.background || hover?.background || press?.background || node.recoveringFill) {
+    } else if (style.background || hover?.background || press?.background || node.recoveringFill || node.shownFill) {
       const color = fade(timeline?.background ?? stateColor('background', style.background as string | undefined));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, 0);
       else b.rect(ax * d, ay * d, w * d, h * d, color, radius);

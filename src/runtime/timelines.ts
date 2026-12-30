@@ -94,6 +94,7 @@ export class TimelineRegistry {
     if (control.type !== 'pause' && control.type !== 'speed') live.last = ++this.#sequence;
     this.#pending.push({ ...control, timeline, sequence: live.last });
     if (control.type !== 'cancel') return;
+    this.#capture(live);
     this.#live.delete(timeline);
     for (const node of live.targets) {
       node.repaint();
@@ -103,25 +104,24 @@ export class TimelineRegistry {
     }
     live.listener('cancelled');
   }
-  // Withdrawing one target cancels the whole timeline. A sibling may leave
-  // later in the same commit, even if the first removal had no exit at all.
+  // Insertion-effect cleanup can cancel a timeline before host removal.
+  // Also snapshot siblings: withdrawing one target cancels the entire group.
+  // Only removals before the next frame may consume the last presentation.
   #withdrawnAt?: number;
   #withdrawn?: WeakMap<HostNode, ReturnType<TimelineRegistry['values']>>;
+  #capture(live: Live) {
+    const snapshots = (this.#withdrawn ??= new WeakMap());
+    const first = live.targets.values().next().value;
+    if (this.#host && first) {
+      const now = first.ctx.scheduler!.now();
+      if (now !== this.#withdrawnAt) this.#store.sample(now);
+      this.#withdrawnAt = now;
+    }
+    for (const target of live.targets) if (!snapshots.has(target)) snapshots.set(target, this.#values(target));
+  }
   remove(node: HostNode) {
     const ids = this.#targets.get(node);
-    if (ids) {
-      if (this.#host) {
-        const now = node.ctx.scheduler!.now();
-        if (now !== this.#withdrawnAt) this.#store.sample(now);
-        this.#withdrawnAt = now;
-      }
-      const snapshots = (this.#withdrawn ??= new WeakMap());
-      for (const id of ids) {
-        for (const target of this.#live.get(id)!.targets)
-          if (!snapshots.has(target)) snapshots.set(target, this.#values(target));
-        this.command(id, { type: 'cancel' });
-      }
-    }
+    if (ids) for (const id of ids) this.command(id, { type: 'cancel' });
     return this.#withdrawn?.get(node);
   }
   busy() {

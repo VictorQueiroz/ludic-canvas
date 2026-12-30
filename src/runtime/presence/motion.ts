@@ -54,7 +54,7 @@ function recover(node: HostNode, phase: Phase, pose: Pose, now: number, context:
     if (Math.fround(pose[key]) !== Math.fround(phase.from[key])) resume[key] = phase.from[key];
   phase.resume = resume;
 
-  // A timeline overrides the model tween and has already been cancelled.
+  // Neither an old interaction nor a cancelled timeline owns the new fill.
   // Seed a new color channel with its last presentation, not the stale model.
   const target = node.props.style?.background;
   // A missing fill is transparent; a gradient is a different primitive.

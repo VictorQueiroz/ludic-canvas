@@ -71,6 +71,8 @@ export class HostNode {
   identity?: Identity;
   phase?: Phase;
   shown?: Pose;
+  /** A solid fill overridden by interaction or timeline, before inherited opacity. */
+  shownFill?: import('../motion/spec.ts').Color;
   retainedTimeline?: ReturnType<TimelineRegistry['values']>;
   inMotion = false;
   get exiting() {
@@ -95,6 +97,7 @@ export class HostNode {
     this.props.batch?.detach(this);
     const current = this.ctx.timelines?.remove(this);
     this.retainedTimeline = current;
+    this.shownFill = current?.background ?? this.shownFill;
     if (current && this.shown) {
       this.shown.opacity = current.opacity ?? this.shown.opacity;
       this.shown.translateX = current.translateX ?? this.shown.translateX;
@@ -152,7 +155,8 @@ export class HostNode {
     // The old hover/press/focus clocks belong to controls which have left.
     // Keep model tweens; the first new sample identifies any remaining gap.
     for (const key of ['blend:hover', 'blend:press', 'blend:focus']) child.tweens.delete(key);
-    if (recovery) child.phase.recovery = { owner: recovery, background: old.retainedTimeline?.background };
+    child.shownFill = old.shownFill;
+    if (recovery) child.phase.recovery = { owner: recovery, background: old.shownFill };
     old.tweens = empty;
     old.shown = undefined;
     old.shownOrigin = undefined;
