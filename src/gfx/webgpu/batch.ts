@@ -196,6 +196,17 @@ export class GpuBatch implements RenderContext {
   rect(x: number, y: number, w: number, h: number, color: Rgba, radius = 0) {
     this.#quad(x, y, w, h, color, [0, 0, 0, 0], [w / 2, h / 2, Math.min(radius, w / 2, h / 2), 0]);
   }
+  arc(
+    cx: number,
+    cy: number,
+    radius: number,
+    width: number,
+    color: Rgba,
+    direction: readonly [number, number, number, number],
+  ) {
+    const extent = radius + width / 2;
+    this.#quad(cx - extent, cy - extent, extent * 2, extent * 2, color, [1, radius, width / 2, 1], direction);
+  }
   ring(x: number, y: number, w: number, h: number, color: Rgba, radius: number, width: number) {
     if (width > 0) this.#quad(x, y, w, h, color, [1, 0, 0, 0], [w / 2, h / 2, Math.min(radius, w / 2, h / 2), width]);
   }

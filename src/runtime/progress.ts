@@ -7,7 +7,7 @@ export function indeterminate({ progressRing, progressBar }: ViewProps) {
 }
 
 const turn = 2 * Math.PI;
-const cycle = (ms: number, period: number) => (((ms % period) + period) % period) / period;
+const cycle = (ms: number, period: number) => (Number.isFinite(ms) ? (((ms % period) + period) % period) / period : 0);
 
 function dim(color: Rgba, amount: number): Rgba {
   return [color[0] * amount, color[1] * amount, color[2] * amount, color[3] * amount];
@@ -55,24 +55,63 @@ export function drawProgressRing(
   const radius = (size - stroke) / 2;
   const cx = box.x + box.w / 2,
     cy = box.y + box.h / 2;
-  // Capsule segments use the existing portable line command. Keep a fixed
-  // angular density for both the complete track and its visible prefix.
+  if (![cx, cy, size, Math.abs(cx) + size / 2, Math.abs(cy) + size / 2].every((v) => Number.isFinite(Math.fround(v))))
+    return;
   function arc(start: number, fraction: number, rgba: Rgba) {
     if (fraction <= 0 || rgba[3] <= 0) return;
-    const steps = Math.max(2, Math.ceil(fraction * 40));
-    let x = cx + Math.cos(start) * radius,
-      y = cy + Math.sin(start) * radius;
-    for (let i = 1; i <= steps; i++) {
-      const angle = start + (turn * fraction * i) / steps;
-      const nx = cx + Math.cos(angle) * radius,
-        ny = cy + Math.sin(angle) * radius;
-      batch.line(x, y, nx, ny, stroke, rgba);
-      x = nx;
-      y = ny;
+    if (fraction >= 1) {
+      batch.ring(cx - size / 2, cy - size / 2, size, size, rgba, size / 2, stroke);
+      return;
     }
+    const half = fraction * Math.PI;
+    const direction = [Math.cos(start + half), Math.sin(start + half), Math.cos(half), Math.sin(half)] as const;
+    if (batch.arc) batch.arc(cx, cy, radius, stroke, rgba, direction);
+    else rasterArc(batch, cx, cy, radius, stroke, rgba, direction);
   }
   const top = -Math.PI / 2;
   arc(top, 1, track ?? dim(color, 0.25));
   if (value === undefined) arc(top + turn * cycle(time ?? 0, 900), 0.75, color);
   else arc(top, value, color);
+}
+
+// Legacy command streams have no arc operation. Emit nonoverlapping scanline
+// runs, not a chain of capsules that blends every joint twice. Sample at device
+// resolution for ordinary controls and bound both loops for oversized boxes.
+function rasterArc(
+  batch: RenderContext,
+  cx: number,
+  cy: number,
+  radius: number,
+  width: number,
+  color: Rgba,
+  [ux, uy, ex, ey]: readonly [number, number, number, number],
+) {
+  const size = 2 * radius + width;
+  const limit = 256;
+  // Leave one sample on either side for antialiasing.
+  const step = Math.max(1, Math.ceil(size / (limit - 2)));
+  const count = Math.min(limit, Math.ceil(size / step) + 2);
+  const left = Math.round(cx - (count * step) / 2),
+    top = Math.round(cy - (count * step) / 2);
+  for (let row = 0; row < count; row++) {
+    const y = top + row * step;
+    const dy = y + step / 2 - cy;
+    let coverage = 0,
+      begin = 0;
+    for (let col = 0; col <= count; col++) {
+      const dx = left + (col + 0.5) * step - cx;
+      const along = dx * ux + dy * uy,
+        across = Math.abs(dy * ux - dx * uy);
+      const dist =
+        across * ex > along * ey
+          ? Math.hypot(along - radius * ex, across - radius * ey)
+          : Math.abs(Math.hypot(dx, dy) - radius);
+      const next = col === count ? 0 : Math.max(0, Math.min(1, width / step, 0.5 + (width / 2 - dist) / step));
+      if (next === coverage) continue;
+      if (coverage > 0)
+        batch.rect(left + begin * step, y, (col - begin) * step, step, coverage === 1 ? color : dim(color, coverage));
+      coverage = next;
+      begin = col;
+    }
+  }
 }

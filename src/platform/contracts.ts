@@ -155,6 +155,16 @@ export interface RenderContext {
   dispose(): void;
   setClip(rect: [number, number, number, number] | undefined): void;
   rect(x: number, y: number, w: number, h: number, color: Rgba, radius?: number): void;
+  /** Round-ended circular stroke. Direction packs the cosine and sine of
+   * the arc midpoint and then of its half sweep (clockwise in device space). */
+  arc?(
+    cx: number,
+    cy: number,
+    radius: number,
+    width: number,
+    color: Rgba,
+    direction: readonly [number, number, number, number],
+  ): void;
   ring(x: number, y: number, w: number, h: number, color: Rgba, radius: number, width: number): void;
   gradient(x: number, y: number, w: number, h: number, top: Rgba, bottom: Rgba, radius?: number): void;
   image(

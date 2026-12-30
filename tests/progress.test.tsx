@@ -1,10 +1,24 @@
 import { useState } from 'react';
+import { drawProgressRing } from '../src/runtime/progress.ts';
 import { expect, it } from 'vitest';
 import { withAnimation, View, DrawOp, defaultPlatformMotion, type DrawFrame } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
 
-const rect = (frame: DrawFrame) => commands(frame, DrawOp.Rect)[0]!;
-const lines = (frame: DrawFrame) => commands(frame, DrawOp.Line);
+// Bars fill the whole box; portable arcs are disjoint one-pixel-high spans.
+const rect = (frame: DrawFrame) => commands(frame, DrawOp.Rect).find((row) => row[4]! > 1)!;
+function coverage(frame: DrawFrame, x: number, y: number) {
+  return commands(frame, DrawOp.Rect)
+    .filter((r) => r[4] === 1 && r[1]! <= x && x < r[1]! + r[3]! && r[2] === y)
+    .map((r) => r[8]);
+}
+function quadrants(frame: DrawFrame) {
+  return [
+    [62, 7],
+    [62, 32],
+    [37, 32],
+    [37, 7],
+  ].map(([x, y]) => coverage(frame, x!, y!)[0] ?? 0);
+}
 const bar = <View style={{ width: 100, height: 8 }} progressBar={{ color: '#ff0000' }} />;
 
 it('sweeps a two-percent bit, stretches it at midpoint and wraps on the root clock', async ({ onTestFinished }) => {
@@ -45,9 +59,13 @@ it('turns a three-quarter arc in place under reduced motion and respects slower 
   const start = await ui.render(
     <View progressRing={{ width: 4, trackColor: 'transparent' }} style={{ width: 80, height: 40 }} />,
   );
-  expect(lines(start)).toHaveLength(30);
-  expect([...lines(start)[0]!.slice(1, 3)]).toEqual([40, 2]);
-  expect([...lines(ui.at(450))[0]!.slice(1, 3)]).toEqual([58, 20]);
+  expect(coverage(start, 40, 2)).toEqual([1]);
+  expect(coverage(start, 27, 7)).toEqual([]);
+  expect(coverage(start, 52, 7)).toEqual([1]);
+  const shifted = ui.at(450);
+  expect(coverage(shifted, 58, 20)).toEqual([1]);
+  expect(coverage(shifted, 27, 7)).toEqual([1]);
+  expect(coverage(shifted, 52, 7)).toEqual([]);
   expect(ui.at(1800).commands).toEqual(start.commands);
 });
 
@@ -55,7 +73,8 @@ it('stops both loops at zero scale and lets a retaining host stay idle', async (
   const ui = createMotionHarness({ retainFrame: true, motion: { ...defaultPlatformMotion, animationScale: 0 } });
   onTestFinished(ui.destroy);
   const first = await ui.render(<View progressRing={{}} progressBar={{}} style={{ width: 100, height: 40 }} />);
-  expect(lines(first)).toHaveLength(70);
+  expect(commands(first, DrawOp.Ring)).toHaveLength(1);
+  expect(quadrants(first)).toEqual([1, 1, 1, 0]);
   expect(rect(first)).toBeDefined();
   expect(ui.advance(500)).toBe(first);
 });
@@ -75,14 +94,14 @@ it('retargets bar and ring independently with one progress spec, then idles', as
   await ui.render(scene(1, 0));
   const mid = ui.advance(25);
   expect(rect(mid)[3]).toBe(25);
-  expect(lines(mid)).toHaveLength(30);
+  expect(quadrants(mid)).toEqual([1, 1, 1, 0]);
   await ui.render(scene(0.75, 0.25));
   const half = ui.advance(50);
   expect(rect(half)[3]).toBe(50);
-  expect(lines(half)).toHaveLength(20);
+  expect(quadrants(half)).toEqual([1, 1, 0, 0]);
   const end = ui.advance(50);
   expect(rect(end)[3]).toBe(75);
-  expect(lines(end)).toHaveLength(10);
+  expect(quadrants(end)).toEqual([1, 0, 0, 0]);
   expect(ui.advance(1)).toBe(end);
 });
 
@@ -127,9 +146,9 @@ it('keeps track opacity premultiplied and limits the stroke after scaling', asyn
       style={{ width: 80, height: 40, opacity: 0.5, scale: 0.5 }}
     />,
   );
-  const track = lines(frame);
-  expect(track).toHaveLength(40);
-  expect([...track[0]!.slice(5, 10)]).toEqual([0.125, 0, 0, 0.125, 20]);
+  const track = commands(frame, DrawOp.Ring);
+  expect(track).toHaveLength(1);
+  expect([...track[0]!.slice(5, 11)]).toEqual([0.125, 0, 0, 0.125, 20, 20]);
 });
 
 it('commits each indicator independently before paint and honors a live zero scale', async ({ onTestFinished }) => {
@@ -155,10 +174,49 @@ it('commits each indicator independently before paint and honors a live zero sca
   ui.at(1);
   const mid = ui.at(51);
   expect(rect(mid)[3]).toBe(50);
-  expect(lines(mid)).toHaveLength(10);
+  expect(quadrants(mid)).toEqual([1, 0, 0, 0]);
   ui.root.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
   const end = ui.at(52);
   expect(rect(end)[3]).toBe(100);
-  expect(lines(end)).toHaveLength(40);
+  expect(commands(end, DrawOp.Ring)).toHaveLength(1);
   expect(ui.at(53)).toBe(end);
+});
+
+it('emits disjoint portable spans at partial opacity, including both round caps', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const frame = await ui.render(
+    <View style={{ width: 32, height: 32, opacity: 0.5 }} progressRing={{ value: 0.25, color: '#ff0000', width: 4 }} />,
+  );
+  const track = commands(frame, DrawOp.Ring);
+  expect(track.map((row) => row[8])).toEqual([0.125]);
+  const seen = new Set<number>();
+  for (const span of commands(frame, DrawOp.Rect)) {
+    expect(span[8]).toBeLessThanOrEqual(0.5);
+    expect(span[5]).toBe(span[8]);
+    for (let x = span[1]!; x < span[1]! + span[3]!; x++) {
+      const key = span[2]! * 32 + x;
+      expect(seen.has(key)).toBe(false);
+      seen.add(key);
+    }
+  }
+  expect(coverage(frame, 15, 2)).toEqual([0.5]);
+  expect(coverage(frame, 25, 6)).toEqual([0.5]);
+  expect(coverage(frame, 30, 16)).toEqual([0.5]);
+  expect(coverage(frame, 16, 30)).toEqual([]);
+});
+it('bounds portable work and rejects non-finite device geometry', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const batch = ui.renderer;
+  for (const size of [Infinity, Number.MAX_VALUE, 1e20]) {
+    batch.begin(32, 32, 0);
+    drawProgressRing(batch, { x: 0, y: 0, w: size, h: size }, [1, 0, 0, 1], undefined, 4, 0.75, 0);
+    batch.end();
+    if (size === 1e20) {
+      expect(batch.submittedQuads).toBeGreaterThan(1);
+      expect(batch.submittedQuads).toBeLessThan(4096);
+      expect(batch.frame.commands.every(Number.isFinite)).toBe(true);
+    } else expect(batch.submittedQuads).toBe(0);
+  }
 });
