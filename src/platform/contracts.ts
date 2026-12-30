@@ -45,6 +45,8 @@ export interface LayoutBackend {
 
 export interface ImageProvider {
   get(id: string, pixelWidth?: number, pixelHeight?: number): TextureResource | undefined;
+  /** Moves when what `get` shows for the id changes (a load completes, a live image is redrawn). */
+  version?(id: string): number;
 }
 
 /** Copy complete command ranges from the preceding frame on this renderer. */

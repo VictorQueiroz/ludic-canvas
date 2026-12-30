@@ -1,7 +1,15 @@
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';
 export type { PortableUIOptions, PortableImages } from './platform/root.ts';
-export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImage } from './platform/root-types.ts';
+export type {
+  UIRoot,
+  UITheme,
+  FrameInfo,
+  FontSource,
+  NativeScrollInfo,
+  LiveImage,
+  ScrollDiagnostics,
+} from './platform/root-types.ts';
 export type {
   LayerProperties,
   LayoutBackend,
