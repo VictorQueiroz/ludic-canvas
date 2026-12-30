@@ -404,6 +404,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       },
     });
     Object.assign(runtime.theme, options.theme);
+    if (typeof options.textSelection === 'object') runtime.selectionColor = options.textSelection?.color;
     runtime.setTextScale(options.textScale ?? 1);
     runtime.motion = options.motion;
     runtime.reducedMotion =

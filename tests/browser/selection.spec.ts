@@ -624,3 +624,23 @@ test('selection settings stay local to each canvas', async ({ page, browserName 
     await session.detach();
   }
 });
+
+test('native scroll tiles use the root selection highlight and clear it again', async ({ page }) => {
+  await page.goto('/tests/browser/selection/?scroll=native&customSelection');
+  await page.waitForFunction(() => (window as any).selectionDemo?.ready);
+  const tile = page.locator('section:has(#one) [data-ludic-scroll-tile="0"]');
+  await expect(tile).toBeAttached();
+  const hasHighlight = () =>
+    tile.evaluate((el: HTMLCanvasElement) => {
+      const pixels = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i]! > 245 && pixels[i + 1]! < 5 && Math.abs(pixels[i + 2]! - 34) < 5) return true;
+      }
+      return false;
+    });
+  expect(await hasHighlight()).toBe(false);
+  await page.evaluate(() => (window as any).selectionDemo.roots[0].selection.selectAll());
+  await expect.poll(hasHighlight).toBe(true);
+  await page.evaluate(() => (window as any).selectionDemo.roots[0].selection.clear());
+  await expect.poll(hasHighlight).toBe(false);
+});

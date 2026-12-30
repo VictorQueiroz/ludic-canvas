@@ -60,7 +60,6 @@ export class TextSelectionManager {
   ) {
     this.#allowed = this.#enabled = config !== false;
     this.#style = typeof config === 'object' ? { ...config } : {};
-    painter.selectionColor = this.#style.color;
     this.canvas = canvas;
     this.container = container;
     this.painter = painter;

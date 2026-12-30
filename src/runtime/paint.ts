@@ -37,6 +37,7 @@ export interface PaintFrame {
   dt: number; // s
   focusRing: string;
   textColor: string;
+  selectionColor?: string;
   emphasisColor: string;
   motion?: PlatformMotion;
   reducedMotion: boolean;
@@ -44,7 +45,6 @@ export interface PaintFrame {
 }
 
 export class Painter {
-  selectionColor?: string;
   /** Interactive nodes in paint order, for hit-testing (last = topmost). */
   /** Image quads that actually drew, after loading and object-fit. */
   readonly imageBounds = new Map<HostNode, Box[]>();
@@ -410,7 +410,7 @@ export class Painter {
     const oy = 0;
     const selected = node.textSelection;
     if (selected) {
-      const [r, g, b, a] = this.selectionColor ? this.#color(this.selectionColor) : [0.16, 0.36, 0.75, 1];
+      const [r, g, b, a] = f.selectionColor ? this.#color(f.selectionColor) : [0.16, 0.36, 0.75, 1];
       let cellIndex = 0;
       for (let i = 0; i < shaped.selection.lines.length; i++) {
         const line = shaped.selection.lines[i]!;
