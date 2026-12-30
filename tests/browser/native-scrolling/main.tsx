@@ -237,6 +237,15 @@ function App() {
           <View style={{ height: 600, flexShrink: 0 }} />
         </ScrollArea>
       ) : null}
+      {kind === 'cursor' || kind === 'pass-cursor' || kind === 'region' ? (
+        <View
+          label="Overlay target"
+          cursor={kind === 'region' ? undefined : 'pointer'}
+          role={kind === 'region' ? 'region' : undefined}
+          pointerEvents={kind === 'pass-cursor' ? 'none' : 'auto'}
+          style={{ position: 'absolute', top: 0, left: 0, width: 160, height: 100 }}
+        />
+      ) : null}
       {kind === 'veil' ? (
         <View
           pointerEvents="box-none"

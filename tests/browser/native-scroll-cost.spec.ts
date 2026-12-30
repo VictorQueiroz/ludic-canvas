@@ -293,3 +293,18 @@ test('diagnostics omit fully clipped regions but keep partial intersections', as
     )
     .toEqual(['Partial clip', 'Partial viewport']);
 });
+
+for (const kind of ['cursor', 'region', 'pass-cursor']) {
+  test('native stacking follows canvas hit testing for a transparent ' + kind + ' overlay', async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind + '&reduced');
+    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    const report = await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0]);
+    if (kind === 'pass-cursor') {
+      expect(report.presentation).toBe('native');
+    } else {
+      expect(report.presentation).toBe('canvas');
+      expect(report.culprit).toContain('Overlay target');
+      await expect(page.locator('[data-ludic-scroll-host]')).toHaveCount(0);
+    }
+  });
+}

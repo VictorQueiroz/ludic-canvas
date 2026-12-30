@@ -153,7 +153,7 @@ export class NativeScrollManager implements ScrollPresentation {
     );
   }
 
-  #unsupported(node: HostNode, visible: readonly HostNode[]): string | undefined {
+  #unsupported(node: HostNode, { visible, hitList }: Painter): string | undefined {
     this.#culprit = undefined;
     this.#extentNote = undefined;
     const blame = (culprit: HostNode, reason: string) => {
@@ -213,9 +213,9 @@ export class NativeScrollManager implements ScrollPresentation {
     for (let i = at + 1; i < visible.length; i++) {
       const other = visible[i]!;
       if (inside(other, node) || inside(node, other)) continue;
-      // A transparent container that takes no input covers nothing: its painted descendants are checked
-      // on their own.
-      if (coversContent(other) && overlaps(other, node.abs))
+      // Use the router's actual targets, including transparent cursor and role
+      // surfaces. An input-disabled ancestor removes its children from this list.
+      if (overlaps(other, node.abs) && (paintsOverContent(other) || hitList.includes(other)))
         return blame(other, 'a topmost, non-overlapping scroll surface');
     }
   }
@@ -346,7 +346,7 @@ export class NativeScrollManager implements ScrollPresentation {
       )
         continue;
       const mode = node.props.scrollMode ?? this.options.mode;
-      const reason = this.#unsupported(node, painter.visible);
+      const reason = this.#unsupported(node, painter);
       const tileHeight = Math.min(384, Math.floor(size.height / frame.dpr));
       const plan = reason
         ? undefined
@@ -668,20 +668,21 @@ function describe(n: HostNode) {
   return `${label ? `"${label.slice(0, 60)}" ` : ''}(${n.type} ${n.id} ${box})`;
 }
 
-/** Whether a node, by itself, shows pixels or takes input over what lies beneath it. */
-function coversContent(n: HostNode) {
+/** Whether the node itself can cover pixels, independent of pointer handling. */
+function paintsOverContent(n: HostNode) {
   if (n.type !== 'view') return true;
   const p = n.props;
   const style = p.style ?? {};
-  if (p.onPress || p.focusable || p.block || p.modal || p.onWheel || style.overflow === 'scroll') return true;
-  if (pointerHandlers.some((key) => p[key])) return true;
-  if (p.pointerEvents !== 'none' && p.pointerEvents !== 'box-none' && p.onHover) return true;
   return Boolean(
+    n.focusT > 0.01 ||
+    style.overflow === 'scroll' ||
     style.background ||
     p.fill !== undefined ||
     (style.borderWidth ?? (style.borderColor ? 1 : 0)) > 0 ||
     style.shadow ||
     style.glow ||
+    p.hoverStyle?.glow ||
+    p.pressStyle?.glow ||
     p.hoverStyle?.background ||
     p.pressStyle?.background,
   );
