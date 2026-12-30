@@ -3,7 +3,7 @@ import { inflateSync } from 'node:zlib';
 
 /** Browser screenshots use non-interlaced, 8-bit RGB/RGBA PNGs. Decode in Node
  * so reading pixels does not add another browser/GPU operation to the check. */
-function decodeScreenshot(png: Buffer) {
+export function decodeScreenshot(png: Buffer) {
   if (!png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])))
     throw new Error('Expected a PNG screenshot');
   let width = 0,

@@ -217,7 +217,7 @@ test('native VirtualList fills a bounded raster window and paints a distant jump
 test('unsupported arrangements preserve canvas scrolling and native surfaces survive mode changes', async ({
   page,
 }) => {
-  for (const kind of ['canvas', 'editor', 'nested', 'overlap', 'gesture', 'scale', 'unlabeled']) {
+  for (const kind of ['canvas', 'editor', 'nested', 'overlap', 'overlay-flare', 'gesture', 'scale', 'unlabeled']) {
     await page.goto(`/tests/browser/native-scrolling/?kind=${kind}`);
     await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
     await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);

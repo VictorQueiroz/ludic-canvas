@@ -1,3 +1,4 @@
+import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
@@ -737,6 +738,14 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   let right = node.abs.x + node.abs.w + extra;
   let top = node.abs.y - extra;
   let bottom = node.abs.y + node.abs.h + extra;
+  const style = node.props.style;
+  if (style?.edges) {
+    const { overhang } = resolveTreatments(style, node.abs.w, node.abs.h, 0, scale)!;
+    left -= overhang.left;
+    right += overhang.right;
+    top -= overhang.top;
+    bottom += overhang.bottom;
+  }
   // Shaped glyphs may overflow both the line box and a constrained Yoga height.
   if (node.type === 'text') {
     const shadow = node.props.style?.shadow ? Math.max(1.5, node.textStyle().size * scale * 0.04) : 0;

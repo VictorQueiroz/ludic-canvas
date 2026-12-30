@@ -94,6 +94,7 @@ function canMove(nodes: HostNode[], start: number, count: number, clip: Box | un
       n.ctx.timelines?.values(n) ||
       s?.overflow === 'hidden' ||
       s?.glow ||
+      s?.edges ||
       n.focusT ||
       s?.scale !== undefined ||
       n.props.hoverStyle ||

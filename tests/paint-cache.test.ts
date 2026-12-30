@@ -236,6 +236,34 @@ it('moves only fully contained rows, keeps chrome and updates descendant hit geo
   expect(moved).not.toHaveBeenCalled();
 });
 
+it('rechecks clipped flares when moving a scroll row and keeps layout bounds for input', () => {
+  const { batch, add, root, paint } = surface();
+  const treated = vi.fn();
+  Object.assign(batch, { surface: treated });
+  const moved = vi.spyOn(batch.recording, 'replayMoved');
+  const scroll = add(root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 100, h: 100 });
+  scroll.contentHeight = 300;
+  const row = add(
+    scroll,
+    { onPress() {}, style: { background: '#ffffff', edges: { left: { start: { shape: 'flare', radius: 20 } } } } },
+    { x: 10, y: 40, w: 60, h: 30 },
+  );
+  paint();
+  expect(treated).toHaveBeenCalledOnce();
+  paint();
+  expect(treated).toHaveBeenCalledOnce();
+  scroll.scrollY = 10;
+  paint();
+  expect(moved).not.toHaveBeenCalled();
+  expect(treated).toHaveBeenCalledTimes(2);
+  expect(row.abs).toEqual({ x: 10, y: 30, w: 60, h: 30 });
+  row.box.y = 120;
+  row.repaint();
+  paint();
+  expect(treated).toHaveBeenCalledTimes(3);
+  expect(row.abs.y).toBe(110);
+});
+
 it('does not reuse when a glyph, clip, theme, font, text scale or input space changes', () => {
   function scene(cached: boolean) {
     const s = surface(cached);
