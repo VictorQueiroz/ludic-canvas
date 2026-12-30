@@ -15,6 +15,7 @@ export type { FrameProfile } from './runtime/profile.ts';
 export type { SurfacePoint, ClientPoint } from './platform/contracts.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
+export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';
 export { VirtualList, createVirtualListHandle } from './virtual-list.tsx';
 export type {
   VirtualListProps,

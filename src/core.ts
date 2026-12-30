@@ -39,6 +39,7 @@ export { Font, FontBook, validateFontMetrics } from './gfx/font.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
+export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';
 export { VirtualList, createVirtualListHandle } from './virtual-list.tsx';
 export type {
   VirtualListProps,

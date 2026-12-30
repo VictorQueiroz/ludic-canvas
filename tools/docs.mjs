@@ -362,6 +362,7 @@ for (const file of [
   'timeline',
   'browser/motion-compositor',
   'controls',
+  'navigation-split',
   'primitives',
   'assets',
   'defaults',
