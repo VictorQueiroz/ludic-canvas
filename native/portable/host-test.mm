@@ -38,6 +38,18 @@ int main() {
     window.delegate = delegate;
     [window makeKeyAndOrderFront:nil];
 
+    NSDictionary<NSNumber *, NSString *> *navigation = @{
+      @115: @"Home", @116: @"PageUp", @119: @"End", @121: @"PageDown"
+    };
+    for (NSNumber *code in navigation) {
+      NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+          modifierFlags:0 timestamp:0 windowNumber:window.windowNumber context:nil
+          characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code.unsignedShortValue];
+      [view keyDown:event];
+      check([view.events.lastObject[@"key"] isEqual:navigation[code]], "navigation key reaches the portable host");
+    }
+    [view.events removeAllObjects];
+
     const NSRect caret = NSMakeRect(12, 18, 1, 15);
     view.caretRect = [NSValue valueWithRect:caret];
     const NSRect screen = [view firstRectForCharacterRange:NSMakeRange(4, 0) actualRange:nullptr];

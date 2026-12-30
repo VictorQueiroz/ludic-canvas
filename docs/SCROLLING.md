@@ -22,6 +22,22 @@ an unsubscribe function. Listeners may read the snapshot; use React's
 instead use `onScroll`, coalesced asynchronously after the frame. Do not destroy
 the root or reenter `frame()` inside a synchronous store listener.
 
+To put a region in the tab order, use
+`<ScrollArea keyboardScroll label="Inventory" style={{ height: 240 }}>` or
+set `keyboardScroll` on a labelled `View` with `overflow: 'scroll'`. Set
+`tabIndex={-1}` for programmatic focus only. The default is off; browser
+scrolling and existing control navigation are unchanged without the opt-in.
+
+With the region or a descendant focused, Up/Down scroll by 48 logical pixels,
+Page Up/Down by 85% of the viewport, and Home/End to the limits. Space pages
+down and Shift+Space pages up unless Space activates a control. Steps are
+immediate and repeatable. Editors, composition, modified shortcuts and handlers
+that call `preventDefault()` or `stopPropagation()` keep their keys. At an edge
+the nearest opted-in ancestor can take over; scrolling never crosses a modal
+or a non-participating scroll region. Only movement cancels the platform default.
+On browser-native surfaces, the starting offset is read directly from the
+viewport, including movement since the last frame.
+
 A synchronous listener can queue another command on any mounted region of the
 same root. The runtime settles it before painting, even without a React commit.
 Commands on other roots wait for their own frame. Avoid feedback loops: each

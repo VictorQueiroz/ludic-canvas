@@ -200,6 +200,8 @@ function App() {
       ) : (
         <ScrollArea
           label="Native rows"
+          keyboardScroll={params.has('keys') && kind !== 'key-off'}
+          onPress={kind === 'key-press' ? () => select(0) : undefined}
           scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}

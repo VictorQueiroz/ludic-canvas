@@ -370,6 +370,8 @@ export interface ViewProps extends CommonProps {
   initialScrollOffset?: (viewportHeight: number) => number;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;
+  /** Make a vertical scroll region focusable and handle unclaimed arrows, page keys, Space, Home and End. Off by default. */
+  keyboardScroll?: boolean;
   /** Coalesced layout/offset notification after the frame. */
   onScroll?: (snapshot: ScrollSnapshot) => void;
   /** 0..1 horizontal fill drawn inside the box (bars). Animated with `transition`. */
