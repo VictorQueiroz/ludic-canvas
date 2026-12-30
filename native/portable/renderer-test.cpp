@@ -380,6 +380,29 @@ int main() {
     check(trailing->height == 24 && trailing->range(2, 2).at(0)[1] == 12);
     request.text = "";
     check(lc::shapeText(request)->carets().size() == 1);
+    // Empty rows have no CTLine, but selection geometry still shares
+    // the aligned origin of an ordinary line of zero advance.
+    for (const auto &align : {"left", "center", "right"}) {
+      auto aligned = request;
+      aligned.align = align;
+      aligned.width = 100;
+      const float origin = aligned.align == "left" ? 0 : aligned.align == "center" ? 50 : 100;
+      check(lc::shapeText(aligned)->carets() == std::vector<float>{origin});
+      aligned.text = "\nA\n\r\n";
+      aligned.tracking = 0.125;
+      const auto rows = lc::shapeText(aligned);
+      check(rows->lines.size() == 4 && rows->carets().size() == 6);
+      for (uint32_t offset : {0u, 3u, 4u, 5u}) {
+        check(rows->carets()[offset] == origin);
+        check(rows->range(offset, offset).at(0)[0] == origin);
+      }
+      check(rows->range(5, 5).at(0)[1] == 36);
+      const auto inkOrigin = (100 - rows->width) * (origin / 100);
+      check(std::abs(rows->carets()[1] - inkOrigin) < 0.01);
+      aligned.width = std::numeric_limits<double>::infinity();
+      aligned.text = "\n";
+      check(lc::shapeText(aligned)->carets() == std::vector<float>({0, 0}));
+    }
     request.text = "A**B**";
     request.selection = false;
     request.rich = true;

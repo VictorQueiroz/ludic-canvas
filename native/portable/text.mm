@@ -318,7 +318,6 @@ RunPtr shapeText(const TextRequest &request) {
           --stop;
         const bool newline = stop < end;
         const bool truncated = last && request.ellipsis && !request.selection && (end < length || newline);
-        float x = 0;
         Owned<CTLineRef> line;
         std::vector<size_t> tailClusters;
         if (truncated) {
@@ -369,20 +368,24 @@ RunPtr shapeText(const TextRequest &request) {
               line.reset();
           }
         }
+        CGFloat ascent = 0, descent = 0;
+        const auto &map = fromTail ? tailClusters : clusters;
+        float width = 0;
         if (line) {
-          CGFloat ascent = 0, descent = 0;
-          const auto &map = fromTail ? tailClusters : clusters;
           // For a contiguous line the source range is authoritative, even
           // when two font runs share a cluster or emit an extra glyph.
           const auto count = !spacing ? 0 : fromTail ? measureLine(line.get(), map).second
                                                      : clusters.at(stop) - clusters.at(start);
-          const float width = CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr) + spacing * count;
+          width = CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr) + spacing * count;
           result->width = std::max(result->width, width);
-          if (bounded && request.align != "left")
-            x = (request.width - width) * (request.align == "center" ? 0.5 : 1);
+        }
+        // Carets keep the aligned origin even on rows without any glyphs.
+        float x = 0;
+        if (bounded && request.align != "left")
+          x = (request.width - width) * (request.align == "center" ? 0.5 : 1);
+        if (line)
           appendGlyphs(*result, line.get(), x, result->height + (height + ascent - descent) / 2, map,
                        spacing, fromTail ? 0 : start);
-        }
         if (request.selection) {
           TextLine metrics{static_cast<uint32_t>(start), result->height, height, {}};
           metrics.positions.reserve(count + 1);
