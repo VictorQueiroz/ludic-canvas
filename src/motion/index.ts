@@ -55,3 +55,4 @@ export {
   type AnimatedValueBinding,
   type AnimatedChannel,
 } from '../runtime/motion/values.ts';
+export { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
