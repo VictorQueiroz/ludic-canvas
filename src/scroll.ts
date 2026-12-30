@@ -114,6 +114,14 @@ export function prepareScroll(node: HostNode) {
   const handle = node.props.scrollHandle;
   const state = handle ? stores.get(handle) : undefined;
   if (handle && !state) throw new Error('Use createScrollHandle() to create scroll handles');
+  if (!node.scrollInitialized && (node.box.h > 0 || state?.pending !== undefined)) {
+    if (state?.pending === undefined && node.props.initialScrollOffset) {
+      const offset = node.props.initialScrollOffset(node.box.h);
+      finite(offset);
+      setScrollPosition(node, offset);
+    }
+    node.scrollInitialized = true;
+  }
   if (state) {
     if (state.node && state.node !== node)
       throw new Error('A scroll handle can attach to only one ScrollArea at a time');
@@ -411,7 +419,12 @@ export function observeScrollFrames(handle: ScrollHandle, listener: () => void):
     state.frameListeners.delete(listener);
   };
 }
-/** @internal Explicit application commands take precedence over collection anchoring. */
+/** @internal Include unflushed commands when computing a subsequent reveal. */
+export function scrollTarget(handle: ScrollHandle): number {
+  const state = stores.get(handle);
+  return state?.pending ?? state?.node?.scrollY ?? handle.getSnapshot().offset;
+}
+/** @internal */
 export function hasPendingScroll(handle: ScrollHandle): boolean {
   return stores.get(handle)?.pending !== undefined;
 }
