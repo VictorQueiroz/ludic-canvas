@@ -132,21 +132,25 @@ it('bounds imperative loops, retaining the unreported change for the next frame'
   expect(observed).toEqual([1, 2, 3, 4]);
 });
 
-it('accepts a clamped no-op after the last publication and ignores detached queues', async () => {
-  const { ui, render } = await fixture();
-  const handle = createScrollHandle();
-  const detached = createScrollHandle();
-  await render(region(handle));
-  ui.frame();
-  const observed: number[] = [];
-  const unsubscribe = handle.subscribe(() => {
-    observed.push(handle.getSnapshot().offset);
-    handle.scrollBy(1);
-    detached.scrollBy(10);
-  });
-  handle.scrollTo(398);
-  expect(ui.frame().profile?.layoutPasses).toBe(0);
-  unsubscribe();
-  expect(observed).toEqual([398, 399, 400]);
-  expect(detached.getSnapshot().connected).toBe(false);
-});
+it.each([true, false])(
+  'accepts a final clamped no-op and ignores detached queues (layout reuse: %s)',
+  async (reuse) => {
+    const { ui, layout, render } = await fixture();
+    if (!reuse) Reflect.deleteProperty(layout, 'canReuseLayout');
+    const handle = createScrollHandle();
+    const detached = createScrollHandle();
+    await render(region(handle));
+    ui.frame();
+    const observed: number[] = [];
+    const unsubscribe = handle.subscribe(() => {
+      observed.push(handle.getSnapshot().offset);
+      handle.scrollBy(1);
+      detached.scrollBy(10);
+    });
+    handle.scrollTo(398);
+    expect(ui.frame().profile?.layoutPasses).toBe(reuse ? 0 : 1);
+    unsubscribe();
+    expect(observed).toEqual([398, 399, 400]);
+    expect(detached.getSnapshot().connected).toBe(false);
+  },
+);

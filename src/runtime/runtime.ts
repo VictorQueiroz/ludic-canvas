@@ -164,8 +164,11 @@ export class UiRuntime {
     // A scroll-window commit changes the mounted tree. Settle it before painting,
     // including when the application calls frame() immediately after scrollTo().
     const settlementLimit = 3;
+    let commandsOnly = false;
     for (let publications = 0; ; publications++) {
-      if (this.#layoutDirty || !this.#layout.canReuseLayout) {
+      // Even without cross-frame reuse, a command-only retry uses the boxes
+      // calculated in this frame. A React commit restores the backend policy.
+      if (this.#layoutDirty || (!commandsOnly && !this.#layout.canReuseLayout)) {
         if (layoutPasses === settlementLimit)
           throw new Error('Scroll subscriptions did not settle within the layout budget');
         layoutPasses++;
@@ -205,7 +208,8 @@ export class UiRuntime {
           for (const notify of notifications) notify();
         });
       if (profile) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
-      if (revision !== this.#revision) continue;
+      commandsOnly = revision === this.#revision;
+      if (!commandsOnly) continue;
       // Subscribers can queue commands on any region without a React commit.
       // Only this root's mounted regions can require another pass.
       if (
