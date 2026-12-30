@@ -217,7 +217,10 @@ export class NativeScrollManager implements ScrollPresentation {
     revision: number,
   ) {
     const candidates = nodes.filter(
-      (node) => node.props.style?.overflow === 'scroll' && (node.props.scrollMode ?? this.options.mode) !== 'canvas',
+      (node) =>
+        !node.props.scrollContent &&
+        node.props.style?.overflow === 'scroll' &&
+        (node.props.scrollMode ?? this.options.mode) !== 'canvas',
     );
     if (!candidates.length) {
       for (const node of this.#entries.keys()) this.#retire(node);
@@ -280,6 +283,7 @@ export class NativeScrollManager implements ScrollPresentation {
       let animated = false;
       const interactions: string[] = [];
       const scan = (n: HostNode) => {
+        if (n.textSelection) interactions.push(`${n.id}:selection:${n.textSelection}`);
         if (n.hovered || n.pressed || n.focused)
           interactions.push(`${n.id}:${Number(n.hovered)}${Number(n.pressed)}${Number(n.focused)}`);
         if (
