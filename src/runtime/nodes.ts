@@ -32,7 +32,6 @@ export interface Box {
 }
 
 export interface RuntimeContext {
-  animatedValues?: import('./motion/values.ts').AnimatedValueSystem;
   layout: YogaLayout;
   fonts: FontBook;
   textScale: number;
@@ -40,6 +39,7 @@ export interface RuntimeContext {
   epoch?: number;
   scheduler?: Scheduler;
   timelines?: TimelineRegistry;
+  animatedValues?: import('./motion/values.ts').AnimatedValueSystem;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
   invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
