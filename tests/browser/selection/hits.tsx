@@ -1,7 +1,7 @@
 import { View, Text, type UIRoot } from 'ludic-canvas';
 
 Object.assign(window, {
-  renderHits(root: UIRoot) {
+  renderHits(root: UIRoot, append = false) {
     const style = { position: 'absolute', left: 0, top: 0, fontSize: 40 } as const;
     root.render(
       <View style={{ width: 400, height: 250 }}>
@@ -12,6 +12,11 @@ Object.assign(window, {
         <Text style={{ ...style, top: 100 }} onLayout={() => Object.assign(window, { hitsReady: true })}>
           W next
         </Text>
+        {append ? (
+          <Text style={{ ...style, top: 160 }} onLayout={() => Object.assign(window, { appended: true })}>
+            Update
+          </Text>
+        ) : null}
       </View>,
     );
   },

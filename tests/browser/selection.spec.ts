@@ -196,3 +196,15 @@ for (const [name, x, y, expected] of [
     expect(await selected(page)).toBe(expected);
   });
 }
+
+test('appending unrelated text preserves a selected word', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse selection');
+  await page.evaluate(() => (window as any).renderHits((window as any).selectionDemo.roots[0]));
+  await page.waitForFunction(() => (window as any).hitsReady);
+  const hit = await point(page, 'one', 10, 20);
+  await page.mouse.dblclick(hit.x, hit.y);
+  expect(await selected(page)).toBe('Front');
+  await page.evaluate(() => (window as any).renderHits((window as any).selectionDemo.roots[0], true));
+  await page.waitForFunction(() => (window as any).appended);
+  expect(await selected(page)).toBe('Front');
+});

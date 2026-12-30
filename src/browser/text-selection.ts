@@ -33,7 +33,7 @@ export class TextSelectionManager {
   #click = { time: 0, x: 0, y: 0, count: 0 };
   #marked = new Set<HostNode>();
   #text = '';
-  #signature = '';
+  readonly #graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   #lastFrame = 0;
   #enabled = true;
   #modal?: HostNode;
@@ -151,9 +151,24 @@ export class TextSelectionManager {
     };
     const root = this.painter.visible[0];
     if (root) visit(root);
-    const changed = runs.map((run) => `${run.node.id}:${run.layout.text}`).join('\0');
-    if (this.#signature !== changed) this.clear();
-    this.#signature = changed;
+    // Only the selected interval must stay identical. Unrelated log or counter
+    // updates must not cancel a drag or discard a copied paragraph.
+    if (this.#anchor && this.#focus) {
+      const a = this.#runs.findIndex((run) => run.node === this.#anchor!.node);
+      const b = this.#runs.findIndex((run) => run.node === this.#focus!.node);
+      const first = Math.min(a, b);
+      const start = runs.findIndex((run) => run.node === this.#runs[first]?.node);
+      if (first < 0 || start < 0) this.clear();
+      else
+        for (let i = first; i <= Math.max(a, b); i++) {
+          const old = this.#runs[i]!;
+          const next = runs[start + i - first];
+          if (next?.node !== old.node || next.layout.text !== old.layout.text) {
+            this.clear();
+            break;
+          }
+        }
+    }
     this.#runs = runs;
     this.#hits.clear();
     for (const run of runs) this.#hits.set(run.node, run);
@@ -212,17 +227,17 @@ export class TextSelectionManager {
           offset = x < node.abs.x + ((cell.x0 + cell.x1) * scale) / 2 ? cell.start : cell.end;
           if (offset === cell.start) break;
         }
-        // The renderer has no bidi/shaping yet. Never expose a caret inside a Unicode grapheme.
-        const boundaries = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(layout.text)];
-        const cluster = boundaries.find((part) => offset > part.index && offset < part.index + part.segment.length);
-        if (cluster)
-          offset =
-            offset - cluster.index < cluster.segment.length / 2
-              ? cluster.index
-              : cluster.index + cluster.segment.length;
         best = { node, offset, hit };
         distance = score;
       }
+    }
+    // Snap just the winning caret, without materializing every grapheme per line.
+    if (best) {
+      const text = this.#hits.get(best.node)!.layout.text;
+      const cluster = this.#graphemes.segment(text).containing(best.offset);
+      if (cluster && best.offset > cluster.index)
+        best.offset =
+          cluster.index + (best.offset - cluster.index < cluster.segment.length / 2 ? 0 : cluster.segment.length);
     }
     return best;
   }
