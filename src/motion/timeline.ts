@@ -214,7 +214,7 @@ export function createTimelineSampler(resolved: ResolvedTimeline) {
 }
 
 /** A value in node units as the layer record carries it. */
-function toLayer(value: MotionValue, track: TimelineTrack): MotionValue {
+export function toLayer(value: MotionValue, track: TimelineTrack): MotionValue {
   const length = track.units?.length ?? 1;
   switch (track.property) {
     case 'opacity':

@@ -1,5 +1,5 @@
 import { defaultMotion, type Color, type Transform } from '../motion/spec.ts';
-import { createTimelineSampler, resolveTimeline } from '../motion/timeline.ts';
+import { createTimelineSampler, resolveTimeline, toLayer } from '../motion/timeline.ts';
 import type { MotionLayer, MotionScene } from './motion-compositor.ts';
 
 export type SceneCommand =
@@ -50,9 +50,9 @@ export function presentScene(canvas: HTMLCanvasElement | OffscreenCanvas, scene:
     const oy = (canvas.height - scale * scene.height) / 2;
     ctx.resetTransform();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    sample(time, defaultMotion, (id, property, value) => {
+    sample(time, defaultMotion, (id, property, value, track) => {
       const layer = layers.get(id);
-      if (layer) Reflect.set(layer, property, value);
+      if (layer) Reflect.set(layer, property, toLayer(value, track));
     });
     for (const layer of layers.values()) {
       const alpha = layer.opacity ?? 1;

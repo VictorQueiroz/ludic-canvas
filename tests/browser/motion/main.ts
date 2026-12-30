@@ -7,7 +7,22 @@ const scene: MotionScene = {
   timeline: {
     type: 'step',
     tracks: [
-      { layer: 1, property: 'translateX', from: 0, to: 80, spec: { type: 'timing', duration: 400, curve: 'linear' } },
+      {
+        layer: 1,
+        property: 'translateX',
+        from: 0,
+        to: 40,
+        units: { length: 2 },
+        spec: { type: 'timing', duration: 400, curve: 'linear' },
+      },
+      {
+        layer: 1,
+        property: 'opacity',
+        from: 0.5,
+        to: 0.5,
+        units: { alpha: 2 },
+        spec: { type: 'timing', duration: 400 },
+      },
       {
         layer: 1,
         property: 'background',
