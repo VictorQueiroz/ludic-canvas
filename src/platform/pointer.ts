@@ -276,7 +276,7 @@ export class PointerRouter {
     }
   }
   protected overlayTooltip(x: number, y: number, press = false) {
-    if (!this.enabled) return;
+    if (!this.enabled || this.#lastEvent?.pointerType === 'touch') return;
     this.#pointer = [x, y];
     this.updateTooltip(x, y, press);
   }
@@ -293,7 +293,9 @@ export class PointerRouter {
   }
   hover(x: number, y: number) {
     if (!this.#thumb) this.#hold(this.trackAt(x, y));
-    if (this.#held || this.#thumb) this.tooltips.set(undefined);
+    // Touch uses hover for control feedback, not hints. This also covers
+    // stationary fingers when a paint moves a new control underneath them.
+    if (this.#held || this.#thumb || this.#lastEvent?.pointerType === 'touch') this.tooltips.set(undefined);
     else this.updateTooltip(x, y);
     const top = this.hit(x, y, (n) => pointerTarget(n) || Boolean(n.props.onHover));
     const path = new Set<HostNode>();

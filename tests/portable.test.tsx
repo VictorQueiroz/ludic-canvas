@@ -2173,6 +2173,61 @@ it('uses the host curve and duration scale for platform transitions', async () =
   expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
   ui.destroy();
 });
+it.for(['pointerup', 'pointercancel'] as const)(
+  'keeps tooltips silent through captured touch moves and paints until %s',
+  async (end, { onTestFinished }) => {
+    const { ui, host } = await fixture();
+    onTestFinished(ui.destroy);
+    const moves: number[] = [];
+    const draw = async (swap: boolean) => {
+      ui.render(
+        <View style={{ width: 160, height: 60, flexDirection: 'row' }}>
+          <View
+            tooltip="First"
+            onPointerMove={(e) => moves.push(e.pointerId)}
+            style={{ width: 80, height: 60, translateX: swap ? 80 : 0 }}
+          />
+          <View tooltip="Second" style={{ width: 80, height: 60, translateX: swap ? -80 : 0 }} />
+        </View>,
+      );
+      await settle();
+      ui.frame();
+    };
+    await draw(false);
+    const mouse = {
+      ...key(''),
+      type: 'pointermove',
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: -1,
+      buttons: 0,
+      x: 20,
+      y: 20,
+    } as const;
+    const touch = { ...mouse, pointerId: 2, pointerType: 'touch', button: 0, buttons: 1 };
+    host.dispatch(mouse);
+    expect(ui.tooltips.getSnapshot()?.text).toBe('First');
+    const snapshots: (string | undefined)[] = [];
+    onTestFinished(ui.tooltips.subscribe(() => snapshots.push(ui.tooltips.getSnapshot()?.text)));
+    host.dispatch({ ...touch, type: 'pointerdown' });
+    expect(host.hasPointerCapture(2)).toBe(true);
+    host.dispatch({ ...touch, x: 110 });
+    expect(moves.at(-1)).toBe(2);
+    ui.frame();
+    // A different pointer cannot take over the active touch route.
+    host.dispatch(mouse);
+    expect(moves.at(-1)).toBe(2);
+    await draw(true);
+    await draw(false);
+    expect(snapshots).toEqual([undefined]);
+    host.dispatch({ ...touch, type: end, x: 110, buttons: 0 });
+    ui.frame();
+    expect(ui.tooltips.getSnapshot()).toBeUndefined();
+    host.dispatch({ ...mouse, x: 110 });
+    expect(ui.tooltips.getSnapshot()?.text).toBe('Second');
+  },
+);
+
 describe('canvas scroll thumb', () => {
   async function region(prevent = false, boxNone = false, retainFrame = false, passive = false) {
     const owned = await services();
