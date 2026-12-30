@@ -10,8 +10,9 @@ Object.assign(window, {
         </Text>
         <Text style={style}>Behind</Text>
         <Text style={{ ...style, top: 100 }} onLayout={() => Object.assign(window, { hitsReady: true })}>
-          W next
+          {append ? 'Changed' : 'W next'}
         </Text>
+        <Text style={{ ...style, top: 250, height: 10, overflow: 'hidden' }}>Clipped</Text>
         {append ? (
           <Text style={{ ...style, top: 160 }} onLayout={() => Object.assign(window, { appended: true })}>
             Update

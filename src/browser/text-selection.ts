@@ -38,7 +38,7 @@ export class TextSelectionManager {
   #enabled = true;
   #modal?: HostNode;
   #longPress?: ReturnType<typeof setTimeout>;
-  #touch?: { id: number; x: number; y: number };
+  #touch?: { id: number; x: number; y: number; node: HostNode; text: string };
   #handles: HTMLButtonElement[] = [];
   #menu?: HTMLDivElement;
 
@@ -151,6 +151,8 @@ export class TextSelectionManager {
     };
     const root = this.painter.visible[0];
     if (root) visit(root);
+    const touch = this.#touch;
+    if (touch && !runs.some((run) => run.node === touch.node && run.layout.text === touch.text)) this.cancel();
     // Only the selected interval must stay identical. Unrelated log or counter
     // updates must not cancel a drag or discard a copied paragraph.
     if (this.#anchor && this.#focus) {
@@ -207,6 +209,11 @@ export class TextSelectionManager {
       const { node, layout, scale } = run;
       const clip = node.clip;
       if (!nearest && clip && (x < clip.x || x > clip.x + clip.w || y < clip.y || y > clip.y + clip.h)) continue;
+      const overflow = node.props.style?.overflow;
+      if (!nearest && (overflow === 'hidden' || overflow === 'scroll')) {
+        const box = node.abs;
+        if (x < box.x || y < box.y || x >= box.x + box.w || y >= box.y + box.h) continue;
+      }
       if (!nearest && !this.accepts(node, x, y)) continue;
       for (const line of layout.lines) {
         const left = node.abs.x + line.x * scale,
@@ -301,7 +308,7 @@ export class TextSelectionManager {
     if (event.pointerType === 'touch') {
       this.cancel();
       if (!point) return false;
-      this.#touch = { id: event.pointerId, x, y };
+      this.#touch = { id: event.pointerId, x, y, node: point.node, text: this.#hits.get(point.node)!.layout.text };
       this.#longPress = setTimeout(() => {
         this.#longPress = undefined;
         if (!this.#touch || !this.#enabled || !this.#runs.some((run) => run.node === point.node)) return;
