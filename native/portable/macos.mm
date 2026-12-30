@@ -122,6 +122,19 @@ static NSString *role(NSString *value) {
 }
 @end
 
+// A focused NSTextField may route presses straight to AppKit's shared
+// field editor. Observe the window dispatch, never replace its responder.
+@interface LCSurfaceWindow : NSWindow
+@end
+@implementation LCSurfaceWindow
+- (void)sendEvent:(NSEvent *)event {
+  LCView *surface = self.contentView;
+  if (event.type == NSEventTypeLeftMouseDown && [surface isKindOfClass:LCView.class])
+    [surface observeEditorPress:event.locationInWindow];
+  [super sendEvent:event];
+}
+@end
+
 @implementation LCView
 - (instancetype)initWithFrame:(NSRect)frame {
   if ((self = [super initWithFrame:frame])) {
@@ -374,7 +387,31 @@ static NSString *role(NSString *value) {
     @"composing" : @(text.hasMarkedText)
   }];
 }
+- (void)observeEditorPress:(NSPoint)windowPoint {
+  NSNumber *key = @(self.focusedKey);
+  NSView *editor = self.editors[key];
+  if (self.syncing || !editor || editor.hidden)
+    return;
+  // hitTest: expects coordinates in the receiver's superview.
+  NSView *hit = [self hitTest:[self.superview convertPoint:windowPoint fromView:nil]];
+  NSView *field = [editor isKindOfClass:NSTextField.class] ? [(NSTextField *)editor currentEditor] : nil;
+  if (hit && ([hit isDescendantOf:editor] || (field && [hit isDescendantOf:field])))
+    [self emit:@{@"type" : @"editorNavigation", @"key" : key}];
+}
+- (void)notifyEditorNavigation:(SEL)selector identifier:(NSString *)identifier {
+  // AppKit resolves keyboard bindings to commands, including modified and
+  // selection-extending moves. Observe ownership without replaying a key or
+  // consuming the command, even if the portable listener handles the event.
+  NSInteger key = identifier.integerValue;
+  if (self.syncing || !key || key != self.focusedKey)
+    return;
+  NSString *name = NSStringFromSelector(selector);
+  if ([name hasPrefix:@"move"] || [name hasPrefix:@"pageUp"] || [name hasPrefix:@"pageDown"] ||
+      [name hasPrefix:@"scroll"] || [name hasPrefix:@"select"])
+    [self emit:@{@"type" : @"editorNavigation", @"key" : @(key)}];
+}
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)text doCommandBySelector:(SEL)selector {
+  [self notifyEditorNavigation:selector identifier:control.identifier];
   if (text.hasMarkedText)
     return NO;
   if (selector == @selector(insertTab:) || selector == @selector(insertBacktab:) ||
@@ -383,6 +420,7 @@ static NSString *role(NSString *value) {
   return NO;
 }
 - (BOOL)textView:(NSTextView *)text doCommandBySelector:(SEL)selector {
+  [self notifyEditorNavigation:selector identifier:text.identifier];
   if (text.hasMarkedText)
     return NO;
   if (selector == @selector(insertTab:) || selector == @selector(insertBacktab:) ||
@@ -792,7 +830,7 @@ int main(int argc, const char **argv) {
           double w = args[1].asNumber(), h = args[2].asNumber();
           if (!std::isfinite(w) || !std::isfinite(h) || w <= 0 || h <= 0 || w > 8192 || h > 8192)
             throw std::runtime_error("Invalid window dimensions");
-          NSWindow *window = [[NSWindow alloc]
+          NSWindow *window = [[LCSurfaceWindow alloc]
               initWithContentRect:NSMakeRect(0, 0, w, h)
                         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                   NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable

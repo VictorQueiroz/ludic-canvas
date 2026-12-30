@@ -383,6 +383,8 @@ export interface ViewProps extends CommonProps {
   scrollContent?: { height: number; origin: number };
   /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
   initialScrollOffset?: (viewportHeight: number) => number;
+  /** Ease discrete line/page wheel and keyboard steps on canvas. Does not enable keyboard focus. */
+  smoothScrollSteps?: boolean;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;
   /** Make a vertical scroll region focusable and handle unclaimed arrows, page keys, Space, Home and End. Off by default. */

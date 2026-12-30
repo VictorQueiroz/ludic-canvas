@@ -59,6 +59,7 @@ export interface RuntimeContext {
   pendingBranches?: Set<HostNode>;
   nativeScrollSupported?: boolean;
   hostPlacesLayers?: boolean;
+  scrollPlaced?: (node: HostNode) => boolean;
 }
 
 export class TextInstance {
@@ -227,6 +228,7 @@ export class HostNode {
   #retire() {
     if (this.retained) return;
     this.retained = true;
+    this.scrollSeek = undefined;
     interruptGlide(this);
     this.textSelection = undefined;
     this.props.batch?.detach(this);
@@ -410,8 +412,17 @@ export class HostNode {
   set hidden(value: boolean) {
     if (value === this.#hidden) return;
     this.#hidden = value;
-    if (value) interruptGlide(this);
+    if (value) {
+      interruptGlide(this);
+      this.#cancelSeeks();
+    }
     this.#touch();
+  }
+  // React hides only the root of an Activity branch. Revoke destinations
+  // during the mutation, even if the branch reappears before another frame.
+  #cancelSeeks() {
+    this.scrollSeek = undefined;
+    for (const child of this.children) if (child instanceof HostNode) child.#cancelSeeks();
   }
   destroyed = false;
 
@@ -480,6 +491,8 @@ export class HostNode {
   scrollInitialized = false;
   scrollY = 0;
   paintedScrollY = 0;
+  /** The destination is reserved before the host supplies its start time. */
+  scrollSeek?: import('../platform/scroll-steps.ts').ScrollSeek | undefined;
   /**
    * Elastic overscroll of a canvas-scrolled region (macOS/iOS rubber band): how far the content shows past its
    * top (negative) or bottom (positive) end, in layout pixels. Visual only; scrollY stays in range.
@@ -716,6 +729,16 @@ export class HostNode {
     if (this.type === 'texts' && prev.batch !== next.batch) prev.batch?.detach(this);
     this.reusablePaint = undefined;
     this.props = next;
+    if (next.style?.display === 'none' && prev.style?.display !== 'none') this.#cancelSeeks();
+    if (
+      this.scrollSeek &&
+      (!next.smoothScrollSteps ||
+        next.disabled ||
+        next.style?.overflow !== 'scroll' ||
+        next.scrollMode !== prev.scrollMode ||
+        next.scrollHandle !== prev.scrollHandle)
+    )
+      this.scrollSeek = undefined;
     const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
     if (scrollChanged) {
       this.elastic = undefined;
@@ -749,6 +772,7 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.scrollSeek = undefined;
     interruptGlide(this);
     this.releasePreviousChildren();
     for (const entry of this.#nativeRuns) if (entry) entry.provider.release(entry.run.id);

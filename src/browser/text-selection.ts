@@ -5,7 +5,7 @@ import { HostNode } from '../runtime/nodes.ts';
 import type { NativeScrollManager } from './native-scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import { inside } from '../platform/pointer.ts';
-import { isNativeScrollCallback, setScrollPosition } from '../scroll.ts';
+import { interruptScrollPath, isNativeScrollCallback, setScrollPosition } from '../scroll.ts';
 
 interface Run {
   node: HostNode;
@@ -443,6 +443,8 @@ export class TextSelectionManager {
         // A label may have focused its accessibility mirror on pointer down.
         this.canvas.focus({ preventScroll: true });
         if (!this.#touch || point.node.unmounted) return;
+        // A wheel step may have started since the initial touch.
+        interruptScrollPath(point.node);
         const [start, end] = this.#bounds(point, 'word', true);
         this.#made = { seed: [start, end], unit: 'word' };
         this.#anchor = start;
@@ -465,6 +467,7 @@ export class TextSelectionManager {
       this.clear();
       return false;
     }
+    interruptScrollPath(point.node);
     // A direct selection press skips ordinary control routing. Touch and
     // native overlays already process their presses before taking capture.
     if (event.target === this.canvas) this.trackTooltip(x, y, true);
@@ -504,6 +507,7 @@ export class TextSelectionManager {
     if (this.#touch?.id === event.pointerId && Math.hypot(x - this.#touch.x, y - this.#touch.y) > touchSlop)
       this.cancel();
     if (this.#drag?.id === event.pointerId) {
+      interruptScrollPath(this.#drag.seed[0].node);
       this.#lighting.update(this.canvas, event, [x, y]);
       this.#drag.x = x;
       this.#drag.y = y;
@@ -737,6 +741,10 @@ export class TextSelectionManager {
       handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        const position = endpoint === 'anchor' ? this.#anchor : this.#focus;
+        if (!this.#enabled || !this.#handles.includes(grip) || !position || position.node.unmounted) return;
+        // The grip owns capture directly, bypassing the canvas press route.
+        interruptScrollPath(position.node);
         this.#hideMenu();
         handle.setPointerCapture(e.pointerId);
         const rect = this.canvas.getBoundingClientRect();
@@ -760,6 +768,7 @@ export class TextSelectionManager {
       handle.addEventListener('pointermove', (e) => {
         const drag = this.#handleDrags.get(e.pointerId);
         if (drag?.handle !== handle || !handle.hasPointerCapture(e.pointerId)) return;
+        interruptScrollPath((endpoint === 'anchor' ? this.#anchor : this.#focus)?.node);
         const rect = this.canvas.getBoundingClientRect();
         const x = e.clientX - rect.left,
           y = e.clientY - rect.top;
@@ -918,7 +927,12 @@ export class TextSelectionManager {
         'appearance:none;position:static;transform:none;margin:0;padding:8px 12px;width:auto;height:auto;border:0;border-radius:3px;background:#233754;color:white;font:14px system-ui;cursor:pointer';
       control.disabled = disabled;
       if (disabled) Object.assign(control.style, { opacity: '0.5', cursor: 'default' });
-      control.addEventListener('pointerdown', (e) => e.preventDefault());
+      control.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (control.disabled || !this.#enabled || this.#menu !== menu || e.button !== 0) return;
+        interruptScrollPath(this.#context?.node ?? this.#anchor?.node);
+        if (this.#focus?.node !== this.#anchor?.node) interruptScrollPath(this.#focus?.node);
+      });
       control.addEventListener('click', () => {
         if (!control.disabled && this.#enabled && this.#menu === menu) action();
       });

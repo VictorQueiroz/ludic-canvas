@@ -23,6 +23,7 @@ import { LayoutReadback } from './layout-readback.ts';
 import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
+import { advanceSeek } from '../platform/scroll-steps.ts';
 import { updateScroll, prepareScroll, finishScrollFrame, hasPendingScroll, stepOverscroll } from '../scroll.ts';
 import type { ScrollPresentation } from './presentation.ts';
 
@@ -146,7 +147,7 @@ export class UiRuntime {
     if (this.ctx.touchGlide) return false;
     if (this.#presentation && this.#presentation.moved?.() !== false) return false;
     for (const node of this.#scrollNodes) {
-      if (node.overscrollY || node.scrollY !== node.paintedScrollY) return false;
+      if (node.scrollSeek || node.overscrollY || node.scrollY !== node.paintedScrollY) return false;
       if (node.props.scrollHandle && hasPendingScroll(node.props.scrollHandle)) return false;
       if (node.scrollSnapshot?.mode !== (node.scrollDriver ? 'native' : 'canvas')) return false;
     }
@@ -192,6 +193,7 @@ export class UiRuntime {
 
   destroy() {
     this.#destroyed = true;
+    delete this.ctx.scrollPlaced;
     this.#observer = undefined;
     this.#readback.clear();
     this.#nodes = [];
@@ -321,6 +323,11 @@ export class UiRuntime {
       let followers: Map<AnimatedValue, HostNode> | undefined;
       for (const n of this.#scrollNodes) {
         prepareScroll(n, this.#layoutVersion);
+        if (n.scrollSeek) {
+          advanceSeek(n, now);
+          // A host placement callback can synchronously dispose the root.
+          if (this.#destroyed) return;
+        }
         const value = n.props.scrollValue;
         if (value === undefined) continue;
         if (!(value instanceof AnimatedValue) || !value.belongsTo(this.#values))
@@ -329,6 +336,7 @@ export class UiRuntime {
         (followers ??= new Map()).set(value, n);
       }
       this.ctx.touchGlide?.step(now);
+      if (this.#destroyed) return;
       // Sample before measuring, not during traversal: an earlier sibling or
       // native tile may read a derived value from a later scroll region.
       if (followers) for (const [value, node] of followers) value.follow(node.scrollY, now);
@@ -365,6 +373,7 @@ export class UiRuntime {
         this.#root.flushSync(() => {
           for (const notify of notifications) notify();
         });
+      if (this.#destroyed) return;
       if (timed) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
       commandsOnly = revision === this.#revision;
       if (!commandsOnly) continue;

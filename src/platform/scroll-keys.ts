@@ -1,5 +1,5 @@
 import type { HostNode } from '../runtime/nodes.ts';
-import { setScrollPosition } from '../scroll.ts';
+import { scrollStep, stepTarget } from './scroll-steps.ts';
 import type { HostKeyEvent } from './host.ts';
 
 export const keyboardRegion = (node: HostNode) => node.props.keyboardScroll && node.props.style?.overflow === 'scroll';
@@ -14,8 +14,7 @@ export function scrollByKey(focused: HostNode, modal: HostNode | undefined, e: H
       if (!keyboardRegion(node)) return false;
       const height = node.box.h;
       const max = Math.max(0, node.contentHeight - height);
-      // Native scrolling can advance between frames. Don't jump back to the last painted offset.
-      const current = Math.max(0, Math.min(max, node.scrollDriver?.getOffset() ?? node.scrollY));
+      const current = stepTarget(node);
       const page = 0.85 * height;
       let next: number;
       switch (e.key) {
@@ -43,8 +42,7 @@ export function scrollByKey(focused: HostNode, modal: HostNode | undefined, e: H
         default:
           return false;
       }
-      if (height > 0 && Math.min(max, Math.max(0, next)) !== current) {
-        setScrollPosition(node, next);
+      if (scrollStep(node, next, current)) {
         e.preventDefault();
         return true;
       }

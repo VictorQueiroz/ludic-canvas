@@ -10,7 +10,8 @@ import { TooltipTracker } from './tooltip.ts';
 import { canGlide, TouchGlide } from './touch-glide.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
-import { interruptGlide, setScrollPosition, wheelScroll } from '../scroll.ts';
+import { interruptAncestorSeeks, scrollStep, stepTarget } from './scroll-steps.ts';
+import { interruptScrollPath, setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { UIPointerEvent, UIWheelEvent, WheelPhase } from '../runtime/types.ts';
 
@@ -122,6 +123,7 @@ export class PointerRouter {
     if (node.unmounted || node.scrollDriver || !node.thumb) return;
     const point = this.#point(node, x, y);
     if (!point) return;
+    interruptScrollPath(node);
     const { travel, extent, length } = geometry(node, point.box);
     if (travel > 0 && extent > 0) setScrollPosition(node, ((point.y - grip * length) * extent) / travel);
   }
@@ -201,6 +203,7 @@ export class PointerRouter {
     const owner = this.#thumb?.node ?? this.#capture ?? (this.#drag?.momentum ? this.#drag.node : undefined);
     return owner !== undefined && !this.#placed(owner, this.#transforms);
   }
+  readonly scrollPlaced = (owner: HostNode) => this.#placed(owner, this.#presentation());
   #placed(owner: HostNode, transforms: PresentedTransforms | undefined) {
     if (!transforms || owner.hitLayer === undefined) return true;
     for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)
@@ -504,6 +507,10 @@ export class PointerRouter {
       const offset = this.#drag.scroll - dy / (box.h / node.box.h || 1);
       if (time !== undefined) this.#drag.velocity?.addPosition(time, 0, offset);
       if (this.#drag.moved) {
+        // A key or wheel can start another seek during capture. Reclaim
+        // placement on every accepted move, even back inside the slop.
+        interruptAncestorSeeks(node);
+        node.scrollSeek = undefined;
         if (this.#drag.momentum) setScrollPosition(node, offset, this.#drag);
         else node.scrollY = offset;
       }
@@ -511,11 +518,8 @@ export class PointerRouter {
   }
   protected beforePress() {}
   protected interruptFocus(node: HostNode) {
-    if (node.props.modal || (!node.ctx.pendingGlide && !node.ctx.touchGlide)) return;
-    for (let p = node.parent; p; p = p.parent) {
-      if (p.props.style?.overflow === 'scroll') interruptGlide(p);
-      if (p.props.modal) break;
-    }
+    if (node.props.modal) return;
+    interruptScrollPath(node.parent);
   }
   #stopGlide() {
     if (this.#glideRoot) this.#glideRoot.touchGlide = undefined;
@@ -561,6 +565,7 @@ export class PointerRouter {
     // before pointerdown. Reserve velocity before any of those callbacks.
     const initial =
       e.pointerType === 'touch' ? this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false) : undefined;
+    interruptScrollPath(initial);
     if (initial && canGlide(initial)) {
       this.#starting = e.pointerId;
       this.#drag = {
@@ -601,6 +606,7 @@ export class PointerRouter {
     }
     const target = this.hit(x, y, pointerTarget);
     const scroller = this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false);
+    if (scroller !== initial) interruptScrollPath(scroller);
     this.#pointerId = e.pointerId;
     this.#capture = target;
     this.#lastLocal.clear();
@@ -666,9 +672,7 @@ export class PointerRouter {
       if (this.#drag !== drag || this.#pointerId !== e.pointerId) return;
       if (node.ctx.pendingGlide === drag) {
         this.#glideRoot = node.ctx;
-        TouchGlide.release(node, velocity.releaseY(time, 90), now, (owner) =>
-          this.#placed(owner, this.#presentation()),
-        );
+        TouchGlide.release(node, velocity.releaseY(time, 90), now, this.scrollPlaced);
         if (this.#drag !== drag) return;
       }
     }
@@ -761,13 +765,33 @@ export class PointerRouter {
     }
     if (prevented || target.unmounted || !this.enabled) return;
     // Native textarea scrolling precedes the Yoga default, after custom handlers.
-    if (e.nativeScroll?.()) return;
+    if (e.nativeScroll?.()) {
+      // The editor can scroll without a press or focus change. Leave its
+      // wheel default intact, but do not move the region underneath it.
+      if (!e.ctrlKey) interruptScrollPath(target);
+      return;
+    }
     // Ctrl + wheel is the browser's zoom (a trackpad pinch on macOS), never a scroll, as over a document.
     if (e.ctrlKey) return;
     for (const n of path) {
       if (n.unmounted || n.props.disabled || n.props.style?.overflow !== 'scroll') continue;
       const delta = e.deltaY * (deltaMode === 1 ? 32 : deltaMode === 2 ? n.box.h : 1);
-      if (wheelScroll(n, delta, Boolean(e.elastic) && deltaMode === 0, e.timeStamp ?? 0)) {
+      if (!delta || !Number.isFinite(delta)) continue;
+      const discrete =
+        n.props.smoothScrollSteps &&
+        !n.scrollDriver &&
+        (deltaMode === 1 || deltaMode === 2) &&
+        (!e.phase || e.phase === 'none') &&
+        (!e.momentumPhase || e.momentumPhase === 'none');
+      let handled: boolean;
+      if (discrete) {
+        const current = stepTarget(n);
+        handled = scrollStep(n, current + delta, current);
+      } else {
+        handled = wheelScroll(n, delta, Boolean(e.elastic) && deltaMode === 0, e.timeStamp ?? 0);
+        if (handled && !n.unmounted) interruptAncestorSeeks(n);
+      }
+      if (handled) {
         e.preventDefault();
         return;
       }

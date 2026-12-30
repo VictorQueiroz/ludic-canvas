@@ -61,6 +61,8 @@ export type PlatformEvent =
   | { type: 'composition'; text: string; start: number; length: number }
   | { type: 'leave' | 'blur' }
   | { type: 'activate' | 'focus'; key?: number }
+  /** Native caret or selection command handled by the editor, not a routed keydown. */
+  | { type: 'editorNavigation'; key: number }
   | { type: 'edit'; key: number; value: string; composing: boolean }
   | { type: 'compositionend'; key: number; value: string };
 

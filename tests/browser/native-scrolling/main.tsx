@@ -12,6 +12,7 @@ import {
   Text,
   View,
   TextInput,
+  TextArea,
   Image,
   Line,
 } from '../../../src/index.ts';
@@ -63,6 +64,7 @@ function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
   const offset = useAnimatedValue(0);
   const [selected, select] = useState(-1);
+  const [draft, setDraft] = useState('keep selection');
   const [outside, setOutside] = useState(0);
   useLayoutEffect(() => {
     change = setKind;
@@ -217,6 +219,7 @@ function App() {
           onBlur={params.has('focus-log') ? () => regionFocus.push('blur') : undefined}
           keyboardScroll={params.has('keys') && kind !== 'key-off'}
           onPress={kind === 'key-press' || params.has('press-region') ? () => select(0) : undefined}
+          smoothScrollSteps={params.has('steps')}
           scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
@@ -295,8 +298,18 @@ function App() {
             </View>
           ) : null}
           {kind === 'unlabeled' ? <View onPress={() => {}} style={{ height: 40, flexShrink: 0 }} /> : null}
-          {kind === 'editor' ? (
-            <TextInput label="Editor" value="keep selection" onValueChange={() => {}} readOnly />
+          {params.has('step-selection') ? (
+            <Text style={{ fontSize: 20, height: 40, flexShrink: 0 }}>Selectable first line</Text>
+          ) : null}
+          {kind === 'editor' && params.has('multiline') ? (
+            <TextArea
+              label="Notes"
+              value={'line\n'.repeat(30)}
+              onValueChange={() => {}}
+              style={{ height: 60, flexShrink: 0 }}
+            />
+          ) : kind === 'editor' ? (
+            <TextInput label="Editor" value={draft} onValueChange={setDraft} readOnly={!params.has('editable')} />
           ) : null}
           {kind === 'nested' ? (
             <ScrollArea label="Inner" style={{ height: 80, flexShrink: 0 }}>

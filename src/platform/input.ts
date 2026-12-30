@@ -1,3 +1,4 @@
+import { editorTakesScroll, interruptScrollPath } from '../scroll.ts';
 import type { FocusTarget } from './root-types.ts';
 import { keyboardRegion, scrollByKey } from './scroll-keys.ts';
 import { focusPath, scopeOf } from './focus.ts';
@@ -119,6 +120,11 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       case 'keydown':
         this.#key(e);
         break;
+      case 'editorNavigation': {
+        const node = this.#editors.get(e.key);
+        if (node === this.#focused && this.#eligible(node)) interruptScrollPath(node);
+        break;
+      }
       case 'edit':
       case 'compositionend':
         this.#edit(e);
@@ -278,6 +284,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #composition(e: Extract<PlatformEvent, { type: 'composition' }>) {
     let stopped = false;
     if (!this.#eligible(this.#focused)) return;
+    if (this.#focused.props.editor) interruptScrollPath(this.#focused);
     for (let n: HostNode | undefined = this.#focused; n && inside(n, this.modal); n = n.parent) {
       const handler = n.props.onComposition;
       if (handler) {
@@ -299,6 +306,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     const focused = this.#eligible(this.#focused) ? this.#focused : undefined,
       editor = focused?.props.editor;
     if (editor) {
+      if (editorTakesScroll(e)) interruptScrollPath(focused);
       e.stopPropagation();
       if (e.isComposing || this.#composing.has(focused!.semanticKey)) return;
       if (e.key !== 'Tab' && e.key !== 'Escape') {
@@ -367,6 +375,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     const n = this.#editors.get(e.key),
       editor = n?.props.editor;
     if (!this.#eligible(n) || !editor || editor.readOnly) return;
+    interruptScrollPath(n);
     const previous = this.#composing.get(e.key);
     if (previous && editor.value !== previous.prop && editor.value !== previous.value) previous.pending = editor.value;
     if (e.type === 'edit' && e.composing) {
