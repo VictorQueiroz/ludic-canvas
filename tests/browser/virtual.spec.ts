@@ -307,3 +307,23 @@ test('native Tab return reveals a retained option without scrolling the accessib
     .toBe(true);
   expect(await page.locator('[data-ludic-canvas="accessibility"]').evaluate((node) => node.scrollTop)).toBe(0);
 });
+
+test('multi-selection is independent of keyboard focus and handled keys override navigation', async ({ page }) => {
+  await expect(page.getByRole('listbox')).not.toHaveAttribute('aria-multiselectable', 'true');
+  await page.goto('/tests/browser/virtual/?multi');
+  const list = page.getByRole('listbox');
+  await expect(list).toHaveAttribute('aria-multiselectable', 'true');
+  await expect(list.getByRole('option', { selected: true })).toHaveCount(2);
+  const row = page.getByRole('option', { name: 'Row 1', exact: true });
+  await expect(row).toHaveAttribute('tabindex', '0');
+  await expect(row).toHaveAttribute('aria-selected', 'false');
+  await row.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.evaluate(() => (window as any).virtual.frame());
+  await expect(row).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('option', { name: 'Row 0', exact: true })).toBeFocused();
+  const tree = await page.evaluate(() => JSON.stringify((window as any).virtual.root.inspect()));
+  expect(tree).toContain('Picked 0');
+  expect(tree).toContain('Picked 2');
+});

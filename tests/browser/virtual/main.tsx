@@ -11,6 +11,7 @@ let reverse = () => {};
 let remove = (_key: number) => {};
 let modal = (_open: boolean) => {};
 let rowHeight = (_height: number) => {};
+const multi = new URLSearchParams(location.search).has('multi');
 const pressed: number[] = [];
 const isItemDisabled = (value: number) => value === 7;
 const root = await createUI({
@@ -50,7 +51,11 @@ function App() {
         getItemKey={getItemKey}
         getItemLabel={(value) => `Row ${value}`}
         isItemDisabled={isItemDisabled}
-        selectedKey={selected}
+        selectedKey={multi ? 1 : selected}
+        isItemSelected={multi ? (value) => value === 0 || value === 2 : undefined}
+        onItemKeyDown={
+          multi ? (event, value, index) => event.key === 'ArrowDown' && value === 1 && index === 1 : undefined
+        }
         onItemPress={(value) => {
           pressed.push(value);
           setSelected(value);
@@ -64,9 +69,9 @@ function App() {
           background: '#204060',
           ...(new URLSearchParams(location.search).has('conflict') ? { minHeight: 80, marginTop: 20 } : {}),
         }}
-        renderItem={(value) => {
+        renderItem={(value, _index, state) => {
           renders++;
-          return <Text>{`Row ${value}`}</Text>;
+          return <Text>{multi && state.selected ? `Picked ${value}` : `Row ${value}`}</Text>;
         }}
       />
       <Dialog

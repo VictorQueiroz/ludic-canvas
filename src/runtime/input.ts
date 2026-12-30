@@ -475,6 +475,8 @@ export class InputSystem extends PointerRouter {
       group.setAttribute('aria-hidden', String(Boolean(modal && !inside(n, modal) && !inside(modal, n))));
       if (n.props.role === 'dialog') group.setAttribute('aria-modal', String(n === modal));
       else group.removeAttribute('aria-modal');
+      if (n.props.role === 'listbox' && n.props.multiSelectable) group.setAttribute('aria-multiselectable', 'true');
+      else group.removeAttribute('aria-multiselectable');
       if (n.props.orientation) group.setAttribute('aria-orientation', n.props.orientation);
       else group.removeAttribute('aria-orientation');
     }
