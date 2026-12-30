@@ -280,6 +280,21 @@ text runs. A native integration must first validate the owning node, current
 measurement and paint slots, shape inputs, selection and release lifetime before
 reusing any handle; a stale or evicted handle must never reach the renderer.
 
+## Portable pixel sources
+
+Portable roots expose `createImage(pixels, width, height)` and
+`releaseImage(src)`. To enable uploads, implement both `create` and `release`
+on `PortableImages`. Creation throws for providers without the pair. Browser
+roots instead support `createLiveImage` for canvas sources.
+
+Copy the top-down straight RGBA bytes during `create`. Each pixel is four
+bytes, with no row padding. Return a fresh source string distinct from other
+assets and roots. Resolve it in `get` until release, even across ordinary
+asset invalidations. Include live storage in `bytes`. Advance `revision` on
+changes if provided. On release, stop returning the texture but keep already
+submitted frames valid. The root ignores repeated or unknown releases.
+Provider `dispose` must free remaining uploads when the root is destroyed.
+
 ## Optional native image hooks
 
 A host implementing `loadVector(surface, path, width, height, mask)` can serve

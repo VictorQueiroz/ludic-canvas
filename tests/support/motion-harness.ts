@@ -5,6 +5,8 @@ import {
   DRAW_COMMAND_STRIDE,
   type DrawFrame,
   type PortableUIOptions,
+  type PortableImages,
+  type TextureResource,
   type DrawOp,
   Font,
   FontBook,
@@ -77,6 +79,43 @@ async function withReactQueue<T>(run: () => Promise<T>) {
   }
 }
 
+let nextPicture = 1; // The fixed font already owns handle 1.
+function blankImages(pictures: Map<string, TextureResource>): PortableImages {
+  let revision = 0,
+    bytes = 0;
+  return {
+    get revision() {
+      return revision;
+    },
+    get bytes() {
+      return bytes;
+    },
+    get: (id) => pictures.get(id),
+    create(pixels, width, height) {
+      const handle = ++nextPicture;
+      const id = 'pixels:' + handle;
+      pictures.set(id, { handle, width, height, bytes: pixels.length });
+      bytes += pixels.length;
+      revision++;
+      return id;
+    },
+    release(id) {
+      const image = pictures.get(id);
+      if (!image) return;
+      bytes -= image.bytes;
+      pictures.delete(id);
+      revision++;
+    },
+    tick() {},
+    invalidate() {},
+    async preload() {},
+    dispose() {
+      pictures.clear();
+      bytes = 0;
+    },
+  };
+}
+
 /** A real portable root and recording renderer. Only layout, font metrics and time are fixtures. */
 export function createMotionHarness(options: MotionHarnessOptions = {}) {
   const clock = new ManualClock(options.start);
@@ -96,6 +135,7 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
   const layout = new FixedLayout();
   const errors: unknown[] = [];
   const fonts = options.nativeText ? new FontBook() : fixedFonts();
+  const pictures = new Map<string, TextureResource>();
   const root = createPortableUI({
     host,
     renderer,
@@ -105,9 +145,7 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
     retainFrame: options.retainFrame,
     deferQuietPaint: options.deferQuietPaint,
     presentation: options.presentation,
-    images: options.blankImages
-      ? { bytes: 0, get: () => undefined, tick() {}, invalidate() {}, dispose() {}, async preload() {} }
-      : options.images,
+    images: options.blankImages ? blankImages(pictures) : options.images,
     reducedMotion: options.reducedMotion,
     observer: options.observer,
     motion: options.motion,
@@ -150,6 +188,7 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
   }
   return {
     clock,
+    pictures: pictures as ReadonlyMap<string, TextureResource>,
     fonts,
     host,
     renderer,

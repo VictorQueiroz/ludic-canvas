@@ -104,8 +104,6 @@ export interface PortableFocus {
   focusedBeforePress(): FocusTarget;
 }
 
-export type PortableUIRoot = UIRoot & PortableFocus;
-
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot extends Partial<PortableFocus> {
   /** Browser-only controls over selectable text in the current painted tree. */
@@ -137,8 +135,12 @@ export interface UIRoot extends Partial<PortableFocus> {
   setTheme(theme: Partial<UITheme>): void;
   /** Preload image identifiers. Rejects on unknown assets or failed requests. */
   preloadImages(ids: readonly string[]): Promise<void>;
-  /** Host tree with computed boxes for development tools. */
+  /** Invalidate cached assets, not uploaded pixel sources. */
   invalidateImages(ids?: readonly string[]): void;
+  /** Portable roots only. Upload top-down straight RGBA rows for Image. Throws without pixel support. */
+  createImage?(pixels: Uint8Array, width: number, height: number): string;
+  /** Retire a root-local pixel source. Unknown, released and destroyed sources are ignored. */
+  releaseImage?(id: string): void;
   /**
    * Show a canvas the application draws into (charts, diagrams, animated drawings). Browser roots only. Redraw
    * the canvas, then call update(); unlike URL images it never reloads, so it cannot flash between frames.
@@ -174,3 +176,6 @@ export interface UIRoot extends Partial<PortableFocus> {
     style?: import('../runtime/text-metrics.ts').TextMeasureStyle,
   ): import('../runtime/text-metrics.ts').TextMetrics;
 }
+
+/** Portable hosts expose the upload methods even when the provider lacks pixel support. */
+export type PortableUIRoot = UIRoot & PortableFocus & Required<Pick<UIRoot, 'createImage' | 'releaseImage'>>;
