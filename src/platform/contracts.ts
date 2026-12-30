@@ -39,12 +39,29 @@ export interface LayoutBackend {
   readLayouts(nodes: Uint32Array, out: Float32Array): void;
 }
 
+export interface RectRun {
+  x: ArrayLike<number>;
+  y: ArrayLike<number>;
+  width: ArrayLike<number>;
+  height: ArrayLike<number>;
+  colorIndex: ArrayLike<number>;
+  colors: readonly (Rgba | undefined)[];
+  count: number;
+  originX: number;
+  originY: number;
+  scale: number;
+  right: number;
+  bottom: number;
+  radius: number;
+}
+
 export interface ImageProvider {
   get(id: string, pixelWidth?: number, pixelHeight?: number): TextureResource | undefined;
 }
 
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
+  rects?(run: RectRun): void;
   readonly drawCalls: number;
   readonly submittedQuads: number;
   begin(width: number, height: number, time: number, physicalWidth?: number, physicalHeight?: number): void;

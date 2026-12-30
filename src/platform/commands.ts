@@ -1,5 +1,5 @@
 import type { Font } from '../gfx/font.ts';
-import type { RenderContext, Rgba, TextureResource } from './contracts.ts';
+import type { RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
 
 /** Fixed-width records make one native submission possible without per-glyph bridge calls. */
 export const DRAW_COMMAND_VERSION = 1;
@@ -88,6 +88,30 @@ export class CommandRenderer implements RenderContext {
   setClip(rect: [number, number, number, number] | undefined) {
     this.#write(DrawOp.Clip, rect ? [1, ...rect] : [0]);
   }
+  rects(run: RectRun) {
+    if (!this.#open) throw new Error('Draw outside a frame');
+    // Reserve once for the run. Write packed records without per-rectangle arrays.
+    const needed = this.#length + run.count * DRAW_COMMAND_STRIDE;
+    if (needed > this.#data.length) {
+      const next = new Float32Array(Math.max(needed, this.#data.length * 2));
+      next.set(this.#data);
+      this.#data = next;
+    }
+    const data = this.#data;
+    data.fill(0, this.#length, needed);
+    eachRect(run, (x, y, w, h, c, radius) => {
+      const at = this.#length;
+      data[at] = DrawOp.Rect;
+      data[at + 1] = x;
+      data[at + 2] = y;
+      data[at + 3] = w;
+      data[at + 4] = h;
+      data.set(c, at + 5);
+      data[at + 9] = radius;
+      this.#length += DRAW_COMMAND_STRIDE;
+      this.submittedQuads++;
+    });
+  }
   rect(x: number, y: number, w: number, h: number, c: Rgba, radius = 0) {
     this.#write(DrawOp.Rect, [x, y, w, h, ...c, radius]);
   }
@@ -163,5 +187,38 @@ export class RecordingRenderer extends CommandRenderer {
   override dispose() {
     super.dispose();
     this.frame = { ...this.frame, commands: new Float32Array(), resources: [] };
+  }
+}
+
+/** A RectRun as one `rect` call per rectangle that shows, for contexts without `rects`. */
+export function rectsOneByOne(context: Pick<RenderContext, 'rect'>, run: RectRun) {
+  eachRect(run, context.rect.bind(context));
+}
+function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: number, c: Rgba, radius: number) => void) {
+  const { x, y, width, height, colorIndex, colors, count, originX, originY, scale, right, bottom, radius } = run;
+  const cut = radius === 0;
+  for (let i = 0; i < count; i++) {
+    const c = colors[colorIndex[i]!];
+    if (c === undefined) continue;
+    const r0 = x[i]! + width[i]!;
+    const b0 = y[i]! + height[i]!;
+    if (
+      !Number.isFinite(r0) ||
+      !Number.isFinite(b0) ||
+      !Number.isFinite(x[i]) ||
+      !Number.isFinite(y[i]) ||
+      r0 <= 0 ||
+      b0 <= 0 ||
+      x[i]! >= right ||
+      y[i]! >= bottom ||
+      r0 <= x[i]! ||
+      b0 <= y[i]!
+    )
+      continue;
+    const l = cut ? Math.max(x[i]!, 0) : x[i]!;
+    const t = cut ? Math.max(y[i]!, 0) : y[i]!;
+    const r = cut ? Math.min(r0, right) : r0;
+    const b = cut ? Math.min(b0, bottom) : b0;
+    draw(originX + l * scale, originY + t * scale, (r - l) * scale, (b - t) * scale, c, radius);
   }
 }

@@ -33,12 +33,13 @@ export type {
   VirtualItemState,
   ScrollAlignment,
 } from './virtual-list.tsx';
-export { View, Text, Image, Line } from './primitives.ts';
+export { View, Text, Image, Line, RectBatch } from './primitives.ts';
 export type {
   ViewProps,
   TextProps,
   ImageProps,
   LineProps,
+  RectBatchProps,
   CommonProps,
   Interactive,
   UIPointerEvent,

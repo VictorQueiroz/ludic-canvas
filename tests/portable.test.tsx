@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createElement, createRef, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import assert from 'node:assert/strict';
+import { describe, expect, it, vi, test } from 'vitest';
 import {
   Button,
   Dialog,
@@ -10,6 +11,7 @@ import {
   View,
   Image,
   DrawOp,
+  RectBatch,
   DRAW_COMMAND_STRIDE,
   createPortableUI,
   createHeadlessHost,
@@ -319,4 +321,98 @@ describe('portable UI contract', () => {
     expect(host.focused).toBe(host.semantics.find((n) => n.id === 'open')?.key);
     ui.destroy();
   });
+});
+
+async function batchFixture(scale = 1) {
+  const { ui, host, renderer } = await fixture();
+  host.resize(400, 300, scale);
+  return {
+    renderer,
+    destroy: () => ui.destroy(),
+    async render(element: React.ReactElement) {
+      ui.render(element);
+      await settle();
+      ui.frame();
+    },
+  };
+}
+// The Rect records of the last frame: x, y, width, height and the color's red (in 255ths) and alpha.
+function rects(ui: Awaited<ReturnType<typeof batchFixture>>) {
+  const commands = ui.renderer.frame.commands;
+  const found: number[][] = [];
+  for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE) {
+    if (commands[at] !== DrawOp.Rect) continue;
+    found.push([
+      commands[at + 1]!,
+      commands[at + 2]!,
+      commands[at + 3]!,
+      commands[at + 4]!,
+      Math.round(commands[at + 5]! * 255),
+      commands[at + 8]!,
+    ]);
+  }
+  return found;
+}
+
+const columns = {
+  // Inside; past the right edge; outside; above and left of the box; an unknown color; transparent.
+  x: [5, 95, 120, -5, 10, 10],
+  y: [5, 0, 0, 40, 10, 10],
+  width: [10, 20, 10, 10, 5, 5],
+  height: [10, 10, 10, 20, 5, 5],
+  colorIndex: [0, 1, 0, 1, 5, 2],
+};
+const batch = (palette: string[], extra: object = {}) =>
+  createElement(RectBatch, { style: { left: 10, top: 20, width: 100, height: 50 }, ...columns, palette, ...extra });
+
+test('a batch clips its rectangles to its box and skips those outside it', async () => {
+  const ui = await batchFixture();
+  await ui.render(batch(['#ff0000', '#800000', 'transparent']));
+  assert.deepEqual(rects(ui), [
+    [15, 25, 10, 10, 255, 1],
+    [105, 20, 5, 10, 128, 1],
+    [10, 60, 5, 10, 128, 1],
+  ]);
+  ui.destroy();
+});
+
+test('a new palette recolors the same columns', async () => {
+  const ui = await batchFixture();
+  await ui.render(batch(['#ff0000', '#800000', 'transparent']));
+  await ui.render(batch(['#000000', '#ffffff', 'transparent']));
+  assert.deepEqual(
+    rects(ui).map((rect) => rect[4]),
+    [0, 255, 255],
+  );
+  ui.destroy();
+});
+
+test('count limits the rectangles drawn, and a scaled device multiplies every edge', async () => {
+  const ui = await batchFixture(2);
+  await ui.render(batch(['#ff0000', '#800000', 'transparent'], { count: 1 }));
+  assert.deepEqual(rects(ui), [[30, 50, 20, 20, 255, 1]]);
+  ui.destroy();
+});
+
+test('rounded rectangles keep their shape at the edges, clipped to the box', async () => {
+  const ui = await batchFixture();
+  await ui.render(batch(['#ff0000', '#800000', 'transparent'], { radius: 4 }));
+  const commands = ui.renderer.frame.commands;
+  const clips: number[][] = [];
+  for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE)
+    if (commands[at] === DrawOp.Clip) clips.push([...commands.subarray(at + 1, at + 6)]);
+  assert.deepEqual(rects(ui), [
+    [15, 25, 10, 10, 255, 1],
+    [105, 20, 20, 10, 128, 1],
+    [5, 60, 10, 20, 128, 1],
+  ]);
+  assert.deepEqual(clips[0], [1, 10, 20, 100, 50]);
+  ui.destroy();
+});
+
+test('the frame counts the quads a batch submits', async () => {
+  const ui = await batchFixture();
+  await ui.render(batch(['#ff0000', '#800000', 'transparent']));
+  assert.equal(ui.renderer.submittedQuads, rects(ui).length);
+  ui.destroy();
 });
