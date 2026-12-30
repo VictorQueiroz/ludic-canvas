@@ -48,6 +48,7 @@ export interface RuntimeContext {
   onError?: (error: unknown) => void;
   nextNodeId?: number;
   nativeScrollSupported?: boolean;
+  hostPlacesLayers?: boolean;
 }
 
 export class TextInstance {

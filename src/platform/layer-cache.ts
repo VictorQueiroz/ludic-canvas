@@ -34,9 +34,15 @@ export class LayerCache {
     const id = this.#stack.pop();
     if (id === undefined) throw new Error('No layer is open');
     const layer = this.#layers.get(id)!;
-    if (omitIfEmpty && at === layer.open + stride) {
-      this.#layers.delete(id);
-      return undefined;
+    if (omitIfEmpty) {
+      // Scissors are local to the layer and cannot contribute pixels by
+      // themselves. Return the position to rewind, including its header.
+      let cursor = layer.open + stride;
+      while (cursor < at && data[cursor] === DrawOp.Clip) cursor += stride;
+      if (cursor === at) {
+        this.#layers.delete(id);
+        return layer.open;
+      }
     }
     layer.close = at;
     layer.reuse = this.#same(id, layer, data, resources);

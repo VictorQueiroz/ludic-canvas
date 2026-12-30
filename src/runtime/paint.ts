@@ -97,7 +97,17 @@ export class Painter {
   }
   readonly #cache = new PaintCache();
   #recording = false;
-  #layer: { alpha: number; scale: number; id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
+  #layer:
+    | {
+        alpha: number;
+        scale: number;
+        id: number;
+        matrix: LayerTransform;
+        clip: Box | undefined;
+        cull: Box | undefined;
+        omitIfEmpty: boolean;
+      }
+    | undefined;
   walked = 0;
   /** Used by input when the host has not overridden the submitted transforms. */
   transforms: Record<number, LayerTransform> | undefined;
@@ -259,10 +269,16 @@ export class Painter {
   // ── Traversal ──────────────────────────────────────────────────────────────
 
   #overlaps(clip: Box | undefined, left: number, top: number, right: number, bottom: number) {
-    if (!clip) return true;
+    const inherited = this.#layer?.cull;
+    if (!clip && !inherited) return true;
     // Scissors round outward by up to a physical pixel. The distance-field
     // renderer also pads a decoration by one command-space pixel.
     const margin = 1 / this.#f.dpr + (this.#f.pixelSize ?? 1 / this.#f.dpr);
+    if (inherited && !this.#within(inherited, left, top, right, bottom, margin)) return false;
+    return !clip || this.#within(clip, left, top, right, bottom, margin);
+  }
+
+  #within(clip: Box, left: number, top: number, right: number, bottom: number, margin: number) {
     return (
       left < clip.x + clip.w + margin &&
       right > clip.x - margin &&
@@ -299,8 +315,9 @@ export class Painter {
       this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
     } finally {
       if (parent !== this.#layer) {
+        const omit = this.#layer?.omitIfEmpty;
         this.#layer = parent;
-        this.#f.batch.closeLayer!();
+        this.#f.batch.closeLayer!(omit);
       }
     }
     if (this.#recording) this.#cache.leave(node);
@@ -442,8 +459,16 @@ export class Painter {
       };
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
+      // Placement-only layers translate the inherited culling bounds, not
+      // the renderer's scissor. A moving group or independent host transform
+      // can expose different content without repainting the display list.
+      let bounds: Box | undefined;
+      if (!group && !node.ctx.hostPlacesLayers)
+        bounds = clip && parent?.cull ? intersect(clip, parent.cull) : (clip ?? parent?.cull);
       this.#layer = {
         id: node.id,
+        cull: bounds && { x: bounds.x - ax, y: bounds.y - ay, w: bounds.w, h: bounds.h },
+        omitIfEmpty: !!bounds && !this.#overlaps(clip, ax, ay, ax + w, ay + h),
         matrix: node.layerMatrix,
         clip: node.clip,
         alpha: group && !hosted ? alpha : (parent?.alpha ?? 1),
@@ -835,7 +860,7 @@ export class Painter {
       const off = Math.max(1.5, size * 0.04);
       for (const g of shaped.glyphs) {
         if (
-          clip &&
+          (clip || this.#layer?.cull) &&
           !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale + off, x + g.x1 * scale, y + g.y1 * scale + off)
         )
           continue;
@@ -854,7 +879,10 @@ export class Painter {
       }
     }
     for (const g of shaped.glyphs) {
-      if (clip && !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale, x + g.x1 * scale, y + g.y1 * scale))
+      if (
+        (clip || this.#layer?.cull) &&
+        !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale, x + g.x1 * scale, y + g.y1 * scale)
+      )
         continue;
       const font = f.fonts.get(g.font);
       const c: Rgba =

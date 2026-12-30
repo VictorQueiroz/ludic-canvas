@@ -219,6 +219,12 @@ layers keep scale and per-primitive opacity in the draw commands. Nested layers
 retain their own IDs and clips. Removing `layer` folds the content back into its
 parent unless the node is automatically promoted. This is not a bitmap cache.
 
+A settled placement layer outside an ancestor clip may be absent from the
+submission when none of its content reaches the clip. Overflowing children
+still paint, and clipped controls remain available for scroll-to-focus.
+Visible empty layers stay explicit. Hosts that provide `presentedTransforms`
+keep full display lists because they can move layers between submissions.
+
 ### Transform a group
 
 ```tsx
