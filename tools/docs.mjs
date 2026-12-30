@@ -220,6 +220,20 @@ const next = sample(spring(), midway.value, 150, 16, midway.velocity);`,
       'Retarget a moving value',
     )}<p>Use the returned <code>value</code> in the next frame. Stop sampling when <code>settled</code> is true. For sequences and parallel tracks, resolve the description with <code>resolveTimeline</code> and pass the result to <code>sampleTimeline</code>.</p>`,
   ],
+  [
+    'webgpu',
+    'WebGPU rendering',
+    `${code(
+      `const ui = await createUI({
+  canvas,
+  renderer: 'webgpu',
+  scrollMode: 'canvas',
+  onContextLost: () => showRestartPrompt(),
+});`,
+      'tsx',
+      'Dedicated WebGPU canvas',
+    )}<p>Use a secure context with an available WebGPU adapter. The root requests a dedicated device, loads its shader on demand and uses the preferred canvas format. Each instance carries a single primitive; changes of clip and image share a vertex upload within a batch. Adapters with <code>shader-f16</code> interpolate colors at half precision. Positions and distance fields remain full precision.</p><p>This opt-in renderer uses canvas scrolling, not native scroll tiles. Do not provide a shared WebGL context or force native scrolling. <code>renderer: 'auto'</code> selects between the WebGL renderers only. If initialization fails, use a fresh canvas to retry with WebGL: a canvas cannot switch context type. Device loss suspends drawing and input. Destroy and recreate the root; automatic context restoration is WebGL-only.</p>`,
+  ],
   ['text-entry', 'Native text entry', editingGuide(code, version)],
   [
     'input',
@@ -355,7 +369,7 @@ writeFileSync(
 );
 writeFileSync(
   'docs/public/llms.txt',
-  `# Ludic Canvas\n\nReact UI for browser games, using Yoga WASM and WebGL 1 or 2.\n\n- [Guide](https://libraries.ludic-canvas.victorqueiroz.dev/guide/)\n- [Components](https://libraries.ludic-canvas.victorqueiroz.dev/components/)\n- [API](https://libraries.ludic-canvas.victorqueiroz.dev/api/)\n- [Performance](https://libraries.ludic-canvas.victorqueiroz.dev/performance/)\n- [Playable example](https://libraries.ludic-canvas.victorqueiroz.dev/play/)\n- [Source](https://github.com/VictorQueiroz/ludic-canvas)\n`,
+  `# Ludic Canvas\n\nReact UI for browser games, using Yoga WASM and WebGL 1, WebGL 2 or WebGPU.\n\n- [Guide](https://libraries.ludic-canvas.victorqueiroz.dev/guide/)\n- [Components](https://libraries.ludic-canvas.victorqueiroz.dev/components/)\n- [API](https://libraries.ludic-canvas.victorqueiroz.dev/api/)\n- [Performance](https://libraries.ludic-canvas.victorqueiroz.dev/performance/)\n- [Playable example](https://libraries.ludic-canvas.victorqueiroz.dev/play/)\n- [Source](https://github.com/VictorQueiroz/ludic-canvas)\n`,
 );
 dispose();
 console.log(`Generated documentation for ${entries.length} public exports`);
