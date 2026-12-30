@@ -34,6 +34,8 @@ export interface RuntimeContext {
   layout: YogaLayout;
   fonts: FontBook;
   textScale: number;
+  /** Changes that affect every node's paint without touching the tree (text scale). */
+  epoch?: number;
   scheduler?: Scheduler;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
   invalidate(change?: 'layout' | 'tree'): void;
@@ -69,7 +71,7 @@ export class HostNode {
   set hidden(value: boolean) {
     if (value === this.#hidden) return;
     this.#hidden = value;
-    this.repaint();
+    this.#touch();
   }
   destroyed = false;
 
@@ -79,17 +81,22 @@ export class HostNode {
   clip: Box | undefined;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;
+  /** Inherited scale, even when both layout dimensions are zero. */
+  paintedScale = 1;
   /** Root-owned read-only text selection, expressed in the shaped display string. */
+  #textSelection?: readonly [number, number];
   get textSelection() {
-    return this.#selection;
+    return this.#textSelection;
   }
-  set textSelection(value: readonly [number, number] | undefined) {
-    if (value === this.#selection) return;
-    this.#selection = value;
+  set textSelection(range: readonly [number, number] | undefined) {
+    const previous = this.#textSelection;
+    if (previous?.[0] === range?.[0] && previous?.[1] === range?.[1]) return;
+    this.#textSelection = range;
     this.reusablePaint = undefined;
+    // Portable recordings must walk the changed branch. Native tiles track the
+    // selection range independently so this does not evict the whole region.
     this.repaint();
   }
-  #selection?: readonly [number, number];
   reusablePaint?: import('./reusable-paint.ts').ReusablePaint;
   releaseEditor?: () => void;
 
@@ -132,6 +139,10 @@ export class HostNode {
   /** The rubber band's input state (scroll.ts). */
   elastic?: import('../scroll.ts').ElasticState;
   scrollDriver?: ScrollDriver;
+  /** Moves whenever this node or anything below it changes (props, children, text). */
+  revision = 0;
+  /** Moves whenever this node's own props change (ancestors' styles can reach descendants' paint). */
+  propsRevision = 0;
   scrollRenderRange?: { start: number; end: number };
   scrollPublishedRange?: { start: number; end: number };
   contentHeight = 0;
@@ -236,7 +247,7 @@ export class HostNode {
     } else {
       this.textChanged();
     }
-    this.repaint();
+    this.#touch();
     this.ctx.invalidate(child instanceof HostNode ? 'tree' : undefined);
   }
 
@@ -251,8 +262,14 @@ export class HostNode {
     } else {
       this.textChanged();
     }
-    this.repaint();
+    this.#touch();
     this.ctx.invalidate(child instanceof HostNode ? 'tree' : undefined);
+  }
+
+  /** Mark this subtree changed: its revision and every ancestor's move. */
+  #touch() {
+    this.repaint();
+    for (let n: HostNode | undefined = this; n; n = n.parent) n.revision++;
   }
 
   update(next: AnyProps) {
@@ -275,7 +292,11 @@ export class HostNode {
         layoutChanged = true;
       }
     }
-    if (!this.needsPaint && (layoutChanged || !samePaint(prev, next, this.type))) this.repaint();
+    // A re-render that only recreates callbacks or equal style objects changes no pixels.
+    if (layoutChanged || !samePaint(prev, next, this.type)) {
+      this.propsRevision++;
+      this.#touch();
+    }
     this.ctx.invalidate(scrollChanged ? 'tree' : layoutChanged ? 'layout' : undefined);
   }
 
@@ -283,7 +304,7 @@ export class HostNode {
     if (this.type !== 'text') return;
     this.#textCache = textOf(this);
     this.ctx.layout.markDirty(this.yoga);
-    this.repaint();
+    this.#touch();
     this.ctx.invalidate('layout');
   }
 
@@ -317,7 +338,12 @@ function samePaint(prev: AnyProps, next: AnyProps, type: HostType) {
   for (const key in b) {
     if (key === 'children' && type !== 'text') continue;
     if (typeof a[key] === 'function' && typeof b[key] === 'function') continue;
-    const depth = key === 'style' || key === 'hoverStyle' || key === 'pressStyle' ? 2 : 0;
+    const depth =
+      key === 'style' || key === 'hoverStyle' || key === 'pressStyle'
+        ? 2
+        : key === 'from' || key === 'to' || key === 'scrollContent'
+          ? 1
+          : 0;
     if (!sameValue(a[key], b[key], depth)) return false;
   }
   return true;

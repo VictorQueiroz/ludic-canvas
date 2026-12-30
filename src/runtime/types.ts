@@ -307,5 +307,31 @@ export interface LineProps extends CommonProps {
   speed?: number;
 }
 
-export type HostType = 'view' | 'text' | 'image' | 'line';
+/**
+ * Many rectangles from packed columns, drawn as `Rect` records without a node per rectangle: flame
+ * graphs, heat maps and timelines. Rectangle `i` is (`x[i]`, `y[i]`, `width[i]`, `height[i]`) in
+ * the batch's own coordinates, filled with `palette[colorIndex[i]]`. Rectangles are clipped to the
+ * batch's box and those outside it are skipped. The batch draws nothing else and does no hit
+ * testing: its pointer events carry the local point, and the caller finds the rectangle there.
+ * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.
+ */
+export interface RectBatchProps extends CommonProps {
+  style?: ViewStyle;
+  x: ArrayLike<number>;
+  y: ArrayLike<number>;
+  width: ArrayLike<number>;
+  height: ArrayLike<number>;
+  /** Indexes into `palette`; one out of range, or a transparent color, skips the rectangle. */
+  colorIndex: ArrayLike<number>;
+  /** Colors, such as theme tokens' values. */
+  palette: readonly string[];
+  /** How many rectangles to draw; the shortest column by default. */
+  count?: number;
+  /** Corner radius of every rectangle. */
+  radius?: number;
+  /** Changes when the columns change in place, so the batch draws again. */
+  version?: number;
+}
+
+export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects';
 export type AnyProps = ViewProps & TextProps & Partial<ImageProps> & Partial<LineProps> & { editor?: EditorProps };
