@@ -960,3 +960,43 @@ describe('virtual row focus feedback', () => {
     }
   });
 });
+
+it('times position separately from opacity and respects reduced motion', async () => {
+  const { ui, renderer } = await fixture();
+  async function move(target: number) {
+    ui.render(
+      <View
+        transition={{ translateX: { duration: 100, curve: 'linear' } }}
+        style={{ width: 50, height: 50, background: '#fff', translateX: target, opacity: target ? 0.5 : 1 }}
+      />,
+    );
+    await settle();
+  }
+  await move(0);
+  ui.frame(0);
+  await move(100);
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.5);
+  ui.setReducedMotion(true);
+  ui.frame(65);
+  expect(renderer.frame.commands[1]).toBe(100);
+  ui.destroy();
+});
+
+it('uses the host curve and duration scale for platform transitions', async () => {
+  const owned = await services();
+  const ui = createPortableUI({
+    ...owned,
+    motion: { duration: 100, curve: [0, 0, 1, 1], reducedMotion: false, animationScale: 2 },
+  });
+  for (const target of [0, 100]) {
+    ui.render(<View transition="platform" style={{ width: 50, height: 50, background: '#fff', translateX: target }} />);
+    await settle();
+    ui.frame(target);
+  }
+  ui.frame(200);
+  expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
+  ui.destroy();
+});
