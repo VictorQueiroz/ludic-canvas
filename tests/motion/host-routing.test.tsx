@@ -262,6 +262,61 @@ test('handoff preserves a terminal report still in transit after compiling an im
   expect(done).toHaveBeenCalledWith(true);
 });
 
+test.for(['accepted', 'pending'])(
+  'a terminal host report survives handoff when the pause is %s',
+  async (pause, { onTestFinished }) => {
+    const f = await fixture();
+    onTestFinished(f.ui.destroy);
+    const action = createTimeline(animate(f.parent, { translateX: [0, 20] }, linear));
+    const done = vi.fn();
+    void action.finished.then(done);
+    action.play();
+    f.frame(0);
+    f.present(100);
+    const terminal = f.player.takeEvents()[0]!;
+    expect(terminal.phase).toBe('finished');
+    action.pause();
+    if (pause === 'accepted') {
+      expect(f.frame(100).timelines?.map((c) => c.type)).toEqual(['pause']);
+      await Promise.resolve();
+      expect(done).not.toHaveBeenCalled();
+    }
+    f.host.resize(240, 160, 3);
+    expect(f.frame(120).timelines?.map((c) => c.type)).toEqual(['cancel']);
+    f.ui.timelineEvent!(terminal);
+    f.present(120);
+    expectLayer(f.layers.layer(f.parent), { x: 60 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(done).toHaveBeenCalledExactlyOnceWith(true);
+  },
+);
+
+test('a mid-run pause survives fallback without reporting completion or advancing the clock', async ({
+  onTestFinished,
+}) => {
+  const f = await fixture();
+  onTestFinished(f.ui.destroy);
+  const action = createTimeline(animate(f.parent, { translateX: [0, 20] }, linear));
+  const done = vi.fn();
+  void action.finished.then(done);
+  action.play();
+  f.frame(0);
+  action.pause();
+  f.frame(50);
+  f.host.resize(240, 160, 3);
+  f.frame(150);
+  f.present(150);
+  expectLayer(f.layers.layer(f.parent), { x: 30 });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(done).not.toHaveBeenCalled();
+  action.play();
+  f.frame(160);
+  f.frame(210);
+  expect(await action.finished).toBe(true);
+});
+
 test('keeps a scale spring collapsed during negative overshoot instead of reflecting the layer', async ({
   onTestFinished,
 }) => {
