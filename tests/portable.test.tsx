@@ -124,6 +124,76 @@ describe('clipped paint', () => {
   });
 });
 describe('portable UI contract', () => {
+  it.each([
+    [240, undefined, 240],
+    [440, undefined, 400],
+    [-45, undefined, 0],
+    [440, 650, 650],
+  ] as const)(
+    'carries host motion into logical windows from raw offset %s with pending offset %s',
+    async (raw, pending, expected) => {
+      const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+      let offset = 20;
+      const presentation = new NativeScrollPresentation(
+        () => {},
+        () => offset,
+        () => {},
+      );
+      const ui = createPortableUI({ ...(await services()), presentation });
+      const handle = createScrollHandle();
+      const list = (logical: boolean) => (
+        <ScrollArea
+          label="List"
+          scrollHandle={handle}
+          style={{ height: 100, width: 200 }}
+          scrollContent={logical ? { height: 1000, origin: 0 } : undefined}
+        >
+          <View style={{ height: 500, flexShrink: 0 }} />
+        </ScrollArea>
+      );
+      ui.render(list(false));
+      await settle();
+      ui.frame();
+      ui.frame();
+      expect(handle.getSnapshot()).toMatchObject({ offset: 20, mode: 'native' });
+      offset = raw;
+      ui.render(list(true));
+      await settle();
+      if (pending !== undefined) handle.scrollTo(pending);
+      ui.frame();
+      expect(handle.getSnapshot()).toMatchObject({ offset: expected, mode: 'canvas' });
+      ui.destroy();
+    },
+  );
+
+  it('keeps the final logical row pixel-aligned beyond layout precision', async () => {
+    const { ui, host } = await fixture();
+    const handle = createScrollHandle();
+    const height = 880_000_006,
+      origin = 839 * 2 ** 20;
+    ui.render(
+      <ScrollArea
+        label="Window"
+        scrollHandle={handle}
+        scrollContent={{ height, origin }}
+        style={{ width: 100, height: 100 }}
+      >
+        <Button
+          id="last"
+          label="Last"
+          style={{ position: 'absolute', top: height - origin - 22, width: 100, height: 22 }}
+          onPress={() => {}}
+        />
+      </ScrollArea>,
+    );
+    await settle();
+    handle.scrollTo(height);
+    ui.frame(0);
+    expect(handle.getSnapshot()).toMatchObject({ contentHeight: height, offset: height - 100, mode: 'canvas' });
+    expect(host.semantics.find((n) => n.id === 'last')).toMatchObject({ y: 78, height: 22 });
+    ui.destroy();
+  });
+
   it('initializes a scroll region once from its viewport unless a command was queued', async () => {
     const { ui } = await fixture();
     const a = createScrollHandle(),
