@@ -753,7 +753,17 @@ function paintedSpan(node: HostNode): [number, number] {
     let extra = 0;
     for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow])
       if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - EFFECT_MARGIN);
-    return [node.abs.y - extra, node.abs.y + node.abs.h + extra];
+    let top = node.abs.y - extra;
+    let bottom = node.abs.y + node.abs.h + extra;
+    // Shaped glyphs may overflow both the line box and a constrained Yoga height.
+    if (node.type === 'text') {
+      const shadow = node.props.style?.shadow ? Math.max(1.5, node.textStyle().size * scale * 0.04) : 0;
+      for (const glyph of node.shape(node.box.w).glyphs) {
+        top = Math.min(top, node.abs.y + glyph.y0 * scale);
+        bottom = Math.max(bottom, node.abs.y + glyph.y1 * scale + shadow);
+      }
+    }
+    return [top, bottom];
   }
   const scale = parent.box.h ? parent.abs.h / parent.box.h : parent.box.w ? parent.abs.w / parent.box.w : 1;
   const origin = parent.abs.y - parent.paintedScrollY * scale;

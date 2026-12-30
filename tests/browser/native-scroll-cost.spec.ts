@@ -83,6 +83,7 @@ test('pressing a row repaints only the tile under it', async ({ page }) => {
 
 test('an idle native scroll region writes nothing to the DOM', async ({ page }) => {
   await open(page, 'simple');
+  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toHaveAttribute('tabindex', '0');
   const writes = await page.evaluate(() => {
     const c = (window as any).nativeScrolling;
     let mutations = 0;
@@ -176,7 +177,7 @@ test('a pulsing glow reaches the preceding tile across the boundary', async ({ p
   expect(await copied(page)).toBeGreaterThan(1);
 });
 
-for (const kind of ['jump', 'spill']) {
+for (const kind of ['jump', 'spill', 'glyphs']) {
   test('repaints both affected tiles for ' + kind, async ({ page }) => {
     await page.goto('/tests/browser/native-scrolling/?kind=' + kind);
     await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();

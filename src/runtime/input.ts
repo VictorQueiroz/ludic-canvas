@@ -555,7 +555,7 @@ export class InputSystem extends PointerRouter {
       }
       attribute(button, 'aria-label', label);
       attribute(button, 'role', n.props.role ?? 'button');
-      if (button.tabIndex !== (n.props.tabIndex ?? 0)) button.tabIndex = n.props.tabIndex ?? 0;
+      attribute(button, 'tabindex', String(n.props.tabIndex ?? 0));
       for (const [key, value] of Object.entries({
         checked: n.props.checked,
         expanded: n.props.expanded,

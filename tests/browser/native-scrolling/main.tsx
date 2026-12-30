@@ -129,6 +129,9 @@ function App() {
             </View>
           ) : null}
           {kind === 'activity' ? <Activity mode={outside % 2 ? 'hidden' : 'visible'}>{marker}</Activity> : null}
+          {kind === 'glyphs' ? (
+            <Text style={{ fontSize: 80, height: 40, flexShrink: 0, breathe: 1 }}>{'A\nB\nC\nD'}</Text>
+          ) : null}
           {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
             <View
