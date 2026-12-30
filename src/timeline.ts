@@ -332,7 +332,12 @@ class TimelineController implements TimelineHandle {
         this.#settle(false);
       }
     });
-    for (const control of this.#queue.splice(0)) this.#send(control);
+    try {
+      for (const control of this.#queue.splice(0)) this.#send(control);
+    } catch (error) {
+      this.detach();
+      throw error;
+    }
   }
 
   detach() {
@@ -347,7 +352,8 @@ class TimelineController implements TimelineHandle {
     }
     if (control.type === 'seek' && 'label' in control && !this.#labels.has(control.label))
       throw new Error('Unknown timeline label ' + control.label);
-    if (control.type !== 'pause' && control.type !== 'speed' && this.#settled) this.#finished = this.#promise();
+    if (control.type !== 'pause' && control.type !== 'speed' && control.type !== 'cancel' && this.#settled)
+      this.#finished = this.#promise();
     if (control.type === 'reverse') this.#direction = this.#direction > 0 ? -1 : 1;
     this.#registry!.command(this.#id, control);
   }
@@ -371,7 +377,7 @@ class TimelineController implements TimelineHandle {
   }
   cancel() {
     this.#queue = [];
-    this.detach();
+    this.#send({ type: 'cancel' });
   }
 }
 
@@ -402,7 +408,9 @@ export function useTimeline(
   deps: DependencyList,
   options: TimelineOptions = {},
 ): TimelineHandle {
-  const controller = useMemo(() => new TimelineController(), []);
+  // React runs child layout effects first. Give the replacement its own queue before
+  // commit, so cleanup of the previous timeline cannot cancel the new commands.
+  const controller = useMemo(() => new TimelineController(), deps);
   const previous = useRef(options.active);
   useLayoutEffect(() => {
     controller.onFinished = options.onFinished;
@@ -412,7 +420,7 @@ export function useTimeline(
     previous.current = options.active;
     if (options.active) controller.play();
     return () => controller.detach();
-  }, deps);
+  }, [controller]);
   useLayoutEffect(() => {
     const was = previous.current;
     previous.current = options.active;

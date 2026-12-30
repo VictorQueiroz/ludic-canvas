@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { createRef } from 'react';
+import { createRef, useLayoutEffect } from 'react';
 import { expect, test, vi } from 'vitest';
 import {
   View,
@@ -325,5 +325,41 @@ test('a spring starting at the interrupted value updates the following placement
   );
   h.seek(100);
   expect(frame(0)[1]).toBe(100);
+  ui.destroy();
+});
+
+test('child layout effects control the replacement handle before the parent attaches it', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  const handles: TimelineHandle[] = [];
+  function Control({ handle, value }: { handle: TimelineHandle; value: number }) {
+    useLayoutEffect(() => {
+      handles.push(handle);
+      handle.seek(50);
+      handle.play();
+      if (value === 300) handle.cancel();
+    }, [handle, value]);
+    return null;
+  }
+  function Panel({ value }: { value: number }) {
+    const handle = useTimeline(() => animate(target, { translateX: [0, value] }, linear), [value]);
+    return (
+      <View ref={target} style={style}>
+        <Control handle={handle} value={value} />
+      </View>
+    );
+  }
+  ui.render(<Panel value={100} />);
+  await mounted(target);
+  expect(frame(0)[1]).toBe(50);
+  ui.render(<Panel value={200} />);
+  await vi.waitFor(() => expect(handles).toHaveLength(2), { interval: 5 });
+  expect(frame(100)[1]).toBe(100);
+  handles[0]!.cancel();
+  expect(frame(125)[1]).toBe(150);
+  ui.render(<Panel value={300} />);
+  await vi.waitFor(() => expect(handles).toHaveLength(3), { interval: 5 });
+  expect(frame(200)[1]).toBe(0);
+  expect(await handles[2]!.finished).toBe(false);
   ui.destroy();
 });
