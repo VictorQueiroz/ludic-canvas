@@ -10,6 +10,7 @@ import type {
 } from '../platform/contracts.ts';
 import type { FontBook } from '../gfx/font.ts';
 import { HostNode, type RuntimeContext } from './nodes.ts';
+import { LayoutReadback } from './layout-readback.ts';
 import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
@@ -23,8 +24,7 @@ export class UiRuntime {
   readonly #painter = new Painter();
   readonly #layout: LayoutBackend;
   readonly #presentation?: ScrollPresentation;
-  #handles = new Uint32Array(256);
-  #boxes = new Float32Array(1024);
+  readonly #readback = new LayoutReadback();
   #size = [0, 0];
   #scale = 0;
   #revision = 0;
@@ -70,6 +70,7 @@ export class UiRuntime {
   }
 
   destroy() {
+    this.#readback.clear();
     try {
       this.input.destroy();
     } finally {
@@ -147,24 +148,7 @@ export class UiRuntime {
         for (const c of n.children) if (c instanceof HostNode) collect(c);
       };
       collect(root);
-      if (this.#handles.length < nodes.length) {
-        this.#handles = new Uint32Array(nodes.length * 2);
-        this.#boxes = new Float32Array(nodes.length * 8);
-      }
-      for (let i = 0; i < nodes.length; i++) this.#handles[i] = nodes[i]!.yoga;
-      this.#layout.readLayouts(this.#handles.subarray(0, nodes.length), this.#boxes.subarray(0, nodes.length * 4));
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i]!;
-        const x = this.#boxes[i * 4]!,
-          y = this.#boxes[i * 4 + 1]!,
-          w = this.#boxes[i * 4 + 2]!,
-          h = this.#boxes[i * 4 + 3]!;
-        if (n.props.onLayout && (n.box.x !== x || n.box.y !== y || n.box.w !== w || n.box.h !== h)) changed.add(n);
-        n.box.x = x;
-        n.box.y = y;
-        n.box.w = w;
-        n.box.h = h;
-      }
+      this.#readback.update(this.#layout, nodes, changed);
       const commitAt = profile ? this.ctx.scheduler!.now() : 0;
       const notifications: (() => void)[] = [];
       for (const n of nodes) prepareScroll(n);
