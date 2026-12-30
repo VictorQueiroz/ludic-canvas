@@ -11,8 +11,10 @@ export type {
   FontSource,
   NativeScrollInfo,
   LiveImage,
+  ScrollDiagnostics,
 } from './platform/root-types.ts';
 export type {
+  LayerProperties,
   LayoutBackend,
   RenderContext,
   Recording,
@@ -33,7 +35,8 @@ export {
   DRAW_COMMAND_STRIDE,
   DRAW_COMMAND_VERSION,
 } from './platform/commands.ts';
-export type { DrawFrame } from './platform/commands.ts';
+export { RetainedLayerDecoder } from './platform/layer-decoder.ts';
+export type { DrawFrame, CommandRendererOptions } from './platform/commands.ts';
 export { Font, FontBook, validateFontMetrics } from './gfx/font.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export { createScrollHandle } from './scroll.ts';
@@ -46,12 +49,13 @@ export type {
   VirtualItemState,
   ScrollAlignment,
 } from './virtual-list.tsx';
-export { View, Text, Image, Line } from './primitives.ts';
+export { View, Text, Image, Line, RectBatch } from './primitives.ts';
 export type {
   ViewProps,
   TextProps,
   ImageProps,
   LineProps,
+  RectBatchProps,
   CommonProps,
   Interactive,
   UIPointerEvent,
@@ -74,7 +78,7 @@ export type {
 export { createAssetResolver } from './assets.ts';
 export type { ImageAsset, ImageAssets, AssetResolver } from './assets.ts';
 export type { AtlasJson, FontFamily, FontDiagnostic } from './gfx/font.ts';
-export { useUIRoot } from './context.ts';
+export { useKeyboardInset, useUIRoot } from './context.ts';
 export { TextInput, TextArea } from './text-input.tsx';
 export type { TextInputProps, TextAreaProps, TextInputHandle, NativeTextStyle } from './text-input.tsx';
 export { Button, Switch, Slider, Tab, Tabs, Dialog, ScrollArea } from './controls.tsx';

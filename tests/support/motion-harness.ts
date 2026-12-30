@@ -4,6 +4,7 @@ import {
   createPortableUI,
   DRAW_COMMAND_STRIDE,
   type DrawFrame,
+  type PortableUIOptions,
   type DrawOp,
   Font,
   FontBook,
@@ -46,7 +47,10 @@ export function commands(frame: DrawFrame, op: (typeof DrawOp)[keyof typeof Draw
   return result;
 }
 
-interface MotionHarnessOptions {
+interface MotionHarnessOptions extends Pick<
+  PortableUIOptions,
+  'retainFrame' | 'deferQuietPaint' | 'images' | 'presentation'
+> {
   width?: number;
   height?: number;
   scale?: number;
@@ -90,14 +94,18 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
   const renderer = new RecordingRenderer();
   const layout = new FixedLayout();
   const errors: unknown[] = [];
+  const fonts = fixedFonts();
   const root = createPortableUI({
     host,
     renderer,
     layout,
-    fonts: fixedFonts(),
+    fonts,
+    retainFrame: options.retainFrame,
+    deferQuietPaint: options.deferQuietPaint,
+    presentation: options.presentation,
     images: options.blankImages
       ? { bytes: 0, get: () => undefined, tick() {}, invalidate() {}, dispose() {}, async preload() {} }
-      : undefined,
+      : options.images,
     reducedMotion: options.reducedMotion,
     onError: (error) => errors.push(error),
   });
@@ -138,6 +146,7 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
   }
   return {
     clock,
+    fonts,
     host,
     renderer,
     root,

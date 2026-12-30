@@ -53,6 +53,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #reported = new Map<number, string>();
   #returns = new Map<HostNode, number | undefined>();
   #pending?: Request;
+  get hasPendingFocus() {
+    return this.#pending !== undefined;
+  }
   #beforePress?: FocusTarget;
   readonly #scopes = new WeakMap<HostNode, HostNode>();
   readonly #autoFocused = new WeakSet<HostNode>();

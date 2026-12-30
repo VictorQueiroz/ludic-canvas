@@ -23,12 +23,18 @@ function Commit({ ready, children }: { ready: () => void; children: ReactNode })
   useLayoutEffect(ready, [ready]);
   return children;
 }
-async function setup() {
+async function setup(retainFrame = false) {
   const layout = await YogaLayout.load(
     new Uint8Array(await readFile(new URL('../assets/layout.wasm', import.meta.url))),
   );
   const host = createHeadlessHost({ width: 400, height: 300 });
-  const root = createPortableUI({ layout, host, renderer: new RecordingRenderer(), fonts: new FontBook() });
+  const root = createPortableUI({
+    retainFrame,
+    layout,
+    host,
+    renderer: new RecordingRenderer(),
+    fonts: new FontBook(),
+  });
   roots.add(root);
   const paint = () => root.frame(0);
   async function show(children: ReactNode) {
@@ -351,4 +357,16 @@ test('shares reveal across nested scroll limits under a fixed mask', async () =>
   paint();
   expect(focused()).toBe('nested');
   expect(outer.getSnapshot().offset + inner.getSnapshot().offset).toBe(170);
+});
+
+test('idle frames still expire pending focus requests', async () => {
+  const { root, show, paint, focused } = await setup(true);
+  await show(item('first'));
+  paint();
+  expect(root.focus('late')).toBe(false);
+  paint();
+  paint();
+  paint();
+  await show([item('first'), item('late')]);
+  expect(focused()).not.toBe('late');
 });

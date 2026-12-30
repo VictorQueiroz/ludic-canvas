@@ -1,10 +1,11 @@
 // Per-root pointer capture, keyboard routing, modal focus and DOM semantics.
+import { attribute } from './attributes.ts';
 import { HostNode } from './nodes.ts';
 import type { Painter } from './paint.ts';
 import { PointerRouter, inside, type HostPointerEvent, type HostWheelEvent } from '../platform/pointer.ts';
 import { EditorManager, type EditorElement } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
-import { setScrollPosition } from '../scroll.ts';
+import { revealThroughScrollers } from './reveal.ts';
 import { labelOf } from './semantics.ts';
 import { TextSelectionManager } from '../browser/text-selection.ts';
 
@@ -495,27 +496,17 @@ export class InputSystem extends PointerRouter {
       }
     }
   }
+  /** Where the on-screen keyboard starts, in the root's CSS pixels (undefined: no keyboard). */
+  keyboardTop?: () => number | undefined;
+  /** Reveal the focused text field (after the keyboard appears or resizes). */
+  revealFocused() {
+    for (const node of this.#controls.keys())
+      if (node.focused && node.props.editor && !node.destroyed) this.#reveal(node);
+  }
   #reveal(node: HostNode) {
-    for (let p = node.parent; p; p = p.parent) {
-      if (p.props.style?.overflow !== 'scroll') continue;
-      if (p.scrollDriver) {
-        const current = Math.max(0, p.scrollDriver.getOffset());
-        const top = node.abs.y - p.abs.y + p.paintedScrollY;
-        const bottom = top + node.abs.h;
-        if (top < current) setScrollPosition(p, top);
-        else if (bottom > current + p.box.h) setScrollPosition(p, bottom - p.box.h);
-        continue;
-      }
-      const clip = p.clip,
-        top = Math.max(p.abs.y, clip?.y ?? -Infinity),
-        bottom = Math.min(p.abs.y + p.abs.h, clip ? clip.y + clip.h : Infinity);
-      const dy =
-        node.abs.y < top ? node.abs.y - top : node.abs.y + node.abs.h > bottom ? node.abs.y + node.abs.h - bottom : 0;
-      p.scrollY = Math.max(
-        0,
-        Math.min(Math.max(0, p.contentHeight - p.box.h), p.scrollY + dy / (p.abs.h / p.box.h || 1)),
-      );
-    }
+    // A region's visible part ends where the keyboard starts: a field under the keyboard is scrolled above it.
+    const keyboard = node.props.editor ? (this.keyboardTop?.() ?? Infinity) : Infinity;
+    revealThroughScrollers(node, keyboard);
   }
   #syncMirror() {
     const focusedBefore = this.#focused();
@@ -576,15 +567,16 @@ export class InputSystem extends PointerRouter {
         this.#groups.set(n, group);
       }
       if (!native) group.style.cssText = 'position:static;pointer-events:none';
-      group.setAttribute('role', n.props.role ?? 'region');
-      group.setAttribute('aria-label', n.props.label ?? labelOf(n));
-      group.setAttribute('aria-hidden', String(Boolean(modal && !inside(n, modal) && !inside(modal, n))));
-      if (n.props.role === 'dialog') group.setAttribute('aria-modal', String(n === modal));
-      else group.removeAttribute('aria-modal');
-      if (n.props.role === 'listbox' && n.props.multiSelectable) group.setAttribute('aria-multiselectable', 'true');
-      else group.removeAttribute('aria-multiselectable');
-      if (n.props.orientation) group.setAttribute('aria-orientation', n.props.orientation);
-      else group.removeAttribute('aria-orientation');
+      attribute(group, 'role', n.props.role ?? 'region');
+      attribute(group, 'aria-label', n.props.label ?? labelOf(n));
+      attribute(group, 'aria-hidden', String(Boolean(modal && !inside(n, modal) && !inside(modal, n))));
+      attribute(group, 'aria-modal', n.props.role === 'dialog' ? String(n === modal) : undefined);
+      attribute(
+        group,
+        'aria-multiselectable',
+        n.props.role === 'listbox' && n.props.multiSelectable ? 'true' : undefined,
+      );
+      attribute(group, 'aria-orientation', n.props.orientation);
     }
     const dormant = new Set<HTMLElement>();
     const painted = new Set(this.painter.hitList);
@@ -666,9 +658,9 @@ export class InputSystem extends PointerRouter {
           if (this.#native?.owns(n)) this.setHovered(new Set());
         });
       }
-      button.setAttribute('aria-label', label);
-      button.setAttribute('role', n.props.role ?? 'button');
-      button.tabIndex = n.props.tabIndex ?? 0;
+      attribute(button, 'aria-label', label);
+      attribute(button, 'role', n.props.role ?? 'button');
+      attribute(button, 'tabindex', String(n.props.tabIndex ?? 0));
       for (const [key, value] of Object.entries({
         checked: n.props.checked,
         expanded: n.props.expanded,
@@ -681,11 +673,11 @@ export class InputSystem extends PointerRouter {
         posinset: n.props.positionInSet,
         setsize: n.props.setSize,
       })) {
-        if (value === undefined) button.removeAttribute(`aria-${key}`);
-        else button.setAttribute(`aria-${key}`, String(value));
+        attribute(button, `aria-${key}`, value === undefined ? undefined : String(value));
       }
-      button.disabled = !this.enabled || Boolean(n.props.disabled) || !inside(n, modal);
-      button.setAttribute('aria-hidden', String(!inside(n, modal)));
+      const disabled = !this.enabled || Boolean(n.props.disabled) || !inside(n, modal);
+      if (button.disabled !== disabled) button.disabled = disabled;
+      attribute(button, 'aria-hidden', String(!inside(n, modal)));
       const a = n.abs;
       const nativePosition = this.#native?.placement(n);
       // Page button rules must not resize or transform the Yoga-owned hit/focus box.
