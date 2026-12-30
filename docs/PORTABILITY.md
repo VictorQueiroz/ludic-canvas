@@ -138,9 +138,9 @@ without browser viewport coordinates treats the compatibility form as root-local
 
 Version 1 remains the default (`DRAW_COMMAND_VERSION`), including on the bundled
 native proof host. Version 2 is opt-in for a producer and consumer that share
-a lifetime. It adds **display list** reuse; neither automatic layer promotion nor a
-native compositor is enabled by this protocol. The portable decoder reconstructs
-a complete list, not pixels.
+a lifetime. It adds **display list** reuse; neither React layer promotion nor a
+native compositor is automatic. The portable decoder reconstructs a complete
+list, not pixels.
 
 ```ts
 import { CommandRenderer, RetainedLayerDecoder } from 'ludic-canvas/core';
