@@ -182,8 +182,8 @@ export class UiRuntime {
     profile = false,
   ): FrameProfile | undefined {
     const startedAt = profile ? this.ctx.scheduler!.now() : 0;
-    if (this.#values.animating) this.#values.tick(now);
     const { width, height, dpr } = size;
+    if (this.#values.animating) this.#values.tick(now);
     if (this.#scale !== dpr) {
       this.#layout.setPointScale(dpr);
       this.#scale = dpr;
