@@ -63,7 +63,14 @@ const inside = (node: HostNode, ancestor: HostNode) => {
   for (let n: HostNode | undefined = node; n; n = n.parent) if (n === ancestor) return true;
   return false;
 };
-const intersects = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+/** Positive area shared by the node, all ancestor clips and the target surface. */
+function overlaps(node: HostNode, bounds: Box) {
+  const { abs, clip = bounds } = node;
+  return (
+    Math.max(abs.x, clip.x, bounds.x) < Math.min(abs.x + abs.w, clip.x + clip.w, bounds.x + bounds.w) &&
+    Math.max(abs.y, clip.y, bounds.y) < Math.min(abs.y + abs.h, clip.y + clip.h, bounds.y + bounds.h)
+  );
+}
 const contains = (outer: Box, inner: Box) =>
   inner.x >= outer.x - 0.01 &&
   inner.y >= outer.y - 0.01 &&
@@ -101,6 +108,7 @@ export class NativeScrollManager implements ScrollPresentation {
   #extentNote: string | undefined;
   readonly #painter = new Painter();
   #rootPainter: Painter | undefined;
+  readonly #viewport = { x: 0, y: 0, w: 0, h: 0 };
   #enabled = true;
   #destroyed = false;
 
@@ -139,7 +147,7 @@ export class NativeScrollManager implements ScrollPresentation {
     );
   }
 
-  #unsupported(node: HostNode, visible: readonly HostNode[], size: PresentationSize): string | undefined {
+  #unsupported(node: HostNode, visible: readonly HostNode[]): string | undefined {
     this.#culprit = undefined;
     this.#extentNote = undefined;
     const blame = (culprit: HostNode, reason: string) => {
@@ -162,13 +170,7 @@ export class NativeScrollManager implements ScrollPresentation {
     if (node.props.onPress || node.props.focusable) return 'a separate pressable child';
     if (Math.abs(node.abs.w - node.box.w) > 0.01 || Math.abs(node.abs.h - node.box.h) > 0.01)
       return 'an unscaled scroll surface';
-    const bounds = {
-      x: 0,
-      y: 0,
-      w: size.cssWidth ?? size.width / size.dpr,
-      h: size.cssHeight ?? size.height / size.dpr,
-    };
-    if (!contains(bounds, node.abs) || (node.clip && !contains(node.clip, node.abs)))
+    if (!contains(this.#viewport, node.abs) || (node.clip && !contains(node.clip, node.abs)))
       return 'an unclipped scroll surface inside the canvas';
     for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
       if (ancestor.props.style?.overflow === 'scroll') return blame(ancestor, 'a top-level scrolling region');
@@ -207,22 +209,7 @@ export class NativeScrollManager implements ScrollPresentation {
       if (inside(other, node) || inside(node, other)) continue;
       // A transparent container that takes no input covers nothing: its painted descendants are checked
       // on their own.
-      if (!coversContent(other)) continue;
-      const box = other.clip
-        ? {
-            x: Math.max(other.abs.x, other.clip.x),
-            y: Math.max(other.abs.y, other.clip.y),
-            w: Math.max(
-              0,
-              Math.min(other.abs.x + other.abs.w, other.clip.x + other.clip.w) - Math.max(other.abs.x, other.clip.x),
-            ),
-            h: Math.max(
-              0,
-              Math.min(other.abs.y + other.abs.h, other.clip.y + other.clip.h) - Math.max(other.abs.y, other.clip.y),
-            ),
-          }
-        : other.abs;
-      if (box.w > 0 && box.h > 0 && intersects(node.abs, box))
+      if (coversContent(other) && overlaps(other, node.abs))
         return blame(other, 'a topmost, non-overlapping scroll surface');
     }
   }
@@ -319,6 +306,8 @@ export class NativeScrollManager implements ScrollPresentation {
     revision: number,
   ) {
     this.#rootPainter = painter;
+    this.#viewport.w = size.cssWidth ?? size.width / size.dpr;
+    this.#viewport.h = size.cssHeight ?? size.height / size.dpr;
     this.#seen.clear();
     for (const node of nodes)
       if (node.props.style?.overflow === 'scroll' && !node.destroyed && !node.hidden)
@@ -351,7 +340,7 @@ export class NativeScrollManager implements ScrollPresentation {
       )
         continue;
       const mode = node.props.scrollMode ?? this.options.mode;
-      const reason = this.#unsupported(node, painter.visible, size);
+      const reason = this.#unsupported(node, painter.visible);
       const tileHeight = Math.min(384, Math.floor(size.height / frame.dpr));
       const plan = reason
         ? undefined
@@ -571,7 +560,7 @@ export class NativeScrollManager implements ScrollPresentation {
     // measurement. Its visibility list accounts for hidden and transparent ancestors.
     const visible = new Set(this.#rootPainter?.visible);
     for (const [node, seen] of this.#seen) {
-      if (node.destroyed || !visible.has(node)) continue;
+      if (node.destroyed || !visible.has(node) || !overlaps(node, this.#viewport)) continue;
       const entry = this.#entries.get(node);
       let nodes = 0,
         images = 0,
@@ -736,7 +725,7 @@ function coversContent(n: HostNode) {
   if (n.type !== 'view') return true;
   const p = n.props;
   const style = p.style ?? {};
-  if (p.onPress || p.focusable || p.block || p.modal || p.onWheel) return true;
+  if (p.onPress || p.focusable || p.block || p.modal || p.onWheel || style.overflow === 'scroll') return true;
   if (pointerHandlers.some((key) => p[key])) return true;
   if (p.pointerEvents !== 'none' && p.pointerEvents !== 'box-none' && p.onHover) return true;
   return Boolean(

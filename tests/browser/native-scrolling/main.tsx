@@ -91,6 +91,23 @@ function App() {
       {index === 0 && kind === 'image' ? <Image src={STATIC_IMAGE} style={{ width: 32, height: 32 }} /> : null}
     </View>
   ));
+  if (kind === 'clipped-regions') {
+    const region = (label: string, top: number) => (
+      <ScrollArea label={label} scrollMode="canvas" style={{ position: 'absolute', width: 100, height: 80, top }}>
+        <View style={{ height: 600, flexShrink: 0 }} />
+      </ScrollArea>
+    );
+    return (
+      <View style={{ flex: 1 }}>
+        <View style={{ height: 100, overflow: 'hidden' }}>
+          {region('Partial clip', 80)}
+          {region('Hidden by clip', 100)}
+        </View>
+        {region('Partial viewport', 220)}
+        {region('Off screen', 260)}
+      </View>
+    );
+  }
   if (kind.startsWith('visibility-')) {
     const hidden = outside % 2 === 1;
     return (
@@ -210,6 +227,15 @@ function App() {
             borderColor: kind === 'border' ? '#ffffff' : undefined,
           }}
         />
+      ) : null}
+      {kind === 'overlap-scroll' ? (
+        <ScrollArea
+          label="Front"
+          scrollMode="canvas"
+          style={{ position: 'absolute', left: 0, top: 0, width: 160, height: 100 }}
+        >
+          <View style={{ height: 600, flexShrink: 0 }} />
+        </ScrollArea>
       ) : null}
       {kind === 'veil' ? (
         <View

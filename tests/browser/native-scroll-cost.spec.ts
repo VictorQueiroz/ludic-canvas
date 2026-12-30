@@ -267,3 +267,24 @@ test('a distant flowing stroke without box effects leaves the first tile intact'
   });
   expect(changed).toEqual({ copied: 1, retained: true });
 });
+
+test('an overlapping transparent scroll viewport keeps wheel ownership on the canvas', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=overlap-scroll&reduced');
+  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  const report = await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0]);
+  expect(report.presentation).toBe('canvas');
+  expect(report.culprit).toContain('Front');
+  await expect(page.locator('[data-ludic-scroll-host]')).toHaveCount(0);
+});
+
+test('diagnostics omit fully clipped regions but keep partial intersections', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=clipped-regions&reduced');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const c = (window as any).nativeScrolling;
+        return c?.root.scrollDiagnostics().map((report: { label: string }) => report.label);
+      }),
+    )
+    .toEqual(['Partial clip', 'Partial viewport']);
+});
