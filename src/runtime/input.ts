@@ -1,4 +1,5 @@
 // Per-root pointer capture, keyboard routing, modal focus and DOM semantics.
+import { attribute } from './attributes.ts';
 import { HostNode } from './nodes.ts';
 import type { Painter } from './paint.ts';
 import { PointerRouter, inside, type HostPointerEvent, type HostWheelEvent } from '../platform/pointer.ts';
@@ -6,6 +7,7 @@ import { EditorManager, type EditorElement } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
 import { setScrollPosition } from '../scroll.ts';
 import { labelOf } from './semantics.ts';
+import { TextSelectionManager } from '../browser/text-selection.ts';
 
 type ControlElement = HTMLButtonElement | EditorElement;
 
@@ -24,6 +26,8 @@ export class InputSystem extends PointerRouter {
   readonly #groups = new Map<HostNode, HTMLDivElement>();
   readonly #controlNodes = new WeakMap<HTMLElement, HostNode>();
   readonly #native?: NativeScrollManager;
+  #selectedButton?: Element | null;
+  readonly #selection: TextSelectionManager;
   #nativePressed?: { node: HostNode; event: HostPointerEvent };
   #announced = '';
   #pendingModalFocus = false;
@@ -55,6 +59,52 @@ export class InputSystem extends PointerRouter {
     this.#canvas = canvas;
     this.#a11y = a11y;
     this.#native = nativeScrolling;
+    this.#selection = new TextSelectionManager(
+      canvas,
+      a11y,
+      painter,
+      (node, x, y) => {
+        const top = this.surfaceAt(x, y);
+        for (let i = painter.visible.length - 1; i >= 0; i--) {
+          const front = painter.visible[i]!;
+          if (front === node) break;
+          if (!this.contains(front, x, y) || inside(front, node) || inside(node, front)) continue;
+          if (front.props.pointerEvents === 'box-none') continue;
+          let layer: HostNode | undefined = front;
+          while (layer && layer.props.pointerEvents !== 'none') layer = layer.parent;
+          if (layer) continue;
+          if (
+            front === top ||
+            front.props.style?.background ||
+            front.props.block ||
+            front.props.editor ||
+            front.props.onPress
+          )
+            return false;
+          if (front.type === 'text') {
+            const scale = front.abs.w / front.box.w || 1;
+            const localX = (x - front.abs.x) / scale;
+            const localY = (y - front.abs.y) / scale;
+            if (
+              front
+                .shape(front.box.w)
+                .selection.lines.some(
+                  (line) =>
+                    localX >= line.x &&
+                    localX < line.x + line.width &&
+                    localY >= line.y &&
+                    localY < line.y + line.height,
+                )
+            )
+              return false;
+          }
+          if (painter.imageBounds.get(front)?.some((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h))
+            return false;
+        }
+        return true;
+      },
+      () => this.onActivity(),
+    );
     this.#editors = new EditorManager(
       a11y,
       (callback) => this.call(() => commit(callback)),
@@ -89,13 +139,24 @@ export class InputSystem extends PointerRouter {
         { ...options, ...(passive === undefined ? {} : { passive }) },
       );
     };
-    listen(canvas, 'pointermove', (e) => this.pointerMove(this.#pointerEvent(e)));
-    listen(canvas, 'pointerdown', (e) => this.pointerDown(this.#pointerEvent(e)));
-    listen(canvas, 'pointerup', (e) => this.pointerUp(this.#pointerEvent(e)));
+    listen(canvas, 'pointermove', (e) => {
+      if (!this.#selection.pointerMove(e)) {
+        this.pointerMove(this.#pointerEvent(e));
+      }
+    });
+    listen(canvas, 'pointerdown', (e) => {
+      if (!this.#selection.pointerDown(e, () => this.pointerCancel(this.#pointerEvent(e))))
+        this.pointerDown(this.#pointerEvent(e));
+    });
+    listen(canvas, 'pointerup', (e) => {
+      if (!this.#selection.pointerUp(e)) this.pointerUp(this.#pointerEvent(e));
+    });
     listen(canvas, 'pointercancel', (e) => {
+      this.#selection.cancel();
       this.pointerCancel(this.#pointerEvent(e));
     });
     listen(canvas, 'lostpointercapture', (e) => {
+      this.#selection.cancel();
       this.pointerCancel(this.#pointerEvent(e));
     });
     const nativePointer = (event: PointerEvent, handler: 'onPointerDown' | 'onPointerUp' | 'onPointerCancel') => {
@@ -119,7 +180,29 @@ export class InputSystem extends PointerRouter {
       this.#nativePressed = { node, event: input };
       this.dispatchPointer(handler, node, input);
     };
-    listen(a11y, 'pointerdown', (event) => nativePointer(event, 'onPointerDown'));
+    // Native scroll viewports receive events instead of the canvas. Share text gestures
+    // while preserving browser touch panning and the existing control mirrors.
+    listen(a11y, 'pointerdown', (event) => {
+      if (!this.#native?.containsTarget(event.target)) return;
+      if (event.target instanceof Element && event.target.closest('input,textarea')) return;
+      // Default control labels opt out in the selection policy. An explicit opt-in
+      // takes capture on the canvas before a mirrored button can start its press.
+      const button = event.target instanceof Element ? event.target.closest('button') : null;
+      this.#selectedButton = null;
+      const selected = () => {
+        this.#selectedButton = button;
+        this.#cancelNativePointer();
+      };
+      if (this.#selection.pointerDown(event, selected)) selected();
+      else nativePointer(event, 'onPointerDown');
+    });
+    listen(a11y, 'pointermove', (event) => {
+      if (this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
+    });
+    listen(a11y, 'pointerup', (event) => {
+      if (this.#native?.containsTarget(event.target)) this.#selection.pointerUp(event);
+    });
+    listen(a11y, 'pointercancel', () => this.#selection.cancel());
     listen(a11y, 'pointerup', (event) => nativePointer(event, 'onPointerUp'));
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
@@ -166,6 +249,7 @@ export class InputSystem extends PointerRouter {
     this.#cancelNativePointer();
     this.enabled = false;
     this.#events.abort();
+    this.#selection.destroy();
     this.#editors.destroy();
     this.cancelPointer();
     this.setHovered(new Set());
@@ -180,6 +264,7 @@ export class InputSystem extends PointerRouter {
     this.#native?.setEnabled(enabled);
     if (enabled === this.enabled) return;
     if (!enabled) this.#cancelNativePointer();
+    this.#selection.setEnabled(enabled);
     this.enabled = enabled;
     if (!enabled) {
       this.cancelPointer();
@@ -199,12 +284,20 @@ export class InputSystem extends PointerRouter {
       this.#cancelNativePointer();
     this.refreshPointer();
     this.#syncMirror();
+    this.#selection.sync(this.enabled, this.modal);
   }
   isPointerOverUI(point: { clientX: number; clientY: number } | { x: number; y: number }): boolean {
     // Browser events also expose x/y as aliases for viewport coordinates.
-    if (!('clientX' in point)) return this.isSurfaceOccupied(point.x, point.y);
+    if (!('clientX' in point))
+      return this.isSurfaceOccupied(point.x, point.y) || this.#selection.contains(point.x, point.y);
     const rect = this.#canvas.getBoundingClientRect();
-    return this.isSurfaceOccupied(point.clientX - rect.left, point.clientY - rect.top);
+    const x = point.clientX - rect.left,
+      y = point.clientY - rect.top;
+    return this.isSurfaceOccupied(x, y) || this.#selection.contains(x, y);
+  }
+  override hover(x: number, y: number) {
+    super.hover(x, y);
+    this.#selection.hover(x, y);
   }
   #pointerEvent(e: PointerEvent): HostPointerEvent {
     const [x, y] = this.#local(e);
@@ -331,6 +424,7 @@ export class InputSystem extends PointerRouter {
   #key(e: KeyboardEvent) {
     if (!this.enabled) return;
     this.onActivity();
+    if (e.target === this.#canvas && this.#selection.key(e)) return;
     const focused = this.#focused();
     if (focused?.props.editor) {
       e.stopPropagation(); // Game bubble listeners must not consume typing or editing shortcuts.
@@ -483,15 +577,16 @@ export class InputSystem extends PointerRouter {
         this.#groups.set(n, group);
       }
       if (!native) group.style.cssText = 'position:static;pointer-events:none';
-      group.setAttribute('role', n.props.role ?? 'region');
-      group.setAttribute('aria-label', n.props.label ?? labelOf(n));
-      group.setAttribute('aria-hidden', String(Boolean(modal && !inside(n, modal) && !inside(modal, n))));
-      if (n.props.role === 'dialog') group.setAttribute('aria-modal', String(n === modal));
-      else group.removeAttribute('aria-modal');
-      if (n.props.role === 'listbox' && n.props.multiSelectable) group.setAttribute('aria-multiselectable', 'true');
-      else group.removeAttribute('aria-multiselectable');
-      if (n.props.orientation) group.setAttribute('aria-orientation', n.props.orientation);
-      else group.removeAttribute('aria-orientation');
+      attribute(group, 'role', n.props.role ?? 'region');
+      attribute(group, 'aria-label', n.props.label ?? labelOf(n));
+      attribute(group, 'aria-hidden', String(Boolean(modal && !inside(n, modal) && !inside(modal, n))));
+      attribute(group, 'aria-modal', n.props.role === 'dialog' ? String(n === modal) : undefined);
+      attribute(
+        group,
+        'aria-multiselectable',
+        n.props.role === 'listbox' && n.props.multiSelectable ? 'true' : undefined,
+      );
+      attribute(group, 'aria-orientation', n.props.orientation);
     }
     const dormant = new Set<HTMLElement>();
     const painted = new Set(this.painter.hitList);
@@ -517,7 +612,10 @@ export class InputSystem extends PointerRouter {
         next !== element &&
         (next === this.#live ||
           (next instanceof HTMLElement &&
-            (next.hidden || dormant.has(next) || next.hasAttribute('data-ludic-scroll-tile'))))
+            (next.hidden ||
+              dormant.has(next) ||
+              next.hasAttribute('data-ludic-text-selection') ||
+              next.hasAttribute('data-ludic-scroll-tile'))))
       )
         next = next.nextSibling;
       if (next !== element) parent.insertBefore(element, next);
@@ -545,7 +643,8 @@ export class InputSystem extends PointerRouter {
         previousControl?.remove();
         button = document.createElement('button');
         button.type = 'button';
-        button.addEventListener('click', () => {
+        button.addEventListener('click', (event) => {
+          if (event.detail && event.currentTarget === this.#selectedButton) return;
           if (this.enabled && !n.destroyed && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
         });
         button.addEventListener('focus', () => {
@@ -569,9 +668,9 @@ export class InputSystem extends PointerRouter {
           if (this.#native?.owns(n)) this.setHovered(new Set());
         });
       }
-      button.setAttribute('aria-label', label);
-      button.setAttribute('role', n.props.role ?? 'button');
-      button.tabIndex = n.props.tabIndex ?? 0;
+      attribute(button, 'aria-label', label);
+      attribute(button, 'role', n.props.role ?? 'button');
+      attribute(button, 'tabindex', String(n.props.tabIndex ?? 0));
       for (const [key, value] of Object.entries({
         checked: n.props.checked,
         expanded: n.props.expanded,
@@ -584,11 +683,11 @@ export class InputSystem extends PointerRouter {
         posinset: n.props.positionInSet,
         setsize: n.props.setSize,
       })) {
-        if (value === undefined) button.removeAttribute(`aria-${key}`);
-        else button.setAttribute(`aria-${key}`, String(value));
+        attribute(button, `aria-${key}`, value === undefined ? undefined : String(value));
       }
-      button.disabled = !this.enabled || Boolean(n.props.disabled) || !inside(n, modal);
-      button.setAttribute('aria-hidden', String(!inside(n, modal)));
+      const disabled = !this.enabled || Boolean(n.props.disabled) || !inside(n, modal);
+      if (button.disabled !== disabled) button.disabled = disabled;
+      attribute(button, 'aria-hidden', String(!inside(n, modal)));
       const a = n.abs;
       const nativePosition = this.#native?.placement(n);
       // Page button rules must not resize or transform the Yoga-owned hit/focus box.

@@ -34,6 +34,8 @@ export interface RuntimeContext {
   layout: YogaLayout;
   fonts: FontBook;
   textScale: number;
+  /** Changes that affect every node's paint without touching the tree (text scale). */
+  epoch?: number;
   scheduler?: Scheduler;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
   invalidate(change?: 'layout' | 'tree'): void;
@@ -62,7 +64,15 @@ export class HostNode {
   props: AnyProps;
   parent: HostNode | undefined;
   children: (HostNode | TextInstance)[] = [];
-  hidden = false;
+  #hidden = false;
+  get hidden() {
+    return this.#hidden;
+  }
+  set hidden(value: boolean) {
+    if (value === this.#hidden) return;
+    this.#hidden = value;
+    this.#touch();
+  }
   destroyed = false;
 
   // Layout (relative to parent) and last painted absolute box (CSS px).
@@ -71,12 +81,52 @@ export class HostNode {
   clip: Box | undefined;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;
+  /** Inherited scale, even when both layout dimensions are zero. */
+  paintedScale = 1;
+  /** Root-owned read-only text selection, expressed in the shaped display string. */
+  #textSelection?: readonly [number, number];
+  get textSelection() {
+    return this.#textSelection;
+  }
+  set textSelection(range: readonly [number, number] | undefined) {
+    const previous = this.#textSelection;
+    if (previous?.[0] === range?.[0] && previous?.[1] === range?.[1]) return;
+    this.#textSelection = range;
+    // Portable recordings must walk the changed branch. Native tiles track the
+    // selection range independently so this does not evict the whole region.
+    this.repaint();
+  }
   releaseEditor?: () => void;
 
   // Interaction & animation state, owned by the painter/input system.
-  hovered = false;
-  pressed = false;
-  focused = false;
+  #hovered = false;
+  get hovered() {
+    return this.#hovered;
+  }
+  set hovered(value: boolean) {
+    if (value === this.#hovered) return;
+    this.#hovered = value;
+    this.repaint();
+  }
+  #pressed = false;
+  get pressed() {
+    return this.#pressed;
+  }
+  set pressed(value: boolean) {
+    if (value === this.#pressed) return;
+    this.#pressed = value;
+    this.repaint();
+  }
+  #focused = false;
+  get focused() {
+    return this.#focused;
+  }
+  set focused(value: boolean) {
+    if (value === this.#focused) return;
+    this.#focused = value;
+    this.repaint();
+  }
+  scrollInitialized = false;
   scrollY = 0;
   paintedScrollY = 0;
   /**
@@ -87,6 +137,10 @@ export class HostNode {
   /** The rubber band's input state (scroll.ts). */
   elastic?: import('../scroll.ts').ElasticState;
   scrollDriver?: ScrollDriver;
+  /** Moves whenever this node or anything below it changes (props, children, text). */
+  revision = 0;
+  /** Moves whenever this node's own props change (ancestors' styles can reach descendants' paint). */
+  propsRevision = 0;
   scrollRenderRange?: { start: number; end: number };
   scrollPublishedRange?: { start: number; end: number };
   contentHeight = 0;
@@ -97,6 +151,12 @@ export class HostNode {
   hoverT = 0;
   pressT = 0;
   focusT = 0;
+
+  needsPaint = true;
+  /** Dirty only the path that could otherwise replay this node. */
+  repaint() {
+    for (let node: HostNode | undefined = this; node && !node.needsPaint; node = node.parent) node.needsPaint = true;
+  }
 
   #measureId = 0;
   #textCache = '';
@@ -185,6 +245,7 @@ export class HostNode {
     } else {
       this.textChanged();
     }
+    this.#touch();
     this.ctx.invalidate(child instanceof HostNode ? 'tree' : undefined);
   }
 
@@ -199,7 +260,14 @@ export class HostNode {
     } else {
       this.textChanged();
     }
+    this.#touch();
     this.ctx.invalidate(child instanceof HostNode ? 'tree' : undefined);
+  }
+
+  /** Mark this subtree changed: its revision and every ancestor's move. */
+  #touch() {
+    this.repaint();
+    for (let n: HostNode | undefined = this; n; n = n.parent) n.revision++;
   }
 
   update(next: AnyProps) {
@@ -221,6 +289,11 @@ export class HostNode {
         layoutChanged = true;
       }
     }
+    // A re-render that only recreates callbacks or equal style objects changes no pixels.
+    if (layoutChanged || !samePaint(prev, next, this.type)) {
+      this.propsRevision++;
+      this.#touch();
+    }
     this.ctx.invalidate(scrollChanged ? 'tree' : layoutChanged ? 'layout' : undefined);
   }
 
@@ -228,6 +301,7 @@ export class HostNode {
     if (this.type !== 'text') return;
     this.#textCache = textOf(this);
     this.ctx.layout.markDirty(this.yoga);
+    this.#touch();
     this.ctx.invalidate('layout');
   }
 
@@ -250,6 +324,42 @@ export class HostNode {
       .sort((a, b) => (a[0].props.zIndex ?? 0) - (b[0].props.zIndex ?? 0) || a[1] - b[1])
       .map(([n]) => n);
   }
+}
+
+// The painter and input lists retain nodes, not callbacks. A changed handler identity
+// is harmless, but adding or removing a handler changes hit testing.
+function samePaint(prev: AnyProps, next: AnyProps, type: HostType) {
+  const a = prev as Record<string, unknown>,
+    b = next as Record<string, unknown>;
+  for (const key in a) if (!(key in b) && (key !== 'children' || type === 'text')) return false;
+  for (const key in b) {
+    if (key === 'children' && type !== 'text') continue;
+    if (typeof a[key] === 'function' && typeof b[key] === 'function') continue;
+    const depth =
+      key === 'style' || key === 'hoverStyle' || key === 'pressStyle'
+        ? 2
+        : key === 'from' || key === 'to' || key === 'scrollContent'
+          ? 1
+          : 0;
+    if (!sameValue(a[key], b[key], depth)) return false;
+  }
+  return true;
+}
+
+// Only inspect shallow, immutable style data (including nested glow and color pairs),
+// never arbitrary application objects, refs, or React children.
+function sameValue(a: unknown, b: unknown, depth: number): boolean {
+  if (Object.is(a, b)) return true;
+  if (!depth || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const prototype = Object.getPrototypeOf(a);
+  if ((prototype !== Object.prototype && prototype !== Array.prototype) || prototype !== Object.getPrototypeOf(b))
+    return false;
+  const x = a as Record<string, unknown>,
+    y = b as Record<string, unknown>;
+  if (Array.isArray(a) && a.length !== (b as unknown[]).length) return false;
+  for (const key in x) if (!(key in y)) return false;
+  for (const key in y) if (!(key in x) || !sameValue(x[key], y[key], depth - 1)) return false;
+  return true;
 }
 
 function textOf(node: HostNode): string {

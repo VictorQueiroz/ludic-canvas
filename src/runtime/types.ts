@@ -249,6 +249,8 @@ export interface UIKeyEvent extends UIEvent {
 }
 
 export interface CommonProps extends Interactive {
+  /** Browser text selection policy, inherited by descendants. Defaults to text, except inside controls/editors. */
+  userSelect?: 'auto' | 'text' | 'none' | 'all';
   /** Called (asynchronously) when the node's laid-out size or position changes. */
   onLayout?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** Milliseconds; animates opacity/transform/colour changes. */
@@ -263,6 +265,10 @@ export interface ViewProps extends CommonProps {
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
+  /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */
+  scrollContent?: { height: number; origin: number };
+  /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
+  initialScrollOffset?: (viewportHeight: number) => number;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;
   /** Coalesced layout/offset notification after the frame. */
@@ -299,5 +305,31 @@ export interface LineProps extends CommonProps {
   speed?: number;
 }
 
-export type HostType = 'view' | 'text' | 'image' | 'line';
+/**
+ * Many rectangles from packed columns, drawn as `Rect` records without a node per rectangle: flame
+ * graphs, heat maps and timelines. Rectangle `i` is (`x[i]`, `y[i]`, `width[i]`, `height[i]`) in
+ * the batch's own coordinates, filled with `palette[colorIndex[i]]`. Rectangles are clipped to the
+ * batch's box and those outside it are skipped. The batch draws nothing else and does no hit
+ * testing: its pointer events carry the local point, and the caller finds the rectangle there.
+ * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.
+ */
+export interface RectBatchProps extends CommonProps {
+  style?: ViewStyle;
+  x: ArrayLike<number>;
+  y: ArrayLike<number>;
+  width: ArrayLike<number>;
+  height: ArrayLike<number>;
+  /** Indexes into `palette`; one out of range, or a transparent color, skips the rectangle. */
+  colorIndex: ArrayLike<number>;
+  /** Colors, such as theme tokens' values. */
+  palette: readonly string[];
+  /** How many rectangles to draw; the shortest column by default. */
+  count?: number;
+  /** Corner radius of every rectangle. */
+  radius?: number;
+  /** Changes when the columns change in place, so the batch draws again. */
+  version?: number;
+}
+
+export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects';
 export type AnyProps = ViewProps & TextProps & Partial<ImageProps> & Partial<LineProps> & { editor?: EditorProps };

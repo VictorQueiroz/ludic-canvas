@@ -1,0 +1,82 @@
+import { ScrollArea, Button, Image, View, Text, type UIRoot } from 'ludic-canvas';
+
+const source = document.createElement('canvas');
+source.width = source.height = 4;
+source.getContext('2d')!.fillRect(0, 0, 4, 4);
+const opaque = source.toDataURL();
+
+Object.assign(window, {
+  renderHits(root: UIRoot, append = false) {
+    const style = { position: 'absolute', left: 0, top: 0, fontSize: 40 } as const;
+    root.render(
+      <View style={{ width: 400, height: 250 }}>
+        <View block style={{ position: 'absolute', left: 0, top: 0, width: 200, height: 50, background: '#fff' }} />
+        <Text style={style} zIndex={2}>
+          Front
+        </Text>
+        <Text style={style}>Behind</Text>
+        <Text style={{ ...style, top: 100 }} onLayout={() => Object.assign(window, { hitsReady: true })}>
+          {append ? 'Changed' : 'W next\nBravo'}
+        </Text>
+        <Text style={{ ...style, top: 250, height: 10, overflow: 'hidden' }}>Clipped</Text>
+        <Text style={{ ...style, top: 320 }}>OriginalLettersWWWW</Text>
+        <View pointerEvents="none" style={{ position: 'absolute', top: 320, width: 200, height: 50 }}>
+          <View style={{ width: 60, height: 50, background: '#fff' }} />
+        </View>
+        <View
+          pointerEvents="box-none"
+          style={{ position: 'absolute', top: 320, left: 60, width: 60, height: 50, background: '#fff' }}
+        />
+        <Image src={opaque} style={{ position: 'absolute', top: 320, left: 120, width: 50, height: 50 }} />
+        <Text userSelect="none" style={{ ...style, top: 320, left: 180, width: 200 }}>
+          W
+        </Text>
+        {append ? (
+          <Text style={{ ...style, top: 160 }} onLayout={() => Object.assign(window, { appended: true })}>
+            Update
+          </Text>
+        ) : null}
+      </View>,
+    );
+  },
+});
+
+Object.assign(window, {
+  renderParagraph(root: UIRoot, text = 'words here\n'.repeat(45), fontSize = 12) {
+    const ref = {
+      ref: (node: any) => {
+        if (node) (window as any).paragraph = node;
+      },
+    };
+    root.render(
+      <Text
+        {...ref}
+        style={{ width: 260, height: 700, fontSize }}
+        onLayout={() => Object.assign(window, { paragraphReady: true })}
+      >
+        {text}
+      </Text>,
+    );
+  },
+});
+
+Object.assign(window, {
+  nativeLabels(root: UIRoot, mode: 'native' | 'canvas' = 'native') {
+    const press = () => {
+      (window as any).presses = ((window as any).presses ?? 0) + 1;
+    };
+    root.render(
+      <ScrollArea label="Labels" scrollMode={mode} style={{ height: 150, width: 300 }}>
+        <Button label="Selectable" onPress={press} style={{ height: 50, flexShrink: 0 }}>
+          <Text userSelect="text" style={{ fontSize: 20 }}>
+            Target
+          </Text>
+        </Button>
+        <Button label="Default" onPress={press} style={{ height: 50, flexShrink: 0 }}>
+          <Text>Normal</Text>
+        </Button>
+        <View style={{ height: 500, flexShrink: 0 }} />
+      </ScrollArea>,
+    );
+  },
+});

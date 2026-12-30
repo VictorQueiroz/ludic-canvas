@@ -66,6 +66,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
         (modal && node !== modal && !descends(node, modal)) ||
         node.props.style?.overflow !== 'scroll' ||
         node.props.scrollMode === 'canvas' ||
+        node.props.scrollContent ||
         node.props.disabled ||
         (node.props.onWheel && !node.props.wheelSideways)
       )
@@ -123,7 +124,8 @@ export class NativeScrollPresentation implements ScrollPresentation {
         };
       }
       next.add(node);
-      this.offsets.set(node, this.read(node.id) ?? node.scrollY);
+      // Compare against what was actually painted, not a newer host offset.
+      this.offsets.set(node, node.paintedScrollY);
       geometry.push(node.id, x, y, w, h, node.contentHeight, node.scrollY, node.props.wheelSideways ? 1 : 0);
     }
     for (const node of this.attached)

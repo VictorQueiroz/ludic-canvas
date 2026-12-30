@@ -51,6 +51,26 @@ describe('live images', () => {
     expect(store.bytes).toBe(0);
     store.dispose();
   });
+  it('advance only invalidated live-image versions before the next upload', () => {
+    const { gl } = graphics();
+    const store = new TextureStore(gl, createAssetResolver());
+    store.setLive('a', canvas(8, 8));
+    store.setLive('b', canvas(8, 8));
+    store.get('a');
+    store.get('b');
+    const a = store.version('a'),
+      b = store.version('b');
+    store.invalidate(['a']);
+    const next = store.version('a');
+    expect(next).toBeGreaterThan(a);
+    expect(store.version('b')).toBe(b);
+    store.get('a');
+    expect(store.version('a')).toBe(next);
+    store.invalidate();
+    expect(store.version('a')).toBeGreaterThan(next);
+    expect(store.version('b')).toBeGreaterThan(b);
+    store.dispose();
+  });
   it('survive invalidation (context loss) and upload again, and stop at disposal', () => {
     const { gl, mock } = graphics();
     const store = new TextureStore(gl, createAssetResolver());
@@ -109,4 +129,31 @@ it('never resolves a disposed live image as a URL', async () => {
   store.get('icon');
   expect(resolve).toHaveBeenCalledWith('icon');
   store.dispose();
+});
+
+it('updates the asset version when another SVG size becomes resident', async () => {
+  const { gl } = graphics();
+  const cache = new TextureStore(gl, () => ({ kind: 'vector', url: 'data:image/svg+xml,%3Csvg%2F%3E' }));
+  vi.stubGlobal(
+    'Image',
+    class {
+      async decode() {}
+    },
+  );
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage() {} }) }) });
+  try {
+    const loaded = vi.fn();
+    cache.onLoad = loaded;
+    cache.get('vector', 64, 64);
+    await vi.waitFor(() => expect(loaded).toHaveBeenCalledTimes(1));
+    const version = cache.version('vector');
+    cache.get('vector', 300, 300);
+    await vi.waitFor(() => expect(loaded).toHaveBeenCalledTimes(2));
+    expect(cache.version('vector')).toBeGreaterThan(version);
+    cache.invalidate();
+    expect(cache.version('vector')).toBe(0);
+  } finally {
+    cache.dispose();
+    vi.unstubAllGlobals();
+  }
 });
