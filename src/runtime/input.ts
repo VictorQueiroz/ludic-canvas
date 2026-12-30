@@ -27,7 +27,7 @@ export class InputSystem extends PointerRouter {
   readonly #editors: EditorManager;
   readonly #lighting = new LightingPointers();
   override get pointerPosition() {
-    return this.#selection.pointerPosition ?? this.#lighting.position;
+    return this.#lighting.position;
   }
   readonly #groups = new Map<HostNode, HTMLDivElement>();
   readonly #controlNodes = new WeakMap<HTMLElement, HostNode>();
@@ -114,6 +114,7 @@ export class InputSystem extends PointerRouter {
         return true;
       },
       () => this.onActivity(),
+      this.#lighting,
       selection,
     );
     this.#editors = new EditorManager(
@@ -172,12 +173,12 @@ export class InputSystem extends PointerRouter {
     });
     listen(canvas, 'pointercancel', (e) => {
       this.#lighting.release(canvas, e);
-      this.#selection.cancel();
+      this.#selection.cancelPointer(e.pointerId);
       this.pointerCancel(this.#pointerEvent(e));
     });
     listen(canvas, 'lostpointercapture', (e) => {
       this.#lighting.release(canvas, e);
-      this.#selection.cancel();
+      this.#selection.cancelPointer(e.pointerId);
       this.pointerCancel(this.#pointerEvent(e));
     });
     const nativePointer = (event: PointerEvent, handler: 'onPointerDown' | 'onPointerUp' | 'onPointerCancel') => {
@@ -223,7 +224,7 @@ export class InputSystem extends PointerRouter {
     listen(a11y, 'pointerup', (event) => {
       if (this.#native?.containsTarget(event.target)) this.#selection.pointerUp(event);
     });
-    listen(a11y, 'pointercancel', () => this.#selection.cancel());
+    listen(a11y, 'pointercancel', (e) => this.#selection.cancelPointer(e.pointerId));
     listen(a11y, 'pointerup', (event) => nativePointer(event, 'onPointerUp'));
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);

@@ -29,6 +29,10 @@ export class LightingPointers {
     if (sample?.owner === owner && (event.type !== 'lostpointercapture' || sample.active))
       this.#samples.delete(event.pointerId);
   }
+  cancelActive(owner: HTMLElement, id: number) {
+    const sample = this.#samples.get(id);
+    if (sample?.owner === owner && sample.active) this.#samples.delete(id);
+  }
   forget(owner: HTMLElement) {
     for (const [id, sample] of this.#samples) if (sample.owner === owner) this.#samples.delete(id);
   }

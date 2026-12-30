@@ -232,3 +232,37 @@ test('active touches across canvas and native fields take precedence over mouse 
     await cdp.detach();
   }
 });
+
+test('an editor touch and a captured mouse selection share one lighting clock without sharing gestures', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'chromium', 'Trusted touch injection uses Chromium CDP');
+  await page.goto('/tests/browser/light/?backend=webgl1&editors&selectable');
+  await expect(page.locator('output')).toHaveText('webgl1');
+  const light = sampleLight(page);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const editor = page.getByRole('textbox', { name: 'Name' });
+    const box = await editor.boundingBox();
+    const y = Math.round(box!.y + box!.height / 2);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y, id: 5 }] });
+    expect(await light(300, y)).toBeGreaterThan(246);
+    await page.mouse.move(236, 24);
+    const moves = await page.evaluate(() => (window as any).canvasMoves());
+    await page.mouse.down();
+    await page.mouse.move(265, 84);
+    expect(await light(265, 84)).toBeGreaterThan(246);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 307, y, id: 5 }] });
+    await expect.poll(() => light(307, y)).toBeGreaterThan(246);
+    expect(await light(265, 84)).toBeLessThan(40);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    expect(await light(265, 84)).toBeGreaterThan(246);
+    await page.mouse.move(306, 92);
+    expect(await light(306, 92)).toBeGreaterThan(246);
+    await page.mouse.up();
+    expect(await page.evaluate(() => (window as any).selected())).toBe('Select me');
+    expect(await page.evaluate(() => (window as any).canvasMoves())).toBe(moves);
+  } finally {
+    await cdp.detach();
+  }
+});
