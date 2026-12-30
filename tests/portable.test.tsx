@@ -443,3 +443,42 @@ it('never rewinds the manual clock or accepts nonfinite steps', () => {
   expect(() => clock.advance(Infinity)).toThrow();
   expect(clock.now()).toBe(18);
 });
+
+it('reports the painted offset before automatic focus reveals the next frame', async () => {
+  const owned = await services();
+  const offsets: number[] = [];
+  const ui = createPortableUI({
+    ...owned,
+    observer: { frame: ({ regions }) => offsets.push(regions.find((r) => r.label === 'items')!.offset) },
+  });
+  ui.render(
+    <Dialog label="Dialog" open onOpenChange={() => {}}>
+      <ScrollArea label="items" style={{ height: 120 }}>
+        <View style={{ height: 500, flexShrink: 0 }} />
+        <Button label="Last" onPress={() => {}} />
+      </ScrollArea>
+    </Dialog>,
+  );
+  await settle();
+  ui.frame(0);
+  ui.frame(16);
+  expect(offsets[0]).toBe(0);
+  expect(offsets[1]).toBeGreaterThan(0);
+  ui.destroy();
+});
+
+it('does not notify an observer after focus destroys the root', async () => {
+  const owned = await services();
+  const frame = vi.fn();
+  const ui = createPortableUI({ ...owned, observer: { frame } });
+  const focus = vi.fn(() => ui.destroy());
+  ui.render(
+    <Dialog label="Dialog" open onOpenChange={() => {}}>
+      <Button label="Close" onFocus={focus} onPress={() => {}} />
+    </Dialog>,
+  );
+  await settle();
+  ui.frame(0);
+  expect(focus).toHaveBeenCalledOnce();
+  expect(frame).not.toHaveBeenCalled();
+});

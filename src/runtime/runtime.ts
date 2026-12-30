@@ -33,7 +33,7 @@ export class UiRuntime {
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
   reducedMotion = false;
 
-  readonly #observer: FrameObserver | undefined;
+  #observer: FrameObserver | undefined;
   constructor(options: RuntimeDependencies) {
     this.#observer = options.observer;
     this.#profilesReact = options.observer?.react ?? false;
@@ -114,6 +114,7 @@ export class UiRuntime {
   }
 
   destroy() {
+    this.#observer = undefined;
     this.#readback.clear();
     try {
       this.input.destroy();
@@ -250,6 +251,17 @@ export class UiRuntime {
       batch.end();
     }
     const paintedAt = timed ? this.ctx.scheduler!.now() : 0;
+    // Focusing a control after paint can reveal it for the next frame.
+    const regions = observer
+      ? nodes
+          .filter((n) => n.props.style?.overflow === 'scroll')
+          .map(({ id, props, scrollY }) => ({
+            id,
+            handle: props.scrollHandle,
+            label: props.label,
+            offset: scrollY,
+          }))
+      : undefined;
     this.input.afterPaint();
     this.#presentation?.afterPaint();
     const afterPaintMs = observer ? this.ctx.scheduler!.now() - paintedAt : 0;
@@ -281,19 +293,12 @@ export class UiRuntime {
         paintedNodes: this.#painter.visible.length,
         submittedQuads: batch.submittedQuads + (this.#presentation?.info.submittedQuads ?? 0),
       };
-      if (observer) {
+      if (this.#observer && regions) {
         try {
-          observer.frame({
+          this.#observer.frame({
             ...measurements,
             update: ++this.#updates,
-            regions: nodes
-              .filter((n) => n.props.style?.overflow === 'scroll')
-              .map(({ id, props, scrollY }) => ({
-                id,
-                handle: props.scrollHandle,
-                label: props.label,
-                offset: scrollY,
-              })),
+            regions,
             painterMs: paintEnd - paintStart,
             batchEndMs: paintedAt - paintEnd,
             afterPaintMs,
