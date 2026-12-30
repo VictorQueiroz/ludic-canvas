@@ -19,13 +19,42 @@ template <class Image> class DisplayList {
     size_t start, end;
   };
   struct Frame {
+    int version = 1;
     std::vector<float> commands;
     std::vector<Image> images;
     std::unordered_map<uint32_t, Range> layers;
   };
   Frame current_;
 
+  // Version 2 may carry surface version 1 in the reserved shape tail.
+  // Validate before converting a float header or advancing the reuse base.
+  static void checkSurface(const float *record) {
+    const float *shape = record + (record[0] == 2 ? 14 : 11);
+    if (!shape[0])
+      return;
+    const float w = record[3], h = record[4];
+    if (shape[0] < 4096 || shape[0] >= 8192 || std::floor(shape[0]) != shape[0] || w <= 0 || h <= 0 ||
+        shape[5] < 0 || shape[6] < 0 || (record[0] == 1 && record[10] <= 0))
+      throw std::runtime_error("Invalid surface header");
+    const int flags = static_cast<int>(shape[0]);
+    for (int i = 0; i < 4; i++) {
+      const int kind = (flags >> (2 * i)) & 3;
+      const float limit = kind == 2 ? h : kind == 3 ? w : std::fmin(w, h);
+      const float r = shape[i + 1];
+      if (r < 0 || r > limit / 2 || (kind == 2 && r > shape[5]) || (kind == 3 && r > shape[6]))
+        throw std::runtime_error("Invalid surface radius");
+      // An open join extends the stroke perpendicular to the flare.
+      if (record[0] == 1 && r > 0 && kind >= 2) {
+        const bool horizontal = kind == 2;
+        const int edge = horizontal ? (i & 2 ? 10 : 8) : (i & 1 ? 9 : 11);
+        if ((flags & (1 << edge)) && shape[horizontal ? 6 : 5] < record[10])
+          throw std::runtime_error("Invalid surface join padding");
+      }
+    }
+  }
+
 public:
+  int version() const { return current_.version; }
   const auto &commands() const { return current_.commands; }
   const auto &images() const { return current_.images; }
   void clear() { current_ = Frame{}; }
@@ -38,6 +67,7 @@ public:
     if ((version != 1 && version != 2) || data.size() % stride || data.size() > maxFloats)
       throw std::runtime_error("Invalid drawing protocol or command length");
     Frame next;
+    next.version = version;
     next.commands.reserve(data.size());
     std::unordered_map<const void *, size_t> slots;
     std::vector<uint32_t> stack;
@@ -51,6 +81,8 @@ public:
       const bool layer = op == 9 || op == 10 || op == 11;
       if (!(op >= 0 && op <= 7 && std::floor(op) == op) && !(layer && version == 2))
         throw std::runtime_error("Unsupported drawing command");
+      if (version == 2 && op <= 2)
+        checkSurface(record);
       const auto at = next.commands.size();
       next.commands.insert(next.commands.end(), record, record + stride);
       if (op == 9 || op == 10) {

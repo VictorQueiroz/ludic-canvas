@@ -13,6 +13,6 @@ public:
   void draw(SkCanvas *canvas, const SkiaList &list, double time);
 
 private:
-  sk_sp<SkRuntimeEffect> glyph_, image_, glow_;
+  sk_sp<SkRuntimeEffect> glyph_, image_, glow_, surface_;
 };
 } // namespace lc

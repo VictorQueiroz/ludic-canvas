@@ -3,6 +3,41 @@ import { checkId, type LayerRange } from './layer-cache.ts';
 import type { DrawFrame } from './commands.ts';
 import type { TextureResource } from './contracts.ts';
 
+function checkSurface(data: Float32Array, at: number) {
+  const shape = at + (data[at] === DrawOp.Gradient ? 14 : 11);
+  const flags = data[shape]!;
+  if (!flags) return;
+  const w = data[at + 3]!,
+    h = data[at + 4]!,
+    padX = data[shape + 5]!,
+    padY = data[shape + 6]!;
+  if (
+    !Number.isInteger(flags) ||
+    flags < 4096 ||
+    flags >= 8192 ||
+    w <= 0 ||
+    h <= 0 ||
+    padX < 0 ||
+    padY < 0 ||
+    (data[at] === DrawOp.Ring && data[at + 10]! <= 0)
+  )
+    throw new Error('Invalid surface header');
+  for (let i = 0; i < 4; i++) {
+    const kind = (flags >> (2 * i)) & 3;
+    const limit = kind === 2 ? h : kind === 3 ? w : Math.min(w, h);
+    const radius = data[shape + 1 + i]!;
+    if (radius < 0 || radius > limit / 2 || (kind === 2 && radius > padX) || (kind === 3 && radius > padY))
+      throw new Error('Invalid surface radius');
+    // An open join extends the stroke perpendicular to the flare.
+    if (data[at] === DrawOp.Ring && radius > 0 && kind >= 2) {
+      const horizontal = kind === 2;
+      const edge = horizontal ? (i & 2 ? 10 : 8) : i & 1 ? 9 : 11;
+      if (flags & (1 << edge) && (horizontal ? padY : padX) < data[at + 10]!)
+        throw new Error('Invalid surface join padding');
+    }
+  }
+}
+
 interface Retained {
   commands: Float32Array;
   resources: TextureResource[];
@@ -57,6 +92,7 @@ export class RetainedLayerDecoder {
         if (!layer) throw new Error('Unmatched layer close');
         layer.close = write;
       }
+      if (version === 2 && op <= DrawOp.Gradient) checkSurface(source, at);
       out.set(source.subarray(at, at + stride), write);
       if (op === DrawOp.LayerReuse) out[write] = DrawOp.LayerOpen;
       if (textured(op)) {
