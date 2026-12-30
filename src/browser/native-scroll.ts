@@ -658,9 +658,12 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
   const moving =
     (indeterminate(n.props) && frame?.motion?.animationScale !== 0) ||
     movingDecoration(n, frame) ||
+    n.phase ||
+    n.inMotion ||
     (n.props.enter &&
       now - n.mountedAt <
-        ((n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) *
+        ((n.props.enter.delay ?? 0) +
+          (n.props.enter.duration === 'platform' ? defaults.duration : (n.props.enter.duration ?? 420))) *
           (frame?.motion ? animationScale(frame.motion) : 1)) ||
     // Hover and press paint only through hoverStyle and pressStyle; a focus ring paints on any focused node.
     (Boolean(n.props.hoverStyle) && Math.abs(n.hoverT - Number(n.hovered && !n.props.disabled)) > 0.001) ||

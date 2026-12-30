@@ -23,6 +23,8 @@ import {
 } from '../wasm/abi.ts';
 import type { LayoutBackend as YogaLayout, Scheduler } from '../platform/contracts.ts';
 import type { FontBook, TextStyle } from '../gfx/font.ts';
+import { sameIdentity, type Identity } from './presence/identity.ts';
+import type { Phase, Pose } from './presence/motion.ts';
 import type { AnyProps, Dim, HostType, LayoutStyle, TextStyleProp } from './types.ts';
 import { detachScroll, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
 
@@ -47,6 +49,7 @@ export interface RuntimeContext {
   invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
   nextNodeId?: number;
+  exits?: Set<HostNode>;
   nativeScrollSupported?: boolean;
 }
 
@@ -63,7 +66,60 @@ export class TextInstance {
 }
 
 export class HostNode {
-  readonly id: number;
+  id: number;
+  identity?: Identity;
+  phase?: Phase;
+  shown?: Pose;
+  inMotion = false;
+  get exiting() {
+    return this.phase?.exit === true;
+  }
+  retained = false;
+  shownOrigin?: { x: number; y: number };
+  #retire() {
+    if (this.retained) return;
+    this.retained = true;
+    this.ctx.timelines?.remove(this);
+    this.hovered = this.pressed = false;
+    this.releaseEditor?.();
+    this.releaseEditor = undefined;
+    detachScroll(this.props.scrollHandle, this);
+    for (const c of this.children) if (c instanceof HostNode) c.#retire();
+  }
+
+  beginExit() {
+    if (
+      !this.parent ||
+      this.parent.type === 'text' ||
+      this.destroyed ||
+      !this.props.exit ||
+      !this.shown ||
+      this.exiting
+    )
+      return false;
+    const parent = this.parent;
+    this.ctx.layout.remove(parent.yoga, this.yoga);
+    this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin };
+    this.#retire();
+    (this.ctx.exits ??= new Set()).add(this);
+    this.#touch();
+    this.ctx.invalidate('tree');
+    return true;
+  }
+  #revive(child: HostNode) {
+    if (!child.identity || !this.ctx.exits?.size) return;
+    const old = this.children.find(
+      (n): n is HostNode =>
+        n instanceof HostNode && n.exiting && n.type === child.type && sameIdentity(child.identity, n.identity),
+    );
+    if (!old?.shown) return;
+    child.id = old.id;
+    child.mountedAt = -Infinity;
+    child.tweens = old.tweens;
+    child.phase = { exit: false, from: { ...old.shown } };
+    child.shown = old.shown;
+    this.remove(old);
+  }
   readonly type: HostType;
   readonly yoga: number;
   readonly ctx: RuntimeContext;
@@ -293,6 +349,7 @@ export class HostNode {
 
   insert(child: HostNode | TextInstance, before: HostNode | TextInstance | undefined) {
     if (child.parent) child.parent.remove(child, false);
+    else if (child instanceof HostNode) this.#revive(child);
     const index = before ? this.children.indexOf(before) : -1;
     if (index >= 0) this.children.splice(index, 0, child);
     else this.children.push(child);
@@ -301,7 +358,7 @@ export class HostNode {
       // Yoga only knows host nodes; text instances live inside <text>.
       const yogaIndex = this.children
         .slice(0, index >= 0 ? index : this.children.length - 1)
-        .filter((c) => c instanceof HostNode).length;
+        .filter((c) => c instanceof HostNode && !c.exiting).length;
       if (this.type !== 'text') this.ctx.layout.insert(this.yoga, child.yoga, yogaIndex);
     } else {
       this.textChanged();
@@ -316,7 +373,7 @@ export class HostNode {
     this.children.splice(i, 1);
     child.parent = undefined;
     if (child instanceof HostNode) {
-      if (this.type !== 'text') this.ctx.layout.remove(this.yoga, child.yoga);
+      if (!child.exiting && this.type !== 'text') this.ctx.layout.remove(this.yoga, child.yoga);
       if (destroy) child.destroy();
     } else {
       this.textChanged();
@@ -377,6 +434,7 @@ export class HostNode {
     this.batchRuns?.release(this.ctx.nativeText);
     this.props.batch?.detach(this);
 
+    this.ctx.exits?.delete(this);
     this.ctx.timelines?.remove(this);
     this.releaseEditor?.();
     detachScroll(this.props.scrollHandle, this);

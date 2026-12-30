@@ -106,7 +106,8 @@ export function prepareScroll(node: HostNode) {
   if (node.props.scrollMode === 'native' && !node.ctx.nativeScrollSupported)
     throw new Error('Native scrolling requires a supported browser root');
   let bottom = 0;
-  for (const child of node.children) if ('box' in child) bottom = Math.max(bottom, child.box.y + child.box.h);
+  for (const child of node.children)
+    if ('box' in child && !child.exiting) bottom = Math.max(bottom, child.box.y + child.box.h);
   const content = node.props.scrollContent;
   if (content) {
     if (!Number.isFinite(content.height) || content.height < 0 || !Number.isFinite(content.origin))

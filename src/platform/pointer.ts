@@ -75,6 +75,7 @@ export class PointerRouter {
   #activeTrack(node: HostNode) {
     return (
       node.thumb?.visible &&
+      !node.retained &&
       (node.props.pointerEvents ?? 'auto') === 'auto' &&
       !node.scrollDriver &&
       !node.props.disabled
@@ -147,6 +148,7 @@ export class PointerRouter {
     return visible.w > 0 && visible.h > 0;
   }
   #lostCapture() {
+    if (this.#capture?.retained || this.#pressed?.retained || this.#drag?.node.retained) return true;
     if (this.#thumb && !this.#activeTrack(this.#thumb.node)) return true;
     const owner = this.#thumb?.node ?? this.#capture;
     if (!this.#transforms || owner?.hitLayer === undefined) return false;
@@ -227,6 +229,7 @@ export class PointerRouter {
     );
   }
   contains(n: HostNode, x: number, y: number): boolean {
+    if (n.retained) return false;
     if (this.#transforms && n.hitLayer !== undefined) {
       if (n.destroyed || !inside(n, this.modal) || !this.#insideBox(n, x, y)) return false;
       // Test each clip in its own space; a rotated clip's bounding box is too large.
@@ -505,7 +508,7 @@ export class PointerRouter {
       stopped = false;
     for (const n of path) {
       if (!this.enabled) return;
-      if (n.destroyed) continue;
+      if (n.destroyed || n.retained) continue;
       const point = this.#point(n, x, y);
       if (!point) break;
       const event: UIWheelEvent = {

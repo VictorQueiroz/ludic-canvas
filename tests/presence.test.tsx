@@ -1,0 +1,270 @@
+import { useState, useLayoutEffect } from 'react';
+import { readFile } from 'node:fs/promises';
+import { expect, test, vi } from 'vitest';
+import { createPortableUI, createHeadlessHost, FontBook, ManualClock, RecordingRenderer } from '../src/core.ts';
+import { YogaLayout } from '../src/wasm/layout.ts';
+import {
+  useAnimatedValue,
+  View,
+  DrawOp,
+  combine,
+  slide,
+  fade,
+  defaultPlatformMotion,
+  type ViewProps,
+} from '../src/core.ts';
+import { commands, createMotionHarness } from './support/motion-harness.ts';
+const timing = { type: 'timing', duration: 100, curve: 'linear' } as const;
+const item = (key = 'card', props: ViewProps = {}) => (
+  <View
+    key={key}
+    id={key}
+    focusable
+    label="Card"
+    style={{ width: 40, height: 20, background: '#ff0000' }}
+    exit={{ opacity: 0, animation: timing }}
+    {...props}
+  />
+);
+
+test('exit is drawn but leaves focus, semantics and input immediately', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(() => ui.destroy());
+  await ui.render(item());
+  expect(ui.root.focus('card')).toBe(true);
+  await ui.render(null);
+  expect(ui.root.focus('card')).toBe(false);
+  expect(ui.host.semantics.find((n) => n.id === 'card')).toBeUndefined();
+  expect(ui.root.isPointerOverUI({ x: 10, y: 10 })).toBe(false);
+  expect(commands(ui.at(50), DrawOp.Rect)[0]?.[8]).toBeCloseTo(0.5);
+  expect(commands(ui.at(100), DrawOp.Rect)).toHaveLength(0);
+});
+
+test('revival takes the presented value without duplicating a key', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(() => ui.destroy());
+  await ui.render(item());
+  await ui.render(null);
+  ui.at(50);
+  const frame = await ui.render(item());
+  expect(commands(frame, DrawOp.Rect)).toHaveLength(1);
+  expect(commands(frame, DrawOp.Rect)[0]?.[8]).toBeCloseTo(0.5);
+  expect(commands(ui.at(100), DrawOp.Rect)[0]?.[8]).toBeCloseTo(0.75);
+  expect(commands(ui.at(150), DrawOp.Rect)[0]?.[8]).toBe(1);
+});
+
+test('unrelated replacement remains independent of the outgoing key', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(() => ui.destroy());
+  await ui.render(item());
+  await ui.render(item('other'));
+  expect(commands(ui.at(50), DrawOp.Rect)).toHaveLength(2);
+  expect(commands(ui.at(100), DrawOp.Rect)).toHaveLength(1);
+});
+
+test('a combined edge and fade uses the measured size', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(() => ui.destroy());
+  await ui.render(item('card', combine(fade({ animation: timing }), slide('right'))));
+  const rect = commands(ui.at(50), DrawOp.Rect)[0];
+  expect(rect?.[1]).toBeCloseTo(20);
+  expect(rect?.[8]).toBeCloseTo(0.5);
+});
+
+test.each([
+  { duration: 0 },
+  { animation: { ...timing, repeat: 'forever' as const } },
+  { animation: { ...timing, speed: 0 } },
+])('non-running exits cannot leave an opaque retained node: %o', async (options) => {
+  const ui = createMotionHarness();
+  try {
+    await ui.render(item('card', { exit: { translateY: 30, ...options } }));
+    expect(commands(await ui.render(null), DrawOp.Rect)).toHaveLength(0);
+    expect(commands(ui.at(200), DrawOp.Rect)).toHaveLength(0);
+  } finally {
+    ui.destroy();
+  }
+});
+
+test('reduced motion distinguishes instantaneous removal, stationary fades and explicit motion', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness({ reducedMotion: true });
+  onTestFinished(() => ui.destroy());
+  await ui.render(
+    ['instant', 'crossfade', 'keep'].map((rule) =>
+      item(rule, {
+        exit: { translateX: 40, animation: timing, reducedMotion: rule as 'instant' | 'crossfade' | 'keep' },
+      }),
+    ),
+  );
+  expect(commands(await ui.render(null), DrawOp.Rect)).toHaveLength(2);
+  const [fade, keep] = commands(ui.at(50), DrawOp.Rect);
+  expect(fade?.[1]).toBe(0);
+  expect(fade?.[8]).toBeGreaterThan(0);
+  expect(fade?.[8]).toBeLessThan(1);
+  expect(keep?.[1]).toBe(20);
+  expect(keep?.[8]).toBe(1);
+  expect(commands(ui.at(100), DrawOp.Rect)).toHaveLength(1);
+  expect(commands(ui.at(250), DrawOp.Rect)).toHaveLength(0);
+});
+
+test('a delayed entry reverses from its last sample, including across repeated removals', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(() => ui.destroy());
+  const card = item('card', fade({ animation: timing, delay: 20 }));
+  await ui.render(card);
+  expect(commands(ui.at(15), DrawOp.Rect)).toHaveLength(0);
+  expect(commands(ui.at(70), DrawOp.Rect)[0]?.[8]).toBeCloseTo(0.5);
+  await ui.render(null);
+  expect(commands(ui.at(140), DrawOp.Rect)[0]?.[8]).toBeCloseTo(0.25);
+  await ui.render(card);
+  expect(commands(ui.at(190), DrawOp.Rect)[0]?.[8]).toBeCloseTo(0.625);
+  await ui.render(null);
+  expect(commands(ui.at(260), DrawOp.Rect)[0]?.[8]).toBeCloseTo(0.3125);
+  expect(commands(ui.at(310), DrawOp.Rect)).toHaveLength(0);
+});
+
+test('exiting a parent removes the complete subtree from interaction', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(() => ui.destroy());
+  await ui.render(
+    <View style={{ width: 50, height: 30 }} exit={slide('right', { distance: 12, animation: timing }).exit}>
+      {item()}
+    </View>,
+  );
+  expect(ui.root.focus('card')).toBe(true);
+  await ui.render(null);
+  expect(commands(ui.at(50), DrawOp.Rect)[0]?.[1]).toBe(6);
+  expect(ui.root.focus('card')).toBe(false);
+  expect(ui.root.isPointerOverUI({ x: 12, y: 10 })).toBe(false);
+  expect(ui.host.semantics.find((n) => n.id === 'card')).toBeUndefined();
+});
+
+test('Yoga reflows a sibling immediately while an exiting child stays at its painted position', async ({
+  onTestFinished,
+}) => {
+  const layout = await YogaLayout.load(
+    new Uint8Array(await readFile(new URL('../assets/layout.wasm', import.meta.url))),
+  );
+  const clock = new ManualClock();
+  const renderer = new RecordingRenderer();
+  const host = createHeadlessHost({ width: 400, height: 300 }, { clock });
+  const root = createPortableUI({ host, layout, renderer, fonts: new FontBook() });
+  onTestFinished(() => root.destroy());
+  const stack = (show: boolean) => (
+    <View style={{ width: 100, height: 100, translateY: show ? 20 : 10 }}>
+      {show && item()}
+      <View key="row" style={{ width: 40, height: 20, background: '#0000ff' }} />
+    </View>
+  );
+  function positions() {
+    root.frame();
+    return commands(renderer.frame, DrawOp.Rect).map((r) => r[2]);
+  }
+  root.render(stack(true));
+  await vi.waitFor(() => expect(positions()).toEqual([20, 40]));
+  root.render(stack(false));
+  await vi.waitFor(() => expect(positions()).toEqual([20, 10]));
+  clock.set(100);
+  expect(positions()).toEqual([10]);
+});
+
+test('a layout effect can arm an exit just before removing a painted row', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(() => ui.destroy());
+  function Row({ remove }: { remove: boolean }) {
+    const [stage, setStage] = useState(0);
+    useLayoutEffect(() => {
+      if (remove && stage < 2) setStage(stage + 1);
+    }, [stage, remove]);
+    return stage === 2 ? null : item('card', { exit: stage === 1 ? { opacity: 0, animation: timing } : undefined });
+  }
+  await ui.render(<Row remove={false} />);
+  await ui.render(<Row remove />);
+  expect(commands(ui.at(50), DrawOp.Rect)[0]?.[8]).toBeCloseTo(0.5);
+});
+
+test('a spring slide becomes a stationary platform fade with reduced motion', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ reducedMotion: true });
+  onTestFinished(() => ui.destroy());
+  await ui.render(item('card', slide('left', { animation: { type: 'spring' } })));
+  const rect = commands(ui.at(120), DrawOp.Rect)[0];
+  expect(rect?.[1]).toBe(0);
+  expect(rect?.[8]).toBeGreaterThan(0);
+  expect(rect?.[8]).toBeLessThan(1);
+  expect(commands(ui.at(250), DrawOp.Rect)[0]?.[8]).toBe(1);
+});
+
+test('an outgoing press releases capture and fades from the last interaction sample', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const cancel = vi.fn();
+  const press = vi.fn();
+  await ui.render(item('card', { onPress: press, onPointerCancel: cancel, pressStyle: { opacity: 0.25 } }));
+  const event = { x: 5, y: 5, pointerType: 'mouse', pointerId: 7, button: 0 };
+  ui.host.dispatch({ type: 'pointerdown', ...event });
+  ui.at(1);
+  const opacity = commands(ui.at(31), DrawOp.Rect)[0]![8]!;
+  expect(opacity).toBeLessThan(1);
+  expect(ui.host.hasPointerCapture(7)).toBe(true);
+  await ui.render(null);
+  expect(ui.host.hasPointerCapture(7)).toBe(false);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  ui.host.dispatch({ type: 'pointerup', ...event });
+  expect(press).not.toHaveBeenCalled();
+  expect(commands(ui.at(81), DrawOp.Rect)[0]![8]).toBeCloseTo(opacity / 2);
+});
+
+for (const [pointerType, x] of [
+  ['mouse', 193],
+  ['touch', 20],
+] as const)
+  test(`an exiting scroll region releases the active ${pointerType} drag`, async ({ onTestFinished }) => {
+    const ui = createMotionHarness();
+    onTestFinished(ui.destroy);
+    await ui.render(
+      <View style={{ width: 200, height: 100, overflow: 'scroll' }} exit={{ opacity: 0, animation: timing }}>
+        <View style={{ width: 200, height: 400, flexShrink: 0, background: '#00ff00' }} />
+      </View>,
+    );
+    ui.host.dispatch({ type: 'pointerdown', pointerType, pointerId: 9, button: 0, x, y: 15 });
+    expect(ui.host.hasPointerCapture(9)).toBe(true);
+    await ui.render(null);
+    expect(ui.host.hasPointerCapture(9)).toBe(false);
+    expect(ui.root.isPointerOverUI({ x, y: 15 })).toBe(false);
+  });
+
+test('an exiting pane keeps breathing on the root clock without applying opacity twice', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true, motion: { ...defaultPlatformMotion, animationScale: 2 } });
+  onTestFinished(ui.destroy);
+  const first = await ui.render(
+    item('card', {
+      style: { width: 60, height: 40, background: '#fff', breathe: 0.5, glow: { color: '#fff', pulse: 0.7 } },
+    }),
+  );
+  const phase = commands(first, DrawOp.Glow)[0]![11]!;
+  ui.at(600);
+  await ui.render(null);
+  const midway = ui.at(700);
+  const breath = 1 - 0.5 * (0.5 + 0.5 * Math.sin(1.3 * 0.35 + phase));
+  expect(commands(midway, DrawOp.Rect)[0]![8]).toBeCloseTo(0.5 * breath, 5);
+  expect(commands(ui.at(800), DrawOp.Rect)).toHaveLength(0);
+});
+
+test('exit retains the last bound pose after its hook owner unmounts', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(() => ui.destroy());
+  function Panel() {
+    const x = useAnimatedValue(8);
+    return item('card', { style: { width: 40, height: 20, background: '#ff0000', translateX: x } });
+  }
+  await ui.render(<Panel />);
+  await ui.render(null);
+  const rect = commands(ui.at(50), DrawOp.Rect)[0]!;
+  expect(rect[1]).toBe(8);
+  expect(rect[8]).toBeCloseTo(0.5);
+  expect(commands(ui.at(100), DrawOp.Rect)).toHaveLength(0);
+});

@@ -17,6 +17,7 @@ import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
 import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
 import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
+import { present } from './presence/motion.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
@@ -32,7 +33,6 @@ const transformChannels = [
   'anchorY',
 ] as const;
 
-const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 const mixN = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
 import { defaultMotion } from '../motion/spec.ts';
 import {
@@ -123,7 +123,12 @@ export class Painter {
     this.hitList = [];
     this.visible = [];
     this.walked = 0;
-    this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
+    this.#surface = frame.batch !== emptyRenderer;
+    if (root.ctx.exits?.size) {
+      this.#cache.invalidate();
+      this.#recording = false;
+      if (frame.batch !== emptyRenderer) for (const exit of root.ctx.exits) exit.inMotion = false;
+    } else this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
     if (this.#recording) this.#cache.finish();
     this.transforms = undefined;
@@ -138,6 +143,7 @@ export class Painter {
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
   paintScrollContent(node: HostNode, frame: PaintFrame, offset: number, height: number) {
     this.#configureMotion(frame);
+    this.#surface = false;
     this.#recording = false;
     this.#f = { ...frame, dt: 0, nativeScrolling: undefined };
     this.imageBounds.clear();
@@ -158,6 +164,12 @@ export class Painter {
     transition: Transition,
   ): number[] {
     if (!target.every((value) => typeof value === 'number')) {
+      // Unmount destroys the hook-owned value before a retained exit
+      // paints. Use the last presented model without reacquiring a handle.
+      if (node.retained) {
+        const last = node.tweens.get(key);
+        if (last) return last.from;
+      }
       const bound = target[0];
       const system = node.ctx.animatedValues;
       if (target.length !== 1 || typeof bound !== 'object' || !system || !bound.belongsTo(system))
@@ -214,15 +226,6 @@ export class Painter {
     return sample.value;
   }
 
-  #enter(node: HostNode, key: 'opacity' | 'translateX' | 'translateY' | 'scale', value: number): number {
-    const enter = node.props.enter;
-    if (!this.#scale || this.#f.reducedMotion || !enter || enter[key] === undefined) return value;
-    const t = ((this.#f.now - node.mountedAt) / this.#scale - (enter.delay ?? 0)) / (enter.duration ?? 420);
-    if (t >= 1) return value;
-    if (this.#recording) this.#cache.markChanging();
-    return enter[key]! + (value - enter[key]!) * ease(Math.max(0, t));
-  }
-
   #blend(node: HostNode) {
     const enabled = !node.props.disabled;
     node.hoverT = this.#state(node, 'hover', node.hoverT, node.hovered && enabled, !!node.props.hoverStyle);
@@ -276,6 +279,7 @@ export class Painter {
     );
   }
 
+  #surface = false;
   #node(
     node: HostNode,
     px: number,
@@ -346,13 +350,52 @@ export class Painter {
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
-    const hosted = node.ctx.timelines?.holds(node);
-    const timeline = node.ctx.timelines?.values(node);
-    let opacity = (timeline?.opacity ?? this.#enter(node, 'opacity', pick('opacity', baseOpacity!))) * parentOpacity;
+    const hosted = !node.retained && node.ctx.timelines?.holds(node);
+    let localOpacity = pick('opacity', baseOpacity!),
+      dx = pick('translateX', tx!),
+      dy = pick('translateY', ty!),
+      zoom = pick('scale', sc!);
+    if (node.props.enter || node.props.exit || node.phase) {
+      const pose = { opacity: localOpacity, translateX: dx, translateY: dy, scale: zoom };
+      const running = present(
+        node,
+        pose,
+        this.#f.now,
+        { scale: this.#scale, defaults: this.#defaults, reducedMotion: this.#f.reducedMotion },
+        this.#surface,
+      );
+      if (node.exiting && !running) return;
+      ({ opacity: localOpacity, translateX: dx, translateY: dy, scale: zoom } = pose);
+      if (running && this.#recording) this.#cache.markChanging();
+    }
+    const timeline = node.retained ? undefined : node.ctx.timelines?.values(node);
+    localOpacity = timeline?.opacity ?? localOpacity;
+    dx = timeline?.translateX ?? dx;
+    dy = timeline?.translateY ?? dy;
+    zoom = timeline?.scale ?? zoom;
+    if (this.#surface) {
+      // A layout effect can supply an exit and unmount before another frame.
+      // Reuse the last painted local pose instead of reading unpainted props.
+      const shown = (node.shown ??= { opacity: localOpacity, translateX: dx, translateY: dy, scale: zoom });
+      shown.opacity = localOpacity;
+      shown.translateX = dx;
+      shown.translateY = dy;
+      shown.scale = zoom;
+      if (!node.exiting) {
+        const origin = (node.shownOrigin ??= { x: px, y: py });
+        origin.x = px;
+        origin.y = py;
+      }
+    }
+    if (this.#surface && node.phase?.origin) {
+      px = node.phase.origin.x;
+      py = node.phase.origin.y;
+    }
+    let opacity = localOpacity * parentOpacity;
     if (style.breathe && this.#decorationTime !== undefined)
       opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
     if (node.props.disabled) opacity *= 0.45;
-    const localScale = Math.max(0, timeline?.scale ?? this.#enter(node, 'scale', pick('scale', sc!)));
+    const localScale = Math.max(0, zoom);
     const transitions = transitionAnimates(node.props.transition);
     const axis = (key: 'scaleX' | 'scaleY' | 'anchorX' | 'anchorY' | 'rotate', fallback: number) => {
       if (!node.tweens.has(key)) {
@@ -369,12 +412,8 @@ export class Painter {
     const anchorX = axis('anchorX', 0.5);
     const anchorY = axis('anchorY', 0.5);
     let scale = parentScale * (sx === sy ? sx : Math.sqrt(sx * sy));
-    const x =
-      px +
-      (node.box.x + (timeline?.translateX ?? this.#enter(node, 'translateX', pick('translateX', tx!)))) * parentScale;
-    const y =
-      py +
-      (node.box.y + (timeline?.translateY ?? this.#enter(node, 'translateY', pick('translateY', ty!)))) * parentScale;
+    const x = px + (node.box.x + dx) * parentScale;
+    const y = py + (node.box.y + dy) * parentScale;
     let w = node.box.w * scale,
       h = node.box.h * scale;
     let ax = x + (node.box.w * parentScale - w) * anchorX,
@@ -467,7 +506,8 @@ export class Painter {
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
     if (!hosted && (alpha <= 0.003 || scale <= 0)) return;
-    this.visible.push(node);
+    if (node.retained) inputEnabled = false;
+    else this.visible.push(node);
     const pe = node.props.pointerEvents ?? 'auto';
     if (
       inputEnabled &&

@@ -313,6 +313,25 @@ player.resize(320, 180, devicePixelRatio);
       'One rotating stroke',
     )}<p>Layers have unique IDs and center coordinates. Use numeric channels for translation, scale, opacity, corner radius and rotation in radians; normalized anchors default to the center. Individual transform tracks override the corresponding fields of a combined transform track. Animated backgrounds use premultiplied RGBA tuples. Scenes are snapshotted once. Use <code>pause()</code>, <code>seek(ms)</code> and <code>play()</code> for playback. Reduced motion at creation suppresses playback, but not explicit seeks. Set CSS dimensions separately and call <code>resize</code> on size or pixel-ratio changes. Always call <code>destroy</code> on teardown. A transferred canvas cannot be reused; replace it to restart, including after a worker failure.</p>`,
   ],
+  [
+    'presence',
+    'Entering and leaving',
+    `<p>Spread a transition on the element you conditionally render. Keep its parent mounted. On removal, the siblings reflow immediately. The departing subtree still paints but no longer receives input, focus or accessibility actions.</p>${code(
+      `import { View, combine, fade, slide } from 'ludic-canvas';
+
+const reveal = combine(
+  fade({ duration: 180, reducedMotion: 'crossfade' }),
+  slide('bottom', { distance: 16 }),
+);
+
+function Notice({ open }: { open: boolean }) {
+  return open ? <View key="notice" {...reveal}
+    style={{ width: 160, height: 40, background: '#77e0ca' }} /> : null;
+}`,
+      'tsx',
+      'Slide and fade a notice',
+    )}<p>With the same key, component type and parent, returning before removal finishes resumes from the last painted pose. A different key starts independently. Use <code>asymmetric({ enter, exit })</code> for different poses. A slide defaults to the measured width or height. Later parts of <code>combine</code> override earlier fields, including timing.</p><p>Specify milliseconds, <code>duration: 'platform'</code> or an <code>animation</code> spec. Use a finite exit: paused and endless tracks do not extend the lifetime. Reduced motion defaults to a stationary fade for these helpers, at platform duration for spatial effects. Legacy entry-only offsets still appear instantly. Use <code>instant</code> to skip a transition or <code>keep</code> to preserve it.</p>`,
+  ],
   ['text-entry', 'Native text entry', editingGuide(code, version)],
   [
     'input',
@@ -379,6 +398,7 @@ for (const file of [
   'assets',
   'defaults',
   'runtime/types',
+  'runtime/presence/transitions',
   'runtime/motion/transition-spec',
   'runtime/reconciler',
   'runtime/observer',

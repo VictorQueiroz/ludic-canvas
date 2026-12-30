@@ -224,7 +224,7 @@ export class UiRuntime {
     const visit = (node: HostNode) => {
       nodes.push(node);
       if (node.props.style?.overflow === 'scroll') regions.push(node);
-      for (const child of node.children) if (child instanceof HostNode) visit(child);
+      for (const child of node.children) if (child instanceof HostNode && !child.exiting) visit(child);
     };
     visit(root);
     this.#nodes = nodes;
@@ -371,7 +371,7 @@ export class UiRuntime {
     if (changed.size) {
       this.ctx.scheduler!.microtask(() => {
         for (const n of changed)
-          if (!n.destroyed) {
+          if (!n.destroyed && !n.retained) {
             try {
               n.props.onLayout?.({ x: n.box.x, y: n.box.y, width: n.box.w, height: n.box.h });
             } catch (error) {
@@ -398,6 +398,9 @@ export class UiRuntime {
       batch.end();
     }
     accepted?.();
+    for (const node of this.ctx.exits ?? []) {
+      if (!node.inMotion) node.parent?.remove(node);
+    }
     const paintedAt = timed ? this.ctx.scheduler!.now() : 0;
     // Focusing a control after paint can reveal it for the next frame.
     const regions = observer
