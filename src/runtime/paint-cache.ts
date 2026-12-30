@@ -65,12 +65,11 @@ function sameClip(a?: Box, b?: Box) {
 }
 
 function changing(node: HostNode) {
-  const { style, enter, hoverStyle, pressStyle, editor } = node.props;
+  const { style, hoverStyle, pressStyle, editor } = node.props;
   return (
     node.type === 'line' ||
+    node.type === 'rects' || // Column buffers can change without a React commit.
     !!editor ||
-    !!enter ||
-    style?.overflow === 'scroll' ||
     !!style?.breathe ||
     !!style?.glow?.pulse ||
     !!hoverStyle?.glow?.pulse ||
@@ -127,9 +126,20 @@ export class PaintCache {
   #current!: Snapshot;
   #walk!: Walk;
   #changing = 0;
+  #busy = false;
+
   #frame!: PaintFrame;
   #pending: ImageRequest[] = [];
   #read = 0;
+
+  canRetain(stableImages: boolean) {
+    const last = this.#last;
+    return !!last && last.frame === last.recording.frame && !this.#busy && (stableImages || !last.images.length);
+  }
+
+  invalidate() {
+    this.#last = undefined;
+  }
 
   begin(frame: PaintFrame, root: HostNode, visible: HostNode[], hits: HostNode[]) {
     const last = this.#last;
@@ -161,6 +171,7 @@ export class PaintCache {
       this.#source = last;
     this.#current = { recording, frame: recording.frame, now: frame.now, inputs, root: {}, visible, hits, images: [] };
     this.#changing = 0;
+    this.#busy = false;
     this.#walk = {
       before: origin,
       now: origin,
@@ -208,16 +219,19 @@ export class PaintCache {
     return false;
   }
 
-  // A running channel invalidates this span and every open ancestor, even
-  // when the currently presented value is unchanged between discrete steps.
   markChanging() {
     this.#changing++;
+    this.#busy = true;
   }
 
   leave(node: HostNode) {
     const walk = this.#walk,
       span = this.#spans.get(node)!;
-    if (this.#current.visible.length === walk.now.visible || changing(node)) this.markChanging();
+    // Static clips and scroll regions block subtree replay, but need no new
+    // submission until a scroll offset or other external input changes.
+    if (changing(node)) this.markChanging();
+    else if (this.#current.visible.length === walk.now.visible || node.props.style?.overflow === 'scroll')
+      this.#changing++;
     span.still = this.#changing === walk.changing;
     span.length = offset(this.#position(), walk.now, -1);
     this.#walk = walk.parent!;

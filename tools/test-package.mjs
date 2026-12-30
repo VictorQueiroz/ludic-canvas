@@ -19,6 +19,7 @@ try {
     'cli/init.mjs',
     'cli/templates/shared/fonts/Interface.ttf',
     'dist/controls.js',
+    'dist/browser/motion-worker.js',
     'dist/core.js',
     'dist/core.d.ts',
     'dist/native.js',
@@ -99,7 +100,11 @@ try {
   await writeFile(
     join(project, 'main.ts'),
     `import { createElement } from 'react';
-import { createUI, Text, TextInput, TextArea, View } from 'ludic-canvas';
+import { createMotionCompositor, createUI, Text, TextInput, TextArea, View } from 'ludic-canvas';
+const player = createMotionCompositor(document.createElement('canvas'), {
+  width: 240, height: 120, layers: [], timeline: { type: 'step', tracks: [] }
+});
+player.destroy();
 const ui = await createUI({ canvas: document.querySelector<HTMLCanvasElement>('#ui')!,
   fonts: [{ name: 'interface', atlas: '/fonts/interface.png', metrics: '/fonts/interface.json' }] });
 ui.render(createElement(View, null,

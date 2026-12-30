@@ -416,3 +416,22 @@ it('retains the reversed presentation endpoint rather than the model after the l
   expect(paint()).toEqual(final);
   expect(painter.walked).toBe(1);
 });
+
+it('invalidates replay for imperative selection changes without requiring a prop update', () => {
+  function scene(cached: boolean) {
+    const s = surface(cached);
+    const parent = s.add(s.root);
+    const text = s.add(parent, { children: 'Selected' }, undefined, 'text');
+    return { ...s, text };
+  }
+  const cached = scene(true),
+    direct = scene(false);
+  expect(cached.paint()).toEqual(direct.paint());
+  for (const range of [[0, 4], [2, 6], undefined] as const) {
+    cached.text.textSelection = direct.text.textSelection = range;
+    expect(cached.paint()).toEqual(direct.paint());
+    expect(cached.painter.walked).toBe(3);
+    expect(cached.paint()).toEqual(direct.paint());
+    expect(cached.painter.walked).toBe(1);
+  }
+});

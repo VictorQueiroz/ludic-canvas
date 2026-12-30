@@ -42,7 +42,7 @@ Object.assign(window, {
 });
 
 Object.assign(window, {
-  renderParagraph(root: UIRoot) {
+  renderParagraph(root: UIRoot, text = 'words here\n'.repeat(45), fontSize = 12) {
     const ref = {
       ref: (node: any) => {
         if (node) (window as any).paragraph = node;
@@ -51,10 +51,10 @@ Object.assign(window, {
     root.render(
       <Text
         {...ref}
-        style={{ width: 260, height: 700, fontSize: 12 }}
+        style={{ width: 260, height: 700, fontSize }}
         onLayout={() => Object.assign(window, { paragraphReady: true })}
       >
-        {'words here\n'.repeat(45)}
+        {text}
       </Text>,
     );
   },
