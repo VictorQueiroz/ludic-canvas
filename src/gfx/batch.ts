@@ -6,6 +6,7 @@
 //
 // All coordinates are device pixels, origin top-left.
 
+import { vertexArrays, isWebGL2 } from './webgl.ts';
 import type { Font } from './font.ts';
 import { createProgram, fragmentPrecision, type GL, type Program, type Texture } from './gl.ts';
 
@@ -123,7 +124,8 @@ export class UiBatch {
   readonly #program: Program;
   readonly #vbo: WebGLBuffer;
   readonly #ibo: WebGLBuffer;
-  readonly #vaoExtension: OES_vertex_array_object | null;
+  readonly #arrays: ReturnType<typeof vertexArrays>;
+  #vertexSource?: WebGLBuffer;
   readonly #instancing: ANGLE_instanced_arrays | null;
   readonly #vao: WebGLVertexArrayObjectOES | null;
   #previousVao: WebGLVertexArrayObjectOES | null = null;
@@ -149,15 +151,15 @@ export class UiBatch {
   constructor(gl: GL) {
     this.#gl = gl;
     this.#program = createProgram(gl, VERTEX, FRAGMENT(fragmentPrecision(gl)));
-    this.#vaoExtension = gl.getExtension('OES_vertex_array_object');
-    this.#instancing = gl.getExtension('ANGLE_instanced_arrays');
-    this.#vao = this.#vaoExtension?.createVertexArrayOES() ?? null;
+    this.#arrays = vertexArrays(gl);
+    this.#instancing = this.#arrays ? null : gl.getExtension('ANGLE_instanced_arrays');
+    this.#vao = this.#arrays?.create() ?? null;
     const vbo = gl.createBuffer(),
       ibo = gl.createBuffer();
-    if (!vbo || !ibo || (this.#vaoExtension && !this.#vao)) {
+    if (!vbo || !ibo || (this.#arrays && !this.#vao)) {
       if (vbo) gl.deleteBuffer(vbo);
       if (ibo) gl.deleteBuffer(ibo);
-      if (this.#vao) this.#vaoExtension?.deleteVertexArrayOES(this.#vao);
+      if (this.#vao) this.#arrays?.release(this.#vao);
       gl.deleteProgram(this.#program.handle);
       throw new Error('Unable to allocate WebGL batch resources');
     }
@@ -167,19 +169,17 @@ export class UiBatch {
     for (let i = 0, v = 0; i < indices.length; i += 6, v += 4) {
       indices.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i);
     }
-    const previous = this.#vaoExtension
-      ? (gl.getParameter(this.#vaoExtension.VERTEX_ARRAY_BINDING_OES) as WebGLVertexArrayObjectOES | null)
-      : null;
+    const previous = this.#arrays?.current() ?? null;
     const previousBuffer = gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING) as WebGLBuffer | null;
     try {
-      this.#vaoExtension?.bindVertexArrayOES(this.#vao);
+      this.#arrays?.bind(this.#vao);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#ibo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
     } catch (error) {
       this.dispose();
       throw error;
     } finally {
-      if (this.#vaoExtension) this.#vaoExtension.bindVertexArrayOES(previous);
+      if (this.#arrays) this.#arrays.bind(previous);
       else gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, previousBuffer);
     }
   }
@@ -200,7 +200,7 @@ export class UiBatch {
     this.#gl.deleteBuffer(this.#vbo);
     this.#gl.deleteBuffer(this.#ibo);
     this.#gl.deleteProgram(this.#program.handle);
-    if (this.#vao) this.#vaoExtension?.deleteVertexArrayOES(this.#vao);
+    if (this.#vao) this.#arrays?.release(this.#vao);
   }
 
   setFonts(fonts: Font[]) {
@@ -223,11 +223,9 @@ export class UiBatch {
     this.drawCalls = 0;
     this.submittedQuads = 0;
     const gl = this.#gl;
-    if (this.#vaoExtension) {
-      this.#previousVao = gl.getParameter(
-        this.#vaoExtension.VERTEX_ARRAY_BINDING_OES,
-      ) as WebGLVertexArrayObjectOES | null;
-      this.#vaoExtension.bindVertexArrayOES(this.#vao);
+    if (this.#arrays) {
+      this.#previousVao = this.#arrays.current();
+      this.#arrays.bind(this.#vao);
     } else {
       const count = gl.getParameter(gl.MAX_VERTEX_ATTRIBS) as number;
       for (let index = 0; index < count; index++) gl.disableVertexAttribArray(index);
@@ -246,7 +244,7 @@ export class UiBatch {
         if (index >= this.#batchIndex) this.#releaseRetained(this.#scope, index, entry);
       if (!this.#scope.batches.size) this.#removeScope(this.#scope);
       this.#gl.disable(this.#gl.SCISSOR_TEST);
-      this.#vaoExtension?.bindVertexArrayOES(this.#previousVao);
+      this.#arrays?.bind(this.#previousVao);
     }
   }
 
@@ -464,22 +462,26 @@ export class UiBatch {
       gl.disable(gl.SCISSOR_TEST);
     }
 
-    this.#vertices();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#ibo);
-    const stride = FLOATS * 4;
-    const attr = (name: string, size: number, offset: number) => {
-      const loc = p.attrib[name];
-      if (loc === undefined || loc < 0) return;
-      gl.enableVertexAttribArray(loc);
-      this.#instancing?.vertexAttribDivisorANGLE(loc, 0);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, offset * 4);
-    };
-    attr('a_pos', 2, 0);
-    attr('a_uv', 2, 2);
-    attr('a_color', 4, 4);
-    attr('a_params', 4, 8);
-    attr('a_shape', 4, 12);
-    attr('a_local', 2, 16);
+    const source = this.#vertices();
+    // Private VAOs retain indices and attribute bindings across repeated single-batch frames.
+    if (!this.#arrays || this.#vertexSource !== source) {
+      if (!this.#arrays) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#ibo);
+      const stride = FLOATS * 4;
+      const attr = (name: string, size: number, offset: number) => {
+        const loc = p.attrib[name];
+        if (loc === undefined || loc < 0) return;
+        gl.enableVertexAttribArray(loc);
+        this.#instancing?.vertexAttribDivisorANGLE(loc, 0);
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, offset * 4);
+      };
+      attr('a_pos', 2, 0);
+      attr('a_uv', 2, 2);
+      attr('a_color', 4, 4);
+      attr('a_params', 4, 8);
+      attr('a_shape', 4, 12);
+      attr('a_local', 2, 16);
+      this.#vertexSource = source;
+    }
     gl.drawElements(gl.TRIANGLES, this.#quads * 6, gl.UNSIGNED_SHORT, 0);
     this.submittedQuads += this.#quads;
     this.drawCalls++;
@@ -515,24 +517,26 @@ export class UiBatch {
         this.#retainedBytes += entry.words.byteLength;
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, this.#data.subarray(0, length), gl.STREAM_DRAW);
-        return;
+        return buffer;
       }
     }
     if (!entry) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.#vbo);
       gl.bufferData(gl.ARRAY_BUFFER, this.#data.subarray(0, length), gl.STREAM_DRAW);
-      return;
+      return this.#vbo;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, entry.buffer);
     const previous = entry.words,
       current = this.#words;
     let first = 0;
     while (first < length && previous[first] === current[first]) first++;
-    if (first === length) return;
+    if (first === length) return entry.buffer;
     let last = length - 1;
     while (last > first && previous[last] === current[last]) last--;
-    gl.bufferSubData(gl.ARRAY_BUFFER, first * 4, this.#data.subarray(first, last + 1));
+    if (isWebGL2(gl)) gl.bufferSubData(gl.ARRAY_BUFFER, first * 4, this.#data, first, last - first + 1);
+    else gl.bufferSubData(gl.ARRAY_BUFFER, first * 4, this.#data.subarray(first, last + 1));
     entry.words.set(this.#words.subarray(first, last + 1), first);
+    return entry.buffer;
   }
 
   #unlinkScope(scope: RetainedScope) {
