@@ -731,13 +731,20 @@ function paintsOverContent(n: HostNode) {
 function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   // Include both old and new hover states, so fading effects clear their outer pixels.
   const scale = node.paintedScale;
-  let extra = node.focusT > 0.01 ? Math.max(0, 3 - margin) : 0;
-  for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow])
-    if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - margin);
+  const extra = node.focusT > 0.01 ? Math.max(0, 3 - margin) : 0;
   let left = node.abs.x - extra;
   let right = node.abs.x + node.abs.w + extra;
   let top = node.abs.y - extra;
   let bottom = node.abs.y + node.abs.h + extra;
+  for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow]) {
+    if (!glow) continue;
+    const reach = (glow.spread ?? 24) * scale - margin;
+    const y = node.abs.y + (Number.isFinite(glow.offsetY) ? glow.offsetY! * scale : 0);
+    left = Math.min(left, node.abs.x - reach);
+    right = Math.max(right, node.abs.x + node.abs.w + reach);
+    top = Math.min(top, y - reach);
+    bottom = Math.max(bottom, y + node.abs.h + reach);
+  }
   const style = node.props.style;
   if (style?.edges) {
     const { overhang } = resolveTreatments(style, node.abs.w, node.abs.h, 0, scale)!;

@@ -409,10 +409,11 @@ export class Painter {
       const g = this.#color(glow.color);
       const strength = style.glow ? 1 : node.hoverT;
       const reach = spread / d;
-      if (this.#overlaps(clip, ax - reach, ay - reach, ax + w + reach, ay + h + reach))
+      const glowY = ay + (Number.isFinite(glow.offsetY) ? glow.offsetY! * scale : 0);
+      if (this.#overlaps(clip, ax - reach, glowY - reach, ax + w + reach, glowY + h + reach))
         f.batch.glow(
           (ax + w / 2) * d,
-          (ay + h / 2) * d,
+          (glowY + h / 2) * d,
           (w / 2) * d + spread,
           (h / 2) * d + spread,
           fade(g, opacity * strength),
