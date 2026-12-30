@@ -1,0 +1,308 @@
+import { readFile } from 'node:fs/promises';
+import { useLayoutEffect, type ReactNode } from 'react';
+import { afterEach, expect, test, vi } from 'vitest';
+import {
+  View,
+  VirtualList,
+  createVirtualListHandle,
+  createHeadlessHost,
+  createPortableUI,
+  createScrollHandle,
+  FontBook,
+  RecordingRenderer,
+  type ViewProps,
+} from '../src/core.ts';
+import { YogaLayout } from '../src/wasm/layout.ts';
+
+const roots = new Set<ReturnType<typeof createPortableUI>>();
+afterEach(() => {
+  for (const root of roots) root.destroy();
+  roots.clear();
+});
+function Commit({ ready, children }: { ready: () => void; children: ReactNode }) {
+  useLayoutEffect(ready, [ready]);
+  return children;
+}
+async function setup() {
+  const layout = await YogaLayout.load(
+    new Uint8Array(await readFile(new URL('../assets/layout.wasm', import.meta.url))),
+  );
+  const host = createHeadlessHost({ width: 400, height: 300 });
+  const root = createPortableUI({ layout, host, renderer: new RecordingRenderer(), fonts: new FontBook() });
+  roots.add(root);
+  const paint = () => root.frame(0);
+  async function show(children: ReactNode) {
+    await new Promise<void>((resolve) => root.render(<Commit ready={resolve}>{children}</Commit>));
+    paint();
+  }
+  const focused = () => host.semantics.find((n) => n.key === host.focused)?.id;
+  return { root, host, show, paint, focused };
+}
+const item = (id: string, props: ViewProps = {}) => (
+  <View key={id} id={id} label={id} focusable style={{ width: 40, height: 20 }} {...props} />
+);
+
+test('waits for three paints and lets the latest request or an exact cancellation win', async () => {
+  const { root, show, paint, focused } = await setup();
+  expect(root.focus('late')).toBe(false);
+  paint();
+  paint();
+  await show(item('late'));
+  expect(focused()).toBe('late');
+  root.focus('expired');
+  paint();
+  paint();
+  paint();
+  await show([item('late'), item('expired')]);
+  expect(focused()).toBe('late');
+  root.focus('next');
+  root.cancelFocus('next');
+  await show([item('late'), item('next')]);
+  expect(focused()).toBe('late');
+  root.focus('ignored');
+  root.focus('winner');
+  root.cancelFocus('ignored');
+  await show([item('late'), item('ignored'), item('winner')]);
+  expect(focused()).toBe('winner');
+});
+
+test('focusWithin remembers the previous member, otherwise preferring a reachable collection item', async () => {
+  const { root, show, focused } = await setup();
+  const scene = (...children: ReactNode[]) =>
+    show(
+      <View>
+        {item('outside')}
+        <View id="part" focusScope>
+          {children}
+        </View>
+      </View>,
+    );
+  expect(root.focusWithin('part')).toBe(false);
+  await scene(item('tool'), item('previous', { role: 'treeitem', tabIndex: -1 }), item('active', { role: 'treeitem' }));
+  expect(focused()).toBe('active');
+  expect(root.focused().within('part')).toBe(true);
+  root.focus('tool');
+  root.focus('outside');
+  expect(root.focused().within('part')).toBe(false);
+  expect(root.focusWithin('part')).toBe(true);
+  expect(focused()).toBe('tool');
+  root.focus('outside');
+  await scene(item('other'));
+  root.focusWithin('part');
+  expect(focused()).toBe('other');
+  root.focusWithin('absent');
+  root.cancelFocus('absent');
+  await show(<View id="absent">{item('inside')}</View>);
+  expect(focused()).toBeUndefined();
+});
+
+test('restore only targets the original control and is inert after teardown', async () => {
+  const { root, host, show, focused } = await setup();
+  await show([item('a'), item('b')]);
+  const none = root.focused();
+  expect(none.none).toBe(true);
+  root.focus('a');
+  const first = root.focused();
+  root.focus('b');
+  first.restore();
+  expect(focused()).toBe('a');
+  none.restore();
+  expect(focused()).toBeUndefined();
+  await show(item('b'));
+  await show([item('a'), item('b')]);
+  root.focus('b');
+  first.restore();
+  expect(focused()).toBeUndefined();
+  const focus = vi.spyOn(host, 'focus');
+  root.destroy();
+  first.restore();
+  expect(focus).not.toHaveBeenCalled();
+});
+
+test('accepted pointer down captures focus before blur, ignoring secondary pointers', async () => {
+  const { root, host, show, focused } = await setup();
+  const press = vi.fn(() => {
+    expect(root.focused().none).toBe(true);
+    root.focusedBeforePress().restore();
+  });
+  await show([item('press', { onPress: press }), item('a')]);
+  root.focus('a');
+  const pointer = { x: 10, y: 10, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+  host.dispatch({ ...pointer, type: 'pointerdown' });
+  host.dispatch({ ...pointer, type: 'pointerdown', pointerId: 2, isPrimary: false });
+  host.dispatch({ ...pointer, type: 'pointerup' });
+  expect(press).toHaveBeenCalledOnce();
+  expect(focused()).toBe('a');
+});
+
+test('explicit modal requests beat autoFocus and a background control cannot take focus', async () => {
+  const { root, show, paint, host, focused } = await setup();
+  await show(item('background'));
+  root.focus('background');
+  root.focus('primary');
+  await show(
+    <View>
+      {item('background')}
+      <View modal>
+        {item('cancel', { autoFocus: true })}
+        {item('primary')}
+      </View>
+    </View>,
+  );
+  expect(focused()).toBe('primary');
+  expect(root.focus('background')).toBe(false);
+  paint();
+  expect(focused()).toBe('primary');
+  await show(item('initial', { autoFocus: true }));
+  expect(focused()).toBe('initial');
+  host.focus(undefined);
+  paint();
+  expect(focused()).toBeUndefined();
+});
+
+test('presentation nodes answer hotkeys but are not announced or tab stops', async () => {
+  const { show, host, focused } = await setup();
+  const close = vi.fn();
+  await show(
+    <View>
+      {item('dismiss', { role: 'presentation', hotkey: 'Escape', onPress: close })}
+      <View role="tree" label="Files">
+        {item('file', { role: 'treeitem' })}
+      </View>
+    </View>,
+  );
+  expect(host.semantics.map((n) => n.role)).toEqual(['tree', 'treeitem']);
+  expect(host.semantics[1]?.parent).toBe(host.semantics[0]?.key);
+  host.dispatch({ type: 'keydown', key: 'Escape' });
+  expect(close).toHaveBeenCalledOnce();
+  host.dispatch({ type: 'keydown', key: 'Tab' });
+  expect(focused()).toBe('file');
+});
+
+test('skips a permanently clipped control but reveals a scrolled row on Tab', async () => {
+  const { host, root, show, paint, focused } = await setup();
+  const handle = createScrollHandle();
+  await show(
+    <View>
+      <View style={{ width: 80, height: 30, overflow: 'hidden' }}>
+        {item('hidden', { style: { position: 'absolute', top: 60, width: 30, height: 20 } })}
+      </View>
+      <View scrollHandle={handle} style={{ width: 80, height: 40, overflow: 'scroll' }}>
+        {item('row', { style: { position: 'absolute', top: 80, width: 30, height: 20 } })}
+      </View>
+    </View>,
+  );
+  expect(root.focus('hidden')).toBe(false);
+  host.dispatch({ type: 'keydown', key: 'Tab' });
+  expect(focused()).toBe('row');
+  paint();
+  expect(handle.getSnapshot().offset).toBe(60);
+});
+
+test('treats native null focus keys as blur', async () => {
+  const { show, root, host } = await setup();
+  await show(item('first'));
+  root.focus('first');
+  host.dispatch({ type: 'focus', key: null });
+  expect(root.focused().none).toBe(true);
+});
+
+test('reveals a row through the visible part of a clipped scroll region', async () => {
+  const { show, root, paint } = await setup();
+  const scroll = createScrollHandle();
+  await show(
+    <View style={{ height: 30, width: 100, overflow: 'hidden' }}>
+      <View style={{ height: 80, width: 100, flexShrink: 0, overflow: 'scroll' }} scrollHandle={scroll}>
+        {item('below', { style: { position: 'absolute', top: 110, width: 40, height: 20 } })}
+        <View style={{ height: 200, flexShrink: 0 }} />
+      </View>
+    </View>,
+  );
+  expect(root.focus('below')).toBe(true);
+  paint();
+  expect(scroll.getSnapshot().offset).toBe(100);
+});
+
+test('a failed virtual row promise cannot transfer focus when the row appears', async () => {
+  const { root, show, paint, host } = await setup();
+  const handle = createVirtualListHandle();
+  const list = (hidden: boolean) => (
+    <VirtualList
+      label="Rows"
+      handle={handle}
+      items={['one', 'two']}
+      itemHeight={20}
+      getItemKey={(v) => v}
+      getItemLabel={(v) => v}
+      renderItem={() => null}
+      rowStyle={{ opacity: hidden ? 0 : 1 }}
+      style={{ width: 80, height: 40 }}
+    />
+  );
+  await show(list(true));
+  const promise = handle.focusIndex(1);
+  paint();
+  expect(await promise).toBe(false);
+  expect(root.focused().none).toBe(true);
+  await show(list(false));
+  expect(host.focused).toBeUndefined();
+  const actual = handle.focusIndex(1);
+  paint();
+  expect(await actual).toBe(true);
+  expect(host.semantics.find((n) => n.key === host.focused)?.label).toBe('two');
+});
+
+test('does not carry an inaccessible background scope through modal dismissal', async () => {
+  const { show, root, focused } = await setup();
+  const part = (
+    <View id="part" focusScope>
+      {item('inside')}
+    </View>
+  );
+  await show(
+    <View>
+      {part}
+      <View modal>{item('dialog')}</View>
+    </View>,
+  );
+  expect(focused()).toBe('dialog');
+  expect(root.focusWithin('part')).toBe(false);
+  await show(<View>{part}</View>);
+  expect(focused()).not.toBe('inside');
+});
+
+test('blur sees the incoming focus and may redirect it without a stale callback', async () => {
+  const { show, root, focused } = await setup();
+  const seen: string[] = [];
+  const stale = vi.fn();
+  await show([
+    item('first', {
+      onBlur() {
+        seen.push(root.focused().id ?? '');
+        root.focus('redirect');
+      },
+    }),
+    item('next', { onFocus: stale }),
+    item('redirect'),
+  ]);
+  root.focus('first');
+  root.focus('next');
+  expect(seen).toEqual(['next']);
+  expect(focused()).toBe('redirect');
+  expect(stale).not.toHaveBeenCalled();
+});
+
+test('unrelated focus and suspension revoke a waiting request', async () => {
+  const { host, root, focused, show, paint } = await setup();
+  await show(item('one'));
+  root.focus('late');
+  host.dispatch({ type: 'keydown', key: 'Tab' });
+  await show([item('one'), item('late')]);
+  expect(focused()).toBe('one');
+  root.focus('other');
+  host.resize(0, 0);
+  paint();
+  host.resize(400, 300);
+  await show(item('other'));
+  expect(root.focused().none).toBe(true);
+});

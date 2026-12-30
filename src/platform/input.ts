@@ -1,3 +1,5 @@
+import type { FocusTarget } from './root-types.ts';
+import { focusPath, scopeOf } from './focus.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ClientPoint, InputDriver, SurfacePoint } from './contracts.ts';
@@ -5,7 +7,25 @@ import { PointerRouter, inside } from './pointer.ts';
 import { parseColor } from './color.ts';
 import type { HostKeyEvent, PlatformEvent, PlatformHost, SemanticNode, TextCaretRect } from './host.ts';
 
-const group = (n: HostNode) => ['dialog', 'tablist', 'region', 'listbox'].includes(n.props.role ?? '');
+const groups = new Set([
+  'dialog',
+  'tablist',
+  'region',
+  'listbox',
+  'menu',
+  'menubar',
+  'tree',
+  'grid',
+  'progressbar',
+  'tooltip',
+]);
+const group = (n: HostNode) => groups.has(n.props.role ?? '');
+const preferred = new Set(['textbox', 'combobox', 'option', 'treeitem', 'row', 'gridcell']);
+interface Request {
+  id: string;
+  within: boolean;
+  remaining: number;
+}
 const control = (n: HostNode) => Boolean(n.props.onPress || n.props.focusable);
 function labelOf(n: HostNode): string {
   return (
@@ -31,6 +51,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #composing = new Map<number, { value: string; prop: string; pending?: string }>();
   #reported = new Map<number, string>();
   #returns = new Map<HostNode, number | undefined>();
+  #pending?: Request;
+  #beforePress?: FocusTarget;
+  readonly #scopes = new WeakMap<HostNode, HostNode>();
+  readonly #autoFocused = new WeakSet<HostNode>();
   #announced = '';
   #textCaret?: TextCaretRect;
   #destroyed = false;
@@ -63,16 +87,17 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         this.pointerLeave();
         break;
       case 'blur':
+        this.#pending = undefined;
         this.cancelPointer();
         this.resetHover();
         this.#setFocus(undefined);
         break;
       case 'focus':
-        this.#setFocus(e.key);
+        this.#setFocus(e.key ?? undefined);
         break;
       case 'activate': {
         const node = e.key === undefined ? undefined : this.#nodes.get(e.key);
-        if (this.#eligible(node)) {
+        if (this.#canFocus(node)) {
           this.#host.focus(node.id);
           this.#commit(() => node.props.onPress?.());
         }
@@ -100,12 +125,18 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.painter.hitList.includes(node),
     );
   }
+  #canFocus(n: HostNode | undefined): n is HostNode {
+    return (
+      n !== undefined && control(n) && !group(n) && this.#nodes.get(n.id) === n && this.#eligible(n) && focusPath(n)
+    );
+  }
   #controls() {
-    return [...this.#nodes.values()].filter((n) => control(n) && !group(n) && this.#eligible(n));
+    return [...this.#nodes.values()].filter((n) => this.#canFocus(n));
   }
   #setFocus(key: number | undefined) {
     const next = key === undefined ? undefined : this.#nodes.get(key);
-    if (next && !this.#eligible(next)) return;
+    if (key !== undefined && !this.#canFocus(next)) return;
+    if (next) this.#pending = undefined;
     if (next === this.#focused) return;
     const before = this.#focused;
     this.#focused = next;
@@ -113,29 +144,76 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       before.focused = false;
       if (!before.destroyed) this.call(before.props.onBlur);
     }
-    if (next) {
+    if (next && this.#focused === next) {
       next.focused = true;
-      this.#reveal(next);
+      for (let p = next.parent; p; p = p.parent) if (p.props.focusScope) this.#scopes.set(p, next);
+      focusPath(next, true);
       this.call(next.props.onFocus);
     }
     this.#syncTextCaret();
   }
-  #reveal(node: HostNode) {
-    for (let p = node.parent; p; p = p.parent) {
-      if (p.props.style?.overflow !== 'scroll') continue;
-      const top = Math.max(p.abs.y, p.clip?.y ?? -Infinity),
-        bottom = Math.min(p.abs.y + p.abs.h, p.clip ? p.clip.y + p.clip.h : Infinity);
-      const dy =
-        node.abs.y < top ? node.abs.y - top : node.abs.y + node.abs.h > bottom ? node.abs.y + node.abs.h - bottom : 0;
-      p.scrollY = Math.max(
-        0,
-        Math.min(Math.max(0, p.contentHeight - p.box.h), p.scrollY + dy / (p.abs.h / p.box.h || 1)),
-      );
+  #find({ id, within }: Request) {
+    if (!within) return this.#controls().find((n) => n.props.id === id);
+    const controls = this.#controls().filter((n) => scopeOf(n, id));
+    const scope = controls[0] && scopeOf(controls[0], id);
+    const last = scope?.props.focusScope && this.#scopes.get(scope);
+    if (last && controls.includes(last)) return last;
+    const reachable = controls.filter((n) => (n.props.tabIndex ?? 0) >= 0);
+    return reachable.find((n) => n.props.editor || preferred.has(n.props.role ?? '')) ?? reachable[0];
+  }
+  #request(id: string, within: boolean) {
+    this.#pending = undefined;
+    if (!this.enabled || this.#destroyed) return false;
+    const request = { id, within, remaining: 3 };
+    const target = this.#find(request);
+    if (target) {
+      if (target === this.#focused) focusPath(target, true);
+      return this.#host.focus(target.id);
     }
+    // An existing, disabled or modal-blocked control is not a missing control.
+    const existing = this.painter.visible.find((n) => !n.destroyed && n.props.id === id);
+    if (!existing || (within && inside(existing, this.modal))) this.#pending = request;
+    return false;
   }
   focus(id: string) {
-    const n = this.#controls().find((n) => n.props.id === id);
-    return n ? this.#host.focus(n.id) : false;
+    return this.#request(id, false);
+  }
+  focusWithin(id: string) {
+    return this.#request(id, true);
+  }
+  cancelFocus(id: string) {
+    if (this.#pending?.id === id) this.#pending = undefined;
+  }
+  protected override beforePress() {
+    this.#beforePress = this.focused();
+    this.#pending = undefined;
+  }
+  focusedBeforePress() {
+    return this.#beforePress ?? this.focused();
+  }
+  focused(): FocusTarget {
+    const node = this.#focused;
+    const id = node?.props.id;
+    const scopes = new Set<string>();
+    for (let p = node?.parent; p; p = p.parent) if (p.props.id !== undefined) scopes.add(p.props.id);
+    return {
+      id,
+      none: (!node || node.destroyed) && !this.#pending,
+      within: (scope) => scopes.has(scope),
+      restore: () => {
+        if (this.#destroyed || !this.enabled) return;
+        this.#pending = undefined;
+        this.#host.focus(this.#canFocus(node) && node.props.id === id ? node.id : undefined);
+      },
+    };
+  }
+  #requested(auto: HostNode | undefined) {
+    if (this.#pending) {
+      const target = this.#find(this.#pending);
+      if (target || --this.#pending.remaining === 0) this.#pending = undefined;
+      if (target) return target;
+    }
+    return auto;
   }
   activateFocused() {
     if (!this.#eligible(this.#focused) || !this.#focused.props.onPress) return false;
@@ -275,7 +353,8 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     if (e.type === 'compositionend' || !e.composing) {
       this.#composing.delete(e.key);
     }
-    this.afterPaint();
+    // Refresh editor text without spending a pending focus paint.
+    this.afterPaint(false);
   }
   #semantic(n: HostNode, hidden: boolean): SemanticNode {
     let parent = n.parent;
@@ -350,7 +429,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#textCaret = next;
     this.#host.syncTextCaret?.(next);
   }
-  afterPaint() {
+  afterPaint(painted = true) {
     const modal = this.painter.visible.findLast((n) => Boolean(n.props.modal));
     const changed = modal !== this.modal;
     const restore: number[] = [];
@@ -369,9 +448,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.modal = modal;
     }
     this.#nodes.clear();
+    let auto: HostNode | undefined;
     const semantics: SemanticNode[] = [];
     for (const n of this.painter.visible) {
-      if (n.destroyed || !(group(n) || control(n) || n.type === 'text')) continue;
+      if (n.destroyed || n.props.role === 'presentation' || !(group(n) || control(n) || n.type === 'text')) continue;
       if (n.type === 'text') {
         let owner = n.parent;
         while (owner && !control(owner)) owner = owner.parent;
@@ -379,15 +459,19 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       }
       if (!labelOf(n) && !group(n)) continue;
       this.#nodes.set(n.id, n);
+      if (painted && n.props.autoFocus && !this.#autoFocused.has(n) && this.#canFocus(n)) {
+        this.#autoFocused.add(n);
+        auto ??= n;
+      }
       if (n.props.editor) {
         if (!this.#editors.has(n.id)) {
           this.#editors.set(n.id, n);
           n.props.editor.binding.current = {
-            focus: () => this.#eligible(n) && this.#host.focus(n.id),
+            focus: () => this.#canFocus(n) && this.#host.focus(n.id),
             blur: () => {
               if (this.#focused === n) this.#host.focus(undefined);
             },
-            select: () => this.#eligible(n) && this.#host.selectEditor(n.id),
+            select: () => this.#canFocus(n) && this.#host.selectEditor(n.id),
           };
         }
       }
@@ -402,8 +486,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       } else if (!this.#nodes.has(key)) semantics.push(this.#semantic(n, true));
     }
     this.#host.syncSemantics(semantics);
-    if (changed || (this.#focused && !this.#eligible(this.#focused)) || (modal && !this.#focused)) {
-      const target = restore.map((id) => this.#nodes.get(id)).find((n) => this.#eligible(n));
+    const requested = painted ? this.#requested(auto) : undefined;
+    if (requested) this.#host.focus(requested.id);
+    else if (changed || (this.#focused && !this.#canFocus(this.#focused)) || (modal && !this.#focused)) {
+      const target = restore.map((id) => this.#nodes.get(id)).find((n) => this.#canFocus(n));
       this.#host.focus(
         this.#eligible(target)
           ? target.id
@@ -430,6 +516,8 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     if (this.enabled === enabled) return;
     this.enabled = enabled;
     if (!enabled) {
+      this.#pending = undefined;
+      this.#beforePress = undefined;
       this.cancelPointer();
       this.resetHover();
       this.#setFocus(undefined);

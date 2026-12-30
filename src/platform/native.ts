@@ -4,7 +4,7 @@ import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
 import { createPortableUI, type PortableUIOptions, type PortableImages } from './root.ts';
 import type { TextureResource } from './contracts.ts';
-import type { UIRoot } from './root-types.ts';
+import type { PortableUIRoot } from './root-types.ts';
 
 interface NativeBridge extends NativeLayoutBinding {
   version: number;
@@ -51,14 +51,14 @@ export interface NativeUIOptions extends Pick<
   autoStart?: boolean;
 }
 
-export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
+export function createNativeUI(options: NativeUIOptions = {}): PortableUIRoot {
   if (typeof __ludicNative === 'undefined' || __ludicNative.version !== 1)
     throw new Error('A compatible Ludic native host is required');
   const bridge = __ludicNative;
   const surface = bridge.createSurface(options.title ?? 'Ludic Canvas', options.width ?? 720, options.height ?? 640);
   let captured: number | undefined,
     disposed = false;
-  let root: UIRoot | undefined;
+  let root: PortableUIRoot | undefined;
   const host: PlatformHost = {
     scheduler: {
       now: () => performance.now(),

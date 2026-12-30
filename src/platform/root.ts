@@ -5,7 +5,7 @@ import { UiRuntime } from '../runtime/runtime.ts';
 import type { ImageProvider, LayoutBackend, RenderContext } from './contracts.ts';
 import type { PlatformHost } from './host.ts';
 import { PlatformInput } from './input.ts';
-import type { UITheme, UIRoot } from './root-types.ts';
+import type { UITheme, PortableUIRoot } from './root-types.ts';
 
 export interface PortableImages extends ImageProvider {
   readonly bytes: number;
@@ -30,7 +30,7 @@ export interface PortableUIOptions {
 }
 
 /** Create a root from platform services. The root takes ownership of the supplied services. */
-export function createPortableUI(options: PortableUIOptions): UIRoot {
+export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
   const { host, renderer, layout, fonts } = options;
   const images: PortableImages = options.images ?? {
     bytes: 0,
@@ -45,6 +45,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
   };
   let runtime: UiRuntime;
+  let input!: PlatformInput;
   try {
     if (!Number.isFinite(options.textScale ?? 1) || (options.textScale ?? 1) <= 0)
       throw new Error('textScale must be positive');
@@ -52,7 +53,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       layout,
       fonts,
       scheduler: host.scheduler,
-      input: (painter, commit) => new PlatformInput(painter, host, commit),
+      input: (painter, commit) => (input = new PlatformInput(painter, host, commit)),
       onError: options.onError,
     });
   } catch (error) {
@@ -81,7 +82,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
   const alive = () => {
     if (destroyed) throw new Error('UI has been destroyed');
   };
-  const root: UIRoot = {
+  const root: PortableUIRoot = {
     render(element) {
       alive();
       runtime.render(createElement(UIRootContext.Provider, { value: root }, element));
@@ -188,6 +189,10 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       images.invalidate(ids);
     },
     focus: (id) => !destroyed && runtime.input.focus(id),
+    focusWithin: (id) => !destroyed && input.focusWithin(id),
+    cancelFocus: (id) => input.cancelFocus(id),
+    focused: () => input.focused(),
+    focusedBeforePress: () => input.focusedBeforePress(),
     navigate: (direction) => !destroyed && runtime.input.navigate(direction),
     activateFocused: () => !destroyed && runtime.input.activateFocused(),
     isPointerOverUI: (point) => !destroyed && runtime.input.isPointerOverUI(point),

@@ -54,8 +54,32 @@ export interface LiveImage {
   dispose(): void;
 }
 
+/** An opaque portable focus snapshot, bound to its original root and control. */
+export interface FocusTarget {
+  readonly id: string | undefined;
+  /** Nothing was focused or waiting for focus. */
+  readonly none: boolean;
+  /** Whether the control was inside the named view when captured. */
+  within(id: string): boolean;
+  /** Restore that control or clear focus if it no longer exists. */
+  restore(): void;
+}
+
+/** Additional policies for roots using PlatformHost. */
+export interface PortableFocus {
+  /** Restore a focusScope, or prefer its first tabbable editor or collection item over other controls. */
+  focusWithin(id: string): boolean;
+  /** Cancel the matching pending focus or focusWithin request. */
+  cancelFocus(id: string): void;
+  focused(): FocusTarget;
+  /** The control that had focus before the last primary pointer press. */
+  focusedBeforePress(): FocusTarget;
+}
+
+export type PortableUIRoot = UIRoot & PortableFocus;
+
 /** A mounted React interface and its layout, input and GPU resources. */
-export interface UIRoot {
+export interface UIRoot extends Partial<PortableFocus> {
   /** Schedule an update. State, context and ordinary React hooks work inside the tree. */
   render(element: ReactNode): void;
   /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */
@@ -81,7 +105,7 @@ export interface UIRoot {
     source:
       HTMLCanvasElement | (typeof globalThis extends { OffscreenCanvas: { prototype: infer Canvas } } ? Canvas : never),
   ): LiveImage;
-  /** Focus a named pressable, or navigate spatially from a gamepad adapter. */
+  /** Focus a named control. Portable roots wait up to three paints if missing; true means focused immediately. */
   focus(id: string): boolean;
   /** Navigate mounted geometry or an owning collection's logical items. Accepted collection focus settles in a frame. */
   navigate(direction: 'up' | 'down' | 'left' | 'right'): boolean;
