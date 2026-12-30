@@ -70,8 +70,8 @@ const inside = (node: HostNode, ancestor: HostNode) => {
   return false;
 };
 /** Positive area shared by the node, all ancestor clips and the target surface. */
-function overlaps(node: HostNode, bounds: Box) {
-  const { abs, clip = bounds } = node;
+function overlaps(node: HostNode, bounds: Box, abs = node.abs) {
+  const clip = node.clip ?? bounds;
   return (
     Math.max(abs.x, clip.x, bounds.x) < Math.min(abs.x + abs.w, clip.x + clip.w, bounds.x + bounds.w) &&
     Math.max(abs.y, clip.y, bounds.y) < Math.min(abs.y + abs.h, clip.y + clip.h, bounds.y + bounds.h)
@@ -153,7 +153,7 @@ export class NativeScrollManager implements ScrollPresentation {
     );
   }
 
-  #unsupported(node: HostNode, { visible, hitList }: Painter): string | undefined {
+  #unsupported(node: HostNode, { visible, hitList }: Painter, pixelSize: number): string | undefined {
     this.#culprit = undefined;
     this.#extentNote = undefined;
     const blame = (culprit: HostNode, reason: string) => {
@@ -215,7 +215,10 @@ export class NativeScrollManager implements ScrollPresentation {
       if (inside(other, node) || inside(node, other)) continue;
       // Use the router's actual targets, including transparent cursor and role
       // surfaces. An input-disabled ancestor removes its children from this list.
-      if (overlaps(other, node.abs) && (paintsOverContent(other) || hitList.includes(other)))
+      if (
+        (overlaps(other, node.abs) && hitList.includes(other)) ||
+        (paintsOverContent(other) && overlaps(other, node.abs, paintedBounds(other, pixelSize)))
+      )
         return blame(other, 'a topmost, non-overlapping scroll surface');
     }
   }
@@ -346,7 +349,7 @@ export class NativeScrollManager implements ScrollPresentation {
       )
         continue;
       const mode = node.props.scrollMode ?? this.options.mode;
-      const reason = this.#unsupported(node, painter);
+      const reason = this.#unsupported(node, painter, frame.pixelSize ?? 1 / frame.dpr);
       const tileHeight = Math.min(384, Math.floor(size.height / frame.dpr));
       const plan = reason
         ? undefined
@@ -435,8 +438,12 @@ export class NativeScrollManager implements ScrollPresentation {
           for (const child of n.children) if (child instanceof HostNode) scan(child);
           return;
         }
-        const [start, end] = paintedSpan(n);
-        const span = { state, top: start - origin - EFFECT_MARGIN, bottom: end - origin + EFFECT_MARGIN };
+        const bounds = paintedBounds(n, 0, EFFECT_MARGIN);
+        const span = {
+          state,
+          top: bounds.y - origin - EFFECT_MARGIN,
+          bottom: bounds.y + bounds.h - origin + EFFECT_MARGIN,
+        };
         for (const child of n.children) if (child instanceof HostNode) scan(child, span);
         if (parent) {
           parent.top = Math.min(parent.top, span.top);
@@ -688,18 +695,23 @@ function paintsOverContent(n: HostNode) {
   );
 }
 
-function paintedSpan(node: HostNode): [number, number] {
+/** Conservative bounds for stacking and tile eviction. Tile ranges already include a safety margin. */
+function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   // Include both old and new hover states, so fading effects clear their outer pixels.
   const scale = node.box.h ? node.abs.h / node.box.h : node.box.w ? node.abs.w / node.box.w : 1;
-  let extra = 0;
+  let extra = node.focusT > 0.01 ? Math.max(0, 3 - margin) : 0;
   for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow])
-    if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - EFFECT_MARGIN);
+    if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - margin);
+  let left = node.abs.x - extra;
+  let right = node.abs.x + node.abs.w + extra;
   let top = node.abs.y - extra;
   let bottom = node.abs.y + node.abs.h + extra;
   // Shaped glyphs may overflow both the line box and a constrained Yoga height.
   if (node.type === 'text') {
     const shadow = node.props.style?.shadow ? Math.max(1.5, node.textStyle().size * scale * 0.04) : 0;
     for (const glyph of node.shape(node.box.w).glyphs) {
+      left = Math.min(left, node.abs.x + glyph.x0 * scale);
+      right = Math.max(right, node.abs.x + glyph.x1 * scale);
       top = Math.min(top, node.abs.y + glyph.y0 * scale);
       bottom = Math.max(bottom, node.abs.y + glyph.y1 * scale + shadow);
     }
@@ -712,17 +724,22 @@ function paintedSpan(node: HostNode): [number, number] {
     const parentScale = parent.box.h ? parent.abs.h / parent.box.h : parent.box.w ? parent.abs.w / parent.box.w : 1;
     const origin = parent.abs.y - parent.paintedScrollY * parentScale;
     const unit = relative ? parent.abs.h : parentScale;
-    const radius = ((width ?? 1.5) * parentScale) / 2;
+    const unitX = relative ? parent.abs.w : parentScale;
+    const radius = ((width ?? 1.5) * parentScale) / 2 + pixelSize;
+    const strokeLeft = parent.abs.x + Math.min(from[0], to[0]) * unitX - radius;
+    const strokeRight = parent.abs.x + Math.max(from[0], to[0]) * unitX + radius;
     const strokeTop = origin + Math.min(from[1], to[1]) * unit - radius;
     const strokeBottom = origin + Math.max(from[1], to[1]) * unit + radius;
     // An undecorated moving stroke should not dirty every tile back to its layout origin.
     const { style, pressStyle, hoverStyle, fill } = node.props;
     if (!style && !pressStyle && !hoverStyle && fill === undefined && !node.focused && node.focusT <= 0.01)
-      return [strokeTop, strokeBottom];
+      return { x: strokeLeft, y: strokeTop, w: strokeRight - strokeLeft, h: strokeBottom - strokeTop };
+    left = Math.min(left, strokeLeft);
+    right = Math.max(right, strokeRight);
     top = Math.min(top, strokeTop);
     bottom = Math.max(bottom, strokeBottom);
   }
-  return [top, bottom];
+  return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
 /** WebGPU has no native DOM surfaces. Report the canvas regions from the same root paint. */

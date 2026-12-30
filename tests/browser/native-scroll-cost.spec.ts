@@ -308,3 +308,13 @@ for (const kind of ['cursor', 'region', 'pass-cursor']) {
     }
   });
 }
+
+for (const kind of ['stroke', 'clipped', 'glow', 'glyphs']) {
+  test('native stacking uses the painted footprint of an overlay ' + kind, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=overlay-' + kind + '&reduced');
+    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    const report = await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0]);
+    expect(report.presentation).toBe(kind === 'clipped' ? 'native' : 'canvas');
+    if (kind === 'stroke') expect(report.culprit).toContain('Overlay stroke');
+  });
+}

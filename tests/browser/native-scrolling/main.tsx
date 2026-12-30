@@ -246,6 +246,29 @@ function App() {
           style={{ position: 'absolute', top: 0, left: 0, width: 160, height: 100 }}
         />
       ) : null}
+      {kind.startsWith('overlay-') ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: 200,
+            height: kind === 'overlay-clipped' ? 50 : 200,
+            overflow: kind === 'overlay-clipped' ? 'hidden' : 'visible',
+          }}
+        >
+          {kind === 'overlay-glow' ? (
+            <View
+              style={{ position: 'absolute', top: 250, width: 40, height: 20, glow: { color: '#fff', spread: 48 } }}
+            />
+          ) : kind === 'overlay-glyphs' ? (
+            <Text style={{ position: 'absolute', top: -55, height: 20, fontSize: 48 }}>{'A\nB'}</Text>
+          ) : (
+            <Line label="Overlay stroke" from={[0, 100]} to={[200, 100]} width={4} />
+          )}
+        </View>
+      ) : null}
       {kind === 'veil' ? (
         <View
           pointerEvents="box-none"
