@@ -1,0 +1,347 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// What native scrolling costs while the browser scrolls: tiles re-rasterized, DOM writes, and the advice the
+// diagnostics give. The browser owns momentum and (on iOS) bounce; the root should touch the scroller as
+// little as possible.
+
+async function open(page: Page, kind: string) {
+  await page.goto(`/tests/browser/native-scrolling/?kind=${kind}&reduced`);
+  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).nativeScrolling.scroll.getSnapshot().mode))
+    .toBe('native');
+  // Settle: first paint, images resident.
+  await page.evaluate(async () => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    for (let i = 0; i < 30; i++) {
+      c.frame();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  });
+}
+/** Tiles copied by the next frame. */
+const copied = (page: Page) =>
+  page.evaluate(() => (window as any).nativeScrolling.frame().nativeScroll.copiedTiles as number);
+
+test('a change outside a native scroll region leaves its tiles alone', async ({ page }) => {
+  await open(page, 'outside');
+  expect(await copied(page)).toBe(0);
+  const before = await page.evaluate(() => (window as any).nativeScrolling.committed);
+  await page.evaluate(() => (window as any).nativeScrolling.bump());
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+  expect(await copied(page)).toBe(0);
+  expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
+});
+
+test('a static image does not re-rasterize every frame', async ({ page }) => {
+  await open(page, 'image');
+  for (let i = 0; i < 3; i++) expect(await copied(page)).toBe(0);
+});
+
+test('a live image redraw repaints only the tile under it, and the diagnostics say so', async ({ page }) => {
+  await open(page, 'live');
+  const tiles = await page.evaluate(() => document.querySelectorAll('[data-ludic-scroll-tile]').length);
+  expect(tiles).toBeGreaterThan(1);
+  await page.evaluate(() => (window as any).nativeScrolling.redraw());
+  expect(await copied(page)).toBe(1);
+  expect(await copied(page)).toBe(0);
+  // Redrawn every frame for over a second: the advice names the cause.
+  const report = await page.evaluate(async () => {
+    const c = (window as any).nativeScrolling;
+    const start = performance.now();
+    while (performance.now() - start < 1300) {
+      c.redraw();
+      c.frame();
+      await new Promise((r) => setTimeout(r, 16));
+    }
+    return c.root.scrollDiagnostics()[0];
+  });
+  expect(report.presentation).toBe('native');
+  // Software rendering runs a few frames a second slower; every redraw is attributed to the image.
+  expect(report.rasterPerSecond.causes.image).toBeGreaterThan(5);
+  expect(report.advice.join(' ')).toMatch(/Re-rasterizes \d+ tiles a second \(image/);
+});
+
+test('pressing a row repaints only the tile under it', async ({ page }) => {
+  await open(page, 'simple');
+  const box = (await page.locator('body > canvas').boundingBox())!;
+  await page.mouse.move(box.x + 100, box.y + 20);
+  await page.mouse.down();
+  // Only the tiles under the 40 px row (plus the margin for its glow and focus ring) repaint.
+  const { tileHeight, total } = await page.evaluate(() => ({
+    tileHeight: parseFloat(document.querySelector<HTMLElement>('[data-ludic-scroll-tile="0"]')!.style.height),
+    total: document.querySelectorAll('[data-ludic-scroll-tile]').length,
+  }));
+  const under = Math.floor((40 + 16) / tileHeight) + 1;
+  const repainted = await copied(page);
+  expect(repainted).toBeGreaterThan(0);
+  expect(repainted).toBeLessThanOrEqual(under);
+  expect(repainted).toBeLessThan(total);
+  await page.mouse.up();
+});
+
+test('an idle native scroll region writes nothing to the DOM', async ({ page }) => {
+  await open(page, 'simple');
+  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toHaveAttribute('tabindex', '0');
+  const writes = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    let mutations = 0;
+    const observer = new MutationObserver((records) => (mutations += records.length));
+    observer.observe(document.querySelector('[data-ludic-scroll-host]')!, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+    for (let i = 0; i < 20; i++) c.frame();
+    return new Promise<number>((resolve) =>
+      setTimeout(() => {
+        observer.disconnect();
+        resolve(mutations);
+      }, 0),
+    );
+  });
+  expect(writes).toBe(0);
+});
+
+test('diagnostics advise a VirtualList for a long list and name what keeps a region off native scrolling', async ({
+  page,
+}) => {
+  await open(page, 'simple');
+  const native = await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0]);
+  expect(native.presentation).toBe('native');
+  expect(native.viewports).toBeGreaterThan(12);
+  expect(native.advice.join(' ')).toMatch(/Prefer a VirtualList: \d+ nodes over/);
+
+  await page.goto('/tests/browser/native-scrolling/?kind=canvas&reduced');
+  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  const canvas = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.frame();
+    return c.root.scrollDiagnostics()[0];
+  });
+  expect(canvas.presentation).toBe('canvas');
+  expect(canvas.canvasReason).toBe('scrollMode "canvas"');
+  expect(canvas.advice.join(' ')).toMatch(/without the browser's momentum and iOS bounce/);
+});
+
+test('a transparent pass-through overlay keeps native scrolling; a real overlap is named', async ({ page }) => {
+  await open(page, 'veil');
+  expect(await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0].presentation)).toBe(
+    'native',
+  );
+  await page.goto('/tests/browser/native-scrolling/?kind=overlap&reduced');
+  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  const report = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.frame();
+    return c.root.scrollDiagnostics()[0];
+  });
+  expect(report.presentation).toBe('canvas');
+  expect(report.canvasReason).toBe('a topmost, non-overlapping scroll surface');
+  expect(report.culprit).toMatch(/^"Overlay" \(view \d+ at 0,0 160x100\)$/);
+  expect(report.advice.join(' ')).toMatch(/"Overlay" .* prevents it/);
+});
+
+test('a changed numeric child repaints the containing region', async ({ page }) => {
+  await open(page, 'counter');
+  const before = await page.evaluate(() => (window as any).nativeScrolling.committed);
+  await page.evaluate(() => (window as any).nativeScrolling.bump());
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+  expect(await copied(page)).toBeGreaterThan(0);
+});
+
+test('flowing lines refresh tiles along their painted span', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=flow');
+  await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+  await page.evaluate(() => (window as any).nativeScrolling.pause());
+  await copied(page);
+  expect(await copied(page)).toBeGreaterThan(1);
+});
+
+for (const kind of ['border', 'meter']) {
+  test('painted ' + kind + ' overlays preserve canvas stacking', async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind + '&reduced');
+    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    expect(await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0].presentation)).toBe(
+      'canvas',
+    );
+  });
+}
+
+test('a pulsing glow reaches the preceding tile across the boundary', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=pulse');
+  await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+  await page.evaluate(() => (window as any).nativeScrolling.pause());
+  await copied(page);
+  expect(await copied(page)).toBeGreaterThan(1);
+});
+
+for (const kind of ['jump', 'spill', 'glyphs']) {
+  test('repaints both affected tiles for ' + kind, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind);
+    await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+    const count = await page.evaluate(() => {
+      const c = (window as any).nativeScrolling;
+      c.pause();
+      const now = performance.now();
+      c.root.frame(now);
+      return c.root.frame(now + 61000).nativeScroll.copiedTiles;
+    });
+    expect(count).toBeGreaterThan(1);
+  });
+}
+
+test('hiding and restoring a stable subtree invalidates the native tiles', async ({ page }) => {
+  await open(page, 'activity');
+  expect(await copied(page)).toBe(0);
+  for (let i = 0; i < 2; i++) {
+    const before = await page.evaluate(() => (window as any).nativeScrolling.committed);
+    await page.evaluate(() => (window as any).nativeScrolling.bump());
+    await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+    expect(await copied(page)).toBeGreaterThan(0);
+  }
+});
+
+for (const kind of ['activity', 'display', 'opacity']) {
+  test('diagnostics omit regions hidden by ancestor ' + kind + ' until restored', async ({ page }) => {
+    const canvas = kind === 'display';
+    await page.goto(
+      '/tests/browser/native-scrolling/?kind=visibility-' + kind + '&reduced' + (canvas ? '&canvas' : ''),
+    );
+    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    const modes = () =>
+      page.evaluate(() => {
+        const c = (window as any).nativeScrolling;
+        c.pause();
+        c.frame();
+        return c.root.scrollDiagnostics().map((region: { presentation: string }) => region.presentation);
+      });
+    const expected = [canvas ? 'canvas' : 'native'];
+    expect(await modes()).toEqual(expected);
+    for (const visible of [false, true]) {
+      const before = await page.evaluate(() => {
+        const c = (window as any).nativeScrolling;
+        const n = c.committed;
+        c.bump();
+        return n;
+      });
+      await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+      expect(await modes()).toEqual(visible ? expected : []);
+    }
+    expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
+  });
+}
+
+test('invalidating a live image refreshes its native tile without an explicit update', async ({ page }) => {
+  await open(page, 'live');
+  const result = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.invalidateLive();
+    const frame = c.frame();
+    return { copies: frame.nativeScroll.copiedTiles, layouts: frame.profile.layoutPasses };
+  });
+  expect(result).toEqual({ copies: 1, layouts: 0 });
+  expect(await copied(page)).toBe(0);
+});
+
+test('focusing a line refreshes the ring tile even when the stroke starts on another tile', async ({ page }) => {
+  await open(page, 'focus-line');
+  const result = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    const tile = () => document.querySelector('[data-ludic-scroll-tile="0"]');
+    const before = tile();
+    const focused = c.root.focus('line');
+    c.frame();
+    return { focused, replaced: Boolean(tile()) && before !== tile() };
+  });
+  expect(result).toEqual({ focused: true, replaced: true });
+});
+
+test('a distant flowing stroke without box effects leaves the first tile intact', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=distant-flow');
+  await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+  const changed = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    const now = performance.now();
+    c.root.frame(now);
+    const tile = document.querySelector('[data-ludic-scroll-tile="0"]')!;
+    const copied = c.root.frame(now + 50).nativeScroll.copiedTiles;
+    return { copied, retained: tile.isConnected };
+  });
+  expect(changed).toEqual({ copied: 1, retained: true });
+});
+
+test('an overlapping transparent scroll viewport keeps wheel ownership on the canvas', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=overlap-scroll&reduced');
+  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  const report = await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0]);
+  expect(report.presentation).toBe('canvas');
+  expect(report.culprit).toContain('Front');
+  await expect(page.locator('[data-ludic-scroll-host]')).toHaveCount(0);
+});
+
+test('diagnostics omit fully clipped regions but keep partial intersections', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=clipped-regions&reduced');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const c = (window as any).nativeScrolling;
+        return c?.root.scrollDiagnostics().map((report: { label: string }) => report.label);
+      }),
+    )
+    .toEqual(['Partial clip', 'Partial viewport']);
+});
+
+for (const kind of ['cursor', 'region', 'pass-cursor']) {
+  test('native stacking follows canvas hit testing for a transparent ' + kind + ' overlay', async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind + '&reduced');
+    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    const report = await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0]);
+    if (kind === 'pass-cursor') {
+      expect(report.presentation).toBe('native');
+    } else {
+      expect(report.presentation).toBe('canvas');
+      expect(report.culprit).toContain('Overlay target');
+      await expect(page.locator('[data-ludic-scroll-host]')).toHaveCount(0);
+    }
+  });
+}
+
+for (const kind of ['stroke', 'clipped', 'glow', 'glyphs', 'scaled']) {
+  test('native stacking uses the painted footprint of an overlay ' + kind, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=overlay-' + kind + '&reduced');
+    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    const report = await page.evaluate(() => (window as any).nativeScrolling.root.scrollDiagnostics()[0]);
+    expect(report.presentation).toBe(kind === 'clipped' ? 'native' : 'canvas');
+    if (kind === 'stroke' || kind === 'scaled') expect(report.culprit).toContain('Overlay stroke');
+  });
+}
+
+for (const pending of [false, true]) {
+  test(
+    'logical windows inherit pending ' + (pending ? 'commands' : 'host motion') + ' on detachment',
+    async ({ page }) => {
+      await open(page, 'simple');
+      const before = await page.evaluate(() => {
+        const c = (window as any).nativeScrolling;
+        const previous = c.committed;
+        document.querySelector<HTMLElement>('[data-ludic-scroll]')!.scrollTop = 128;
+        c.change('logical');
+        return previous;
+      });
+      await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+      const result = await page.evaluate((pending) => {
+        const c = (window as any).nativeScrolling;
+        if (pending) c.scroll.scrollTo(880_000_006);
+        c.frame();
+        return { state: c.scroll.getSnapshot(), report: c.root.scrollDiagnostics()[0], errors: c.errors };
+      }, pending);
+      expect(result.errors).toEqual([]);
+      expect(result.state).toMatchObject({ mode: 'canvas', offset: pending ? 880_000_006 - 240 : 128 });
+      expect(result.report.canvasReason).toContain('scrollContent');
+      await expect(page.locator('[data-ludic-scroll-host]')).toHaveCount(0);
+    },
+  );
+}

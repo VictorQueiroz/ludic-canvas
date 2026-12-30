@@ -18,6 +18,12 @@
 #include <iostream>
 
 using namespace lc;
+static uint32_t checkedUnsigned(double value) {
+  if (!std::isfinite(value) || value < 0 || value > UINT32_MAX || std::floor(value) != value)
+    throw std::runtime_error("Invalid draw offset, length or resource handle");
+  return static_cast<uint32_t>(value);
+}
+
 static NSString *ns(const std::string &s) {
   return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
 }
@@ -566,7 +572,7 @@ static NSString *role(NSString *value) {
   auto *canvas = surface->getCanvas();
   canvas->clear(SkColorSetRGB(16, 22, 32));
   canvas->scale(drawable.texture.width / logicalWidth, drawable.texture.height / logicalHeight);
-  renderer->draw(canvas, commands, resources, images, frameTime);
+  renderer->draw(canvas, displayList, frameTime);
   context->flushAndSubmit(surface.get());
   id<MTLCommandBuffer> buffer = [self.queue commandBuffer];
   [buffer presentDrawable:drawable];
@@ -575,9 +581,8 @@ static NSString *role(NSString *value) {
 - (void)dispose {
   listener.reset();
   [self sync:@[]];
+  displayList.clear();
   images.clear();
-  commands.clear();
-  resources.clear();
   if (context) {
     context->flushAndSubmit();
     context.reset();
@@ -709,7 +714,9 @@ int main(int argc, const char **argv) {
                      : std::filesystem::path(NSBundle.mainBundle.resourcePath.UTF8String) / "app.hbc";
         const auto assets = bundle.parent_path();
         auto &rt = engine.runtime();
-        rt.global().getPropertyAsObject(rt, "__ludicNative").setProperty(rt, "version", 1);
+        auto bridge = rt.global().getPropertyAsObject(rt, "__ludicNative");
+        bridge.setProperty(rt, "version", 1);
+        bridge.setProperty(rt, "drawVersion", 2);
         uint32_t nextSurface = 0;
         auto view = [&](const jsi::Value &id) -> LCView * {
           auto v = surfaces[@(id.asNumber())];
@@ -823,25 +830,43 @@ int main(int argc, const char **argv) {
           view(args[0])->images.erase(args[1].asNumber());
           return jsi::Value::undefined();
         });
-        engine.bind("submit", 6, [&](auto &rt, const auto &, const auto *args, size_t) {
+        engine.bind("submit", 6, [&](auto &rt, const auto &, const auto *args, size_t count) {
           auto v = view(args[0]);
-          auto array = args[1].asObject(rt);
-          auto buffer = array.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-          const size_t offset = array.getProperty(rt, "byteOffset").asNumber(),
-                       bytes = array.getProperty(rt, "byteLength").asNumber();
-          if (offset > buffer.size(rt) || bytes > buffer.size(rt) - offset || bytes % (24 * sizeof(float)) ||
-              bytes > 64 * 1024 * 1024)
-            throw std::runtime_error("Invalid draw buffer");
-          v->commands.resize(bytes / sizeof(float));
-          std::memcpy(v->commands.data(), buffer.data(rt) + offset, bytes);
-          auto resources = args[2].asObject(rt).asArray(rt);
-          v->resources.clear();
-          for (size_t i = 0; i < resources.size(rt); ++i)
-            v->resources.push_back(resources.getValueAtIndex(rt, i).asNumber());
-          v->logicalWidth = args[3].asNumber();
-          v->logicalHeight = args[4].asNumber();
-          v->frameTime = args[5].asNumber();
-          [v present];
+          try {
+            const double version = count >= 7 ? args[6].asNumber() : 1;
+            if (version != 1 && version != 2)
+              throw std::runtime_error("Unsupported draw protocol");
+            auto array = args[1].asObject(rt);
+            auto buffer = array.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
+            const auto offset = checkedUnsigned(array.getProperty(rt, "byteOffset").asNumber());
+            const auto bytes = checkedUnsigned(array.getProperty(rt, "byteLength").asNumber());
+            if (offset > buffer.size(rt) || bytes > buffer.size(rt) - offset ||
+                bytes % (24 * sizeof(float)) || bytes > 64 * 1024 * 1024)
+              throw std::runtime_error("Invalid draw buffer");
+            std::vector<float> commands(bytes / sizeof(float));
+            if (bytes)
+              std::memcpy(commands.data(), buffer.data(rt) + offset, bytes);
+            auto resources = args[2].asObject(rt).asArray(rt);
+            const auto length = resources.size(rt);
+            if (length > 0x1000000)
+              throw std::runtime_error("Oversized draw resource table");
+            std::vector<uint32_t> ids;
+            ids.reserve(length);
+            for (size_t i = 0; i < length; ++i)
+              ids.push_back(checkedUnsigned(resources.getValueAtIndex(rt, i).asNumber()));
+            const float width = args[3].asNumber(), height = args[4].asNumber();
+            const double time = args[5].asNumber();
+            if (!std::isfinite(width) || !std::isfinite(height) || !std::isfinite(time))
+              throw std::runtime_error("Invalid drawing dimensions or time");
+            v->displayList.submit(static_cast<int>(version), commands, ids, v->images);
+            v->logicalWidth = width;
+            v->logicalHeight = height;
+            v->frameTime = time;
+            [v present];
+          } catch (...) {
+            v->displayList.clear();
+            throw;
+          }
           return jsi::Value::undefined();
         });
         engine.bind("destroySurface", 1, [&](auto &, const auto &, const auto *args, size_t) {
