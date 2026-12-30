@@ -44,7 +44,13 @@ async function words(page: Page, side: 'dom' | 'canvas') {
 }
 const selected = (page: Page) => page.evaluate(() => getSelection()?.toString() ?? '');
 const extend = 'a double click on the first word and a shift-click inside the second';
-const spaceClick = 'a double click on the space between them';
+// The exact midpoint can round to either caret depending on font metrics.
+const leading = 'a double click in the leading half of a space';
+const trailing = 'a double click in the trailing half of a space';
+const spaceClick = (fraction: number) => async (page: Page, beta: Box, gamma: Box) => {
+  const edge = beta.x + beta.width;
+  await page.mouse.dblclick(edge + (gamma.x - edge) * fraction, mid(beta));
+};
 const GESTURES: Record<string, (page: Page, beta: Box, gamma: Box) => Promise<void>> = {
   'a drag from the first word to the end of the second': async (page, beta, gamma) => {
     await page.mouse.move(beta.x + 1, mid(beta));
@@ -86,9 +92,8 @@ const GESTURES: Record<string, (page: Page, beta: Box, gamma: Box) => Promise<vo
     await page.mouse.click(gamma.x + gamma.width / 2, mid(gamma));
     await page.keyboard.up('Shift');
   },
-  [spaceClick]: async (page, beta, gamma) => {
-    await page.mouse.dblclick((beta.x + beta.width + gamma.x) / 2, mid(beta));
-  },
+  [leading]: spaceClick(0.25),
+  [trailing]: spaceClick(0.75),
 };
 test.describe('selection against the same text in the document', () => {
   test.skip(({ isMobile }) => isMobile, 'Desktop mouse gestures');
@@ -105,7 +110,7 @@ test.describe('selection against the same text in the document', () => {
       const canvasText =
         browserName === 'firefox' && name === extend
           ? 'beta gamma'
-          : browserName === 'firefox' && name === spaceClick
+          : browserName === 'firefox' && (name === leading || name === trailing)
             ? ' '
             : expected;
       await expect.poll(() => selected(page)).toBe(canvasText);

@@ -113,3 +113,7 @@ A separate pixel check verifies that the highlight covers the space between
 words. In Firefox, two gestures deliberately follow the canvas contract
 rather than document behavior: Shift-click extends by the original word
 unit, and double-clicking the space selects that space.
+
+In Chromium, double-clicking a single space on its leading side selects
+the space; on its trailing side it selects the next word. Tests use the
+quarter points because the exact midpoint can round to either caret.

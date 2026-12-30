@@ -35,7 +35,7 @@ export class TextSelectionManager {
   #marked = new Set<HostNode>();
   #text = '';
   readonly #graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  // Chromium extends a whitespace double-click into the following word.
+  // Chromium selects the following word from the trailing caret of a space.
   readonly #nextWord = /(Chrome|Chromium|Edg)\//.test(navigator.userAgent) && !/CriOS|EdgiOS/.test(navigator.userAgent);
   #lastFrame = 0;
   #enabled = true;
@@ -295,7 +295,7 @@ export class TextSelectionManager {
             previous && (!following || start - previous.index - previous.segment.length <= following.index - start)
               ? previous
               : (following ?? part);
-        } else if (this.#nextWord) part = following ?? part;
+        } else if (this.#nextWord && position.offset === part.index + part.segment.length) part = following ?? part;
       }
       if (part) {
         start = part.index;
