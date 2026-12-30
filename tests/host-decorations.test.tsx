@@ -3,6 +3,8 @@ import { FixedLayout } from './support/fixed-layout.ts';
 import { expect, it, vi, onTestFinished as cleanup } from 'vitest';
 import {
   View,
+  TextInput,
+  TextArea,
   animate,
   createTimeline,
   createHeadlessHost,
@@ -18,6 +20,8 @@ import {
   type DrawFrame,
 } from '../src/core.ts';
 import { nativeCommands } from '../src/platform/native-commands.ts';
+import { NativeScrollPresentation } from '../src/platform/native-scroll.ts';
+import type { HostNode } from '../src/runtime/nodes.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
 
 const motion = (animationScale: number) => ({ ...defaultPlatformMotion, animationScale });
@@ -320,4 +324,62 @@ it('keeps a keyed return below the hit threshold through the trough of its first
   expect(hit()).toBe(false);
   ui.at(trough + 200);
   expect(hit()).toBe(true);
+});
+
+it.each(['input', 'area'])('keeps a breathing %s in phase with its platform editor', async (kind) => {
+  const { ui, player } = setup();
+  cleanup(ui.destroy);
+  const props = { label: 'Field', value: 'Draft', onValueChange: () => {} };
+  const fields = (shown: boolean) => (
+    <View style={{ width: 100, height: 60, background: '#fff', breathe: 0.5 }}>
+      {shown && (
+        <View style={{ opacity: 0.8 }}>
+          {kind === 'input' ? <TextInput {...props} /> : <TextArea {...props} style={{ height: 40, breathe: 0.25 }} />}
+        </View>
+      )}
+    </View>
+  );
+  await ui.render(fields(false));
+  expect(player.running()).toBe(true);
+  await ui.render(fields(true));
+  for (const time of [1234, 2000]) {
+    ui.at(time);
+    const layers = commands(player.sample(time)!, DrawOp.LayerOpen);
+    const factor = (amplitude: number, id: number) => 1 - amplitude * 0.5 * (1 + Math.sin((1.3 * time) / 2000 + id));
+    const expected = factor(0.5, layers[0]![1]!) * 0.8 * (kind === 'area' ? factor(0.25, layers[1]![1]!) : 1);
+    const editor = ui.host.semantics.find((node) => node.editor);
+    expect(editor?.opacity).toBeCloseTo(expected, 5);
+    expect(player.running()).toBe(false);
+  }
+  await ui.render(fields(false));
+  expect(player.running()).toBe(true);
+});
+
+it('keeps separately presented scroll contents on the same breathing clock as their canvas parent', async ({
+  onTestFinished,
+}) => {
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => undefined,
+    () => {},
+  );
+  const renderer = new RecordingRenderer({ version: 2, motion: true, decorations: true });
+  const ui = createMotionHarness({ renderer, presentation });
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  await ui.render(
+    <View style={{ width: 100, height: 100, breathe: 0.5 }}>
+      <View ref={ref} style={{ overflow: 'scroll', height: 50 }}>
+        <View style={{ height: 200, background: '#ffffff' }} />
+      </View>
+    </View>,
+  );
+  const node = ref.current as HostNode;
+  // An active scroll presentation paints the children outside the retained list.
+  presentation.active.add(node);
+  const id = node.parent!.id;
+  for (const time of [1000, 1400]) {
+    ui.at(time);
+    expect(node.paintedOpacity).toBeCloseTo(1 - 0.25 * (1 + Math.sin((1.3 * time) / 1000 + id)), 5);
+  }
 });

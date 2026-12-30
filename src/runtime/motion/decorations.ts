@@ -112,7 +112,7 @@ const base: LayerProperties = {
 
 // A long-lived root can exhaust the protocol's exact float32 id range.
 // Keep painting on the ordinary clock rather than submitting an invalid layer.
-export function canLoop(batch: RenderContext, node: HostNode) {
+export function canLoop(batch: RenderContext, node: HostNode, nativeScrolling?: ReadonlySet<HostNode>) {
   if (!batch.beginLoop || !batch.closeLayer || !batch.patch || (node.ctx.nextNodeId ?? 0) >= 0xffffff) return false;
   if (!node.props.style?.breathe) return true;
   // A retained opacity clock cannot remove or restore hit regions between submissions.
@@ -140,6 +140,8 @@ export function canLoop(batch: RenderContext, node: HostNode) {
     );
   }
   function visible(current: HostNode, parent: number): boolean {
+    // External content reads paintedOpacity, not the retained layer's clock.
+    if (current.props.editor || nativeScrolling?.has(current)) return false;
     const alpha = parent * minimum(current);
     if (!(alpha > 0.003)) return false;
     for (const child of current.children) {

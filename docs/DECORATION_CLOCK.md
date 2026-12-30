@@ -33,7 +33,9 @@ or `arcs: true`). Without them the painter updates the device-aligned spans.
 
 A breathing subtree stays on the painter clock when opacity can cross the
 input visibility threshold. That includes uncertain opacity during timeline
-playback or a keyed return. The visibility check is bounded; large trees
+playback or a keyed return. Platform editors and separately presented
+scroll contents also need painter updates: they read the inherited opacity
+outside the animated layer. The visibility check is bounded; large trees
 also fall back. An exiting branch cannot receive input. Its decorative
 layers follow the retained content until the branch leaves the display list.
 

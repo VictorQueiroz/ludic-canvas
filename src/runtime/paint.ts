@@ -574,7 +574,9 @@ export class Painter {
       }
     }
     let opacity = localOpacity * parentOpacity;
-    if (style.breathe && this.#decorationTime !== undefined && !canLoop(this.#f.batch, node))
+    const breatheOnHost =
+      style.breathe && this.#decorationTime !== undefined && canLoop(this.#f.batch, node, this.#f.nativeScrolling);
+    if (style.breathe && this.#decorationTime !== undefined && !breatheOnHost)
       opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
     if (node.retainedDisabled ?? node.props.disabled) opacity *= 0.45;
     const localScale = Math.max(0, zoom);
@@ -702,7 +704,7 @@ export class Painter {
     else this.visible.push(node);
     const time = this.#decorationTime;
     const amplitude = style.breathe;
-    if (amplitude && time !== undefined && canLoop(f.batch, node)) {
+    if (amplitude && time !== undefined && breatheOnHost) {
       openEffect(f.batch, node, 'breathe', this.#scale + ':' + amplitude, () => ({
         property: 'opacity',
         target: 1,
