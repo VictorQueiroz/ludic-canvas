@@ -1,7 +1,7 @@
 import type { Font } from '../gfx/font.ts';
 import type { LayerProperties, Recording, RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
 
-import { DRAW_COMMAND_STRIDE, DrawOp, textured } from './draw-ops.ts';
+import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun } from './draw-ops.ts';
 import { LayerCache } from './layer-cache.ts';
 export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
 
@@ -266,6 +266,7 @@ export class CommandRenderer implements RenderContext {
     ]);
   }
   textRun(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba) {
+    checkTextRun(id, scale);
     this.#write(DrawOp.TextRun, [id, x, y, scale, ...color, ...emphasis]);
   }
   glyph(

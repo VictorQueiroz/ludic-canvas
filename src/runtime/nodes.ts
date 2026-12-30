@@ -5,6 +5,7 @@ import type { NativeTextProvider, NativeTextRun } from '../platform/contracts.ts
 // read those boxes. Style objects are diffed key-by-key so only changed
 // properties cross into wasm.
 
+import type { TimelineRegistry } from './timelines.ts';
 import {
   ALIGN,
   DISPLAY,
@@ -40,6 +41,7 @@ export interface RuntimeContext {
   /** Changes that affect every node's paint without touching the tree (text scale). */
   epoch?: number;
   scheduler?: Scheduler;
+  timelines?: TimelineRegistry;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
   invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
@@ -95,10 +97,12 @@ export class HostNode {
     const previous = this.#textSelection;
     if (previous?.[0] === range?.[0] && previous?.[1] === range?.[1]) return;
     this.#textSelection = range;
+    this.reusablePaint = undefined;
     // Portable recordings must walk the changed branch. Native tiles track the
     // selection range independently so this does not evict the whole region.
     this.repaint();
   }
+  reusablePaint?: import('./reusable-paint.ts').ReusablePaint;
   releaseEditor?: () => void;
 
   // Interaction & animation state, owned by the painter/input system.
@@ -150,7 +154,8 @@ export class HostNode {
   scrollSnapshot?: ScrollSnapshot;
   scrollEventQueued = false;
   mountedAt: number;
-  tweens = new Map<string, { from: number[]; to: number[]; start: number; duration: number }>();
+  transactions?: Map<string, import('./motion/transition-spec.ts').TransitionSpec>;
+  tweens = new Map<string, import('./motion/channel.ts').Tween>();
   hoverT = 0;
   pressT = 0;
   focusT = 0;
@@ -251,7 +256,15 @@ export class HostNode {
         entry.weight === weight &&
         entry.selection === selection,
     );
-    if (cached) return cached.run;
+    if (cached) {
+      // A measurement used for painting must survive subsequent width probes.
+      // The recorded frame can replay even when the final layout is unchanged.
+      if (slot === 1 && cached !== this.#nativeRuns[1]) {
+        this.#nativeRuns[0] = this.#nativeRuns[1];
+        this.#nativeRuns[1] = cached;
+      }
+      return cached.run;
+    }
     const run = provider.shape(text, style, width, weight, selection);
     const previous = this.#nativeRuns[slot];
     this.#nativeRuns[slot] = { text, style, width, weight, selection, run };
@@ -316,6 +329,7 @@ export class HostNode {
     if (prev.scrollHandle !== next.scrollHandle || next.style?.overflow !== 'scroll')
       detachScroll(prev.scrollHandle, this);
     if (this.type === 'texts' && prev.batch !== next.batch) prev.batch?.detach(this);
+    this.reusablePaint = undefined;
     this.props = next;
     const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
     if (scrollChanged) {
@@ -354,6 +368,7 @@ export class HostNode {
     this.batchRuns?.release(this.ctx.nativeText);
     this.props.batch?.detach(this);
 
+    this.ctx.timelines?.remove(this);
     this.releaseEditor?.();
     detachScroll(this.props.scrollHandle, this);
     for (const c of this.children) if (c instanceof HostNode) c.destroy();

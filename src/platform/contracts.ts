@@ -1,5 +1,6 @@
 import type { TextStyle } from '../gfx/font.ts';
 export interface NativeTextRun {
+  /** Positive 24-bit run ID. Do not recycle it while a frame may still reference it. */
   id: number;
   width: number;
   height: number;

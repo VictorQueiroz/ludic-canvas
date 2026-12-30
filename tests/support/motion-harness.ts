@@ -57,6 +57,7 @@ interface MotionHarnessOptions extends Pick<
   start?: number;
   reducedMotion?: boolean;
   blankImages?: boolean;
+  nativeText?: PortableUIOptions['nativeText'];
 }
 
 // React has a single act queue. Keep the testing flag scoped to that queue.
@@ -94,12 +95,13 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
   const renderer = new RecordingRenderer();
   const layout = new FixedLayout();
   const errors: unknown[] = [];
-  const fonts = fixedFonts();
+  const fonts = options.nativeText ? new FontBook() : fixedFonts();
   const root = createPortableUI({
     host,
     renderer,
     layout,
     fonts,
+    nativeText: options.nativeText,
     retainFrame: options.retainFrame,
     deferQuietPaint: options.deferQuietPaint,
     presentation: options.presentation,

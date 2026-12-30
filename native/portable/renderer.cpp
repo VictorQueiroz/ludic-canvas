@@ -4,7 +4,9 @@
 #include "include/core/SkSamplingOptions.h"
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkGradient.h"
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace lc {
@@ -28,22 +30,38 @@ static SkColor4f color(const float *c) {
   const auto a = c[3];
   return {a > 0 ? c[0] / a : 0, a > 0 ? c[1] / a : 0, a > 0 ? c[2] / a : 0, a};
 }
-void SkiaRenderer::draw(SkCanvas *canvas, const std::vector<float> &commands,
-                        const std::vector<uint32_t> &resources,
-                        const std::unordered_map<uint32_t, sk_sp<SkImage>> &images, double time) {
+void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
+  const auto &commands = list.commands();
   constexpr size_t stride = 24;
-  if (commands.size() % stride)
-    throw std::runtime_error("Invalid draw command buffer");
   SkAutoCanvasRestore restore(canvas, true);
+  std::vector<int> scopes;
   canvas->save();
   for (size_t i = 0; i < commands.size(); i += stride) {
     const auto *p = &commands[i + 1];
-    for (size_t j = 0; j < stride; ++j)
-      if (!std::isfinite(commands[i + j]))
-        throw std::runtime_error("Non-finite drawing command");
-    if (commands[i] < 0 || commands[i] > 7 || std::floor(commands[i]) != commands[i])
-      throw std::runtime_error("Unsupported drawing command");
     const auto op = static_cast<int>(commands[i]);
+    if (op == 9) {
+      scopes.push_back(canvas->save());
+      const float ax = p[5] * p[3], ay = p[6] * p[4];
+      canvas->translate(p[1] + p[8] + ax, p[2] + p[9] + ay);
+      canvas->rotate(p[12] * (180.f / std::numbers::pi_v<float>));
+      canvas->scale(p[10], p[11]);
+      canvas->translate(-ax, -ay);
+      if (p[14]) {
+        const auto bounds = SkRect::MakeWH(std::max(0.f, p[3]), std::max(0.f, p[4]));
+        const float radius = std::max(0.f, p[13]);
+        canvas->clipRRect(SkRRect::MakeRectXY(bounds, radius, radius), true);
+      }
+      if (p[7] < 1)
+        canvas->saveLayerAlphaf(nullptr, std::max(0.f, p[7]));
+      // Local clip resets replace only their own save, never the inherited clip.
+      canvas->save();
+      continue;
+    }
+    if (op == 11) {
+      canvas->restoreToCount(scopes.back());
+      scopes.pop_back();
+      continue;
+    }
     if (op == 7) {
       canvas->restore();
       canvas->save();
@@ -80,12 +98,7 @@ void SkiaRenderer::draw(SkCanvas *canvas, const std::vector<float> &commands,
     }
     case 3:
     case 4: {
-      if (p[12] < 0 || p[12] >= resources.size() || std::floor(p[12]) != p[12])
-        throw std::runtime_error("Unknown renderer resource");
-      const auto index = static_cast<size_t>(p[12]);
-      if (index >= resources.size() || !images.contains(resources[index]))
-        throw std::runtime_error("Unknown renderer resource");
-      auto image = images.at(resources[index]);
+      const auto &image = list.images().at(static_cast<size_t>(p[12]));
       if (p[2] <= 0 || p[3] <= 0 || p[8] == p[10] || p[9] == p[11])
         break;
       // Map image pixel coordinates into the destination, preserving UV flips.

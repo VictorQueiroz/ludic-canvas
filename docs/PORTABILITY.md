@@ -59,7 +59,8 @@ results are uploaded as `native-macos-report`; the job does not exercise AppKit
 interaction or establish device/performance support.
 
 From a logged-in macOS GUI session, `npm run native:test:host` additionally checks
-AppKit startup-error cleanup and an event callback that destroys its own surface
+retained submission and legacy fallback, AppKit startup-error cleanup and an
+event callback that destroys its own surface
 before throwing. It checks error reporting, exit status and native ownership
 counters. Interactive editing, accessibility and Metal rendering still require
 the separate host smoke checks below.
@@ -136,8 +137,8 @@ without browser viewport coordinates treats the compatibility form as root-local
 
 ## Retained layer protocol
 
-Version 1 remains the default (`DRAW_COMMAND_VERSION`), including on the bundled
-native proof host. Version 2 is opt-in for a producer and consumer that share
+Version 1 remains the default (`DRAW_COMMAND_VERSION`).
+Version 2 is opt-in for a producer and consumer that share
 a lifetime. It adds **display list** reuse; neither React layer promotion nor a
 native compositor is enabled by this protocol. The portable decoder reconstructs
 a complete list, not pixels.
@@ -161,8 +162,19 @@ the draw version as a seventh argument to `submit`. Otherwise it sends the six
 original arguments. The bridge ABI version is independent. A host must not opt
 in unless it understands retained lists and local drawing state.
 
+The bundled macOS proof host advertises version 2 while still accepting the
+original six arguments as version 1. Each surface retains one expanded frame
+with strong references to its Skia images. Submissions advance that frame even
+without a drawable; redraws do not need the original resource registrations.
+Both submitted and expanded command buffers are limited to 64 MiB. A version 1
+submission replaces all retained layers. A rejected submission clears the frame.
+
 Every record still occupies 24 floats. Operations 0–7 keep their version 1
-layout; 8 is reserved. Version 2 adds these records:
+layout. Both versions allow **8 — TextRun** only on hosts with native text.
+Fields 1–4 hold a positive 24-bit run ID, x, y and positive draw scale. Fields
+5–12 carry premultiplied RGBA for the base and emphasis colors. Run IDs are
+not texture slots. Do not reassign an ID while a displayed or retained frame
+can still reference it. Version 2 adds these records:
 
 - **9 — LayerOpen.** Fields 1–15 are id, x, y, width, height, anchorX, anchorY,
   opacity, translateX, translateY, scaleX, scaleY, rotation, corner radius and
@@ -219,6 +231,24 @@ can move as a block. Each descendant must fit inside the same external clip befo
 and after the move. Internal clips, text, decoration overhang and partial visibility
 fall back to traversal. Renderers without recording and native scroll tile passes
 do not use the cache. No browser swap-chain contents are assumed to persist.
+
+## Opt-in cell reuse
+
+Use `<View reusePaint>` for a layout-only wrapper and
+`<Text reusePaint style={{ color: '#edf2ff' }}>Status</Text>` for a plain
+atlas label. This path also works without command recording. The initial paint
+establishes motion targets; stable cells can then skip blend and transform
+sampling. A label looks up its shaped text in the owning font book, never a
+second glyph cache. Eviction, replacement, width or text-scale changes force
+a fresh lookup. Hit testing, focus, clipping, child traversal and current
+layout positions are still evaluated by the ordinary painter.
+
+The flag is a hint. Changes to props, input, selection, parent scale or opacity,
+unsupported decorations, active transitions and richer text use ordinary
+painting. Supply immutable props and styles. This path does not cache native
+text runs. A native integration must first validate the owning node, current
+measurement and paint slots, shape inputs, selection and release lifetime before
+reusing any handle; a stale or evicted handle must never reach the renderer.
 
 ## Optional native image hooks
 
@@ -336,6 +366,12 @@ The bundled proof host keeps the atlas path. A host must retain submitted
 runs until the frames that reference them have finished. Replay a range only
 while its native runs remain live. Movable replay translates each run's origin
 in device pixels, leaving the host ID and draw scale intact.
+
+A native text node shares a matching measurement with its painted run. Later
+width probes cannot evict that run while command replay still needs it.
+`reusePaint` is an atlas-only hint for text; on a shaping host, the provider
+owns the runs. A native selection uses UTF-16 offsets into plain, unwrapped
+text. Keep rich markup and uppercase transformation off for that text.
 
 On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`
 from the core entry. Give the node an explicit size, then call

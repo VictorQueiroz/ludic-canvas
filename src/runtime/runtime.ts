@@ -1,5 +1,7 @@
+import type { PlatformMotion } from './types.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
+import { TimelineRegistry } from './timelines.ts';
 import type { ReactNode } from 'react';
 import type {
   RenderContext,
@@ -33,6 +35,7 @@ export class UiRuntime {
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
+  motion?: PlatformMotion;
   reducedMotion = false;
 
   constructor(options: RuntimeDependencies) {
@@ -44,6 +47,11 @@ export class UiRuntime {
       textScale: 1,
       epoch: 0,
       scheduler: options.scheduler,
+      timelines: new TimelineRegistry(
+        () => this.reducedMotion,
+        () => this.motion,
+        (callback) => options.scheduler.microtask(callback),
+      ),
       invalidate: (change) => {
         if (change) this.#layoutDirty = true;
         if (change === 'tree') this.#treeDirty = true;
@@ -84,6 +92,7 @@ export class UiRuntime {
 
   canRetain(stableImages: boolean) {
     if (
+      this.ctx.timelines?.busy() ||
       !this.#layout.canReuseLayout ||
       this.#layoutDirty ||
       this.#root.root.needsPaint ||
@@ -188,6 +197,7 @@ export class UiRuntime {
       dt,
       ...this.theme,
       reducedMotion: this.reducedMotion,
+      motion: this.motion,
     };
     let measured = false;
     const changed = new Set<HostNode>();
@@ -200,6 +210,7 @@ export class UiRuntime {
     const settlementLimit = 3;
     let commandsOnly = false;
     for (let publications = 0; ; publications++) {
+      this.ctx.timelines?.begin(now);
       // Even without cross-frame reuse, a command-only retry uses the boxes
       // calculated in this frame. A React commit restores the backend policy.
       if (this.#layoutDirty || (!commandsOnly && !this.#layout.canReuseLayout)) {

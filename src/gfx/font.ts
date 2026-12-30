@@ -267,6 +267,17 @@ interface ShapeStyle {
   prefix: string;
 }
 
+// A reusable label must not hold a shaped run past eviction. Keep its lookup
+// inside the owning book rather than adding a second, unbounded glyph cache.
+const shapeKeys = new WeakMap<ShapedText, string>();
+const shapeCaches = new WeakMap<FontBook, ReadonlyMap<string, ShapedText>>();
+export function shapeKey(shape: ShapedText) {
+  return shapeKeys.get(shape);
+}
+export function cachedShape(book: FontBook, key: string) {
+  return shapeCaches.get(book)?.get(key);
+}
+
 export class FontBook {
   readonly #fonts = new Map<FontName, Font>();
   readonly #cache = new Map<string, ShapedText>();
@@ -277,6 +288,7 @@ export class FontBook {
 
   constructor(onDiagnostic?: (diagnostic: FontDiagnostic) => void) {
     this.#onDiagnostic = onDiagnostic;
+    shapeCaches.set(this, this.#cache);
   }
 
   get defaultName(): string {
@@ -370,6 +382,7 @@ export class FontBook {
           this.#cachedGlyphs -= this.#cache.get(oldest)!.glyphs.length;
           this.#cache.delete(oldest);
         }
+        shapeKeys.set(shaped, key);
         this.#cache.set(key, shaped);
         this.#cachedGlyphs += shaped.glyphs.length;
       }
