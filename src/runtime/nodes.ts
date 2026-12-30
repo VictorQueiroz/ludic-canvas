@@ -3,6 +3,7 @@
 // read those boxes. Style objects are diffed key-by-key so only changed
 // properties cross into wasm.
 
+import type { TimelineRegistry } from './timelines.ts';
 import {
   ALIGN,
   DISPLAY,
@@ -37,6 +38,7 @@ export interface RuntimeContext {
   /** Changes that affect every node's paint without touching the tree (text scale). */
   epoch?: number;
   scheduler?: Scheduler;
+  timelines?: TimelineRegistry;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
   invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
@@ -79,6 +81,9 @@ export class HostNode {
   box: Box = { x: 0, y: 0, w: 0, h: 0 };
   abs: Box = { x: 0, y: 0, w: 0, h: 0 };
   clip: Box | undefined;
+  /** Nearest retained layer and this node's box in its CSS coordinate system. */
+  hitLayer: number | undefined;
+  layerBox: Box | undefined;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;
   /** Inherited scale, even when both layout dimensions are zero. */
@@ -92,10 +97,12 @@ export class HostNode {
     const previous = this.#textSelection;
     if (previous?.[0] === range?.[0] && previous?.[1] === range?.[1]) return;
     this.#textSelection = range;
+    this.reusablePaint = undefined;
     // Portable recordings must walk the changed branch. Native tiles track the
     // selection range independently so this does not evict the whole region.
     this.repaint();
   }
+  reusablePaint?: import('./reusable-paint.ts').ReusablePaint;
   releaseEditor?: () => void;
 
   // Interaction & animation state, owned by the painter/input system.
@@ -148,6 +155,7 @@ export class HostNode {
   scrollEventQueued = false;
   mountedAt: number;
   thumb?: import('./scroll-thumb.ts').ScrollThumb;
+  transactions?: Map<string, import('./motion/transition-spec.ts').TransitionSpec>;
   tweens = new Map<string, import('./motion/channel.ts').Tween>();
   hoverT = 0;
   pressT = 0;
@@ -275,6 +283,7 @@ export class HostNode {
     const prev = this.props;
     if (prev.scrollHandle !== next.scrollHandle || next.style?.overflow !== 'scroll')
       detachScroll(prev.scrollHandle, this);
+    this.reusablePaint = undefined;
     this.props = next;
     const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
     if (scrollChanged) {
@@ -309,6 +318,7 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.ctx.timelines?.remove(this);
     this.releaseEditor?.();
     detachScroll(this.props.scrollHandle, this);
     for (const c of this.children) if (c instanceof HostNode) c.destroy();

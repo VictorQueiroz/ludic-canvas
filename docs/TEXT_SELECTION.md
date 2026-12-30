@@ -117,3 +117,15 @@ unit, and double-clicking the space selects that space.
 In Chromium and desktop Safari, double-clicking a single space on its leading side selects
 the space; on its trailing side it selects the next word. Tests use the
 quarter points because the exact midpoint can round to either caret.
+
+## Root controls
+
+After painting, call `root.selection?.selectAll()` to select the selectable runs
+in the current view, including the same modal and control boundaries used by the
+keyboard shortcut. This does not mount offscreen virtual rows. Read the current
+plain text with `root.selection?.text()`; it is empty when another root owns
+the document selection. Use `root.selection?.clear()` to dismiss the range.
+
+Call `await root.selection?.copy()` from a user gesture. Copy is best effort:
+the browser must allow clipboard access or the document copy command. If the
+clipboard request fails after ownership changes, no fallback copy is attempted.

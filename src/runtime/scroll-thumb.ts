@@ -10,8 +10,8 @@ export interface ScrollThumb {
   visible: boolean;
 }
 
-export function geometry(node: HostNode) {
-  const { h, w } = node.abs;
+export function geometry(node: HostNode, box = node.layerBox ?? node.abs) {
+  const { h, w } = box;
   const scale = h / node.box.h;
   const extent = node.contentHeight - node.box.h;
   const length = Math.min(h, Math.max(20 * scale, (h * node.box.h) / node.contentHeight));

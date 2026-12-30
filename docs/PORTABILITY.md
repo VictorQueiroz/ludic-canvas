@@ -140,8 +140,8 @@ without browser viewport coordinates treats the compatibility form as root-local
 Version 1 remains the default (`DRAW_COMMAND_VERSION`).
 Version 2 is opt-in for a producer and consumer that share
 a lifetime. It adds **display list** reuse; neither React layer promotion nor a
-native compositor is enabled by this protocol. The portable decoder reconstructs
-a complete list, not pixels.
+native compositor is automatic. The portable decoder reconstructs a complete
+list, not pixels.
 
 ```ts
 import { CommandRenderer, RetainedLayerDecoder } from 'ludic-canvas/core';
@@ -200,6 +200,35 @@ from the submission callback on rejection; the writer then sends full content
 next time. Invalid streams clear decoder state. On teardown or loss of continuity,
 clear the decoder and recreate the writer before resuming.
 
+### Retain a View
+
+```tsx
+<View layer style={{ width: 200, height: 80, translateX: offset, overflow: 'hidden' }}>
+  <Text>Moves as one display list</Text>
+</View>
+```
+
+A layer-capable renderer records this View and its descendants in local
+coordinates. Changing placement alone can reuse the entire list. Scaling,
+opacity and effects stay in the draw commands, as they do inline. Nested
+layers retain their own IDs and clips. Removing `layer` folds the content
+back into its parent. Renderers without layer methods, including the browser
+batches, continue to paint inline. This is not a bitmap cache.
+
+A host presenting different transforms between frames can implement
+`PlatformHost.presentedTransforms()`. Return a snapshot keyed by layer ID,
+including each ancestor layer. Values are **composed** CSS-space affine
+transforms `[a,b,c,d,tx,ty]`, mapping local CSS point `(x,y)` to surface
+point `(a*x+c*y+tx,b*x+d*y+ty)`. Convert device translations to surface
+units before reporting. Return `undefined` to use submitted geometry;
+missing or singular layers in a supplied snapshot are not hit targets.
+
+Pointer and wheel events sample the presentation at dispatch. Each control
+and clipping ancestor is tested in its own coordinates. On each painted
+frame the host receives axis-aligned semantic and editor rectangles; this
+does not rotate platform editor widgets. Submit a frame to resynchronize
+them after host-side motion.
+
 ## Portable subtree replay
 
 A recording renderer still receives a complete logical scene every frame (with
@@ -227,6 +256,24 @@ can move as a block. Each descendant must fit inside the same external clip befo
 and after the move. Internal clips, text, decoration overhang and partial visibility
 fall back to traversal. Renderers without recording and native scroll tile passes
 do not use the cache. No browser swap-chain contents are assumed to persist.
+
+## Opt-in cell reuse
+
+Use `<View reusePaint>` for a layout-only wrapper and
+`<Text reusePaint style={{ color: '#edf2ff' }}>Status</Text>` for a plain
+atlas label. This path also works without command recording. The initial paint
+establishes motion targets; stable cells can then skip blend and transform
+sampling. A label looks up its shaped text in the owning font book, never a
+second glyph cache. Eviction, replacement, width or text-scale changes force
+a fresh lookup. Hit testing, focus, clipping, child traversal and current
+layout positions are still evaluated by the ordinary painter.
+
+The flag is a hint. Changes to props, input, selection, parent scale or opacity,
+unsupported decorations, active transitions and richer text use ordinary
+painting. Supply immutable props and styles. This path does not cache native
+text runs. A native integration must first validate the owning node, current
+measurement and paint slots, shape inputs, selection and release lifetime before
+reusing any handle; a stale or evicted handle must never reach the renderer.
 
 ## Optional native image hooks
 
