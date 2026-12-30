@@ -194,6 +194,7 @@ describe('retained View placement', () => {
       Object.assign(host, { presentedTransforms: () => transforms });
       const ui = createPortableUI({ ...owned, renderer, retainFrame: true });
       const cancel = vi.fn(),
+        hover = vi.fn(),
         down = vi.fn(),
         up = vi.fn();
       ui.render(
@@ -202,6 +203,7 @@ describe('retained View placement', () => {
           style={{ width: 80, height: 80, overflow: 'scroll' }}
           onPointerDown={down}
           onPointerUp={up}
+          onHover={hover}
           onPointerCancel={cancel}
         >
           <View style={{ height: 200, flexShrink: 0 }} />
@@ -224,9 +226,49 @@ describe('retained View placement', () => {
       host.dispatch({ ...pointer, type: 'pointercancel' });
       expect(cancel).toHaveBeenCalledTimes(1);
       expect(up).not.toHaveBeenCalled();
+      transforms[id] = [0, 2, -2, 0, 200, 10];
+      ui.frame();
+      expect(hover.mock.calls).toEqual([[true], [false]]);
       ui.destroy();
     },
   );
+
+  it('preserves captured inline coordinates when a new layer cannot be presented', async () => {
+    const owned = await services();
+    const { host } = owned;
+    const renderer = new RecordingRenderer({ version: 2 });
+    Object.assign(host, { presentedTransforms: () => ({}) });
+    const ui = createPortableUI({ ...owned, renderer });
+    const cancel = vi.fn();
+    const control = (layer: boolean) => (
+      <View
+        layer={layer}
+        onPointerDown={() => {}}
+        onPointerCancel={cancel}
+        style={{ width: 80, height: 80, translateX: 9 }}
+      />
+    );
+    ui.render(control(false));
+    await settle();
+    ui.frame();
+    host.dispatch({
+      ...key(''),
+      x: 14,
+      y: 20,
+      type: 'pointerdown',
+      pointerId: 2,
+      pointerType: 'mouse',
+      button: 0,
+      buttons: 1,
+    });
+    expect(host.hasPointerCapture(2)).toBe(true);
+    ui.render(control(true));
+    await settle();
+    ui.frame();
+    expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ localX: 5, localY: 20 }));
+    expect(host.hasPointerCapture(2)).toBe(false);
+    ui.destroy();
+  });
 
   it('restores the opener when a retained modal layer leaves presentation', async () => {
     const owned = await services();

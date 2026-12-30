@@ -252,7 +252,8 @@ export class PointerRouter {
           ? this.#lastLocal.get(n)
           : undefined;
       if (!local) break;
-      if (target === this.#capture && n.hitLayer !== undefined) this.#lastLocal.set(n, local);
+      // A captured inline node may be promoted before the next event.
+      if (target === this.#capture && type !== 'onPointerCancel') this.#lastLocal.set(n, local);
       const event: UIPointerEvent = {
         x,
         y,
@@ -377,6 +378,7 @@ export class PointerRouter {
     this.#drag = undefined;
     this.#lastEvent = undefined;
     if (id !== undefined && this.surface.hasPointerCapture(id)) this.surface.releasePointer(id);
+    if (dispatch && event && event.pointerType !== 'mouse') this.resetHover();
   }
   wheel(e: HostWheelEvent) {
     this.#readPresentation();
