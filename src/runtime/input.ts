@@ -210,11 +210,18 @@ export class InputSystem extends PointerRouter {
       this.#nativePressed = { node, event: input };
       this.dispatchPointer(handler, node, input);
     };
+    const tracksHover = (target: EventTarget | null) =>
+      target instanceof Element &&
+      (target.hasAttribute('data-ludic-editor') ||
+        // A handle can be positioned inside the scrolling content it follows.
+        (this.#native?.containsTarget(target) && !target.hasAttribute('data-ludic-selection-handle')));
     const overlay = (event: PointerEvent) =>
-      event.pointerType !== 'touch' &&
-      event.isPrimary &&
-      (this.#native?.containsTarget(event.target) ||
-        (event.target instanceof HTMLElement && event.target.hasAttribute('data-ludic-editor')));
+      event.pointerType !== 'touch' && event.isPrimary && tracksHover(event.target);
+    // Selection menus and drag handles don't forward hover samples. Watch
+    // entry even from an editor or scroll mirror within the same container.
+    listen(a11y, 'pointerover', (event) => {
+      if (event.isPrimary && !tracksHover(event.target)) this.pointerLeave();
+    });
     // Editors and painted content share a tooltip owner even across DOM boundaries.
     const leave = (event: PointerEvent) => {
       const next = event.relatedTarget;
