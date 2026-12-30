@@ -654,6 +654,8 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
   if (typeof style?.opacity === 'object') state += `vo${style.opacity.value};`;
   if (typeof style?.translateX === 'object') state += `vx${style.translateX.value};`;
   if (typeof style?.translateY === 'object') state += `vy${style.translateY.value};`;
+  if (typeof style?.scaleX === 'object') state += `vsx${style.scaleX.value};`;
+  if (typeof style?.scaleY === 'object') state += `vsy${style.scaleY.value};`;
   if (typeof style?.scale === 'object') state += `vs${style.scale.value};`;
   // Compare samples rather than time: a seek may reuse the current timestamp,
   // and paused timelines should not keep rasterizing unchanged tiles.

@@ -87,7 +87,7 @@ export class PointerRouter {
   }
   #transforms: PresentedTransforms | undefined;
   #readPresentation() {
-    this.#transforms = this.surface.presentedTransforms?.();
+    this.#transforms = this.surface.presentedTransforms?.() ?? this.painter.transforms;
   }
   #lostCapture() {
     if (!this.#transforms || this.#capture?.hitLayer === undefined) return false;

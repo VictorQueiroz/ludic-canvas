@@ -21,6 +21,8 @@ import {
   DRAW_COMMAND_STRIDE,
   createPortableUI,
   useAnimatedValue,
+  createTimeline,
+  animate,
   ManualClock,
   withAnimation,
   createHeadlessHost,
@@ -75,6 +77,230 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
 });
 
 describe('retained View placement', () => {
+  it('promotes and blends hover and press axes, rotation and pivots', async () => {
+    const owned = await services();
+    const renderer = new RecordingRenderer({ version: 2 });
+    const ui = createPortableUI({ ...owned, renderer, reducedMotion: true });
+    ui.render(
+      <View
+        style={{ width: 80, height: 80, background: '#fff' }}
+        hoverStyle={{ scaleX: 2, rotate: 0.25, anchorX: 0.25 }}
+        pressStyle={{ scaleY: 3, rotate: 0.5, anchorY: 0.75 }}
+        onPress={() => {}}
+      />,
+    );
+    await settle();
+    ui.frame();
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerOpen);
+    const pointer = { ...key(''), x: 40, y: 40, pointerId: 1, pointerType: 'mouse', button: 0 } as const;
+    owned.host.dispatch({ ...pointer, type: 'pointermove', buttons: 0 });
+    ui.frame();
+    expect(Array.from(renderer.frame.commands.slice(6, 14))).toEqual([0.25, 0.5, 1, 0, 0, 2, 1, 0.25]);
+    owned.host.dispatch({ ...pointer, type: 'pointerdown', buttons: 1 });
+    ui.frame();
+    expect(Array.from(renderer.frame.commands.slice(6, 14))).toEqual([0.25, 0.75, 1, 0, 0, 2, 3, 0.5]);
+    ui.destroy();
+  });
+
+  it('promotes bound transforms and resamples axis bindings through the retained paint cache', async () => {
+    const owned = await services();
+    const renderer = new RecordingRenderer({ version: 2 });
+    const ui = createPortableUI({ ...owned, renderer, retainFrame: true });
+    let x!: ReturnType<typeof useAnimatedValue>;
+    let angle!: ReturnType<typeof useAnimatedValue>;
+    function Panel() {
+      x = useAnimatedValue(10);
+      angle = useAnimatedValue(0);
+      return (
+        <View style={{ width: 20, height: 10, background: '#fff', translateX: x }}>
+          <View style={{ width: 10, height: 5, background: '#000', rotate: angle, scaleY: angle.linear(1, 1) }} />
+        </View>
+      );
+    }
+    ui.render(<Panel />);
+    await vi.waitFor(() => expect(angle).toBeDefined(), { interval: 5 });
+    ui.frame(0);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerOpen);
+    expect(renderer.frame.commands[2]).toBe(10);
+    x.snapTo(20);
+    ui.frame(0);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerReuse);
+    expect(renderer.frame.commands[2]).toBe(20);
+    angle.snapTo(0.5);
+    ui.frame(0);
+    const child = 2 * DRAW_COMMAND_STRIDE;
+    expect(renderer.frame.commands[child]).toBe(DrawOp.LayerReuse);
+    expect(renderer.frame.commands[child + 12]).toBe(1.5);
+    expect(renderer.frame.commands[child + 13]).toBe(0.5);
+    expect(ui.frame(0).drawCalls).toBe(0);
+    ui.destroy();
+  });
+
+  it('retains transaction layers until settlement and rotates from the implicit neutral angle', async () => {
+    const owned = await services();
+    const renderer = new RecordingRenderer({ version: 2 });
+    const ui = createPortableUI({ ...owned, renderer });
+    let change!: (next: { translateX?: number; rotate?: number }) => void;
+    function Panel() {
+      const [style, set] = useState<{ translateX?: number; rotate?: number }>({});
+      change = set;
+      return <View style={{ width: 40, height: 20, background: '#fff', ...style }} />;
+    }
+    ui.render(<Panel />);
+    await vi.waitFor(() => expect(change).toBeDefined(), { interval: 5 });
+    ui.frame(0);
+    const spec = { duration: 100, curve: 'linear' } as const;
+    withAnimation(spec, () => change({ translateX: 40 }));
+    ui.frame(10);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerOpen);
+    ui.frame(60);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerReuse);
+    expect(renderer.frame.commands[2]).toBe(20);
+    ui.frame(110);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.Rect);
+    withAnimation(spec, () => change({ translateX: 40, rotate: 1 }));
+    ui.frame(120);
+    expect(renderer.frame.commands[13]).toBe(0);
+    ui.frame(170);
+    expect(renderer.frame.commands[13]).toBe(0.5);
+    ui.destroy();
+  });
+
+  it('promotes a timeline target and folds it back inline on cancellation', async () => {
+    const owned = await services();
+    const renderer = new RecordingRenderer({ version: 2 });
+    const ui = createPortableUI({ ...owned, renderer });
+    const target = createRef<NodeHandle>();
+    ui.render(<View ref={target} style={{ width: 40, height: 20, background: '#fff' }} />);
+    await vi.waitFor(() => expect(target.current).not.toBeNull(), { interval: 5 });
+    ui.frame(0);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.Rect);
+    const handle = createTimeline(animate(target, { scale: 2 }, { type: 'timing', duration: 100, curve: 'linear' }));
+    handle.seek(20);
+    ui.frame(10);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerOpen);
+    handle.seek(50);
+    ui.frame(20);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerReuse);
+    expect(renderer.frame.commands[11]).toBe(1.5);
+    handle.cancel();
+    ui.frame(30);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.Rect);
+    ui.destroy();
+  });
+
+  it('promotes an ordinary tween and reuses its rest geometry across translation and scale', async () => {
+    const owned = await services();
+    const renderer = new RecordingRenderer({ version: 2 });
+    const ui = createPortableUI({ ...owned, renderer });
+    const render = async (scale: number) => {
+      ui.render(
+        <View
+          transition={{ type: 'timing', duration: 100, curve: 'linear' }}
+          style={{ width: 40, height: 20, translateX: (scale - 1) * 20, scale, background: '#fff' }}
+        />,
+      );
+      await settle();
+    };
+    await render(1);
+    ui.frame(0);
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerOpen);
+    await render(2);
+    ui.frame(10);
+    ui.frame(60);
+    const mid = renderer.frame.commands;
+    expect(mid[0]).toBe(DrawOp.LayerReuse);
+    expect([...mid.slice(2, 8)]).toEqual([10, 0, 40, 20, 0.5, 0.5]);
+    expect([...mid.slice(11, 13)]).toEqual([1.5, 1.5]);
+    ui.destroy();
+  });
+
+  it('promotes a turned subtree at device scale and hits its inverse even on retained frames', async () => {
+    const owned = await services();
+    const host = createHeadlessHost({ width: 400, height: 300, scale: 2 });
+    const renderer = new RecordingRenderer({ version: 2 });
+    const ui = createPortableUI({ ...owned, renderer, host, retainFrame: true });
+    const down = vi.fn();
+    const paint = async (scaleX: number, opacity: number) => {
+      ui.render(
+        <View
+          style={{
+            width: 30,
+            height: 20,
+            translateX: 100,
+            translateY: 10,
+            anchorX: 0,
+            anchorY: 0,
+            scaleX,
+            rotate: Math.PI / 2,
+            opacity,
+            overflow: 'hidden',
+          }}
+        >
+          <View
+            focusable
+            label="Rotated"
+            onPointerDown={down}
+            style={{ width: 40, height: 10, opacity: 0.5, background: '#fff' }}
+          />
+        </View>,
+      );
+      await settle();
+      ui.frame();
+      return renderer.frame.commands;
+    };
+    const first = await paint(2, 0.5);
+    expect([...first.slice(2, 13)]).toEqual([200, 20, 60, 40, 0, 0, 0.5, 0, 0, 2, 1]);
+    expect(first[13]).toBeCloseTo(Math.PI / 2);
+    const semantic = host.semantics.find((n) => n.label === 'Rotated')!;
+    expect(semantic).toMatchObject({ opacity: 0.25, x: 90, y: 10, height: 80 });
+    expect(semantic.width).toBeCloseTo(10);
+    expect(ui.isPointerOverUI({ x: 94, y: 80 })).toBe(false);
+    expect(ui.isPointerOverUI({ x: 94, y: 68 })).toBe(true);
+    const moved = await paint(3, 0.25);
+    expect(moved[0]).toBe(DrawOp.LayerReuse);
+    expect(moved[8]).toBe(0.25);
+    expect(moved[11]).toBe(3);
+    expect(ui.frame().drawCalls).toBe(0);
+    host.dispatch({
+      ...key(''),
+      type: 'pointerdown',
+      x: 94,
+      y: 73,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      buttons: 1,
+    });
+    expect(down.mock.calls[0]?.[0].localX).toBeCloseTo(21);
+    expect(down.mock.calls[0]?.[0].localY).toBeCloseTo(6);
+    ui.destroy();
+  });
+
+  it('promotes transition targets and falls back to anchored uniform scale without layers', async () => {
+    for (const version of [1, 2] as const) {
+      const owned = await services();
+      const renderer = new RecordingRenderer({ version });
+      const ui = createPortableUI({ ...owned, renderer });
+      ui.render(
+        <View
+          transition={100}
+          style={{ width: 20, height: 10, scaleX: 4, anchorX: 0, translateX: 30, background: '#fff' }}
+        />,
+      );
+      await settle();
+      ui.frame();
+      const commands = renderer.frame.commands;
+      if (version === 2) {
+        expect(commands[0]).toBe(DrawOp.LayerOpen);
+        expect(commands[11]).toBe(4);
+      } else {
+        expect([...commands.slice(0, 5)]).toEqual([DrawOp.Rect, 30, -5, 40, 20]);
+      }
+      ui.destroy();
+    }
+  });
+
   it('draws nested local content and reuses it as ancestors move, then folds back inline', async () => {
     const owned = await services();
     const { host } = owned;

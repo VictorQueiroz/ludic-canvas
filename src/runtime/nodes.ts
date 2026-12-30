@@ -87,6 +87,8 @@ export class HostNode {
   clip: Box | undefined;
   /** Nearest retained layer and this node's box in its CSS coordinate system. */
   hitLayer: number | undefined;
+  /** An opened layer owns the submitted local-to-surface transform, including on replay. */
+  layerMatrix: import('../platform/layer-geometry.ts').LayerTransform | undefined;
   layerBox: Box | undefined;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;

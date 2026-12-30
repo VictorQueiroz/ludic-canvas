@@ -139,8 +139,8 @@ without browser viewport coordinates treats the compatibility form as root-local
 
 Version 1 remains the default (`DRAW_COMMAND_VERSION`).
 Version 2 is opt-in for a producer and consumer that share
-a lifetime. It adds **display list** reuse; neither React layer promotion nor a
-native compositor is automatic. The portable decoder reconstructs a complete
+a lifetime. It adds **display list** reuse and local transforms, without
+requiring a native motion compositor. The portable decoder reconstructs a complete
 list, not pixels.
 
 ```ts
@@ -214,11 +214,33 @@ clear the decoder and recreate the writer before resuming.
 ```
 
 A layer-capable renderer records this View and its descendants in local
-coordinates. Changing placement alone can reuse the entire list. Scaling,
-opacity and effects stay in the draw commands, as they do inline. Nested
-layers retain their own IDs and clips. Removing `layer` folds the content
-back into its parent. Renderers without layer methods, including the browser
-batches, continue to paint inline. This is not a bitmap cache.
+coordinates. Changing placement alone can reuse the entire list. Placement-only
+layers keep scale and per-primitive opacity in the draw commands. Nested layers
+retain their own IDs and clips. Removing `layer` folds the content back into its
+parent unless the node is automatically promoted. This is not a bitmap cache.
+
+### Transform a group
+
+```tsx
+<View style={{ width: 120, height: 80, anchorX: 0, anchorY: 0, rotate: Math.PI / 6, scaleX: 1.5 }}>
+  <Text>Turns around the top left</Text>
+</View>
+```
+
+Transforms with a custom pivot, rotation or independent axis scales promote
+the node to a layer. So do transitions, timelines, active transform
+transactions, entrances, breathing effects, and
+motion on hover or press. The resulting group is transformed and faded once,
+including all its children, instead of fading each overlapping primitive
+independently. Changing only the transform or opacity can reuse its local
+content. Raw line endpoints are relative to the parent: wrap a line in a
+transformed View to turn it.
+
+`anchorX` and `anchorY` are fractions of the box (default 0.5).
+`rotate` is clockwise in radians. `scaleX` and `scaleY` multiply `scale`.
+Renderers without layer methods, including browser batches, paint inline:
+they honor the pivot, approximate nonuniform scale by its geometric mean,
+and ignore rotation.
 
 A host presenting different transforms between frames can implement
 `PlatformHost.presentedTransforms()`. Return a snapshot keyed by layer ID,

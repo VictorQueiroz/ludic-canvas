@@ -18,6 +18,18 @@ import type { AnimatedNode } from './motion/animated-value.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
+const transformChannels = [
+  'opacity',
+  'translateX',
+  'translateY',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'rotate',
+  'anchorX',
+  'anchorY',
+] as const;
+
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 const mixN = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
 import { defaultMotion } from '../motion/spec.ts';
@@ -26,6 +38,7 @@ import {
   motionDefaults,
   resolveSpec,
   transitionFor,
+  transitionAnimates,
   type AnimatableProperty,
   type Transition,
 } from './motion/transition-spec.ts';
@@ -75,8 +88,10 @@ export class Painter {
   }
   readonly #cache = new PaintCache();
   #recording = false;
-  #layer: { id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
+  #layer: { alpha: number; scale: number; id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
   walked = 0;
+  /** Used by input when the host has not overridden the submitted transforms. */
+  transforms: Record<number, LayerTransform> | undefined;
 
   canRetain(stableImages: boolean) {
     return this.#recording && this.#cache.canRetain(stableImages);
@@ -96,6 +111,9 @@ export class Painter {
     this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
     if (this.#recording) this.#cache.finish();
+    this.transforms = undefined;
+    if (frame.batch.openLayer)
+      for (const node of this.visible) if (node.layerMatrix) (this.transforms ??= {})[node.id] = node.layerMatrix;
   }
 
   measure(root: HostNode, frame: PaintFrame) {
@@ -276,7 +294,7 @@ export class Painter {
     const duration = node.props.transition ?? 0;
     const hover = node.props.hoverStyle;
     const press = node.props.pressStyle;
-    const pick = (key: 'opacity' | 'translateX' | 'translateY' | 'scale', base: number) => {
+    const pick = (key: (typeof transformChannels)[number], base: number) => {
       let v = base;
       const h = hover?.[key];
       const p = press?.[key];
@@ -295,52 +313,105 @@ export class Painter {
       opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));
     if (node.props.disabled) opacity *= 0.45;
     const localScale = Math.max(0, timeline?.scale ?? this.#enter(node, 'scale', pick('scale', sc!)));
-    const scale = parentScale * localScale;
+    const transitions = transitionAnimates(node.props.transition);
+    const axis = (key: 'scaleX' | 'scaleY' | 'anchorX' | 'anchorY' | 'rotate', fallback: number) => {
+      if (!node.tweens.has(key)) {
+        // A transaction can introduce the axis after mount. Seed its implicit
+        // resting value without storing five extra channels on ordinary nodes.
+        if (node.transactions?.has(key)) node.tweens.set(key, settledTween([fallback], this.#f.now));
+        else if (!transitions && style[key] === undefined) return pick(key, fallback);
+      }
+      return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
+    };
+    const sx = Math.max(0, axis('scaleX', 1)) * localScale;
+    const sy = Math.max(0, axis('scaleY', 1)) * localScale;
+    const rotation = axis('rotate', 0);
+    const anchorX = axis('anchorX', 0.5);
+    const anchorY = axis('anchorY', 0.5);
+    let scale = parentScale * (sx === sy ? sx : Math.sqrt(sx * sy));
     const x =
       px +
       (node.box.x + (timeline?.translateX ?? this.#enter(node, 'translateX', pick('translateX', tx!)))) * parentScale;
     const y =
       py +
       (node.box.y + (timeline?.translateY ?? this.#enter(node, 'translateY', pick('translateY', ty!)))) * parentScale;
-    const w = node.box.w * scale;
-    const h = node.box.h * scale;
-    let ax = x + (node.box.w * parentScale - w) / 2;
-    let ay = y + (node.box.h * parentScale - h) / 2;
+    let w = node.box.w * scale,
+      h = node.box.h * scale;
+    let ax = x + (node.box.w * parentScale - w) * anchorX,
+      ay = y + (node.box.h * parentScale - h) * anchorY;
     const f = this.#f;
     const d = f.dpr;
     const parent = this.#layer;
     const parentClip = parent && clip ? layerBounds(parent.matrix, clip) : clip;
     node.clip = parent?.clip ? (parentClip ? intersect(parent.clip, parentClip) : parent.clip) : parentClip;
-    // Keep scale, per-primitive opacity and effects baked exactly as inline paint.
-    // Only placement changes when this display list moves. The host preserves the
-    // inherited clip around the layer, so child clip commands start in local space.
+    const moves = (state: Partial<ViewStyle> | undefined) =>
+      state && transformChannels.some((key) => state[key] !== undefined);
+    const alpha = opacity * (parent?.alpha ?? 1);
+    const worldScale = scale * (parent?.scale ?? 1);
+    node.layerMatrix = undefined;
+    // A placement-only layer keeps existing per-primitive opacity and dimensions.
+    // For motion or affine transforms the host composites the local content as
+    // one group: changing the header alone can then reuse its display list.
+    const group = Boolean(
+      sx !== sy ||
+      rotation !== 0 ||
+      style.anchorX !== undefined ||
+      style.anchorY !== undefined ||
+      style.scaleX !== undefined ||
+      style.scaleY !== undefined ||
+      timeline ||
+      typeof style.opacity === 'object' ||
+      typeof style.scale === 'object' ||
+      typeof style.translateX === 'object' ||
+      typeof style.translateY === 'object' ||
+      typeof style.rotate === 'object' ||
+      (f.batch.openLayer && transformChannels.some((key) => node.tweens.get(key)?.spec)) ||
+      transitions ||
+      node.props.enter ||
+      style.breathe ||
+      moves(hover) ||
+      moves(press),
+    );
     if (
-      node.props.layer &&
-      node.type === 'view' &&
       f.batch.openLayer &&
       f.batch.closeLayer &&
+      node.type !== 'line' &&
       node.id <= 0xffffff &&
-      opacity > 0.003 &&
-      scale > 0
+      alpha > 0.003 &&
+      scale > 0 &&
+      (node.props.layer || group)
     ) {
+      if (group) {
+        scale = parentScale;
+        w = node.box.w * scale;
+        h = node.box.h * scale;
+      }
       const props = {
-        x: ax * d,
-        y: ay * d,
+        x: (group ? x : ax) * d,
+        y: (group ? y : ay) * d,
         w: w * d,
         h: h * d,
-        anchorX: 0,
-        anchorY: 0,
-        opacity: 1,
+        anchorX,
+        anchorY,
+        opacity: group ? opacity : 1,
         translateX: 0,
         translateY: 0,
-        scaleX: 1,
-        scaleY: 1,
-        rotation: 0,
+        scaleX: group ? sx : 1,
+        scaleY: group ? sy : 1,
+        rotation,
         cornerRadius: 0,
         clip: false,
       };
       f.batch.openLayer(node.id, props);
-      this.#layer = { id: node.id, matrix: layerTransform(props, d, parent?.matrix), clip: node.clip };
+      node.layerMatrix = layerTransform(props, d, parent?.matrix);
+      this.#layer = {
+        id: node.id,
+        matrix: node.layerMatrix,
+        clip: node.clip,
+        alpha: group ? alpha : (parent?.alpha ?? 1),
+        scale: worldScale / scale,
+      };
+      if (group) opacity = 1;
       ax = ay = 0;
       clip = undefined;
     }
@@ -348,11 +419,11 @@ export class Painter {
     node.hitLayer = this.#layer?.id;
     node.layerBox = this.#layer && box;
     node.abs = this.#layer ? layerBounds(this.#layer.matrix, box) : box;
-    node.paintedOpacity = opacity;
-    node.paintedScale = scale;
+    node.paintedOpacity = alpha;
+    node.paintedScale = worldScale;
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
-    if (opacity <= 0.003 || scale <= 0) return;
+    if (alpha <= 0.003 || scale <= 0) return;
     this.visible.push(node);
     const pe = node.props.pointerEvents ?? 'auto';
     if (
