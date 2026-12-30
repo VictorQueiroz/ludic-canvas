@@ -1,3 +1,4 @@
+import { rowLayoutY } from '../../virtual/row-motion.ts';
 import { displace, sampleTween, settledTween } from '../motion/channel.ts';
 import { resolveSpec, type SpecContext } from '../motion/transition-spec.ts';
 import type { HostNode } from '../nodes.ts';
@@ -18,7 +19,7 @@ export function layoutOffset(
   // must not resample a frozen descendant's last accepted displacement.
   if (node.retained && !node.exiting) return node.shownOrigin?.[key];
   const last = axis === 'x' ? node.layoutX : node.layoutY;
-  const by = last === undefined ? 0 : last - node.box[axis];
+  const by = last === undefined ? 0 : last - (axis === 'x' ? node.box.x : rowLayoutY(node));
   const previous = node.tweens.get(key);
   let tween = previous;
   if (!node.retained && by && node.props.move !== undefined) {

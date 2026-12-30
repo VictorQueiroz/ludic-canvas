@@ -1,3 +1,4 @@
+import { rowLayoutY } from '../../virtual/row-motion.ts';
 import type { HostNode } from '../nodes.ts';
 import type { Tween } from '../motion/channel.ts';
 import type { Origin, LayerSpace } from './origin.ts';
@@ -48,7 +49,7 @@ export class SurfaceJournal {
   readonly #placed: HostNode[] = [];
   readonly #moves: { node: HostNode; key: 'moveX' | 'moveY'; tween?: Tween }[] = [];
   place(node: HostNode) {
-    if (node.layoutX !== node.box.x || node.layoutY !== node.box.y) this.#placed.push(node);
+    if (node.layoutX !== node.box.x || node.layoutY !== rowLayoutY(node)) this.#placed.push(node);
   }
   move(node: HostNode, key: 'moveX' | 'moveY', tween?: Tween) {
     this.#moves.push({ node, key, tween });
@@ -70,12 +71,18 @@ export class SurfaceJournal {
   // Like visibility, its basis belongs to the accepted surface, never a
   // measurement, tile or rejected submission.
   readonly #scroll = new Map<Origin, Origin['scroll']>();
-  scroll(origin: Origin, y: number | undefined, scale: number, layer: number | undefined) {
+  scroll(origin: Origin, y: number | undefined, scale: number, layer: number | undefined, anchorShift?: number) {
     const prior = origin.scroll;
     if (y === undefined) {
       if (prior) this.#scroll.set(origin, undefined);
-    } else if (!prior || prior.y !== y || prior.scale !== scale || prior.layer !== layer) {
-      this.#scroll.set(origin, { y, scale, layer });
+    } else if (
+      !prior ||
+      prior.y !== y ||
+      prior.scale !== scale ||
+      prior.layer !== layer ||
+      prior.anchorShift !== anchorShift
+    ) {
+      this.#scroll.set(origin, { y, scale, layer, anchorShift });
     }
   }
 
@@ -107,7 +114,7 @@ export class SurfaceJournal {
     if (accepted) {
       for (const node of this.#placed) {
         node.layoutX = node.box.x;
-        node.layoutY = node.box.y;
+        node.layoutY = rowLayoutY(node);
       }
       for (const { node, key, tween } of this.#moves) {
         if (tween) node.tweens.set(key, tween);

@@ -1,3 +1,4 @@
+import { rowExit, rowSpacer } from './virtual/row-motion.ts';
 import { ItemIndex } from './virtual/keys.ts';
 import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ScrollAreaProps } from './controls.tsx';
@@ -5,15 +6,16 @@ import { useUIRoot } from './context.ts';
 import { View } from './primitives.ts';
 import {
   createScrollHandle,
+  restoreScrollAnchor,
   observeScrollFrames,
-  hasPendingScroll,
+  scrollAnchorOffset,
   scrollTarget,
   getScrollRenderRange,
   nativeScrollCallback,
   type ScrollHandle,
 } from './scroll.ts';
 import { fixedRange, offsetForIndex, type ScrollAlignment } from './virtual/range.ts';
-import type { Interactive, UIKeyEvent, ViewStyle } from './runtime/types.ts';
+import type { CommonProps, Interactive, UIKeyEvent, ViewStyle } from './runtime/types.ts';
 
 export type VirtualItemKey = string | number;
 export type { ScrollAlignment } from './virtual/range.ts';
@@ -103,6 +105,8 @@ export interface VirtualListProps<T> extends Omit<
   items: readonly T[];
   getItemKey(item: T, index: number): VirtualItemKey;
   getItemLabel(item: T, index: number): string;
+  /** Entry, removal and layout motion for a mounted row, keyed by getItemKey. */
+  getItemTransition?: (item: T, index: number) => Pick<CommonProps, 'enter' | 'exit' | 'move'> | undefined;
   renderItem(item: T, index: number, state: VirtualItemState): ReactNode;
   itemHeight: number;
   gap?: number;
@@ -145,6 +149,7 @@ export function VirtualList<T>({
   items,
   getItemKey,
   getItemLabel,
+  getItemTransition,
   renderItem,
   itemHeight,
   gap = 0,
@@ -252,11 +257,12 @@ export function VirtualList<T>({
       const index = metadata.indexOf(store.pending.key);
       if (index === undefined || !metadata.isEnabled(index)) complete(store, false);
     }
+    const anchor = scrollAnchorOffset(handle.scroll);
     // Preserve a surviving viewport anchor across item and row-geometry changes.
     if (
       state.connected &&
       !store.pending &&
-      !hasPendingScroll(handle.scroll) &&
+      anchor !== undefined &&
       previous.metadata.length &&
       (previous.metadata !== metadata ||
         previous.itemHeight !== itemHeight ||
@@ -267,7 +273,7 @@ export function VirtualList<T>({
         0,
         Math.min(
           previous.metadata.length - 1,
-          Math.floor((state.offset - previous.padding) / (previous.itemHeight + previous.gap)),
+          Math.floor((anchor - previous.padding) / (previous.itemHeight + previous.gap)),
         ),
       );
       for (const oldAnchor of [oldIndex, oldIndex + 1, oldIndex - 1]) {
@@ -281,8 +287,11 @@ export function VirtualList<T>({
           previous.padding === contentPadding
         )
           break;
-        const within = state.offset - previous.padding - oldAnchor * (previous.itemHeight + previous.gap);
-        handle.scroll.scrollTo(contentPadding + newAnchor * (itemHeight + gap) + Math.min(within, itemHeight + gap));
+        const within = anchor - previous.padding - oldAnchor * (previous.itemHeight + previous.gap);
+        restoreScrollAnchor(
+          handle.scroll,
+          contentPadding + newAnchor * (itemHeight + gap) + Math.min(within, itemHeight + gap),
+        );
         break;
       }
     }
@@ -457,9 +466,16 @@ export function VirtualList<T>({
         selected: isItemSelected ? isItemSelected(item, index) : key === selection,
         disabled: !metadata.isEnabled(index),
       };
+      const transition = getItemTransition?.(item, index);
       return (
         <View
           key={key}
+          enter={transition?.enter}
+          exit={
+            transition?.exit &&
+            rowExit(transition.exit, () => committed.current.metadata.indexOf(key, index) !== undefined)
+          }
+          move={transition?.move}
           id={id(key)}
           focusable
           role="option"
@@ -528,7 +544,7 @@ export function VirtualList<T>({
       scrollHandle={handle.scroll}
       style={{ ...style, ...zeroPadding, flexDirection: 'column', overflow: 'scroll' }}
     >
-      <View style={{ height: range.totalHeight, width: '100%', flexShrink: 0 }}>{rows}</View>
+      <View style={rowSpacer(range.totalHeight)}>{rows}</View>
     </View>
   );
 }

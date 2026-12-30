@@ -48,6 +48,7 @@ interface Store {
   frameListeners: Set<() => void>;
   node?: HostNode;
   pending?: number;
+  restore?: { from: number; to: number };
 }
 const stores = new WeakMap<ScrollHandle, Store>();
 const empty = (): ScrollSnapshot =>
@@ -78,6 +79,7 @@ export function createScrollHandle(): ScrollHandle {
     scrollTo(offset: number) {
       finite(offset);
       state.pending = offset;
+      state.restore = undefined;
     },
     scrollBy(delta: number) {
       finite(delta);
@@ -195,6 +197,8 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
     }
     node.scrollInitialized = true;
   }
+  const restore = state?.restore;
+  const pending = state?.pending;
   if (state) {
     if (state.node && state.node !== node)
       throw new Error('A scroll handle can attach to only one ScrollArea at a time');
@@ -206,6 +210,13 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   }
   if (node.scrollDriver) node.scrollY = node.scrollDriver.getOffset();
   node.scrollY = Math.max(0, Math.min(node.scrollY, maxOffset));
+  if (state && restore) {
+    // A subsequent scrollBy is relative to the pending anchor, but only
+    // the restored part should offset layout motion.
+    const anchored = restore.to === pending ? node.scrollY : Math.max(0, Math.min(restore.to, maxOffset));
+    node.anchorShift = (node.anchorShift ?? 0) + (anchored - restore.from);
+    state.restore = undefined;
+  }
 }
 
 /** @internal Commands/focus share one writer; gestures are read without echoing scrollTop. */
@@ -479,6 +490,7 @@ export function detachScroll(handle: ScrollHandle | undefined, node: HostNode) {
   const state = handle && stores.get(handle);
   if (!state || state.node !== node) return;
   state.node = undefined;
+  state.restore = undefined;
   state.pending = undefined;
   state.snapshot = empty();
   emit(state, node);
@@ -513,4 +525,21 @@ export function finishScrollFrame(node: HostNode) {
         else console.error(error);
       }
     }
+}
+
+/** @internal Compose consecutive unpainted restores, but never override a caller's pending scroll. */
+export function scrollAnchorOffset(handle: ScrollHandle) {
+  const state = stores.get(handle);
+  if (!state) throw new Error('Use createScrollHandle() to create scroll handles');
+  if (state.pending !== undefined && state.pending !== state.restore?.to) return;
+  return state.pending ?? state.snapshot.offset;
+}
+
+/** @internal Only viewport preservation, not user scrolling, offsets row layout changes. */
+export function restoreScrollAnchor(handle: ScrollHandle, offset: number) {
+  const state = stores.get(handle);
+  if (!state) throw new Error('Use createScrollHandle() to create scroll handles');
+  finite(offset);
+  state.restore = { from: state.snapshot.offset, to: offset };
+  state.pending = offset;
 }

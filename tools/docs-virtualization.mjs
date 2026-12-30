@@ -1,5 +1,5 @@
 export function virtualizationGuide(code) {
-  return `<p>Use ordinary components for small HUDs and short menus. Use <code>VirtualList</code> for a large, fixed-height collection: it mounts the viewport and overscan while your application owns the full dataset and selection.</p>${code(`import { useState } from 'react';
+  return `<p>Use ordinary components for small HUDs and short menus. Use <code>VirtualList</code> for a large, fixed-height collection: it mounts the viewport and overscan while your application owns the full dataset and selection.</p><p>Use <code>getItemTransition(item, index)</code> to return <code>enter</code>, <code>exit</code> or <code>move</code> props for mounted rows. Keep keys stable across reorders. Entry runs on mount, including when a row scrolls into the window. Removing a key starts its exit without keeping input or accessibility ownership. Merely scrolling a row out of the mounted window skips its exit. A viewport anchor stays put while other rows move.</p>${code(`import { useState } from 'react';
 import { VirtualList, createVirtualListHandle, Text } from 'ludic-canvas';
 
 interface Item { id: string; name: string; }
@@ -11,6 +11,10 @@ function Inventory({ items }: { items: readonly Item[] }) {
     getItemKey={key} getItemLabel={(item) => item.name}
     selectedKey={selected} onItemPress={(item) => select(item.id)}
     itemHeight={48} gap={4} contentPadding={12} handle={list}
+    getItemTransition={() => ({
+      exit: { opacity: 0, duration: 120 },
+      move: { type: 'spring', response: 300, dampingFraction: 0.85 },
+    })}
     style={{ flex: 1 }}
     rowStyle={(_item, _index, state) => ({
       background: state.focused ? '#516b80' : state.selected ? '#3b4f3b' : '#23342c',
