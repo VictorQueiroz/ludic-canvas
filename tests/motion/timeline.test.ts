@@ -198,3 +198,69 @@ test('seeks across repeat boundaries on the timeline clock before subtracting th
   assert.ok(values(track, boundary - 1e-9).get('1:opacity')![0]! > 0.99);
   assert.deepEqual(values(track, boundary).get('1:opacity'), [0]);
 });
+
+test('a paused seek uses the original clock at internal step boundaries', () => {
+  const description = {
+    ...fade(1, { type: 'timing', duration: 1000, curve: { steps: 2 } }),
+    at: { offset: 12.3 },
+  };
+  const store = new Timelines();
+  store.apply([{ type: 'create', timeline: 1, sequence: 1, description }], 0);
+  const edge = 512.3;
+  let sequence = 1;
+  for (const [time, expected] of [
+    [edge - 1e-12, 0],
+    [edge, 0.5],
+    [edge + 1e-12, 0.5],
+  ] as const) {
+    store.apply([{ type: 'seek', timeline: 1, sequence: ++sequence, time }], 0);
+    store.sample(3000);
+    assert.equal(store.presented(1, 'opacity'), expected);
+  }
+});
+
+test('forward and reversed step boundaries respect speed, delay and jump-start', () => {
+  const offset = 12.3,
+    delay = 21.8,
+    speed = 2.7;
+  const track = {
+    ...fade(1, {
+      type: 'timing',
+      duration: 1000,
+      curve: { steps: 4, jump: 'start' },
+      delay,
+      speed,
+      repeat: 1,
+      autoreverse: true,
+    }),
+    at: { offset },
+  };
+  for (const reversed of [false, true]) {
+    const edge = offset + (delay + (reversed ? 1750 : 250) / speed);
+    assert.deepEqual(values(track, edge - 1e-9).get('1:opacity'), [reversed ? 0.5 : 0.25]);
+    assert.deepEqual(values(track, edge).get('1:opacity'), [0.5]);
+    assert.deepEqual(values(track, edge + 1e-9).get('1:opacity'), [reversed ? 0.25 : 0.5]);
+  }
+});
+
+test('fractional placement preserves jumps between and within keyframe segments', () => {
+  const offset = 12.3;
+  const frame = (start: number, end: number) => ({
+    ...fade(1, {
+      type: 'keyframes',
+      duration: 1000,
+      frames: [
+        { offset: start, value: 0.25, curve: { steps: 2, jump: 'start' } },
+        { offset: end, value: 0.75 },
+      ],
+    }),
+    at: { offset },
+  });
+  const edge = offset + 500;
+  const between = frame(0.5, 1);
+  assert.ok(values(between, edge - 1e-9).get('1:opacity')![0]! <= 0.25);
+  assert.deepEqual(values(between, edge).get('1:opacity'), [0.5]);
+  const within = frame(0.25, 0.75);
+  assert.deepEqual(values(within, edge - 1e-9).get('1:opacity'), [0.5]);
+  assert.deepEqual(values(within, edge).get('1:opacity'), [0.75]);
+});

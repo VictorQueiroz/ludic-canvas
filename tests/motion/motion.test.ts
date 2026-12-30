@@ -2,6 +2,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import vectors from '../fixtures/motion/vectors.json' with { type: 'json' };
 import { activeDuration, sample, sampleVector, type VectorSpec } from '../../src/motion/sample.ts';
+import { steps } from '../../src/motion/curves.ts';
 import { oscillator, springParameters } from '../../src/motion/spring.ts';
 import { defaultMotion, type AnimationSpec, type MotionValue } from '../../src/motion/spec.ts';
 import { toVector } from '../../src/motion/values.ts';
@@ -194,4 +195,18 @@ test('repeat boundaries use the elapsed clock even at fractional speeds', () => 
       assert.equal(reversed.velocity, i % 2 ? -270 : 270);
     }
   }
+});
+
+test('step edges use the same clock as the end of a fractional run', () => {
+  const spec = { type: 'timing', duration: 0.1, repeat: 5, curve: { steps: 1 } } as const;
+  const end = activeDuration(spec, [0], [1]);
+  assert.ok(0.6 < end);
+  assert.equal(sample<number>(spec, 0, 1, 0.6).value, 0);
+  assert.equal(sample<number>(spec, 0, 1, end).value, 1);
+});
+test('direct step easing and clock sampling agree where multiplying progress rounds down', () => {
+  const spec = { type: 'timing', duration: 100, curve: { steps: 100 } } as const;
+  assert.equal(steps(100).at(0.29), 0.29);
+  assert.equal(sample<number>(spec, 0, 1, 29).value, 0.29);
+  assert.equal(sample<number>(spec, 0, 1, 29 - 1e-12).value, 0.28);
 });
