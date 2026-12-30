@@ -944,16 +944,13 @@ export class Painter {
     } finally {
       this.#f = previousFrame;
     }
-    // Only advance the basis once every child has consumed the same delta.
-    // Repeated measurements and individual native tiles are read-only.
-    if (this.#surface && !node.retained && node.shownOrigin) {
-      if (style.overflow === 'scroll') {
-        const basis = (node.shownOrigin.scroll ??= { y: 0, scale: 1, layer: undefined });
-        basis.y = node.paintedScrollY;
-        basis.scale = scale;
-        basis.layer = node.hitLayer;
-      } else if (node.shownOrigin.scroll) node.shownOrigin.scroll = undefined;
-    }
+    if (this.#surface && !node.retained && node.shownOrigin && (style.overflow === 'scroll' || node.shownOrigin.scroll))
+      this.surface.scroll(
+        node.shownOrigin,
+        style.overflow === 'scroll' ? node.paintedScrollY : undefined,
+        scale,
+        node.hitLayer,
+      );
     if (childClip !== clip) f.batch.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
     if (!native && !node.scrollDriver && style.overflow === 'scroll' && h > 0 && node.contentHeight > node.box.h + 1) {

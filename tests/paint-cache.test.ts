@@ -1428,3 +1428,45 @@ it('carries the reflow gap in the former axes after an outer layer is removed du
     before.map((v, i) => expect.closeTo(v + dx * (i % 2 ? Math.sin(angle) : Math.cos(angle)), 3)),
   );
 });
+
+it.for(['scroll', 'unclip', 'promote', 'in flight'] as const)(
+  'only accepted ancestors consume scroll deltas for retained children: %s',
+  (change) => {
+    const { root, add, painter, batch, frame, paint } = surface(false, 2);
+    const area = { style: { overflow: 'scroll' as const } };
+    const outer = add(root, area, { x: 0, y: 0, w: 200, h: 140 });
+    const inner = add(outer, area, { x: 0, y: 0, w: 120, h: 110 });
+    const child = add(
+      inner,
+      { style: { background: '#f00' }, exit: { opacity: 0, duration: 100 } },
+      { x: 0, y: 70, w: 20, h: 12 },
+    );
+    paint(0);
+    expect(child.abs.y).toBe(70);
+    if (change === 'in flight') {
+      child.beginExit();
+      paint(0);
+    }
+    for (const offset of [12, 20]) {
+      outer.scrollY = offset;
+      inner.scrollY = 5;
+      if (change === 'unclip') inner.update({});
+      if (change === 'promote') inner.update({ ...area, layer: true });
+      frame.now = offset;
+      batch.begin(400, 300, offset / 1000);
+      painter.paint(root, frame, true);
+      batch.end();
+      painter.surface.finish(false);
+    }
+    inner.update(area);
+    if (!child.exiting) child.beginExit();
+    paint(25);
+    expect(child.abs.y).toBe(45);
+    paint(40);
+    expect(child.abs.y).toBe(45);
+    outer.scrollY = 15;
+    inner.scrollY = 2;
+    paint(50);
+    expect(child.abs.y).toBe(53);
+  },
+);

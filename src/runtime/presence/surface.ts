@@ -44,6 +44,19 @@ export class SurfaceJournal {
     this.#layers.set(node, layer);
   }
 
+  // A scroller need not opt into exits to carry an exiting descendant.
+  // Like visibility, its basis belongs to the accepted surface, never a
+  // measurement, tile or rejected submission.
+  readonly #scroll = new Map<Origin, Origin['scroll']>();
+  scroll(origin: Origin, y: number | undefined, scale: number, layer: number | undefined) {
+    const prior = origin.scroll;
+    if (y === undefined) {
+      if (prior) this.#scroll.set(origin, undefined);
+    } else if (!prior || prior.y !== y || prior.scale !== scale || prior.layer !== layer) {
+      this.#scroll.set(origin, { y, scale, layer });
+    }
+  }
+
   readonly #visibility = new Map<Origin, boolean>();
   suppress(origin: Origin, suppressed: boolean) {
     // An unarmed ancestor can prune a whole armed subtree.
@@ -111,6 +124,8 @@ export class SurfaceJournal {
     }
     if (accepted) for (const [node, layer] of this.#layers) node.ctx.timelines?.trackLayer(node, layer);
     if (accepted) for (const [origin, suppressed] of this.#visibility) origin.suppressed = suppressed;
+    if (accepted) for (const [origin, basis] of this.#scroll) origin.scroll = basis;
+    this.#scroll.clear();
     this.#visibility.clear();
     this.#pending.length = 0;
     this.#layers.clear();
