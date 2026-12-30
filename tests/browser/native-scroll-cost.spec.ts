@@ -365,3 +365,20 @@ test('timeline seeks invalidate both the old and new line tiles, then settle', a
   expect(copies[1]).toBe(0);
   expect(copies[2]).toBeGreaterThan(1);
 });
+
+test('a sliding exit refreshes the previous and destination line tiles', async ({ page }) => {
+  await open(page, 'exiting-line');
+  const commit = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.change('simple');
+    return c.committed;
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(commit);
+  const moved = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    const now = performance.now();
+    c.root.frame(now);
+    return c.root.frame(now + 500).nativeScroll.copiedTiles;
+  });
+  expect(moved).toBeGreaterThan(1);
+});

@@ -251,6 +251,18 @@ function App() {
           ) : null}
           {kind === 'focus-line' ? <Line id="line" label="Path" focusable from={[0, 500]} to={[120, 800]} /> : null}
           {kind === 'timeline' ? <Line ref={timelineLine} from={[0, 20]} to={[120, 25]} /> : null}
+          {kind === 'exiting-line' ? (
+            <Line
+              from={[0, 20]}
+              to={[120, 20]}
+              width={6}
+              exit={{
+                translateY: 600,
+                animation: { type: 'timing', curve: 'linear', duration: 1000 },
+                reducedMotion: 'keep',
+              }}
+            />
+          ) : null}
           {kind === 'distant-flow' ? <Line from={[0, 310]} to={[120, 330]} dash={8} speed={30} /> : null}
           {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (

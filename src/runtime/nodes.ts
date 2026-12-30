@@ -86,6 +86,7 @@ export class HostNode {
     if (this.retained) return;
     this.retained = true;
     this.textSelection = undefined;
+    this.props.batch?.detach(this);
     const current = this.ctx.timelines?.remove(this);
     this.retainedTimeline = current;
     if (current && this.shown) {
@@ -161,6 +162,7 @@ export class HostNode {
   /** An opened layer owns the submitted local-to-surface transform, including on replay. */
   layerMatrix: import('../platform/layer-geometry.ts').LayerTransform | undefined;
   layerBox: Box | undefined;
+  declare strokeBounds?: Box;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;
   /** Inherited scale, even when both layout dimensions are zero. */

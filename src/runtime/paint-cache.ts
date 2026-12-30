@@ -323,6 +323,10 @@ export class PaintCache {
       const node = last.visible[i]!;
       if (moved) {
         node.abs = { ...node.abs, x: node.abs.x + dx, y: node.abs.y + dy };
+        if (node.shownOrigin) {
+          node.shownOrigin.x += dx;
+          node.shownOrigin.y += dy;
+        }
         node.clip = next.clip;
       }
       current.visible.push(node);

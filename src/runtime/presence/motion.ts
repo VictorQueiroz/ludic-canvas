@@ -16,10 +16,21 @@ export interface Phase {
   origin?: { x: number; y: number };
 }
 
+function extent(node: HostNode, axis: 0 | 1) {
+  const dimension = axis === 0 ? 'w' : 'h';
+  const { from, to, relative, width } = node.props;
+  if (node.type !== 'line' || !from || !to) return node.box[dimension];
+  // An absolute line has no Yoga size. Slide by its painted span, including caps.
+  const unit = relative && node.parent ? node.parent.box[dimension] : 1;
+  return Math.abs(to[axis] - from[axis]) * unit + (width ?? 1.5);
+}
+
 function value(part: Enter, key: keyof Pose, node: HostNode) {
   if (part[key] !== undefined) return part[key];
-  if (key === 'translateX') return part.edge === 'left' ? -node.box.w : part.edge === 'right' ? node.box.w : undefined;
-  if (key === 'translateY') return part.edge === 'top' ? -node.box.h : part.edge === 'bottom' ? node.box.h : undefined;
+  if (key === 'translateX')
+    return part.edge === 'left' ? -extent(node, 0) : part.edge === 'right' ? extent(node, 0) : undefined;
+  if (key === 'translateY')
+    return part.edge === 'top' ? -extent(node, 1) : part.edge === 'bottom' ? extent(node, 1) : undefined;
   return undefined;
 }
 
@@ -42,6 +53,17 @@ export function present(node: HostNode, pose: Pose, now: number, context: SpecCo
     if (context.reducedMotion && rule !== 'keep') {
       if (rule === 'instant' || key !== 'opacity') continue;
       if (part.edge || part.translateX !== undefined || part.translateY !== undefined || part.scale !== undefined) {
+        // A fallback may change how a finite exit looks, not turn a
+        // disabled, paused or endless exit into a new retained animation.
+        if (phase?.exit) {
+          const source = resolveSpec(timing, context);
+          if (
+            !source ||
+            source.type === 'keyframes' ||
+            !Number.isFinite(activeDuration(source, [0], [1], undefined, { defaults: context.defaults }))
+          )
+            continue;
+        }
         timing = 'platform';
         edge ??= 0;
       }

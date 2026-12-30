@@ -13,6 +13,7 @@ import {
   createTimeline,
   type NodeHandle,
   TextInput,
+  Line,
   Text,
   createScrollHandle,
   useAnimatedValue,
@@ -87,13 +88,15 @@ test.each([
   { animation: { ...timing, repeat: 'forever' as const } },
   { animation: { ...timing, speed: 0 } },
 ])('non-running exits cannot leave an opaque retained node: %o', async (options) => {
-  const ui = createMotionHarness();
-  try {
-    await ui.render(item('card', { exit: { translateY: 30, ...options } }));
-    expect(commands(await ui.render(null), DrawOp.Rect)).toHaveLength(0);
-    expect(commands(ui.at(200), DrawOp.Rect)).toHaveLength(0);
-  } finally {
-    ui.destroy();
+  for (const reducedMotion of [false, true]) {
+    const ui = createMotionHarness({ reducedMotion });
+    try {
+      await ui.render(item('card', { exit: { translateY: 30, ...options } }));
+      expect(commands(await ui.render(null), DrawOp.Rect)).toHaveLength(0);
+      expect(commands(ui.at(200), DrawOp.Rect)).toHaveLength(0);
+    } finally {
+      ui.destroy();
+    }
   }
 });
 
@@ -621,4 +624,89 @@ test('retained scroll content no longer contributes extent or queued callbacks',
   ui.at(0);
   expect(handle.getSnapshot().maxOffset).toBe(0);
   expect(commands(ui.at(50), DrawOp.Rect)[0]![8]).toBeCloseTo(0.5);
+});
+
+test('relative line entry and exit transform endpoints, stroke and dash on the same clock', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness({ scale: 2, retainFrame: true });
+  onTestFinished(ui.destroy);
+  const pose = { translateX: 80, translateY: 20, scale: 2, animation: timing };
+  const scene = (show: boolean) => (
+    <View style={{ left: 10, top: 20, width: 100, height: 40 }}>
+      {show && <Line relative from={[0, 0]} to={[1, 1]} width={4} dash={6} enter={pose} exit={pose} />}
+    </View>
+  );
+  await ui.render(scene(true));
+  const line = (time: number) => commands(ui.at(time), DrawOp.Line)[0]!;
+  const midway = line(50);
+  expect([...midway.slice(1, 5)]).toEqual([50, 40, 350, 160]);
+  expect([...midway.slice(9, 11)]).toEqual([12, 18]);
+  expect([...line(100).slice(1, 5)]).toEqual([20, 40, 220, 120]);
+  await ui.render(scene(false));
+  expect(line(150)).toEqual(midway);
+  expect(line(200)).toBeUndefined();
+});
+
+test('line exits interrupt a timeline at the drawn endpoints before continuing the slide', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  await ui.render(
+    <Line ref={ref} from={[0, 0]} to={[40, 20]} exit={{ translateX: 80, scale: 1, animation: timing }} />,
+  );
+  const action = createTimeline(animate(ref, { translateX: [0, 40], scale: [1, 2] }, timing));
+  action.seek(50);
+  const sample = commands(ui.at(0), DrawOp.Line)[0]!;
+  expect([...sample.slice(1, 5)]).toEqual([10, -5, 70, 25]);
+  expect(commands(await ui.render(null), DrawOp.Line)[0]).toEqual(sample);
+  expect([...commands(ui.at(50), DrawOp.Line)[0]!.slice(1, 5)]).toEqual([45, -2.5, 95, 22.5]);
+  expect(commands(ui.at(100), DrawOp.Line)).toHaveLength(0);
+});
+
+test('a translated replay supplies the last scroll position to a later exit', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const handle = createScrollHandle();
+  const scene = (show: boolean) => (
+    <View scrollHandle={handle} style={{ width: 160, height: 120, overflow: 'scroll' }}>
+      {show && item('row', { style: { width: 40, height: 20, top: 50, background: '#fff' } })}
+      <View style={{ height: 400 }} />
+    </View>
+  );
+  await ui.render(scene(true));
+  expect(commands(await ui.flush(() => handle.scrollTo(20)), DrawOp.Rect)[0]![2]).toBe(30);
+  expect(commands(await ui.render(scene(false)), DrawOp.Rect)[0]![2]).toBe(30);
+  const half = commands(ui.at(50), DrawOp.Rect)[0]!;
+  expect(half[2]).toBe(30);
+  expect(half[8]).toBeCloseTo(0.5);
+});
+
+test('a keyed revival resumes the suspended transition instead of skipping through it', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const panel = (translateX: number) =>
+    item('panel', { transition: timing, style: { translateX, width: 40, height: 20, background: '#fff' } });
+  await ui.render(panel(0));
+  await ui.render(panel(100));
+  expect(commands(ui.at(30), DrawOp.Rect)[0]![1]).toBe(30);
+  await ui.render(null);
+  const before = commands(ui.at(80), DrawOp.Rect)[0]!;
+  expect(before[1]).toBe(30);
+  expect(commands(await ui.render(panel(100)), DrawOp.Rect)[0]).toEqual(before);
+  expect(commands(ui.at(100), DrawOp.Rect)[0]![1]).toBe(50);
+  expect(commands(ui.at(150), DrawOp.Rect)[0]![1]).toBe(100);
+});
+
+test('edge slides use the relative line stroke extent, not its empty layout node', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  await ui.render(
+    <View style={{ width: 100, height: 40 }}>
+      <Line relative from={[0.8, 0.5]} to={[0.2, 0.5]} width={4} enter={{ edge: 'right', animation: timing }} />
+    </View>,
+  );
+  expect([...commands(ui.at(50), DrawOp.Line)[0]!.slice(1, 5)]).toEqual([112, 20, 52, 20]);
 });

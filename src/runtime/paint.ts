@@ -342,6 +342,14 @@ export class Painter {
     parentScale: number,
     inputEnabled: boolean,
   ) {
+    // A keyed return inherits the interrupted model tweens. Resume them at
+    // the last sampled time, before measurement or a tile can settle them.
+    const phase = node.phase;
+    if (phase && !phase.exit && !node.retained && phase.start === undefined && node.shownOrigin) {
+      phase.start = this.#f.now;
+      const elapsed = phase.start - node.shownOrigin.now;
+      for (const tween of node.tweens.values()) if (tween.spec) tween.start += elapsed;
+    }
     if (node.hidden || node.destroyed || (node.retained && !node.shown)) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
     if (style.display === 'none') return;
@@ -762,12 +770,13 @@ export class Painter {
     else if (node.type === 'line')
       this.#line(
         node,
-        px + (timeline?.translateX ?? 0) * parentScale,
-        py + (timeline?.translateY ?? 0) * parentScale,
+        // Endpoints are in the parent's coordinate system, not the Yoga box.
+        px + dx * parentScale,
+        py + dy * parentScale,
         opacity,
         node.parent?.box,
         parentScale,
-        Math.max(0, timeline?.scale ?? 1),
+        localScale,
       );
 
     if (candidate && !saved) node.reusablePaint = rememberPaint(node, f, shaped);
@@ -807,9 +816,11 @@ export class Painter {
   #texts(node: HostNode, style: TextStyleProp, x: number, y: number, scale: number, opacity: number) {
     const { batch } = this.#f;
     const provider = node.ctx.nativeText;
-    node.props.batch?.attach(node);
-    const content = node.props.batch?.content;
+    const runs = node.batchRuns!;
+    if (!node.retained) node.props.batch?.attach(node);
+    const content = node.retained ? runs.shown : node.props.batch?.content;
     if (!content || !provider || !batch.textRun) return;
+    if (this.#surface) runs.shown = content;
     const d = this.#f.dpr;
     const snap = (value: number) => Math.round(value * d) * scale;
     const fade = (color: string): Rgba => {
@@ -820,9 +831,9 @@ export class Painter {
       const w = snap(left + width) - snap(left);
       batch.rect(x * d + snap(left), y * d + snap(top), Math.max(1, w), snap(top + height) - snap(top), fade(color));
     }
-    const runs = node.batchRuns!.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
+    const shaped = runs.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
     for (const { x: left, y: top, height, text, color } of content.texts) {
-      const run = runs.get(text)!;
+      const run = shaped.get(text)!;
       const c = fade(color);
       batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale * d, c, c);
     }
@@ -1124,6 +1135,15 @@ export class Painter {
     const to = [p.to[0] * sx, p.to[1] * sy];
     // Line endpoints are relative to the parent, not the primitive's empty Yoga box.
     const scale = parentScale * localScale;
+    // Native scrolling measures with the empty renderer before deciding
+    // which tiles to refresh. Keep its bounds on the exact same pose.
+    if (f.batch === emptyRenderer && !this.#surface) {
+      const bounds = (node.strokeBounds ??= { x: 0, y: 0, w: 0, h: 0 });
+      bounds.w = (Math.abs(to[0]! - from[0]!) + (p.width ?? 1.5)) * scale;
+      bounds.h = (Math.abs(to[1]! - from[1]!) + (p.width ?? 1.5)) * scale;
+      bounds.x = px + ((from[0]! + to[0]!) * parentScale - bounds.w) / 2;
+      bounds.y = py + ((from[1]! + to[1]!) * parentScale - bounds.h) / 2;
+    }
     px += ((parentScale - scale) * (from[0]! + to[0]!)) / 2;
     py += ((parentScale - scale) * (from[1]! + to[1]!)) / 2;
     const c = this.#color(p.color ?? f.emphasisColor);

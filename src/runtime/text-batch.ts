@@ -55,6 +55,8 @@ export class TextBatchHandle {
 
 /** The runs the last paint used: a paint shapes the texts that changed and releases those gone. */
 export class BatchRuns {
+  /** An outgoing batch can outlive its handle's attachment. */
+  shown?: TextBatchContent;
   #runs = new Map<string, NativeTextRun>();
   #style: TextStyle | undefined;
   #weight = 0;
@@ -82,5 +84,6 @@ export class BatchRuns {
   release(provider: NativeTextProvider | undefined) {
     for (const run of this.#runs.values()) provider?.release(run.id);
     this.#runs.clear();
+    this.shown = undefined;
   }
 }
