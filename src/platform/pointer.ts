@@ -72,11 +72,11 @@ export class PointerRouter {
   protected modal: HostNode | undefined;
   #thumb?: { node: HostNode; grip: number };
   #held?: HostNode;
-  #track(x: number, y: number) {
+  protected trackAt(x: number, y: number, surface = this.surfaceAt(x, y)) {
     // Each scroll indicator paints after its children, so the last matching
     // ancestor on this hit path covers any inner indicators.
     let top: HostNode | undefined;
-    for (let n = this.surfaceAt(x, y); n; n = n.parent) {
+    for (let n = surface; n; n = n.parent) {
       if (
         !n.thumb?.visible ||
         (n.props.pointerEvents ?? 'auto') !== 'auto' ||
@@ -243,7 +243,7 @@ export class PointerRouter {
     }
   }
   hover(x: number, y: number) {
-    if (!this.#thumb) this.#hold(this.#track(x, y));
+    if (!this.#thumb) this.#hold(this.trackAt(x, y));
     const top = this.hit(x, y, (n) => pointerTarget(n) || Boolean(n.props.onHover));
     const path = new Set<HostNode>();
     for (let n = top; n && inside(n, this.modal); n = n.parent) if (pointerTarget(n) || n.props.onHover) path.add(n);

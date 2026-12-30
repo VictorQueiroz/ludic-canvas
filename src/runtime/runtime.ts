@@ -1,4 +1,3 @@
-import { needsThumbPaint } from './scroll-thumb.ts';
 import type { PlatformMotion } from './types.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
@@ -23,6 +22,7 @@ import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
 import { updateScroll, prepareScroll, finishScrollFrame, hasPendingScroll, stepOverscroll } from '../scroll.ts';
+import { needsThumbPaint } from './scroll-thumb.ts';
 import type { ScrollPresentation } from './presentation.ts';
 
 export class UiRuntime {
