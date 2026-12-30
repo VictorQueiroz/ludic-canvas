@@ -527,3 +527,21 @@ test('a native selection crossing the proxy boundary keeps both endpoints and ow
   });
   expect(result).toEqual({ prevented: false, preserved: true, outside: true });
 });
+
+for (const length of [0, 3])
+  test(`a native proxy range shortened to ${length} characters retains native copy`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Mouse gesture');
+    const p = await point(page);
+    await page.mouse.dblclick(p.x, p.y);
+    await expect.poll(() => selected(page)).toBe('Alpha');
+    const result = await page.evaluate((length) => {
+      const node = document.querySelector('[data-ludic-text-selection]')!.firstChild!;
+      const selection = getSelection()!;
+      selection.setBaseAndExtent(node, 0, node, length);
+      const event = new ClipboardEvent('copy', { cancelable: true, bubbles: true, clipboardData: new DataTransfer() });
+      document.dispatchEvent(event);
+      document.dispatchEvent(new Event('selectionchange'));
+      return { prevented: event.defaultPrevented, text: selection.toString() };
+    }, length);
+    expect(result).toEqual({ prevented: false, text: 'Alpha'.slice(0, length) });
+  });

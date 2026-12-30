@@ -126,7 +126,12 @@ export class TextSelectionManager {
   #ownsSelection() {
     const selection = document.getSelection();
     return Boolean(
-      selection && this.#proxy.contains(selection.anchorNode) && this.#proxy.contains(selection.focusNode),
+      selection &&
+      selection.rangeCount === 1 &&
+      !selection.isCollapsed &&
+      this.#proxy.contains(selection.anchorNode) &&
+      this.#proxy.contains(selection.focusNode) &&
+      selection.toString() === this.#text,
     );
   }
   #policy(node: HostNode) {
