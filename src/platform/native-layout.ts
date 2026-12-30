@@ -11,6 +11,7 @@ export interface NativeLayoutBinding {
 }
 
 export class NativeYogaLayout implements LayoutBackend {
+  readonly canReuseLayout = true;
   readonly #binding: NativeLayoutBinding;
   readonly #context: number;
   #measurers = new Map<number, MeasureFn>();

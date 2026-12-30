@@ -1,3 +1,4 @@
+import { startReader } from './reader/lifetime.ts';
 // Static documentation enhancements. Highlighted code remains readable without JS.
 const feedback = document.createElement('p');
 feedback.className = 'visually-hidden';
@@ -44,4 +45,4 @@ for (const toc of document.querySelectorAll<HTMLDetailsElement>('.page-toc')) {
   });
 }
 
-export {};
+startReader();

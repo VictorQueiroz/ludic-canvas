@@ -1,6 +1,6 @@
 // Resolve sequences, parallel groups and staggers on a single controllable clock.
 import { defaultMotion, type AnimationSpec, type MotionDefaults, type MotionValue } from './spec.ts';
-import { activeDuration, sample, type VectorSpec } from './sample.ts';
+import { activeDuration, sampleOnClock, type VectorSpec } from './sample.ts';
 import { kindOf, settleThresholds, toVector } from './values.ts';
 
 /** A layer property a track animates; the engine's `motion::Property`. */
@@ -199,14 +199,7 @@ export function createTimelineSampler(resolved: ResolvedTimeline) {
       visit(
         track.layer,
         track.property,
-        sample(
-          track.spec,
-          track.from,
-          track.to,
-          time >= active.start + active.duration ? active.duration : time - active.start,
-          undefined,
-          defaults,
-        ).value,
+        sampleOnClock(track.spec, track.from, track.to, time, active.start, undefined, defaults).value,
         track,
       );
     }

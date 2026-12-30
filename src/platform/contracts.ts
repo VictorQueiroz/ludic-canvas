@@ -5,6 +5,8 @@ import type { ScrollPresentation } from '../runtime/presentation.ts';
 /** Renderer-owned resource. Its opaque handle never crosses into the UI model. */
 export interface TextureResource {
   readonly handle: unknown;
+  /** Host-rasterized coverage texture, tinted by the image command. */
+  readonly mask?: boolean;
   readonly width: number;
   readonly height: number;
   /** Optional positive source dimensions for fitting. Supply both, independent of raster/cache size. */
@@ -18,6 +20,8 @@ export type MeasureFn = (width: number, widthMode: number, height: number, heigh
 
 /** Each root owns an independent layout context; numeric handles are not native pointers. */
 export interface LayoutBackend {
+  /** Opt in when only tree, style, text or viewport changes can invalidate calculated boxes. */
+  readonly canReuseLayout?: boolean;
   dispose(): void;
   setPointScale(scale: number): void;
   create(): number;
@@ -43,8 +47,51 @@ export interface ImageProvider {
   get(id: string, pixelWidth?: number, pixelHeight?: number): TextureResource | undefined;
 }
 
+/** Copy complete command ranges from the preceding frame on this renderer. */
+export interface Recording {
+  /** Increases by one per frame and skips a number on submission failure. */
+  readonly frame: number;
+  /** Opaque boundary for the next command, valid within this frame only. */
+  readonly position: number;
+  /** Append [start, end) from the previous frame or return false without writing. */
+  replay(start: number, end: number): boolean;
+  /** Translate commands in device pixels, excluding clips matching the fixed parent. */
+  replayMoved(
+    start: number,
+    end: number,
+    dx: number,
+    dy: number,
+    fixed?: readonly [number, number, number, number],
+  ): boolean;
+}
+
+/** Device pixels relative to the parent. Map each local point p to (x,y) +
+ * A + translation + rotate(scale(p - A)); A is (anchorX * w, anchorY * h).
+ * Rotation is clockwise in radians. Clip applies to local bounds. */
+export interface LayerProperties {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  anchorX: number;
+  anchorY: number;
+  opacity: number;
+  translateX: number;
+  translateY: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  cornerRadius: number;
+  clip: boolean;
+}
+
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
+  readonly recording?: Recording;
+  /** Present only with layer support. Subsequent commands are in local device pixels. */
+  openLayer?(id: number, layer: LayerProperties): void;
+  /** Close a layer; returns true if its content matched the preceding submission. */
+  closeLayer?(omitIfEmpty?: boolean): boolean;
   readonly drawCalls: number;
   readonly submittedQuads: number;
   begin(width: number, height: number, time: number, physicalWidth?: number, physicalHeight?: number): void;
