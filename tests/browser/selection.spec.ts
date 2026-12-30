@@ -448,3 +448,20 @@ test('the long-press finger continues selecting whole words', async ({ page, bro
     await cdp.detach();
   }
 });
+
+test('Escape passes through a collapsed range but dismisses a word', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse gestures');
+  const p = await point(page);
+  const escape = () =>
+    page.evaluate(() =>
+      document
+        .querySelector('canvas')!
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    );
+  await page.mouse.click(p.x + 15, p.y);
+  expect(await escape()).toBe(true);
+  await page.mouse.dblclick(p.x, p.y);
+  await expect.poll(() => selected(page)).toBe('Alpha');
+  expect(await escape()).toBe(false);
+  await expect.poll(() => selected(page)).toBe('');
+});

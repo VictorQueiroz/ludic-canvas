@@ -429,7 +429,8 @@ export class TextSelectionManager {
       this.#made = undefined;
       this.#anchor = { node: first.node, offset: 0 };
       this.#focus = { node: last.node, offset: last.layout.text.length };
-    } else if (event.key === 'Escape' && this.#anchor) this.clear();
+    } else if (event.key === 'Escape' && this.#anchor && this.#focus && this.#compare(this.#anchor, this.#focus) !== 0)
+      this.clear();
     else return false;
     event.preventDefault();
     event.stopPropagation();
