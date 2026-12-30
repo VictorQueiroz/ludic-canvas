@@ -1,5 +1,5 @@
 import { HostNode } from '../runtime/nodes.ts';
-import { setScrollPosition } from '../scroll.ts';
+import { wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { UIPointerEvent, UIWheelEvent } from '../runtime/types.ts';
 
@@ -28,6 +28,10 @@ export interface HostWheelEvent extends HostEvent {
   ctrlKey: boolean;
   altKey: boolean;
   metaKey: boolean;
+  /** Scrolling past an end stretches (a trackpad on macOS or iOS); otherwise the offset clamps. */
+  elastic?: boolean;
+  /** The event's time, on the frame clock (performance.now in browsers). */
+  timeStamp?: number;
   nativeScroll?: () => boolean;
 }
 export interface PointerSurface {
@@ -302,15 +306,12 @@ export class PointerRouter {
     if (prevented || target.destroyed || !this.enabled) return;
     // Native textarea scrolling precedes the Yoga default, after custom handlers.
     if (e.nativeScroll?.()) return;
+    // Ctrl + wheel is the browser's zoom (a trackpad pinch on macOS), never a scroll, as over a document.
+    if (e.ctrlKey) return;
     for (const n of path) {
       if (n.destroyed || n.props.disabled || n.props.style?.overflow !== 'scroll') continue;
-      const max = Math.max(0, n.contentHeight - n.box.h),
-        before = n.scrollY;
-      setScrollPosition(
-        n,
-        Math.max(0, Math.min(max, before + e.deltaY * (deltaMode === 1 ? 32 : deltaMode === 2 ? n.box.h : 1))),
-      );
-      if (n.scrollY !== before) {
+      const delta = e.deltaY * (deltaMode === 1 ? 32 : deltaMode === 2 ? n.box.h : 1);
+      if (wheelScroll(n, delta, Boolean(e.elastic) && deltaMode === 0, e.timeStamp ?? 0)) {
         e.preventDefault();
         return;
       }

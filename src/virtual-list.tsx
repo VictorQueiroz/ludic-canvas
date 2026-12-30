@@ -90,8 +90,8 @@ export function createVirtualListHandle(): VirtualListHandle {
   controllers.set(handle, store);
   return handle;
 }
-/** Fixed-height, single-select listbox. Row contents are visual; put independent controls outside options. */
-export interface VirtualListProps<T> extends Omit<ScrollAreaProps, 'children' | 'scrollHandle'> {
+/** Fixed-height listbox with application-owned selection. Row contents are visual; put independent controls outside options. */
+export interface VirtualListProps<T> extends Omit<ScrollAreaProps, 'children' | 'scrollHandle' | 'multiSelectable'> {
   items: readonly T[];
   getItemKey(item: T, index: number): VirtualItemKey;
   getItemLabel(item: T, index: number): string;
@@ -107,6 +107,10 @@ export interface VirtualListProps<T> extends Omit<ScrollAreaProps, 'children' | 
   rowPressStyle?: Interactive['pressStyle'];
   /** Application-owned selection; focus/navigation does not select automatically. */
   selectedKey?: VirtualItemKey;
+  /** Mark multiple options selected. selectedKey still controls the initial tab stop. */
+  isItemSelected?: (item: T, index: number) => boolean;
+  /** Return true to consume a key before list navigation and typeahead. */
+  onItemKeyDown?: (event: UIKeyEvent, item: T, index: number) => boolean;
   isItemDisabled?: (item: T, index: number) => boolean;
   onItemPress?: (item: T, index: number) => void;
   handle?: VirtualListHandle;
@@ -138,6 +142,8 @@ export function VirtualList<T>({
   rowHoverStyle,
   rowPressStyle,
   selectedKey,
+  isItemSelected,
+  onItemKeyDown,
   isItemDisabled,
   onItemPress,
   handle: suppliedHandle,
@@ -353,6 +359,11 @@ export function VirtualList<T>({
   };
   const typing = useRef({ text: '', at: 0 });
   const keyboard = (event: UIKeyEvent, index: number) => {
+    if (onItemKeyDown?.(event, items[index]!, index)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const page = Math.max(1, Math.floor(handle.scroll.getSnapshot().viewportHeight / (itemHeight + gap)));
     const delta =
       event.key === 'ArrowDown'
@@ -406,7 +417,7 @@ export function VirtualList<T>({
         throw new Error('Virtual items require nonempty accessible labels');
       const state: VirtualItemState = {
         active: key === active,
-        selected: key === selection,
+        selected: isItemSelected ? isItemSelected(item, index) : key === selection,
         disabled: !metadata.enabledPositions.has(index),
       };
       return (
@@ -474,6 +485,7 @@ export function VirtualList<T>({
     <View
       {...props}
       role="listbox"
+      multiSelectable={Boolean(isItemSelected)}
       orientation="vertical"
       scrollHandle={handle.scroll}
       style={{ ...style, ...zeroPadding, flexDirection: 'column', overflow: 'scroll' }}
