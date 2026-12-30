@@ -232,6 +232,29 @@ not a synthetic key press. Provide `textCaret` in local coordinates for hosts
 implementing `syncTextCaret`. The headless host records the transformed rectangle
 as `host.textCaret`. This does not replace the browser's native editing controls.
 
+### Retaining an unchanged portable frame
+
+Set `retainFrame: true` on `createPortableUI` only when the host preserves the
+last submitted pixels and its renderer supports command recording. The native
+bridge can make the same guarantee with `retainsFrame: true`. Ordinary portable
+roots submit every frame. Browser roots never assume that a WebGL or WebGPU
+swap chain preserves its contents.
+
+Keep calling `frame()`. An unchanged root can return zero draw calls without
+layout, submission or a new profile. Input, React changes, root settings, size
+or scale changes, a pending scroll, motion, and resource changes wake it.
+A custom scroll presentation must report movement through `moved()`; without
+this signal the root continues drawing. A suspended root repaints on resume.
+
+Image providers still receive `tick()` before the retention decision. To reuse
+a frame that requested images, expose a finite `revision` and increment it on
+readiness, pixel or resource changes, and eviction, including same-size updates.
+Without that signal the root resubmits frames containing image requests.
+
+After 1000 ms the root normally submits a fresh frame even when nothing changed.
+A busy host can return true from `deferQuietPaint()` to postpone only this periodic
+work. The root retries maintenance on each tick until the host is ready.
+
 ### Paint clipping
 
 The shared painter tests draw bounds against inherited clips. It checks
