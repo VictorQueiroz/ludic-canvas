@@ -235,8 +235,13 @@ for (const kind of ['activity', 'display', 'opacity']) {
 
 test('invalidating a live image refreshes its native tile without an explicit update', async ({ page }) => {
   await open(page, 'live');
-  await page.evaluate(() => (window as any).nativeScrolling.invalidateLive());
-  expect(await copied(page)).toBe(1);
+  const result = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.invalidateLive();
+    const frame = c.frame();
+    return { copies: frame.nativeScroll.copiedTiles, layouts: frame.profile.layoutPasses };
+  });
+  expect(result).toEqual({ copies: 1, layouts: 0 });
   expect(await copied(page)).toBe(0);
 });
 

@@ -37,7 +37,8 @@ export interface RuntimeContext {
   /** Changes that affect every node's paint without touching the tree (text scale). */
   epoch?: number;
   scheduler?: Scheduler;
-  invalidate(): void;
+  /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
+  invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
   nextNodeId?: number;
   nativeScrollSupported?: boolean;
@@ -191,7 +192,7 @@ export class HostNode {
       this.textChanged();
     }
     this.touch();
-    this.ctx.invalidate();
+    this.ctx.invalidate(child instanceof HostNode ? 'tree' : undefined);
   }
 
   remove(child: HostNode | TextInstance, destroy = true) {
@@ -206,7 +207,7 @@ export class HostNode {
       this.textChanged();
     }
     this.touch();
-    this.ctx.invalidate();
+    this.ctx.invalidate(child instanceof HostNode ? 'tree' : undefined);
   }
 
   /** Mark this subtree changed: its revision and every ancestor's move. */
@@ -220,17 +221,25 @@ export class HostNode {
     if (prev.scrollHandle !== next.scrollHandle || next.style?.overflow !== 'scroll')
       detachScroll(prev.scrollHandle, this);
     this.props = next;
-    applyLayout(this.ctx.layout, this.yoga, layoutOf(prev), layoutOf(next));
+    const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
+    if (scrollChanged) {
+      this.elastic = undefined;
+      this.overscrollY = 0;
+    }
+    let layoutChanged = applyLayout(this.ctx.layout, this.yoga, layoutOf(prev), layoutOf(next));
     if (this.type === 'text') {
       this.#textCache = textOf(this);
-      if (before !== this.#textCache || textStyleChanged(prev, next)) this.ctx.layout.markDirty(this.yoga);
+      if (before !== this.#textCache || textStyleChanged(prev, next)) {
+        this.ctx.layout.markDirty(this.yoga);
+        layoutChanged = true;
+      }
     }
     // A re-render that only recreates callbacks or equal style objects changes no pixels.
     if (before !== this.#textCache || !samePaint(prev, next)) {
       this.propsRevision++;
       this.touch();
     }
-    this.ctx.invalidate();
+    this.ctx.invalidate(scrollChanged ? 'tree' : layoutChanged ? 'layout' : undefined);
   }
 
   textChanged() {
@@ -238,7 +247,7 @@ export class HostNode {
     this.#textCache = textOf(this);
     this.ctx.layout.markDirty(this.yoga);
     this.touch();
-    this.ctx.invalidate();
+    this.ctx.invalidate('layout');
   }
 
   destroy() {
@@ -268,11 +277,17 @@ function textOf(node: HostNode): string {
   return node.children.map((ch) => (ch instanceof TextInstance ? ch.text : '')).join('');
 }
 
+function sameFamily(a: TextStyleProp['fontFamily'], b: TextStyleProp['fontFamily']) {
+  return (
+    a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((font, i) => font === b[i]))
+  );
+}
+
 function textStyleChanged(a: AnyProps, b: AnyProps) {
   const sa = (a.style ?? {}) as TextStyleProp;
   const sb = (b.style ?? {}) as TextStyleProp;
   return (
-    sa.fontFamily !== sb.fontFamily ||
+    !sameFamily(sa.fontFamily, sb.fontFamily) ||
     sa.fontKerning !== sb.fontKerning ||
     sa.fontSize !== sb.fontSize ||
     sa.lineHeight !== sb.lineHeight ||
@@ -377,7 +392,12 @@ const SIZE_PROPS: [keyof LayoutStyle, number][] = [
 ];
 
 function applyLayout(y: YogaLayout, n: number, prev: LayoutStyle, next: LayoutStyle) {
-  const changed = (k: keyof LayoutStyle) => prev[k] !== next[k];
+  let dirty = false;
+  const changed = (k: keyof LayoutStyle) => {
+    if (prev[k] === next[k]) return false;
+    dirty = true;
+    return true;
+  };
   const en = (k: keyof LayoutStyle, prop: number, table: Record<string, number>, fallback: string) => {
     if (changed(k)) y.setEnum(n, prop, table[(next[k] as string | undefined) ?? fallback]!);
   };
@@ -418,6 +438,7 @@ function applyLayout(y: YogaLayout, n: number, prev: LayoutStyle, next: LayoutSt
     const v = next[k];
     y.setLength(n, LengthProp.Gap, gutter, v ?? NaN, v === undefined ? Unit.Undefined : Unit.Point);
   }
+  return dirty;
 }
 
 /**
