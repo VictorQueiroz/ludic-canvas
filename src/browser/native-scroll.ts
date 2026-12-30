@@ -1,4 +1,5 @@
-import { animationScale } from '../runtime/motion/transition-spec.ts';
+import { tweenRunning } from '../runtime/motion/channel.ts';
+import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
@@ -278,6 +279,7 @@ export class NativeScrollManager implements ScrollPresentation {
       if (node.scrollRenderRange?.start !== range.start || node.scrollRenderRange.end !== range.end)
         node.scrollRenderRange = range;
       entry.plan = plan;
+      const defaults = motionDefaults(frame.motion);
       let animated = false;
       const interactions: string[] = [];
       const scan = (n: HostNode) => {
@@ -297,7 +299,7 @@ export class NativeScrollManager implements ScrollPresentation {
           Math.abs(n.hoverT - Number(n.hovered && !n.props.disabled)) > 0.001 ||
           Math.abs(n.pressT - Number(n.pressed && !n.props.disabled)) > 0.001 ||
           Math.abs(n.focusT - Number(n.focused)) > 0.001 ||
-          [...n.tweens.values()].some((tween) => Boolean(tween.spec))
+          [...n.tweens.values()].some((tween) => tweenRunning(tween, frame.now, defaults))
         )
           animated = true;
         for (const child of n.children) if (child instanceof HostNode) scan(child);

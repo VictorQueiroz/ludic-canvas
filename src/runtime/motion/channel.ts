@@ -3,12 +3,13 @@ import { carriesVelocity, type AnimationSpec, type MotionDefaults } from '../../
 import { toVector } from '../../motion/values.ts';
 
 export interface Tween {
+  /** Initial value while running; retained presentation after settling. */
   from: number[];
   /** The target: the model value. */
   to: number[];
   /** Milliseconds, on the frame clock. */
   start: number;
-  /** Undefined once the channel shows its target. */
+  /** Undefined once the channel has settled. */
   spec?: VectorSpec;
   /** The velocity it started with (units per second), for springs and decay. */
   velocity?: number[];
@@ -30,15 +31,15 @@ export interface ChannelSample {
 
 /** The channel at `now`. A tween that settles forgets its spec, so later reads are free. */
 export function sampleTween(tween: Tween, now: number, defaults: MotionDefaults): ChannelSample {
-  if (!tween.spec) return { value: tween.to, velocity: tween.to.map(() => 0), running: false };
+  if (!tween.spec) return { value: tween.from, velocity: tween.from.map(() => 0), running: false };
   const sample = sampleVector(tween.spec, tween.from, tween.to, Math.max(0, now - tween.start), tween.velocity, {
     defaults,
   });
   if (!sample.settled) return { value: sample.value, velocity: sample.velocity, running: true };
   tween.spec = undefined;
   tween.velocity = undefined;
-  tween.from = tween.to;
-  return { value: tween.to, velocity: tween.to.map(() => 0), running: false };
+  tween.from = sample.value;
+  return { value: tween.from, velocity: tween.from.map(() => 0), running: false };
 }
 
 /** Whether the channel still moves at `now`. */

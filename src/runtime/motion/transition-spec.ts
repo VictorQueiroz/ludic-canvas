@@ -1,5 +1,12 @@
+import { defaultMotion } from '../../motion/spec.ts';
 import type { AnimationSpec, MotionDefaults, TimingSpec } from '../../motion/spec.ts';
 import type { PlatformMotion } from '../types.ts';
+
+export function motionDefaults(motion?: PlatformMotion): MotionDefaults {
+  return motion
+    ? { duration: motion.duration, curve: motion.curve, spring: motion.spring ?? defaultMotion.spring }
+    : defaultMotion;
+}
 
 /** The host's animation scale: 1 unless it gives a finite, non-negative one. */
 export function animationScale(motion: PlatformMotion): number {

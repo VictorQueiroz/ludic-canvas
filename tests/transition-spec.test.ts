@@ -56,7 +56,7 @@ test('the animation scale lengthens every spec, and Reduce Motion stops movement
   });
 });
 
-import { retarget, settledTween } from '../src/runtime/motion/channel.ts';
+import { retarget, settledTween, sampleTween } from '../src/runtime/motion/channel.ts';
 test('shared scalar keyframes cannot change the dimension of a color channel', () => {
   const color = [0, 0, 0, 1];
   const tween = retarget(
@@ -67,4 +67,12 @@ test('shared scalar keyframes cannot change the dimension of a color channel', (
     defaultMotion,
   );
   assert.deepEqual(tween, settledTween(color, 10));
+});
+
+test('a reversed channel holds the presentation endpoint without changing the model', () => {
+  const spec = timing(100, 'linear', { repeat: 1, autoreverse: true });
+  const tween = retarget(settledTween([0], 0), [100], spec, 0, defaultMotion);
+  for (const now of [200, 350]) assert.deepEqual(sampleTween(tween, now, defaultMotion).value, [0]);
+  assert.deepEqual(tween.to, [100]);
+  assert.deepEqual(retarget(tween, [300], spec, 400, defaultMotion).from, [0]);
 });

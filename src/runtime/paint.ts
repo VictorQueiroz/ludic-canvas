@@ -15,6 +15,7 @@ const mixN = (a: readonly number[], b: readonly number[], t: number) => a.map((v
 import { defaultMotion } from '../motion/spec.ts';
 import {
   animationScale,
+  motionDefaults,
   resolveSpec,
   transitionFor,
   type AnimatableProperty,
@@ -58,9 +59,7 @@ export class Painter {
   #defaults = defaultMotion;
   #configureMotion({ motion }: PaintFrame) {
     this.#scale = motion ? animationScale(motion) : 1;
-    this.#defaults = motion
-      ? { duration: motion.duration, curve: motion.curve, spring: motion.spring ?? defaultMotion.spring }
-      : defaultMotion;
+    this.#defaults = motionDefaults(motion);
   }
 
   paint(root: HostNode, frame: PaintFrame) {
@@ -108,7 +107,7 @@ export class Painter {
       tween = retarget(tween, target, spec, now, this.#defaults);
       node.tweens.set(key, tween);
     }
-    return tween.spec ? sampleTween(tween, now, this.#defaults).value : tween.to;
+    return tween.spec ? sampleTween(tween, now, this.#defaults).value : tween.from;
   }
 
   #enter(node: HostNode, key: 'opacity' | 'translateX' | 'translateY' | 'scale', value: number): number {
