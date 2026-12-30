@@ -174,7 +174,18 @@ function compile(item: TimelineItem): {
   const states = new Map<number, NodeState>();
   const state = (node: HostNode) => {
     let current = states.get(node.id);
-    if (!current) states.set(node.id, (current = resting(node)));
+    if (!current) {
+      current = resting(node);
+      const presented = node.ctx.timelines?.values(node.id);
+      if (presented) {
+        current.opacity = presented.opacity ?? current.opacity;
+        current.translateX = presented.translateX ?? current.translateX;
+        current.translateY = presented.translateY ?? current.translateY;
+        current.scale = presented.scale ?? current.scale;
+        current.background = presented.background ?? current.background;
+      }
+      states.set(node.id, current);
+    }
     return current;
   };
   const walk = (item: TimelineItem): TimelineDescription => {

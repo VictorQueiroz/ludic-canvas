@@ -3,6 +3,7 @@ import { createRef } from 'react';
 import { expect, test, vi } from 'vitest';
 import {
   View,
+  Line,
   createPortableUI,
   RecordingRenderer,
   FontBook,
@@ -228,4 +229,42 @@ test('a replacement before the completion microtask cannot deliver a stale callb
   expect(frame(650)[1]).toBe(30);
   ui.destroy();
   expect(await handle.finished).toBe(false);
+});
+
+test('a new timeline starts at the last presented position instead of jumping back to the style', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  ui.render(<View ref={target} style={style} />);
+  await mounted(target);
+  const first = createTimeline(
+    animate(target, { translateX: 100, opacity: 0.5, background: '#00ff00', scale: 0.5 }, linear),
+  );
+  first.seek(50);
+  const midway = frame(0);
+  const second = createTimeline(
+    animate(target, { translateX: 150, opacity: 1, background: '#0000ff', scale: 1 }, linear),
+  );
+  second.play();
+  expect(frame(10)).toEqual(midway);
+  expect(frame(60)[1]).toBe(106.25);
+  second.cancel();
+  expect(frame(70)).toEqual(midway);
+  ui.destroy();
+});
+test('timeline transforms move a relative line and scale its endpoints about their midpoint', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  ui.render(
+    <View style={{ width: 100, height: 50 }}>
+      <Line ref={target} relative from={[0, 0]} to={[1, 1]} width={4} />
+    </View>,
+  );
+  await mounted(target);
+  const handle = createTimeline(animate(target, { translateX: 20, translateY: 10, scale: 0.5 }, linear));
+  expect([...frame(0).slice(1, 5)]).toEqual([0, 0, 100, 50]);
+  handle.seek(100);
+  const drawing = frame(50);
+  expect([...drawing.slice(1, 5)]).toEqual([45, 22.5, 95, 47.5]);
+  expect(drawing[9]).toBe(2);
+  ui.destroy();
 });

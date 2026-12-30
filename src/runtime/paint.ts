@@ -273,7 +273,16 @@ export class Painter {
     // Content.
     if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor);
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
-    else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
+    else if (node.type === 'line')
+      this.#line(
+        node,
+        px + (timeline?.translateX ?? 0) * parentScale,
+        py + (timeline?.translateY ?? 0) * parentScale,
+        opacity,
+        node.parent?.box,
+        parentScale,
+        Math.max(0, timeline?.scale ?? 1),
+      );
 
     const oy = style.overflow === 'scroll' ? -(node.scrollY + node.overscrollY) : 0;
     const native = this.#f.nativeScrolling?.has(node);
@@ -428,7 +437,15 @@ export class Painter {
     if (props.src2) draw(props.src2, mix!);
   }
 
-  #line(node: HostNode, px: number, py: number, opacity: number, parent: Box | undefined, scale: number) {
+  #line(
+    node: HostNode,
+    px: number,
+    py: number,
+    opacity: number,
+    parent: Box | undefined,
+    parentScale: number,
+    localScale: number,
+  ) {
     const f = this.#f;
     const d = f.dpr;
     const p = node.props;
@@ -437,6 +454,10 @@ export class Painter {
     const sy = p.relative && parent ? parent.h : 1;
     const from = [p.from[0] * sx, p.from[1] * sy];
     const to = [p.to[0] * sx, p.to[1] * sy];
+    // Line endpoints are relative to the parent, not the primitive's empty Yoga box.
+    const scale = parentScale * localScale;
+    px += ((parentScale - scale) * (from[0]! + to[0]!)) / 2;
+    py += ((parentScale - scale) * (from[1]! + to[1]!)) / 2;
     const c = this.#color(p.color ?? f.emphasisColor);
     f.batch.line(
       (px + from[0]! * scale) * d,
