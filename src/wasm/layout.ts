@@ -38,6 +38,7 @@ export interface Box {
 }
 
 export class YogaLayout {
+  readonly canReuseLayout = true;
   readonly #x: LayoutExports;
   readonly #measurers = new Map<number, MeasureFn>();
   #nextMeasureId = 1;

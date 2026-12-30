@@ -65,7 +65,10 @@ submission, scroll synchronization/React window commits and input/accessibility 
 nodes, nodes visited for painting and submitted quads. These stages do not isolate
 GPU execution or browser rendering. React commits scheduled outside `frame()` are
 excluded; synchronous virtual-window commits inside `frame()` are included in
-`scrollCommitMs`. `layoutPasses` records any repeated layout needed before painting.
+`scrollCommitMs`. `layoutPasses` counts actual layout calculations. Stable and paint-only
+frames can report zero: built-in layout backends reuse relative boxes until a
+layout input changes. Scroll synchronization, painting and hit testing still run.
+A portable layout backend must opt in with `canReuseLayout` to skip calculations.
 Suspended frames have no profile.
 The feature is root-local and disabled by default; disabled frames do not acquire
 stage timestamps or allocate a profile object.
