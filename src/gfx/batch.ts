@@ -1,12 +1,14 @@
-// The UI batcher: one uber-shader draws every 2D primitive the interface
+// The mixed UI batcher draws every 2D primitive the interface
 // needs — SDF rounded rects and borders, images with rounded clipping, MSDF
 // glyphs from four font atlases, soft glows, dashed capsule lines and
 // gradients — as quads in a single dynamic vertex buffer. Image, clip and
-// light changes and backdrop sampling can split a batch.
+// light changes, dense instanced runs and backdrop sampling can split a batch.
 //
 // All coordinates are device pixels, origin top-left.
 
-import type { RenderContext } from '../platform/contracts.ts';
+import { eachRect, rectsOneByOne } from '../platform/commands.ts';
+import { rectFloats, rectInstances, roundRectDistance } from './rect-instances.ts';
+import type { RectRun, RenderContext } from '../platform/contracts.ts';
 import type { Treatments } from '../runtime/treatments.ts';
 import { vertexArrays, isWebGL2 } from './webgl.ts';
 import type { Font } from './font.ts';
@@ -79,10 +81,7 @@ varying vec4 v_params;
 varying vec4 v_shape;
 varying vec2 v_local;
 
-float sdRoundRect(vec2 p, vec2 b, float r) {
-  vec2 q = abs(p) - b + r;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-}
+${roundRectDistance}
 // Mirror into the nearest corner. The low byte selects arcs; the next
 // nibble omits straight borders. Keep them split for mediump WebGL 1.
 float surfaceCoverage() {
@@ -212,6 +211,7 @@ export class UiBatch {
   readonly #ibo: WebGLBuffer;
   readonly #arrays: ReturnType<typeof vertexArrays>;
   #vertexSource?: WebGLBuffer;
+  #instances?: ReturnType<typeof rectInstances>;
   readonly #instancing: ANGLE_instanced_arrays | null;
   readonly #vao: WebGLVertexArrayObjectOES | null;
   #previousVao: WebGLVertexArrayObjectOES | null = null;
@@ -278,6 +278,7 @@ export class UiBatch {
   dispose() {
     if (this.#disposed) return;
     this.#disposed = true;
+    this.#instances?.dispose();
     for (const scope of this.#retained.values()) {
       for (const entry of scope.batches.values()) this.#gl.deleteBuffer(entry.buffer);
       scope.batches.clear();
@@ -428,6 +429,45 @@ export class UiBatch {
       strip(-hy, -v, top, top);
       strip(-v, v, top, bottom);
       strip(v, hy, bottom, bottom);
+    }
+  }
+
+  rects(run: RectRun) {
+    // A 128-rectangle run saves about 30 KiB on a full upload. Keep smaller
+    // runs in the mixed batch rather than splitting it for a few rectangles.
+    // Never install divisors in a shared VAO: require both WebGL 1 extensions.
+    if (run.count < 128 || !this.#arrays) return rectsOneByOne(this, run);
+    if (this.#instances === undefined) this.#instances = rectInstances(this.#gl, this.#arrays);
+    const instances = this.#instances;
+    if (!instances) return rectsOneByOne(this, run);
+    this.flush();
+    const data = this.#data;
+    let count = 0;
+    const submit = () => {
+      instances.draw(this.#vertices(count * rectFloats), count);
+      this.submittedQuads += count;
+      this.drawCalls++;
+      count = 0;
+    };
+    try {
+      this.#applyClip();
+      instances.begin(...this.#viewport);
+      eachRect(run, (x, y, w, h, c, radius) => {
+        if (c[3] <= 0) return;
+        const i = count * rectFloats;
+        data[i] = x - 1;
+        data[i + 1] = y - 1;
+        data[i + 2] = x + w + 1;
+        data[i + 3] = y + h + 1;
+        data.set(c, i + 4);
+        data[i + 8] = w / 2;
+        data[i + 9] = h / 2;
+        data[i + 10] = Math.min(radius, w / 2, h / 2);
+        if (++count === MAX_QUADS) submit();
+      });
+      if (count) submit();
+    } finally {
+      this.#arrays.bind(this.#vao);
     }
   }
 
@@ -638,24 +678,8 @@ export class UiBatch {
     });
     gl.activeTexture(gl.TEXTURE0);
 
-    if (this.#clip) {
-      const [x, y, w, h] = this.#clip;
-      gl.enable(gl.SCISSOR_TEST);
-      const sx = this.#physical[0] / this.#viewport[0],
-        sy = this.#physical[1] / this.#viewport[1];
-      const left = Math.floor(x * sx),
-        bottom = Math.floor(this.#physical[1] - (y + h) * sy);
-      gl.scissor(
-        left,
-        bottom,
-        Math.max(0, Math.ceil((x + w) * sx) - left),
-        Math.max(0, Math.ceil(this.#physical[1] - y * sy) - bottom),
-      );
-    } else {
-      gl.disable(gl.SCISSOR_TEST);
-    }
-
-    const source = this.#vertices();
+    this.#applyClip();
+    const source = this.#vertices(this.#quads * 4 * FLOATS);
     // Private VAOs retain indices and attribute bindings across repeated single-batch frames.
     if (!this.#arrays || this.#vertexSource !== source) {
       if (!this.#arrays) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#ibo);
@@ -683,10 +707,29 @@ export class UiBatch {
 
   // ── Internals ──────────────────────────────────────────────────────────────
 
-  #vertices() {
+  #applyClip() {
+    const gl = this.#gl;
+    if (this.#clip) {
+      const [x, y, w, h] = this.#clip;
+      gl.enable(gl.SCISSOR_TEST);
+      const sx = this.#physical[0] / this.#viewport[0],
+        sy = this.#physical[1] / this.#viewport[1];
+      const left = Math.floor(x * sx),
+        bottom = Math.floor(this.#physical[1] - (y + h) * sy);
+      gl.scissor(
+        left,
+        bottom,
+        Math.max(0, Math.ceil((x + w) * sx) - left),
+        Math.max(0, Math.ceil(this.#physical[1] - y * sy) - bottom),
+      );
+    } else {
+      gl.disable(gl.SCISSOR_TEST);
+    }
+  }
+
+  #vertices(length: number) {
     const gl = this.#gl;
     const index = this.#batchIndex++;
-    const length = this.#quads * 4 * FLOATS;
     let entry = this.#scope.batches.get(index);
     if (entry && entry.words.length !== length) {
       this.#releaseRetained(this.#scope, index, entry);

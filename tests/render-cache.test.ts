@@ -275,3 +275,102 @@ it('caches vector limits across lookups and refreshes them after full/context in
   expect(getParameter).toHaveBeenCalledTimes(2);
   cache.dispose();
 });
+
+describe('rectangle instance uploads', () => {
+  function columns(count: number) {
+    return {
+      count,
+      x: Float32Array.from({ length: count }, (_, i) => i),
+      y: new Float32Array(count),
+      width: new Float32Array(count).fill(1),
+      height: new Float32Array(count).fill(2),
+      colorIndex: new Uint8Array(count),
+      colors: [[1, 0, 0, 1]] as const,
+      originX: 0,
+      originY: 0,
+      scale: 1,
+      radius: 0,
+      right: count,
+      bottom: 20,
+    };
+  }
+
+  function capable() {
+    const { gl, mock } = graphics();
+    const draw = vi.fn();
+    const release = vi.fn();
+    Object.assign(mock, {
+      getExtension: (name: string) =>
+        name === 'ANGLE_instanced_arrays'
+          ? { drawArraysInstancedANGLE: draw, vertexAttribDivisorANGLE() {} }
+          : {
+              VERTEX_ARRAY_BINDING_OES: 123,
+              createVertexArrayOES: () => ({}),
+              bindVertexArrayOES() {},
+              deleteVertexArrayOES: release,
+            },
+    });
+    const batch = new UiBatch(gl);
+    return { batch, mock, draw, release };
+  }
+
+  it('keeps small runs indexed and falls back once if the optional shader fails', () => {
+    const { batch, mock, draw } = capable();
+    const shader = vi.fn(() => false);
+    Object.assign(mock, { getShaderParameter: shader, getShaderInfoLog: () => 'Unsupported' });
+    batch.begin(1024, 20, 0);
+    batch.rects(columns(4));
+    expect(shader).not.toHaveBeenCalled();
+    batch.rects(columns(512));
+    batch.rects(columns(512));
+    batch.end();
+    expect(shader).toHaveBeenCalledTimes(1);
+    expect(draw).not.toHaveBeenCalled();
+    expect(batch.submittedQuads).toBe(1028);
+    expect(batch.drawCalls).toBe(1);
+    batch.dispose();
+  });
+
+  it('uploads one compact record per visible rectangle, reuses unchanged data and releases all resources', () => {
+    const { batch, mock, draw, release } = capable();
+    const run = columns(8300);
+    run.width[0] = 0;
+    run.colorIndex[1] = 3;
+    run.y[2] = NaN;
+    const paint = () => {
+      batch.begin(run.count, 20, 0);
+      batch.rects(run);
+      batch.end();
+    };
+    mock.bufferData.mockClear();
+    paint();
+    expect(draw.mock.calls.map((args) => args[3])).toEqual([8192, 105]);
+    expect(batch.submittedQuads).toBe(8297);
+    expect(batch.drawCalls).toBe(2);
+    const bytes = mock.bufferData.mock.calls.reduce((total, [, data]) => total + data.byteLength, 0);
+    expect(bytes).toBeLessThan(8297 * 48);
+    mock.bufferData.mockClear();
+    paint();
+    expect(mock.bufferData).not.toHaveBeenCalled();
+    expect(mock.bufferSubData).not.toHaveBeenCalled();
+    run.y[7] = 1;
+    paint();
+    expect(mock.bufferSubData).toHaveBeenCalledTimes(1);
+    expect(mock.bufferSubData.mock.calls[0]![2].byteLength).toBeLessThan(48);
+    batch.dispose();
+    expect(mock.deleteBuffer).toHaveBeenCalledTimes(mock.createBuffer.mock.calls.length);
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+  it('keeps ordinary indexed batches together when extensions are unavailable', () => {
+    const { gl, mock } = graphics();
+    const batch = new UiBatch(gl);
+    batch.begin(1024, 20, 0);
+    batch.rect(0, 0, 12, 12, [1, 1, 1, 1]);
+    batch.rects(columns(1024));
+    batch.end();
+    expect(batch.drawCalls).toBe(1);
+    expect(batch.submittedQuads).toBe(1025);
+    expect(mock.drawElements).toHaveBeenCalledTimes(1);
+    batch.dispose();
+  });
+});
