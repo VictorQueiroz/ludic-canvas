@@ -65,6 +65,43 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
 });
 
 describe('portable UI contract', () => {
+  it.each([
+    [undefined, 240],
+    [50, 50],
+  ] as const)('carries host motion into logical windows with pending offset %s', async (pending, expected) => {
+    const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+    let offset = 20;
+    const presentation = new NativeScrollPresentation(
+      () => {},
+      () => offset,
+      () => {},
+    );
+    const ui = createPortableUI({ ...(await services()), presentation });
+    const handle = createScrollHandle();
+    const list = (logical: boolean) => (
+      <ScrollArea
+        label="List"
+        scrollHandle={handle}
+        style={{ height: 100, width: 200 }}
+        scrollContent={logical ? { height: 500, origin: 0 } : undefined}
+      >
+        <View style={{ height: 500, flexShrink: 0 }} />
+      </ScrollArea>
+    );
+    ui.render(list(false));
+    await settle();
+    ui.frame();
+    ui.frame();
+    expect(handle.getSnapshot()).toMatchObject({ offset: 20, mode: 'native' });
+    offset = 240;
+    ui.render(list(true));
+    await settle();
+    if (pending !== undefined) handle.scrollTo(pending);
+    ui.frame();
+    expect(handle.getSnapshot()).toMatchObject({ offset: expected, mode: 'canvas' });
+    ui.destroy();
+  });
+
   it('keeps the final logical row pixel-aligned beyond layout precision', async () => {
     const { ui, host } = await fixture();
     const handle = createScrollHandle();
