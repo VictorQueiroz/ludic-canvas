@@ -255,6 +255,7 @@ export class UiRuntime {
         totalMs: endedAt - startedAt,
         mountedNodes: this.#nodes.length,
         layoutPasses,
+        walkedNodes: this.#painter.walked,
         paintedNodes: this.#painter.visible.length,
         submittedQuads: batch.submittedQuads + (this.#presentation?.info.submittedQuads ?? 0),
       };

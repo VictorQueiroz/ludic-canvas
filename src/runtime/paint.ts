@@ -7,6 +7,7 @@ import { parseColor } from '../platform/color.ts';
 import type { FontBook } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -48,12 +49,18 @@ export class Painter {
     return result;
   }
   #f!: PaintFrame;
+  readonly #cache = new PaintCache();
+  #recording = false;
+  walked = 0;
 
   paint(root: HostNode, frame: PaintFrame) {
     this.#f = frame;
     this.hitList = [];
     this.visible = [];
+    this.walked = 0;
+    this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
+    if (this.#recording) this.#cache.finish();
   }
 
   measure(root: HostNode, frame: PaintFrame) {
@@ -62,6 +69,7 @@ export class Painter {
 
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
   paintScrollContent(node: HostNode, frame: PaintFrame, offset: number, height: number) {
+    this.#recording = false;
     this.#f = { ...frame, dt: 0, nativeScrolling: undefined };
     this.hitList = [];
     this.visible = [];
@@ -128,6 +136,25 @@ export class Painter {
   }
 
   #node(
+    node: HostNode,
+    px: number,
+    py: number,
+    parentOpacity: number,
+    clip: Box | undefined,
+    parentScale: number,
+    inputEnabled: boolean,
+  ) {
+    if (
+      this.#recording &&
+      this.#cache.enter(node, { x: px, y: py, opacity: parentOpacity, scale: parentScale, clip, input: inputEnabled })
+    )
+      return;
+    this.walked++;
+    this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
+    if (this.#recording) this.#cache.leave(node);
+  }
+
+  #draw(
     node: HostNode,
     px: number,
     py: number,
@@ -392,7 +419,7 @@ export class Painter {
     const tint = hoverColor('tint', style.tint ?? '#ffffff');
     const draw = (src: string | undefined, alpha: number) => {
       if (!src || alpha <= 0.001) return;
-      const tex = f.textures.get(src, w * d, h * d);
+      const tex = this.#recording ? this.#cache.image(src, w * d, h * d) : f.textures.get(src, w * d, h * d);
       if (!tex) return;
       const fit = style.fit ?? 'cover';
       let uv: [number, number, number, number] = [0, 0, 1, 1];
