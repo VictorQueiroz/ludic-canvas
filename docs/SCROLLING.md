@@ -34,6 +34,9 @@ not virtualize content or reduce the number of Yoga nodes.
 
 ## Browser-native presentation
 
+WebGPU roots use canvas scrolling. Their diagnostics report visible regions
+with no native tiles and identify the WebGL requirement for native scrolling.
+
 Browser roots default to `scrollMode: 'auto'`. Supported ScrollAreas and
 VirtualLists use actual DOM overflow containers containing bounded canvas tiles.
 The browser owns touch dragging, momentum and elastic overscroll. Tiles are
@@ -103,3 +106,39 @@ GPU completion or presentation; zero retained surfaces does not prove memory
 reclamation. Stopping automatic frames does not stop browser physics, so an
 application must keep supplying frames to refresh content and virtual windows.
 Prepared content can be exhausted during a long task or paused application.
+
+### What a native region costs while the browser scrolls
+
+The browser scrolls a native region on its own (momentum, iOS elastic bounce);
+the root keeps out of its way. A frame writes nothing to the scroller or its
+control mirrors unless something changed: host geometry, content height and
+mirror attributes are written only on change, and gestures are read without
+writing an offset back.
+
+Tiles are repainted only when their pixels can change. A change to the
+region's own subtree (props that paint, children, text), its size, or the
+root's look (theme, text scale, reduced motion) repaints every tile; a commit
+elsewhere in the tree does not, and neither does a re-render that only recreates
+callbacks or equal style objects. A pressed, hovered or focused control, an
+image whose texture changed (a load completing, a live image's `update()`) and
+content that moves (pulses, tweens, flowing lines) repaint only the tiles they
+cover. A static image costs nothing after it loads.
+
+### Diagnostics
+
+`root.scrollDiagnostics()` (browser roots) reports every scroll region on screen:
+whether the browser or the root scrolls it and, when the root does, what native
+scrolling needs (`canvasReason`); its content height in viewports, mounted nodes,
+images and moving nodes; retained tiles and raster bytes; and re-rasterization
+over the last second with its causes (`content`, `size or look`, `interaction`,
+`image`, `animation`). `advice` says, in words, what would serve the user better:
+
+- a VirtualList when a region mounts more than 400 nodes, spans more than 12
+  viewports or exceeds the native raster budget (a VirtualList mounts, lays out
+  and rasterizes only the visible rows);
+- what to change to regain the browser's momentum and iOS bounce when a region
+  scrolls on the canvas;
+- moving animated content (live images, pulses, flowing lines) out of a region
+  that re-rasterizes more than twice its visible tiles a second;
+- keeping fast-changing state (timers, sliders, playback) outside a region whose
+  content changes more than twice a second.

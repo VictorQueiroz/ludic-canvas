@@ -66,17 +66,11 @@ function sameClip(a?: Box, b?: Box) {
 
 function changing(node: HostNode, now: number) {
   for (const tween of node.tweens.values()) if (tween.duration > 0 && now - tween.start < tween.duration) return true;
-  const { style, enter, hoverStyle, pressStyle, editor } = node.props;
+  const { style, hoverStyle, pressStyle, editor } = node.props;
   return (
     node.type === 'line' ||
+    node.type === 'rects' || // Column buffers can change without a React commit.
     !!editor ||
-    !!enter ||
-    style?.overflow === 'scroll' ||
-    // A binding can snap without a React commit or even a change of frame time.
-    typeof style?.opacity === 'object' ||
-    typeof style?.translateX === 'object' ||
-    typeof style?.translateY === 'object' ||
-    typeof style?.scale === 'object' ||
     !!style?.breathe ||
     !!style?.glow?.pulse ||
     !!hoverStyle?.glow?.pulse ||
@@ -133,9 +127,20 @@ export class PaintCache {
   #current!: Snapshot;
   #walk!: Walk;
   #changing = 0;
+  #busy = false;
+
   #frame!: PaintFrame;
   #pending: ImageRequest[] = [];
   #read = 0;
+
+  canRetain(stableImages: boolean) {
+    const last = this.#last;
+    return !!last && last.frame === last.recording.frame && !this.#busy && (stableImages || !last.images.length);
+  }
+
+  invalidate() {
+    this.#last = undefined;
+  }
 
   begin(frame: PaintFrame, root: HostNode, visible: HostNode[], hits: HostNode[]) {
     const last = this.#last;
@@ -167,6 +172,7 @@ export class PaintCache {
       this.#source = last;
     this.#current = { recording, frame: recording.frame, now: frame.now, inputs, root: {}, visible, hits, images: [] };
     this.#changing = 0;
+    this.#busy = false;
     this.#walk = {
       before: origin,
       now: origin,
@@ -214,10 +220,27 @@ export class PaintCache {
     return false;
   }
 
+  markChanging() {
+    this.#changing++;
+    this.#busy = true;
+  }
+
   leave(node: HostNode) {
     const walk = this.#walk,
       span = this.#spans.get(node)!;
-    if (this.#current.visible.length === walk.now.visible || changing(node, this.#frame.now)) this.#changing++;
+    // Bindings may snap without a React commit or a change of frame time.
+    // Re-read them on traversal, but let the root retain a fully idle frame.
+    const style = node.props.style;
+    if (changing(node, this.#frame.now)) this.markChanging();
+    else if (
+      this.#current.visible.length === walk.now.visible ||
+      style?.overflow === 'scroll' ||
+      typeof style?.opacity === 'object' ||
+      typeof style?.translateX === 'object' ||
+      typeof style?.translateY === 'object' ||
+      typeof style?.scale === 'object'
+    )
+      this.#changing++;
     span.still = this.#changing === walk.changing;
     span.length = offset(this.#position(), walk.now, -1);
     this.#walk = walk.parent!;

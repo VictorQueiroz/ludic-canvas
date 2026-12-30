@@ -466,7 +466,13 @@ test('native tiles refresh snapped bindings at a fixed frame time without anothe
     const before = sample(),
       committed = c.committed;
     c.snap();
-    return { before, after: sample(), commits: c.committed - committed, errors: c.errors };
+    return {
+      before,
+      after: sample(),
+      idle: c.root.frame(now + 1).nativeScroll.copiedTiles,
+      commits: c.committed - committed,
+      errors: c.errors,
+    };
   });
-  expect(result).toEqual({ before: [32, 48, 64, 255], after: [24, 40, 56, 255], commits: 0, errors: [] });
+  expect(result).toEqual({ before: [32, 48, 64, 255], after: [24, 40, 56, 255], idle: 0, commits: 0, errors: [] });
 });

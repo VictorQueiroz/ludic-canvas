@@ -1,5 +1,14 @@
 export { createUI } from './root.ts';
-export type { UIRoot, UIOptions, UITheme, FontSource, FrameInfo, NativeScrollInfo, LiveImage } from './root.ts';
+export type {
+  UIRoot,
+  UIOptions,
+  UITheme,
+  FontSource,
+  FrameInfo,
+  NativeScrollInfo,
+  LiveImage,
+  ScrollDiagnostics,
+} from './root.ts';
 export { useLiveImage, type LiveDraw } from './live-image.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export type { SurfacePoint, ClientPoint } from './platform/contracts.ts';
@@ -13,12 +22,13 @@ export type {
   VirtualItemState,
   ScrollAlignment,
 } from './virtual-list.tsx';
-export { View, Text, Image, Line } from './primitives.ts';
+export { View, Text, Image, Line, RectBatch } from './primitives.ts';
 export type {
   ViewProps,
   TextProps,
   ImageProps,
   LineProps,
+  RectBatchProps,
   CommonProps,
   Interactive,
   UIPointerEvent,
@@ -59,3 +69,10 @@ export type {
   DialogProps,
   ScrollAreaProps,
 } from './controls.tsx';
+export {
+  createMotionCompositor,
+  type MotionScene,
+  type MotionLayer,
+  type MotionCompositor,
+  type MotionCompositorOptions,
+} from './browser/motion-compositor.ts';

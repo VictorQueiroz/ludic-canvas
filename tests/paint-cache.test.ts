@@ -217,6 +217,42 @@ it('does not reuse when a glyph, clip, theme, font, text scale or input space ch
   expect(a.painter.hitList).toHaveLength(0);
 });
 
+it.each(['opacity', 'translateX', 'translateY', 'scale'] as const)(
+  'refreshes nested %s bindings without replaying stale geometry or rewalking still siblings',
+  (channel) => {
+    const scene = (cached: boolean) => {
+      const s = surface(cached);
+      const system = new AnimatedValueSystem(() => 0);
+      s.root.ctx.animatedValues = system;
+      const source = new AnimatedValue(system, 1);
+      const group = s.add(s.root);
+      const node = s.add(group, { style: { [channel]: source.linear(0.5) } });
+      const target = s.add(node, button());
+      s.add(s.root, button('#00ff00'));
+      const sample = () => {
+        const { commands } = s.paint(10);
+        return {
+          commands,
+          box: { ...target.abs },
+          opacity: target.paintedOpacity,
+          hit: s.painter.hitList.includes(target),
+        };
+      };
+      return { sample, source, painter: s.painter };
+    };
+    const cached = scene(true),
+      full = scene(false);
+    const before = cached.sample();
+    expect(before).toEqual(full.sample());
+    cached.source.snapTo(2);
+    full.source.snapTo(2);
+    const after = cached.sample();
+    expect(after).not.toEqual(before);
+    expect(after).toEqual(full.sample());
+    expect(cached.painter.walked).toBe(4);
+  },
+);
+
 it('keeps focus and hover settling after input stops and does not freeze effects', () => {
   function scene(cached: boolean) {
     const s = surface(cached);
@@ -375,38 +411,21 @@ it('resumes replay once focus, press and hover settle at ordinary frame interval
   }
 });
 
-it.each(['opacity', 'translateX', 'translateY', 'scale'] as const)(
-  'refreshes nested %s bindings without replaying stale geometry or rewalking still siblings',
-  (channel) => {
-    const scene = (cached: boolean) => {
-      const s = surface(cached);
-      const system = new AnimatedValueSystem(() => 0);
-      s.root.ctx.animatedValues = system;
-      const source = new AnimatedValue(system, 1);
-      const group = s.add(s.root);
-      const node = s.add(group, { style: { [channel]: source.linear(0.5) } });
-      const target = s.add(node, button());
-      s.add(s.root, button('#00ff00'));
-      const sample = () => {
-        const { commands } = s.paint(10);
-        return {
-          commands,
-          box: { ...target.abs },
-          opacity: target.paintedOpacity,
-          hit: s.painter.hitList.includes(target),
-        };
-      };
-      return { sample, source, painter: s.painter };
-    };
-    const cached = scene(true),
-      full = scene(false);
-    const before = cached.sample();
-    expect(before).toEqual(full.sample());
-    cached.source.snapTo(2);
-    full.source.snapTo(2);
-    const after = cached.sample();
-    expect(after).not.toEqual(before);
-    expect(after).toEqual(full.sample());
-    expect(cached.painter.walked).toBe(4);
-  },
-);
+it('invalidates replay for imperative selection changes without requiring a prop update', () => {
+  function scene(cached: boolean) {
+    const s = surface(cached);
+    const parent = s.add(s.root);
+    const text = s.add(parent, { children: 'Selected' }, undefined, 'text');
+    return { ...s, text };
+  }
+  const cached = scene(true),
+    direct = scene(false);
+  expect(cached.paint()).toEqual(direct.paint());
+  for (const range of [[0, 4], [2, 6], undefined] as const) {
+    cached.text.textSelection = direct.text.textSelection = range;
+    expect(cached.paint()).toEqual(direct.paint());
+    expect(cached.painter.walked).toBe(3);
+    expect(cached.paint()).toEqual(direct.paint());
+    expect(cached.painter.walked).toBe(1);
+  }
+});
