@@ -258,7 +258,13 @@ function App() {
             overflow: kind === 'overlay-clipped' ? 'hidden' : 'visible',
           }}
         >
-          {kind === 'overlay-glow' ? (
+          {kind === 'overlay-scaled' ? (
+            <View style={{ position: 'absolute', top: 350, width: 0, height: 0, scale: 2 }}>
+              <View style={{ width: 0, height: 0 }}>
+                <Line label="Overlay stroke" from={[0, -100]} to={[100, -100]} width={4} />
+              </View>
+            </View>
+          ) : kind === 'overlay-glow' ? (
             <View
               style={{ position: 'absolute', top: 250, width: 40, height: 20, glow: { color: '#fff', spread: 48 } }}
             />

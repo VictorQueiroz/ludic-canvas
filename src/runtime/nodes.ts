@@ -73,6 +73,8 @@ export class HostNode {
   clip: Box | undefined;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;
+  /** Inherited scale, even when both layout dimensions are zero. */
+  paintedScale = 1;
   releaseEditor?: () => void;
 
   // Interaction & animation state, owned by the painter/input system.

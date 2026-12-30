@@ -698,7 +698,7 @@ function paintsOverContent(n: HostNode) {
 /** Conservative bounds for stacking and tile eviction. Tile ranges already include a safety margin. */
 function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   // Include both old and new hover states, so fading effects clear their outer pixels.
-  const scale = node.box.h ? node.abs.h / node.box.h : node.box.w ? node.abs.w / node.box.w : 1;
+  const scale = node.paintedScale;
   let extra = node.focusT > 0.01 ? Math.max(0, 3 - margin) : 0;
   for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow])
     if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - margin);
@@ -721,7 +721,7 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   const { from, to, relative, width } = node.props;
   const parent = node.parent;
   if (node.type === 'line' && parent && from && to) {
-    const parentScale = parent.box.h ? parent.abs.h / parent.box.h : parent.box.w ? parent.abs.w / parent.box.w : 1;
+    const parentScale = parent.paintedScale;
     const origin = parent.abs.y - parent.paintedScrollY * parentScale;
     const unit = relative ? parent.abs.h : parentScale;
     const unitX = relative ? parent.abs.w : parentScale;
