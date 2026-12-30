@@ -35,6 +35,7 @@ export class UiRuntime {
   readonly #presentation?: ScrollPresentation;
   readonly #readback = new LayoutReadback();
   #size = [0, 0];
+  #presentedSize = this.#size;
   #scale = 0;
   #revision = 0;
   readonly #values: AnimatedValueSystem;
@@ -264,6 +265,7 @@ export class UiRuntime {
     }
     const root = this.#root.root;
     const paintFrame: PaintFrame = {
+      resized: this.#presentedSize[0] !== cssW || this.#presentedSize[1] !== cssH,
       batch,
       textures,
       fonts,
@@ -420,6 +422,7 @@ export class UiRuntime {
       this.#painter.invalidateRecording();
       throw error;
     }
+    this.#presentedSize = this.#size;
     this.#painter.surface.finish(true);
     accepted?.();
     // Input must release capture before even an instantaneous exit is freed.

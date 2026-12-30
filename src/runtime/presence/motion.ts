@@ -31,6 +31,8 @@ export interface Phase {
   resume?: Resume;
   from: Pose;
   start?: number;
+  /** An exiting owner continues its layout move while its model tweens pause. */
+  moveAt?: number;
   origin?: Origin;
 }
 

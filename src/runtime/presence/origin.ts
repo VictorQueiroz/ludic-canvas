@@ -20,6 +20,9 @@ export interface Origin {
   y: number;
   now: number;
   scale: number;
+  /** Actual layout displacement before scaling, independent of the model transform. */
+  moveX?: number;
+  moveY?: number;
   suppressed?: boolean;
   correction?: Correction;
   wrappers?: number[];

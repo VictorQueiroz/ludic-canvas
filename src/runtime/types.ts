@@ -7,7 +7,7 @@ import type { ReactNode, Ref } from 'react';
 import type { FontFamily } from '../gfx/font.ts';
 import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
 import type { EditorProps } from '../platform/editor-types.ts';
-import type { Transition } from './motion/transition-spec.ts';
+import type { Transition, TransitionSpec } from './motion/transition-spec.ts';
 
 export interface PlatformMotion {
   duration: number;
@@ -360,6 +360,8 @@ export interface CommonProps extends Interactive {
   enter?: Enter;
   /** Leave layout immediately and animate the last painted subtree without input. */
   exit?: Exit;
+  /** Animate changes to the layout position relative to the parent, except viewport resizes. */
+  move?: TransitionSpec;
   /** Draw order among siblings (higher on top). */
   zIndex?: number;
   children?: ReactNode;
