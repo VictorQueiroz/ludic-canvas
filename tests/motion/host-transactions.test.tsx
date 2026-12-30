@@ -35,6 +35,7 @@ async function fixture(
   const host = createHeadlessHost({ width: 200, height: 160, scale: 2 }, { clock });
   if (options.geometry !== false) host.presentedTransforms = () => undefined;
   const values = new LayerValuePlayer();
+  host.presentedValues = () => values.snapshot();
   const player = new LayerTimelinePlayer(values);
   const frames: DrawFrame[] = [];
   let reject = false;
@@ -333,5 +334,35 @@ test('an unsupported treatment keeps the whole style change local', async ({ onT
     const frame = f.frame(t);
     expect(frame.animations).toBeUndefined();
     expect(frame.commands).toEqual(reference.frame(t).commands);
+  }
+});
+
+test.each([
+  [{ scale: 2 }, { scaleX: 3 }, linear],
+  [{ scaleX: 3 }, { scale: 2 }, linear],
+  [{ scale: 1 }, { scale: -1 }, linear],
+  [{ scale: 1 }, { scale: 0 }, { type: 'spring', response: 500, dampingFraction: 0.2 } as const],
+] as const)('keeps incompatible scale changes local: %o to %o', async (before, after, transition) => {
+  const f = await fixture({ transition, style: before });
+  try {
+    f.change({ transition, style: after });
+    expect(f.frame(0).animations).toBeUndefined();
+  } finally {
+    f.ui.destroy();
+  }
+});
+
+test.each([0.2, 1])('hands a hosted fade to local interaction styling with target %s', async (opacity) => {
+  const f = await fixture({ transition: linear });
+  try {
+    f.change({ transition: linear, style: { opacity: 0.2 } });
+    f.frame(0);
+    expectLayer(f.present(50), { opacity: 0.6 });
+    f.change({ transition: linear, style: { opacity }, hoverStyle: { opacity: 1 } });
+    const local = f.frame(50);
+    expect(local.commands[8]).toBeCloseTo(0.6);
+    expect(f.frame(75).commands[8]).toBeCloseTo(opacity === 1 ? 0.7 : 0.4);
+  } finally {
+    f.ui.destroy();
   }
 });
