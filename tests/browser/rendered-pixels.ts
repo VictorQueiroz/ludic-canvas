@@ -76,11 +76,25 @@ export function screenshotColors(
   colors: readonly (readonly number[])[],
   clip?: { x: number; y: number; width: number; height: number },
 ) {
-  const x = clip ? Math.round(clip.x) : 0;
-  const y = clip ? Math.round(clip.y) : 0;
-  const w = clip ? Math.ceil(clip.width) : width;
-  const h = clip ? Math.ceil(clip.height) : height;
-  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height)
+  const box = clip ?? { x: 0, y: 0, width, height };
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  // Count centers in [left, right) × [top, bottom). Use the same rule for
+  // both edges, tolerating a few units of roundoff at viewport scale.
+  const tolerance = 4 * Number.EPSILON * Math.max(width, height);
+  const edge = (position: number) => Math.ceil(position - 0.5 - tolerance);
+  const x = edge(box.x);
+  const y = edge(box.y);
+  const w = edge(right) - x;
+  const h = edge(bottom) - y;
+  if (!(
+    box.x >= -tolerance &&
+    box.y >= -tolerance &&
+    right <= width + tolerance &&
+    bottom <= height + tolerance &&
+    w > 0 &&
+    h > 0
+  ))
     throw new Error('Expected the full sample inside the screenshot');
   const counts = colors.map(() => 0);
   let light = 0;
