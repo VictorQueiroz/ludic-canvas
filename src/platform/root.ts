@@ -31,6 +31,7 @@ export interface PortableUIOptions {
   motion?: PlatformMotion;
   autoStart?: boolean;
   profile?: boolean;
+  observer?: import('../runtime/observer.ts').FrameObserver;
   /** Only for recording targets that preserve the last submission between frames. */
   retainFrame?: boolean;
   /** Postpone periodic maintenance, never a changed frame. */
@@ -65,6 +66,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       scheduler: host.scheduler,
       input: (painter, commit) => new PlatformInput(painter, host, commit),
       onError: options.onError,
+      ...(options.observer ? { observer: options.observer } : {}),
     });
   } catch (error) {
     try {
@@ -280,6 +282,10 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
     focus: (id) => !destroyed && runtime.input.focus(id),
     navigate: (direction) => !destroyed && runtime.input.navigate(direction),
+    inspectReactCaches() {
+      alive();
+      return runtime.inspectReactCaches();
+    },
     activateFocused: () => !destroyed && runtime.input.activateFocused(),
     isPointerOverUI: (point) => !destroyed && runtime.input.isPointerOverUI(point),
     inspect: () => runtime.dump(),

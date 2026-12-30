@@ -14,6 +14,9 @@ export type {
 } from './root.ts';
 export { useLiveImage, type LiveDraw } from './live-image.ts';
 export type { FrameProfile } from './runtime/profile.ts';
+export type { ReactCacheCounts } from './runtime/react-cache.ts';
+export type { FrameMetrics, FrameObserver, FrameRegion, ReactWork } from './runtime/observer.ts';
+export { profileRegion } from './runtime/react-profile.ts';
 export type { SurfacePoint, ClientPoint } from './platform/contracts.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';

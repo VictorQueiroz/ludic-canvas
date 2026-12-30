@@ -117,6 +117,8 @@ export interface UIRoot {
     source:
       HTMLCanvasElement | (typeof globalThis extends { OffscreenCanvas: { prototype: infer Canvas } } ? Canvas : never),
   ): LiveImage;
+  /** Count memo cache slots by component and tree, without inspecting object properties. */
+  inspectReactCaches(): readonly import('../runtime/react-cache.ts').ReactCacheCounts[];
   /** Inspect visible scroll regions and raster costs. Browser roots only. */
   scrollDiagnostics?(): ScrollDiagnostics[];
   /** Focus a named pressable, or navigate spatially from a gamepad adapter. */

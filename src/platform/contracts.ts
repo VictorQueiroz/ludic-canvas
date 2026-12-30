@@ -190,6 +190,7 @@ export interface Scheduler {
 export interface RuntimeDependencies {
   layout: LayoutBackend;
   fonts: FontBook;
+  observer?: import('../runtime/observer.ts').FrameObserver;
   input: InputFactory;
   scheduler: Scheduler;
   onError?: (error: unknown) => void;

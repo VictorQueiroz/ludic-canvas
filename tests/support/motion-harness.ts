@@ -49,7 +49,7 @@ export function commands(frame: DrawFrame, op: (typeof DrawOp)[keyof typeof Draw
 
 interface MotionHarnessOptions extends Pick<
   PortableUIOptions,
-  'retainFrame' | 'deferQuietPaint' | 'images' | 'presentation' | 'motion'
+  'observer' | 'retainFrame' | 'deferQuietPaint' | 'images' | 'presentation' | 'motion'
 > {
   width?: number;
   height?: number;
@@ -107,6 +107,7 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
       ? { bytes: 0, get: () => undefined, tick() {}, invalidate() {}, dispose() {}, async preload() {} }
       : options.images,
     reducedMotion: options.reducedMotion,
+    observer: options.observer,
     motion: options.motion,
     onError: (error) => errors.push(error),
   });

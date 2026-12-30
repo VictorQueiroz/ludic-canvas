@@ -1,3 +1,4 @@
+import { cacheInventory } from './react-cache.ts';
 import { stageTransaction, inTransaction } from './motion/transaction.ts';
 import type { Transition } from './motion/transition-spec.ts';
 // A React 19 custom renderer: React components → host nodes backed by Yoga,
@@ -145,6 +146,7 @@ const reconciler = Reconciler(hostConfig as unknown as Parameters<typeof Reconci
 
 export interface UiRoot {
   readonly root: HostNode;
+  inspectReactCaches(): ReturnType<typeof cacheInventory>;
   render(element: ReactNode): void;
   flushSync(callback: () => void): void;
   destroy(): void;
@@ -177,6 +179,7 @@ export function createUiRoot(ctx: RuntimeContext): UiRoot {
   );
   return {
     root,
+    inspectReactCaches: () => cacheInventory(fiberRoot),
     flushSync(callback) {
       reconciler.flushSyncFromReconciler(callback);
     },
