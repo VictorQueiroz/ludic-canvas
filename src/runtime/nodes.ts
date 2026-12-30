@@ -109,6 +109,7 @@ export class HostNode {
     this.#focused = value;
     this.repaint();
   }
+  scrollInitialized = false;
   scrollY = 0;
   paintedScrollY = 0;
   /**
