@@ -86,6 +86,65 @@ export function projectLayers(nodes: readonly HostNode[], transforms: PresentedT
 
 const identity: LayerTransform = [1, 0, 0, 1, 0, 0];
 
+type Point = { x: number; y: number };
+
+// Clip one convex polygon edge at a time. Boundary contact alone has no area.
+function clipEdge(points: Point[], distance: (p: Point) => number) {
+  if (!points.length) return points;
+  const out: Point[] = [];
+  let a = points[points.length - 1]!;
+  for (const b of points) {
+    const start = distance(a),
+      end = distance(b);
+    const wasInside = start > 0,
+      inside = end > 0;
+    if (wasInside !== inside) {
+      const t = start / (start - end);
+      out.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+    }
+    if (inside) out.push(b);
+    a = b;
+  }
+  return out;
+}
+
+/** Keep the surviving polygon across clips: a rotated rectangle can overlap
+ * each ancestor separately without overlapping their intersection. */
+export function overlapsPresentedClips(node: HostNode, box: Box, transforms: PresentedTransforms) {
+  let space = node.hitLayer === undefined ? identity : transforms[node.hitLayer];
+  if (!space) return false;
+  const { x, y, w, h } = box;
+  let points = [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ];
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    const overflow = parent.props.style?.overflow;
+    if (overflow !== 'hidden' && overflow !== 'scroll') continue;
+    const clip = parent.hitLayer === undefined ? parent.abs : parent.layerBox;
+    const target = parent.hitLayer === undefined ? identity : transforms[parent.hitLayer];
+    if (!target || !clip || clip.w <= 0 || clip.h <= 0) return false;
+    if (space !== target) {
+      const [a, b, c, d, tx, ty] = space;
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i]!;
+        const local = unproject(target, a * p.x + c * p.y + tx, b * p.x + d * p.y + ty);
+        if (!local) return false;
+        points[i] = local;
+      }
+      space = target;
+    }
+    points = clipEdge(points, (p) => p.x - clip.x);
+    points = clipEdge(points, (p) => clip.x + clip.w - p.x);
+    points = clipEdge(points, (p) => p.y - clip.y);
+    points = clipEdge(points, (p) => clip.y + clip.h - p.y);
+    if (!points.length) return false;
+  }
+  return true;
+}
+
 /** Project the corners onto a scroll layer's Y axis, not the screen Y axis.
  * Matrices come from projectLayers, which excludes singular transforms. */
 export function verticalRange(viewport: LayerTransform = identity, target: LayerTransform = identity, box: Box) {

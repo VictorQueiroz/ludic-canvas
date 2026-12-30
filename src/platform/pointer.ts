@@ -1,5 +1,5 @@
 import { geometry, holdThumb } from '../runtime/scroll-thumb.ts';
-import { intersect, unproject, type PresentedTransforms } from './layer-geometry.ts';
+import { intersect, overlapsPresentedClips, unproject, type PresentedTransforms } from './layer-geometry.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import { setScrollPosition, wheelScroll } from '../scroll.ts';
@@ -134,10 +134,13 @@ export class PointerRouter {
     if (!inside(node, this.modal) || !this.painter.hitList.includes(node)) return false;
     const { travel, extent, track } = geometry(node);
     if (!(travel > 0 && extent > 0 && track > 0)) return false;
-    // A presented layer's clip can differ from its layout-space bounds.
-    if (!node.clip || (this.#transforms && node.hitLayer !== undefined)) return true;
-    const { x, y, w, h } = node.abs;
-    const visible = intersect(node.clip, { x: x + w - track, y, w: track, h });
+    const presented = node.hitLayer !== undefined && this.#transforms;
+    const box = presented ? node.layerBox : node.abs;
+    if (!box) return false;
+    const bounds = { x: box.x + box.w - track, y: box.y, w: track, h: box.h };
+    if (presented) return overlapsPresentedClips(node, bounds, presented);
+    if (!node.clip) return true;
+    const visible = intersect(node.clip, bounds);
     return visible.w > 0 && visible.h > 0;
   }
   #lostCapture() {

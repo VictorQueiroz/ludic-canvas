@@ -1856,6 +1856,75 @@ describe('canvas scroll thumb', () => {
     ui.frame(4);
     expect(host.hasPointerCapture(3)).toBe(false);
   });
+  it.for(['shrink', 'reflect', 'oblique', 'nested', 'edge'])(
+    'releases a rotated thumb only when no track remains inside the presented clips: %s',
+    async (change, { onTestFinished }) => {
+      const owned = await services();
+      const renderer = new RecordingRenderer({ version: 2 });
+      const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+      Object.assign(owned.host, { presentedTransforms: () => transforms });
+      const ui = createPortableUI({ ...owned, renderer, retainFrame: true });
+      onTestFinished(ui.destroy);
+      const scroll = createScrollHandle();
+      const draw = async (height: number, now: number) => {
+        ui.render(
+          <View style={{ width: 200, height: 200, overflow: 'hidden' }}>
+            <View layer style={{ width: 200, height, overflow: 'hidden', flexShrink: 0 }}>
+              <ScrollArea layer label="Rows" scrollHandle={scroll} style={{ width: 200, height: 100 }}>
+                <View style={{ width: 200, height: 400, flexShrink: 0 }} />
+              </ScrollArea>
+            </View>
+          </View>,
+        );
+        await settle();
+        ui.frame(now);
+      };
+      await draw(200, 0);
+      const ids = [];
+      for (let i = 0; i < renderer.frame.commands.length; i += DRAW_COMMAND_STRIDE)
+        if (renderer.frame.commands[i] === DrawOp.LayerOpen) ids.push(renderer.frame.commands[i + 1]!);
+      expect(ids).toHaveLength(2);
+      const clip = ids[0]!,
+        track = ids[1]!;
+      transforms[clip] = [1, 0, 0, 1, 0, 0];
+      transforms[track] = [0, 1, -1, 0, 170, 0];
+      ui.frame(1);
+      const drag = (type: 'pointerdown' | 'pointermove', x: number) =>
+        owned.host.dispatch({
+          ...key(''),
+          type,
+          pointerId: 3,
+          isPrimary: true,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: 1,
+          x,
+          y: 193,
+        });
+      drag('pointerdown', 160);
+      // The grip itself is clipped, but a sliver of the track survives.
+      if (change === 'reflect') transforms[clip] = [1, 0, 0, -1, 0, 190];
+      await draw(190, 2);
+      expect(owned.host.hasPointerCapture(3)).toBe(true);
+      if (change === 'shrink') await draw(120, 3);
+      else {
+        if (change === 'reflect') transforms[clip] = [0, -1, -1, 0, 200, 120];
+        // The track overlaps each clip separately, but their intersection is empty.
+        if (change === 'nested') {
+          transforms[track] = [0, 1, -1, 0, 250, 0];
+          transforms[clip] = [1, 0, 0, 1, 210, 0];
+        }
+        // Overlapping axis-aligned bounds are not proof of positive area.
+        if (change === 'oblique') transforms[track] = [1, 1, -1, 1, 80, -20];
+        if (change === 'edge') transforms[track] = [0, 1, -1, 0, 170, 4];
+        ui.frame(3);
+      }
+      expect(owned.host.hasPointerCapture(3)).toBe(false);
+      drag('pointermove', 90);
+      ui.frame(4);
+      expect(scroll.getSnapshot().offset).toBe(0);
+    },
+  );
   it('uses the painted outer track when nested scroll indicators overlap', async () => {
     const { ui, host } = await fixture();
     const outer = createScrollHandle(),
