@@ -1,0 +1,12 @@
+<!doctype html>
+<title>Survey input ownership</title>
+<section id="survey-stage" style="width: 800px; height: 500px">
+  <canvas id="survey-world"></canvas>
+  <canvas id="survey-ui" tabindex="0"></canvas>
+  <div id="survey-loading"></div>
+</section>
+<button>Outside</button>
+<script type="module">
+  import { mountSurvey } from '../../examples/kestrel-survey/src/main.tsx';
+  window.survey = await mountSurvey();
+</script>
