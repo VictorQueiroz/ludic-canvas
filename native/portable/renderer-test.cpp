@@ -1,6 +1,11 @@
 #include "include/core/SkPixmap.h"
 #include "include/core/SkSurface.h"
 #include "renderer.hpp"
+#ifdef __APPLE__
+#include "include/core/SkString.h"
+#include "include/core/SkTypeface.h"
+#include "shaped-run.hpp"
+#endif
 #include <iostream>
 #include <limits>
 #include <numbers>
@@ -156,6 +161,30 @@ int main() {
     // Draw a real shaped run on the macOS host, with both paints. An independent
     // sample below also exercises command ownership on other raster test builds.
 #ifdef __APPLE__
+    // A system-only cascade cannot satisfy both orders for the same text.
+    // Inspect the glyph IDs and faces retained for Skia, not just the advances.
+    auto checkCascade = [](const char *first, const char *second) {
+      lc::TextRequest mixed;
+      mixed.text = "🙂A";
+      mixed.width = 200;
+      mixed.families = {"AppleColorEmoji", "LudicMissingFont", first, second};
+      const auto run = lc::shapeText(mixed);
+      const auto &spans = dynamic_cast<const lc::ShapedRun &>(*run).glyphs;
+      if (spans.size() != 2 || spans.front().font.unicharToGlyph('A'))
+        throw std::runtime_error("Expected separate emoji and Latin runs");
+      auto verify = [](const lc::Glyphs &span, SkUnichar character, const char *expected) {
+        SkString name;
+        auto glyph = span.font.unicharToGlyph(character);
+        if (!span.font.getTypeface()->getPostScriptName(&name) || !name.equals(expected) || !glyph ||
+            span.ids.size() != 1 || span.ids.front() != glyph)
+          throw std::runtime_error(std::string("Expected glyph from ") + expected + ", got " + name.c_str());
+      };
+      verify(spans.front(), 0x1F642, "AppleColorEmoji");
+      verify(spans.back(), 'A', first);
+    };
+    checkCascade("Menlo-Regular", "Monaco");
+    checkCascade("Monaco", "Menlo-Regular");
+
     lc::TextRequest request;
     request.text = "A🙂 ";
     request.width = std::numeric_limits<double>::infinity();

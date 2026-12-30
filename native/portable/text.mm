@@ -1,6 +1,4 @@
-#include "text.hpp"
-#include "include/core/SkCanvas.h"
-#include "include/core/SkFont.h"
+#include "shaped-run.hpp"
 #include "include/core/SkPaint.h"
 #include "include/ports/SkTypeface_mac.h"
 #import <AppKit/AppKit.h>
@@ -11,22 +9,6 @@
 
 namespace lc {
 namespace {
-struct Glyphs {
-  SkFont font;
-  bool emphasis;
-  std::vector<SkGlyphID> ids;
-  std::vector<SkPoint> positions;
-};
-
-struct ShapedRun final : TextRun {
-  std::vector<Glyphs> glyphs;
-  void paint(SkCanvas &canvas, const SkPaint &normal, const SkPaint &emphasis) const override {
-    for (const auto &span : glyphs)
-      canvas.drawGlyphs({span.ids.data(), span.ids.size()}, {span.positions.data(), span.positions.size()},
-                        SkPoint::Make(0, 0), span.font, span.emphasis ? emphasis : normal);
-  }
-};
-
 struct Release {
   void operator()(CFTypeRef value) const { CFRelease(value); }
 };
@@ -39,16 +21,46 @@ NSString *string(const std::string &input) {
   return text;
 }
 
-NSFont *face(const TextRequest &request) {
+NSFont *face(const TextRequest &request, bool emphasized) {
+  CTFontSymbolicTraits traits = emphasized || request.weight >= 0.13 ? kCTFontBoldTrait : 0;
+  if (!request.families.empty() && request.families.front().starts_with("italic:"))
+    traits |= kCTFontItalicTrait;
+
+  auto styled = [traits](NSFont *font) -> NSFont * {
+    if (!traits)
+      return font;
+    NSFont *copy = (__bridge_transfer NSFont *)CTFontCreateCopyWithSymbolicTraits(
+        (__bridge CTFontRef)font, 0, nullptr, traits, traits);
+    return copy ?: font;
+  };
+  NSFont *primary = nil;
+  NSMutableArray<NSFontDescriptor *> *fallbacks = [NSMutableArray array];
   for (const auto &family : request.families) {
     auto name = string(family);
     if ([name hasPrefix:@"italic:"])
       name = [name substringFromIndex:7];
-    if (name.length)
-      if (NSFont *font = [NSFont fontWithName:name size:request.size])
-        return font;
+    NSFont *font = name.length ? [NSFont fontWithName:name size:request.size] : nil;
+    if (!font)
+      continue;
+    if (!primary)
+      primary = styled(font);
+    else
+      [fallbacks addObject:styled(font).fontDescriptor];
   }
-  return [NSFont systemFontOfSize:request.size weight:std::clamp(request.weight * 2, -1., 1.)];
+  if (!primary)
+    return styled([NSFont systemFontOfSize:request.size weight:std::clamp(request.weight * 2, -1., 1.)]);
+  if (!fallbacks.count)
+    return primary;
+  // Let Core Text resolve whole clusters against the ordered faces before
+  // system substitution. Splitting by scalar here would break shaping.
+  NSDictionary *attributes = @{(__bridge NSString *)kCTFontCascadeListAttribute : fallbacks};
+  Owned<CTFontDescriptorRef> cascade(
+      CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef)attributes));
+  NSFont *font = (__bridge_transfer NSFont *)CTFontCreateCopyWithAttributes(
+      (__bridge CTFontRef)primary, request.size, nullptr, cascade.get());
+  if (!font)
+    throw std::runtime_error("Cannot create font cascade");
+  return font;
 }
 
 NSAttributedStringKey const emphasisKey = @"LudicEmphasis";
@@ -61,8 +73,9 @@ NSAttributedString *attributed(const TextRequest &request) {
   // recognizes the pair as a single hard break.
   if (request.upper)
     text = text.uppercaseString;
-  NSFont *font = face(request);
-  NSMutableDictionary *attributes = [@{NSFontAttributeName : font} mutableCopy];
+  NSFont *normal = face(request, false);
+  NSFont *bold = nil;
+  NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
   if (request.tracking || !request.kerning)
     attributes[NSKernAttributeName] = @(request.tracking * request.size);
 
@@ -70,13 +83,9 @@ NSAttributedString *attributed(const TextRequest &request) {
   NSArray<NSString *> *parts = request.rich ? [text componentsSeparatedByString:@"**"] : @[ text ];
   bool emphasized = false;
   for (NSString *part in parts) {
-    CTFontSymbolicTraits traits = emphasized || request.weight >= 0.13 ? kCTFontBoldTrait : 0;
-    if (!request.families.empty() && request.families.front().starts_with("italic:"))
-      traits |= kCTFontItalicTrait;
-    NSFont *styled = traits ? (__bridge_transfer NSFont *)CTFontCreateCopyWithSymbolicTraits(
-                                  (__bridge CTFontRef)font, request.size, nullptr, traits, traits)
-                            : nil;
-    attributes[NSFontAttributeName] = styled ?: font;
+    if (emphasized && !bold)
+      bold = face(request, true);
+    attributes[NSFontAttributeName] = emphasized ? bold : normal;
     attributes[emphasisKey] = @(emphasized);
     [result appendAttributedString:[[NSAttributedString alloc] initWithString:part attributes:attributes]];
     emphasized = !emphasized;
