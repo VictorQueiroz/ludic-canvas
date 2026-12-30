@@ -545,6 +545,25 @@ export class Painter {
         if (node.transactions?.has(key)) node.tweens.set(key, settledTween([fallback], this.#f.now));
         else if (!transitions && style[key] === undefined) return pick(key, fallback);
       }
+      if (
+        (key === 'scaleX' || key === 'scaleY') &&
+        bound &&
+        typeof style[key] !== 'object' &&
+        typeof style.scale === 'object' &&
+        bound.absoluteAxes.has(node.tweens.get(key)!)
+      ) {
+        const amount = this.#value(node, key, [0], duration)[0]!;
+        const tween = node.tweens.get(key)!;
+        const basis = bound.sample(node, style.scale.handle) ?? style.scale.value;
+        if (tween.spec && basis <= 0) {
+          bound.absoluteAxes.add(tween);
+          return pick(key, amount);
+        }
+        // As soon as the live uniform basis recovers, rejoin it without
+        // changing the presented width/height on the handoff frame.
+        const origin = tween.spec ? amount / basis : (style[key] ?? fallback);
+        node.tweens.set(key, settledTween([origin], this.#f.now));
+      }
       return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
     };
     // Only the exiting node drives a new pose. Descendants stay at the
@@ -584,6 +603,11 @@ export class Painter {
       pose.scale = pick('scale', sc!);
       pose.scaleX = axis('scaleX', 1);
       pose.scaleY = axis('scaleY', 1);
+      if (
+        bound &&
+        (bound.absoluteAxes.has(node.tweens.get('scaleX')!) || bound.absoluteAxes.has(node.tweens.get('scaleY')!))
+      )
+        pose.scale = 1;
       pose.rotate = axis('rotate', 0);
       pose.anchorX = axis('anchorX', 0.5);
       pose.anchorY = axis('anchorY', 0.5);
@@ -768,7 +792,19 @@ export class Painter {
         cornerRadius: 0,
         clip: false,
       };
-      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, pose, timeline, controlled);
+      bound?.bind(
+        f.batch,
+        node,
+        f.now,
+        this.#defaults,
+        style,
+        d * parentScale,
+        alphaFactor,
+        localScale,
+        pose,
+        timeline,
+        controlled,
+      );
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
       // Placement-only layers translate the inherited culling bounds, not

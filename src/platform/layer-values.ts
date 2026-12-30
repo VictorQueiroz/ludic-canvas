@@ -141,7 +141,7 @@ export class LayerValuePlayer {
     if (!binding?.node.belongsTo(this.#system)) return;
     const value = binding.node.value * binding.factor;
     if (!Number.isFinite(Math.fround(value))) throw new Error('Non-finite layer binding');
-    return value;
+    return channel === 'scaleX' || channel === 'scaleY' ? Math.max(0, value) : value;
   }
   /** Snapshot scalar handles after sampling the frame, for retirement readback. */
   snapshot() {

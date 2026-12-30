@@ -414,41 +414,104 @@ test('hover and press own the bound opacity until interaction ends', async ({ on
   expect(pointer('pointermove', 100)).toBe(1);
 });
 
-test('a numeric transition takes over at the accepted scalar presentation', async ({ onTestFinished }) => {
+test.each([true, false])('numeric takeover with axis retained: %s', async (retainAxis) => {
+  const { ui, present } = fixture();
+  try {
+    const ref = createRef<NodeHandle>();
+    let offset!: ReturnType<typeof useAnimatedValue>;
+    let changed = false;
+    function Card({ numeric = false }) {
+      useLayoutEffect(() => {
+        changed = numeric;
+      }, [numeric]);
+      offset = useAnimatedValue(0);
+      const scale = useAnimatedValue(2);
+      const axis = useAnimatedValue(3);
+      return (
+        <View
+          layer
+          ref={ref}
+          transition={linear}
+          style={{
+            ...style,
+            translateX: numeric ? 200 : offset,
+            scale: numeric ? 1 : scale,
+            scaleX: numeric && !retainAxis ? 1 : axis,
+          }}
+        />
+      );
+    }
+    ui.render(<Card />);
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    ui.frame();
+    void offset.animateTo(100, linear).catch(() => {});
+    expect(present(50)[9]).toBe(100);
+    ui.render(<Card numeric />);
+    await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
+    ui.frame();
+    const start = present(50);
+    expect(start[2]! + start[9]!).toBe(100);
+    expect([...start.slice(11, 13)]).toEqual([3, 2]);
+    present(100);
+    ui.frame();
+    const frame = present(100);
+    expect(frame[2]! + frame[9]!).toBeCloseTo(250);
+    if (retainAxis) expect(frame[11]).toBe(3);
+  } finally {
+    ui.destroy();
+  }
+});
+
+test('negative bound scale collapses rather than reflecting the layer', async ({ onTestFinished }) => {
   const { ui, present } = fixture();
   onTestFinished(ui.destroy);
   const ref = createRef<NodeHandle>();
-  let offset!: ReturnType<typeof useAnimatedValue>;
+  function Panel() {
+    const scale = useAnimatedValue(-1);
+    return <View ref={ref} style={{ ...style, scale, scaleY: scale }} />;
+  }
+  ui.render(<Panel />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect([...present(0).slice(11, 13)]).toEqual([0, 0]);
+});
+
+test.each([
+  [0, false],
+  [-1, false],
+  [0, true],
+] as const)('axis takeover with basis %s and recovery %s', async (initial, recover) => {
+  let scale!: ReturnType<typeof useAnimatedValue>;
+  const { ui, present, clock } = fixture();
   let changed = false;
   function Card({ numeric = false }) {
     useLayoutEffect(() => {
       changed = numeric;
     }, [numeric]);
-    offset = useAnimatedValue(0);
-    const scale = useAnimatedValue(2);
-    const axis = useAnimatedValue(3);
-    return (
-      <View
-        layer
-        ref={ref}
-        transition={linear}
-        style={{ ...style, translateX: numeric ? 200 : offset, scale: numeric ? 1 : scale, scaleX: numeric ? 1 : axis }}
-      />
-    );
+    scale = useAnimatedValue(initial);
+    const x = useAnimatedValue(3);
+    return <View transition={linear} style={{ ...style, scale, scaleX: numeric ? 1 : x }} />;
   }
-  ui.render(<Card />);
-  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
-  ui.frame();
-  void offset.animateTo(100, linear).catch(() => {});
-  expect(present(50)[9]).toBe(100);
-  ui.render(<Card numeric />);
-  await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
-  ui.frame();
-  const start = present(50);
-  expect(start[2]! + start[9]!).toBe(100);
-  expect([...start.slice(11, 13)]).toEqual([3, 2]);
-  present(100);
-  ui.frame();
-  const frame = present(100);
-  expect(frame[2]! + frame[9]!).toBeCloseTo(250);
+  try {
+    ui.render(<Card />);
+    await vi.waitFor(
+      () => {
+        ui.frame();
+        expect([...present(0).slice(11, 13)]).toEqual([3, 0]);
+      },
+      { interval: 2 },
+    );
+    ui.render(<Card numeric />);
+    await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
+    for (const time of [0, 50, 100, 150]) {
+      clock.set(time);
+      if (recover && time === 50) scale.snapTo(2);
+      ui.frame();
+      const axes = [...present(time).slice(11, 13)];
+      if (recover && time >= 50) expect(axes).toEqual([1.5 + (0.5 * (time - 50)) / 100, 2]);
+      else expect(axes).toEqual([Math.max(0, 3 * (1 - time / 100)), 0]);
+    }
+  } finally {
+    ui.destroy();
+  }
 });
