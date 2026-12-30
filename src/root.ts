@@ -471,7 +471,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           dispose() {
             if (disposed) return;
             disposed = true;
-            if (!destroyed) cache.deleteLive(id);
+            if (!destroyed) {
+              cache.deleteLive(id);
+              ui.ctx.invalidate();
+            }
           },
         };
       },

@@ -62,7 +62,7 @@ export class TextureStore {
   }
 
   #slot(id: string, pixelWidth = 0, pixelHeight = 0): Slot | undefined {
-    if (this.#disposed) return undefined;
+    if (this.#disposed || /^ludic-live:[1-9][0-9]*$/.test(id)) return undefined;
     const entry = this.resolve(id);
     if (!entry) return undefined;
     const vector = entry.kind === 'vector';

@@ -94,3 +94,19 @@ it('retries an initial upload failure only after an explicit update', () => {
   expect(store.get('chart')).toMatchObject({ width: 4 });
   store.dispose();
 });
+
+it('never resolves a disposed live image as a URL', async () => {
+  const { gl } = graphics();
+  const resolve = vi.fn(() => undefined);
+  const store = new TextureStore(gl, resolve);
+  const id = 'ludic-live:1';
+  store.setLive(id, canvas(4, 4));
+  store.get(id);
+  store.deleteLive(id);
+  expect(store.get(id)).toBeUndefined();
+  await expect(store.preload([id])).rejects.toThrow('Unknown image asset');
+  expect(resolve).not.toHaveBeenCalled();
+  store.get('icon');
+  expect(resolve).toHaveBeenCalledWith('icon');
+  store.dispose();
+});
