@@ -3,7 +3,7 @@ import { RUBBER_BAND, overscrollFor, springAt, stepOverscroll, stretchFor, wheel
 import { trackpadLike } from '../src/runtime/input.ts';
 
 const region = (contentHeight = 1000, h = 200) =>
-  ({ scrollY: 0, overscrollY: 0, contentHeight, box: { h }, elastic: undefined }) as any;
+  ({ ctx: {}, scrollY: 0, overscrollY: 0, contentHeight, box: { h }, elastic: undefined }) as any;
 
 describe('the rubber band', () => {
   it('resists more the further it goes, and inverts', () => {

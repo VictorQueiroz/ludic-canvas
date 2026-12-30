@@ -2302,6 +2302,74 @@ it.for(['pointerup', 'pointercancel'] as const)(
 );
 
 describe('canvas scroll thumb', () => {
+  it.for(['top', 'bottom'] as const)(
+    'drops elastic stretch and stale momentum at the %s edge under reduced motion',
+    async (edge, { onTestFinished }) => {
+      const owned = await services();
+      const { host, renderer } = owned;
+      const ui = createPortableUI({ ...owned, retainFrame: true });
+      onTestFinished(ui.destroy);
+      const scroll = createScrollHandle();
+      const sign = edge === 'top' ? -1 : 1;
+      const offset = edge === 'top' ? 0 : 300;
+      ui.render(
+        <ScrollArea label="Rows" scrollHandle={scroll} style={{ width: 200, height: 100 }}>
+          <View style={{ height: 400, width: 200, flexShrink: 0, background: '#ddd' }} />
+        </ScrollArea>,
+      );
+      await settle();
+      scroll.scrollTo(offset);
+      ui.frame(0);
+      const position = () => {
+        const { commands } = renderer.frame;
+        for (let i = 0; i < commands.length; i += DRAW_COMMAND_STRIDE)
+          if (commands[i] === DrawOp.Rect && commands[i + 4] === 400) return commands[i + 2]!;
+        throw new Error('Missing scroll content');
+      };
+      const wheel = (timeStamp: number, deltaY = 40 * sign) => {
+        const preventDefault = vi.fn();
+        host.dispatch({
+          ...key(''),
+          type: 'wheel',
+          x: 20,
+          y: 20,
+          deltaX: 0,
+          deltaY,
+          deltaZ: 0,
+          deltaMode: 0,
+          elastic: true,
+          timeStamp,
+          preventDefault,
+        });
+        return preventDefault.mock.calls.length;
+      };
+      expect(wheel(1)).toBe(1);
+      ui.frame(1);
+      ui.frame(150);
+      ui.frame(160);
+      expect((position() + offset) * sign).toBeLessThan(0);
+      ui.setReducedMotion(true);
+      ui.frame(170);
+      expect(position()).toBeCloseTo(-offset);
+      expect(scroll.getSnapshot().offset).toBe(offset);
+      expect(wheel(171)).toBe(0);
+      expect(wheel(172, -15 * sign)).toBe(1);
+      ui.frame(172);
+      expect(scroll.getSnapshot().offset).toBe(offset - 15 * sign);
+      ui.setReducedMotion(false);
+      ui.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
+      expect(wheel(174)).toBe(1);
+      ui.frame(174);
+      expect(position()).toBeCloseTo(-offset);
+      expect(wheel(175)).toBe(0);
+      ui.setMotion(defaultPlatformMotion);
+      ui.frame(180);
+      expect(position()).toBeCloseTo(-offset);
+      expect(wheel(190)).toBe(1);
+      ui.frame(190);
+      expect((position() + offset) * sign).toBeLessThan(0);
+    },
+  );
   async function region(prevent = false, boxNone = false, retainFrame = false, passive = false) {
     const owned = await services();
     const { renderer, host } = owned;

@@ -41,6 +41,7 @@ export interface RuntimeContext {
   /** Changes that affect every node's paint without touching the tree (text scale). */
   epoch?: number;
   scheduler?: Scheduler;
+  motionPreferences?: { readonly reducedMotion: boolean };
   timelines?: TimelineRegistry;
   animatedValues?: import('./motion/values.ts').AnimatedValueSystem;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */

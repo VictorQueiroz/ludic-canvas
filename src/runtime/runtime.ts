@@ -68,6 +68,7 @@ export class UiRuntime {
       layout: options.layout,
       fonts: options.fonts,
       textScale: 1,
+      motionPreferences: this.preferences,
       epoch: 0,
       scheduler: options.scheduler,
       timelines: new TimelineRegistry(
@@ -387,7 +388,14 @@ export class UiRuntime {
 
     const readAt = timed ? this.ctx.scheduler!.now() : 0;
     // Stretched canvas regions spring back (the rubber band, scroll.ts).
-    for (const n of this.#scrollNodes) if (n.overscrollY !== 0) stepOverscroll(n, now);
+    for (const n of this.#scrollNodes) {
+      if (paintFrame.reducedMotion) {
+        // Drop the whole gesture, including any momentum left at rest. Do
+        // not write to the logical scroll position or the native driver.
+        n.elastic = undefined;
+        n.overscrollY = 0;
+      } else if (n.overscrollY !== 0) stepOverscroll(n, now);
+    }
     this.#presentation?.capture(paintFrame, size);
     let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
