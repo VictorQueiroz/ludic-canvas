@@ -61,6 +61,11 @@ export class UiRuntime {
     }
   }
 
+  /** Nodes visited in paint order, starting with the root viewport. */
+  get paintedNodes(): readonly HostNode[] {
+    return this.#painter.visible;
+  }
+
   /** Development aid: the host tree with computed boxes. */
   dump(): unknown {
     const walk = (n: HostNode): unknown => ({

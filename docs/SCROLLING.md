@@ -27,6 +27,9 @@ not virtualize content or reduce the number of Yoga nodes.
 
 ## Browser-native presentation
 
+WebGPU roots use canvas scrolling. Their diagnostics report visible regions
+with no native tiles and identify the WebGL requirement for native scrolling.
+
 Browser roots default to `scrollMode: 'auto'`. Supported ScrollAreas and
 VirtualLists use actual DOM overflow containers containing bounded canvas tiles.
 The browser owns touch dragging, momentum and elastic overscroll. Tiles are

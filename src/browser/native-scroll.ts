@@ -6,6 +6,12 @@ import type { NativeScrollInfo, ScrollDiagnostics } from '../platform/root-types
 import { planNativeTiles, type NativeTilePlan } from './native-scroll-plan.ts';
 import { labelOf } from '../runtime/semantics.ts';
 
+interface PresentationReason {
+  reason?: string;
+  budget: boolean;
+  culprit?: string;
+}
+
 interface RasterSnapshot {
   state: string;
   top: number;
@@ -101,7 +107,7 @@ export class NativeScrollManager implements ScrollPresentation {
     { height: number; viewport: number; width: number; measured: number; culprit?: string }
   >();
   /** Every scroll region seen by the last prepare, native or not, for scrollDiagnostics(). */
-  #seen = new Map<HostNode, { reason?: string; budget: boolean; culprit?: string }>();
+  #seen = new Map<HostNode, PresentationReason>();
   /** The node the last unsupported reason is about (an overlapping view, a slider, an editor…). */
   #culprit: HostNode | undefined;
   /** For an extent failure: what the browser measured and what reached past the content. */
@@ -561,65 +567,7 @@ export class NativeScrollManager implements ScrollPresentation {
     const visible = new Set(this.#rootPainter?.visible);
     for (const [node, seen] of this.#seen) {
       if (node.destroyed || !visible.has(node) || !overlaps(node, this.#viewport)) continue;
-      const entry = this.#entries.get(node);
-      let nodes = 0,
-        images = 0,
-        animated = 0;
-      const visit = (n: HostNode) => {
-        nodes++;
-        if (n.type === 'image') images++;
-        if (rasterState(n, undefined)?.startsWith('t')) animated++;
-        for (const child of n.children) if (child instanceof HostNode) visit(child);
-      };
-      for (const child of node.children) if (child instanceof HostNode) visit(child);
-      const viewports = node.box.h > 0 ? node.contentHeight / node.box.h : 0;
-      const visibleTiles = entry ? Math.max(1, Math.ceil(node.box.h / entry.plan.tileHeight) + 1) : 0;
-      const raster = entry?.stats.last ?? { full: 0, partial: 0, tiles: 0, causes: {} };
-      const advice: string[] = [];
-      const native = Boolean(entry);
-      const scrolls = node.contentHeight > node.box.h + 1;
-      if (!native && scrolls)
-        advice.push(
-          `Scrolls on the canvas, without the browser's momentum and iOS bounce: native scrolling needs ${seen.reason ?? 'a supported browser root'}${seen.culprit ? `, and ${seen.culprit} prevents it` : ''}.`,
-        );
-      if (seen.budget || nodes > SCROLL_ADVICE.nodes || viewports > SCROLL_ADVICE.viewports)
-        advice.push(
-          `Prefer a VirtualList: ${nodes} nodes over ${viewports.toFixed(1)} viewports${seen.budget ? ' exceed the native raster budget' : ''}; a VirtualList mounts, lays out and rasterizes only the visible rows.`,
-        );
-      if (native && raster.tiles > SCROLL_ADVICE.tilesPerVisibleTile * visibleTiles) {
-        const causes = Object.entries(raster.causes)
-          .sort((a, b) => b[1] - a[1])
-          .map(([cause, n]) => `${cause} ${n}`)
-          .join(', ');
-        advice.push(
-          `Re-rasterizes ${raster.tiles} tiles a second (${causes}) while ${visibleTiles} are visible: move animated content (live images, pulses, flowing lines) out of the scroll region, or into a VirtualList row that unmounts when scrolled away.`,
-        );
-      }
-      if (native && raster.full > SCROLL_ADVICE.fullPerSecond)
-        advice.push(
-          `Its content changes ${raster.full} times a second, repainting every tile: keep fast-changing state (timers, sliders, playback) outside the scroll region.`,
-        );
-      out.push({
-        id: node.id,
-        label: node.props.label ?? labelOf(node) ?? undefined,
-        presentation: native ? 'native' : 'canvas',
-        ...(native || !scrolls
-          ? {}
-          : {
-              canvasReason: seen.reason ?? 'a supported browser root',
-              ...(seen.culprit ? { culprit: seen.culprit } : {}),
-            }),
-        viewport: { width: node.box.w, height: node.box.h },
-        contentHeight: node.contentHeight,
-        viewports,
-        nodes,
-        images,
-        animatedNodes: animated,
-        tiles: entry?.tiles.size ?? 0,
-        rasterBytes: entry ? [...entry.tiles.values()].reduce((sum, t) => sum + t.width * t.height * 4, 0) : 0,
-        rasterPerSecond: raster,
-        advice,
-      });
+      out.push(regionDiagnostics(node, seen, this.#entries.get(node)));
     }
     return out;
   }
@@ -774,4 +722,74 @@ function paintedSpan(node: HostNode): [number, number] {
     bottom = Math.max(bottom, strokeBottom);
   }
   return [top, bottom];
+}
+
+/** WebGPU has no native DOM surfaces. Report the canvas regions from the same root paint. */
+export function webGPUScrollDiagnostics(visible: readonly HostNode[]): ScrollDiagnostics[] {
+  const viewport = visible[0]?.abs;
+  if (!viewport) return [];
+  return visible
+    .filter((node) => !node.destroyed && node.props.style?.overflow === 'scroll' && overlaps(node, viewport))
+    .map((node) => regionDiagnostics(node, { reason: 'a WebGL root (WebGPU uses canvas scrolling)', budget: false }));
+}
+
+function regionDiagnostics(node: HostNode, seen: PresentationReason, entry?: Entry): ScrollDiagnostics {
+  let nodes = 0,
+    images = 0,
+    animated = 0;
+  const visit = (n: HostNode) => {
+    nodes++;
+    if (n.type === 'image') images++;
+    if (rasterState(n, undefined)?.startsWith('t')) animated++;
+    for (const child of n.children) if (child instanceof HostNode) visit(child);
+  };
+  for (const child of node.children) if (child instanceof HostNode) visit(child);
+  const viewports = node.box.h > 0 ? node.contentHeight / node.box.h : 0;
+  const visibleTiles = entry ? Math.max(1, Math.ceil(node.box.h / entry.plan.tileHeight) + 1) : 0;
+  const raster = entry?.stats.last ?? { full: 0, partial: 0, tiles: 0, causes: {} };
+  const advice: string[] = [];
+  const native = Boolean(entry);
+  const scrolls = node.contentHeight > node.box.h + 1;
+  if (!native && scrolls)
+    advice.push(
+      `Scrolls on the canvas, without the browser's momentum and iOS bounce: native scrolling needs ${seen.reason ?? 'a supported browser root'}${seen.culprit ? `, and ${seen.culprit} prevents it` : ''}.`,
+    );
+  if (seen.budget || nodes > SCROLL_ADVICE.nodes || viewports > SCROLL_ADVICE.viewports)
+    advice.push(
+      `Prefer a VirtualList: ${nodes} nodes over ${viewports.toFixed(1)} viewports${seen.budget ? ' exceed the native raster budget' : ''}; a VirtualList mounts, lays out and rasterizes only the visible rows.`,
+    );
+  if (native && raster.tiles > SCROLL_ADVICE.tilesPerVisibleTile * visibleTiles) {
+    const causes = Object.entries(raster.causes)
+      .sort((a, b) => b[1] - a[1])
+      .map(([cause, n]) => `${cause} ${n}`)
+      .join(', ');
+    advice.push(
+      `Re-rasterizes ${raster.tiles} tiles a second (${causes}) while ${visibleTiles} are visible: move animated content (live images, pulses, flowing lines) out of the scroll region, or into a VirtualList row that unmounts when scrolled away.`,
+    );
+  }
+  if (native && raster.full > SCROLL_ADVICE.fullPerSecond)
+    advice.push(
+      `Its content changes ${raster.full} times a second, repainting every tile: keep fast-changing state (timers, sliders, playback) outside the scroll region.`,
+    );
+  return {
+    id: node.id,
+    label: node.props.label ?? labelOf(node) ?? undefined,
+    presentation: native ? 'native' : 'canvas',
+    ...(native || !scrolls
+      ? {}
+      : {
+          canvasReason: seen.reason ?? 'a supported browser root',
+          ...(seen.culprit ? { culprit: seen.culprit } : {}),
+        }),
+    viewport: { width: node.box.w, height: node.box.h },
+    contentHeight: node.contentHeight,
+    viewports,
+    nodes,
+    images,
+    animatedNodes: animated,
+    tiles: entry?.tiles.size ?? 0,
+    rasterBytes: entry ? [...entry.tiles.values()].reduce((sum, t) => sum + t.width * t.height * 4, 0) : 0,
+    rasterPerSecond: raster,
+    advice,
+  };
 }
