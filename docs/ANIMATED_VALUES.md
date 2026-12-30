@@ -73,3 +73,12 @@ Use one value per region, in the same root. While attached, the scroll
 region owns the value and interrupts any animation on it. Use a scroll
 handle to move the viewport; assigning a value does not scroll the region.
 The last sampled value remains available after the region detaches.
+
+### Pointer velocity
+
+The portable and native entry points re-export the motion API. For a browser
+gesture, import `VelocityTracker` from `ludic-canvas/motion`. Create one tracker
+per active pointer, call `reset()` on a new gesture, and feed
+`addPosition(timeMs, x, y)` in logical coordinates. Its `velocity()` returns
+`{ x, y }` in logical units per second for use as a spring or decay's initial
+velocity. A pause of at least 40 ms between samples starts a new history.
