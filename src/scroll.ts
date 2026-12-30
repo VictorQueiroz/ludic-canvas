@@ -338,16 +338,15 @@ export function getScrollRenderRange(handle: ScrollHandle) {
 }
 
 /** @internal Publish after layout and presentation synchronization, before paint. */
-export function updateScroll(node: HostNode, notifications?: (() => void)[], prepared = false) {
+export function updateScroll(node: HostNode, notifications: (() => void)[], publication: 'verify' | 'publish') {
   if (node.props.style?.overflow !== 'scroll') return;
-  if (!prepared) prepareScroll(node);
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
   const state = node.props.scrollHandle ? stores.get(node.props.scrollHandle) : undefined;
   const mode = node.scrollDriver ? 'native' : 'canvas';
   const range = node.scrollRenderRange;
   const previousRange = node.scrollPublishedRange;
   const prev = node.scrollSnapshot;
-  if (
+  const unchanged =
     prev &&
     prev.mode === mode &&
     previousRange?.start === range?.start &&
@@ -355,12 +354,13 @@ export function updateScroll(node: HostNode, notifications?: (() => void)[], pre
     prev.offset === node.scrollY &&
     prev.viewportWidth === node.box.w &&
     prev.viewportHeight === node.box.h &&
-    prev.contentHeight === node.contentHeight
-  ) {
+    prev.contentHeight === node.contentHeight;
+  if (publication === 'verify' && state?.listeners.size && (!unchanged || state.snapshot !== prev))
+    throw new Error('Scroll subscriptions did not settle within the publication budget');
+  if (unchanged) {
     if (state && state.snapshot !== prev) {
       state.snapshot = prev;
-      if (notifications && state.listeners.size) notifications.push(() => emit(state, node));
-      else emit(state, node);
+      if (state.listeners.size) notifications.push(() => emit(state, node));
     }
     return;
   }
@@ -377,8 +377,7 @@ export function updateScroll(node: HostNode, notifications?: (() => void)[], pre
   node.scrollPublishedRange = range;
   if (state) {
     state.snapshot = snapshot;
-    if (notifications && state.listeners.size) notifications.push(() => emit(state, node));
-    else emit(state, node);
+    if (state.listeners.size) notifications.push(() => emit(state, node));
   }
   if (node.props.onScroll && !node.scrollEventQueued) {
     node.scrollEventQueued = true;
