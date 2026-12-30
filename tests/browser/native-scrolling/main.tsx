@@ -88,6 +88,29 @@ function App() {
       {index === 0 && kind === 'image' ? <Image src={STATIC_IMAGE} style={{ width: 32, height: 32 }} /> : null}
     </View>
   ));
+  if (kind.startsWith('visibility-')) {
+    const hidden = outside % 2 === 1;
+    return (
+      <Activity mode={kind === 'visibility-activity' && hidden ? 'hidden' : 'visible'}>
+        <View
+          style={{
+            flex: 1,
+            display: kind === 'visibility-display' && hidden ? 'none' : 'flex',
+            opacity: kind === 'visibility-opacity' && hidden ? 0 : 1,
+          }}
+        >
+          <ScrollArea
+            label="Rows"
+            scrollMode={params.has('canvas') ? 'canvas' : 'auto'}
+            scrollHandle={scroll}
+            style={{ flex: 1 }}
+          >
+            {rows}
+          </ScrollArea>
+        </View>
+      </Activity>
+    );
+  }
   return (
     <View style={{ flex: 1 }} onPointerDown={kind === 'gesture' ? () => {} : undefined}>
       {kind === 'outside' ? (

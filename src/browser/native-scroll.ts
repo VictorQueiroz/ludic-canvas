@@ -100,6 +100,7 @@ export class NativeScrollManager implements ScrollPresentation {
   /** For an extent failure: what the browser measured and what reached past the content. */
   #extentNote: string | undefined;
   readonly #painter = new Painter();
+  #rootPainter: Painter | undefined;
   #enabled = true;
   #destroyed = false;
 
@@ -317,6 +318,7 @@ export class NativeScrollManager implements ScrollPresentation {
     size: PresentationSize,
     revision: number,
   ) {
+    this.#rootPainter = painter;
     this.#seen.clear();
     for (const node of nodes)
       if (node.props.style?.overflow === 'scroll' && !node.destroyed && !node.hidden)
@@ -565,8 +567,11 @@ export class NativeScrollManager implements ScrollPresentation {
    */
   diagnostics(): ScrollDiagnostics[] {
     const out: ScrollDiagnostics[] = [];
+    // The final root paint includes canvas-only regions even when prepare skipped
+    // measurement. Its visibility list accounts for hidden and transparent ancestors.
+    const visible = new Set(this.#rootPainter?.visible);
     for (const [node, seen] of this.#seen) {
-      if (node.destroyed) continue;
+      if (node.destroyed || !visible.has(node)) continue;
       const entry = this.#entries.get(node);
       let nodes = 0,
         images = 0,
@@ -642,6 +647,8 @@ export class NativeScrollManager implements ScrollPresentation {
   destroy() {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#rootPainter = undefined;
+    this.#seen.clear();
     for (const node of [...this.#entries.keys()]) this.#retire(node);
     this.afterPaint();
     Object.assign(this.info, {

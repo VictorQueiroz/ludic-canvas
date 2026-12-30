@@ -202,3 +202,33 @@ test('hiding and restoring a stable subtree invalidates the native tiles', async
     expect(await copied(page)).toBeGreaterThan(0);
   }
 });
+
+for (const kind of ['activity', 'display', 'opacity']) {
+  test('diagnostics omit regions hidden by ancestor ' + kind + ' until restored', async ({ page }) => {
+    const canvas = kind === 'display';
+    await page.goto(
+      '/tests/browser/native-scrolling/?kind=visibility-' + kind + '&reduced' + (canvas ? '&canvas' : ''),
+    );
+    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    const modes = () =>
+      page.evaluate(() => {
+        const c = (window as any).nativeScrolling;
+        c.pause();
+        c.frame();
+        return c.root.scrollDiagnostics().map((region: { presentation: string }) => region.presentation);
+      });
+    const expected = [canvas ? 'canvas' : 'native'];
+    expect(await modes()).toEqual(expected);
+    for (const visible of [false, true]) {
+      const before = await page.evaluate(() => {
+        const c = (window as any).nativeScrolling;
+        const n = c.committed;
+        c.bump();
+        return n;
+      });
+      await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+      expect(await modes()).toEqual(visible ? expected : []);
+    }
+    expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
+  });
+}
