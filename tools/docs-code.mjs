@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import { createHighlighter } from 'shiki';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 
@@ -12,11 +13,16 @@ export async function createCodeRenderer() {
     langs: Object.keys(labels),
     engine: createJavaScriptRegexEngine(),
   });
-  let nextId = 0;
+  const occurrences = new Map();
   return {
     code(source, lang = 'tsx', title = '') {
       if (!labels[lang]) throw new Error(`Unsupported documentation language: ${lang}`);
-      const id = `code-${++nextId}`;
+      // An unrelated guide edit should not renumber API, demo and component
+      // examples. Count only repeats of the same target, including duplicates.
+      const key = hash('sha256', JSON.stringify([lang, title, source.trim()])).slice(0, 16);
+      const count = (occurrences.get(key) ?? 0) + 1;
+      occurrences.set(key, count);
+      const id = `code-${key}-${count}`;
       const name = title || labels[lang];
       const html = highlighter
         .codeToHtml(source.trim(), { lang, theme: 'github-dark-default' })
