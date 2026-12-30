@@ -466,7 +466,6 @@ export class TextSelectionManager {
     this.#anchor = { node: first.node, offset: 0 };
     this.#focus = { node: last.node, offset: last.layout.text.length };
     this.cancel();
-    this.#hideHandles();
     this.#hideMenu();
     if (!this.#ownsSelection()) this.#text = '';
     return true;
@@ -476,6 +475,7 @@ export class TextSelectionManager {
     selectAll: () => {
       if (!this.#selectAll()) return;
       this.#paint();
+      this.#placeHandles();
       this.activity();
     },
     clear: () => {

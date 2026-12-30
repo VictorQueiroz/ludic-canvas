@@ -132,6 +132,9 @@ test('long press creates root-owned touch handles and cancellation releases them
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await cdp.detach();
   }
+  await page.getByRole('menuitem', { name: 'Select all', exact: true }).click();
+  await expect.poll(() => selected(page)).toContain('Selectable canvas text');
+  await expect(page.locator('[data-ludic-selection-handle]')).toHaveCount(2);
   await page.evaluate(() => (window as any).selectionDemo.roots[0].destroy());
   await expect(page.locator('[data-ludic-selection-handle]')).toHaveCount(0);
   await expect(page.locator('[data-ludic-selection-menu]')).toHaveCount(0);
