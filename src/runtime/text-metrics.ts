@@ -5,7 +5,7 @@ import type { TextVisualStyle } from './types.ts';
 /** The text style properties that change single-line metrics. */
 export type TextMeasureStyle = Pick<
   TextVisualStyle,
-  'fontFamily' | 'fontSize' | 'fontKerning' | 'letterSpacing' | 'lineHeight' | 'weight'
+  'fontFamily' | 'fontSize' | 'fontKerning' | 'letterSpacing' | 'lineHeight' | 'weight' | 'textWrap'
 >;
 
 /** One line of text: its size, and the x of the caret before each UTF-16 index (length + 1 entries). */
@@ -25,6 +25,7 @@ function resolve(ctx: RuntimeContext, style: TextMeasureStyle): TextStyle {
     align: 'left',
     upper: false,
     rich: false,
+    ...(!ctx.nativeText && style.textWrap !== undefined ? { wrap: style.textWrap } : {}),
     ellipsis: false,
   };
 }

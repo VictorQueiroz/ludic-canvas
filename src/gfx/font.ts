@@ -1,6 +1,7 @@
 // MSDF fonts: metrics from msdf-atlas-gen's JSON, text layout (word wrap,
 // alignment, tracking, **emphasis** runs) into glyph quads in CSS pixels.
 
+import { invisible, wrapParagraph, type Scalar } from './atlas-wrap.ts';
 import type { TextureResource as Texture } from '../platform/contracts.ts';
 
 export type FontName = string;
@@ -188,6 +189,8 @@ export interface TextStyle {
   align?: 'left' | 'center' | 'right';
   upper?: boolean;
   rich?: boolean; // parse **emphasis**
+  /** Optional atlas policy. Omit to preserve legacy word wrapping. */
+  wrap?: 'normal' | 'anywhere' | 'none';
   maxLines?: number;
   ellipsis?: boolean;
   kerning?: boolean;
@@ -235,7 +238,9 @@ export interface TextSelectionLayout {
   lines: TextSelectionLine[];
 }
 
-interface ResolvedChar {
+export interface ResolvedChar {
+  joined?: boolean;
+  discretionary?: boolean;
   code: number;
   font: Font;
   glyph: Glyph;
@@ -256,6 +261,7 @@ const SHAPE_STYLE_KEYS = [
   'align',
   'upper',
   'rich',
+  'wrap',
   'maxLines',
   'ellipsis',
   'kerning',
@@ -336,6 +342,8 @@ export class FontBook {
     maxWidth = Math.max(0, maxWidth);
     if (style.maxLines !== undefined && (!Number.isInteger(style.maxLines) || style.maxLines < 0))
       throw new Error('maxLines must be a nonnegative integer');
+    if (style.wrap !== undefined && style.wrap !== 'normal' && style.wrap !== 'anywhere' && style.wrap !== 'none')
+      throw new Error('Invalid atlas wrap policy');
     let descriptor = this.#styleKeys.get(style);
     const family = style.font;
     const sameFamily =
@@ -359,6 +367,7 @@ export class FontBook {
           style.align ?? 'left',
           !!style.upper,
           !!style.rich,
+          style.wrap,
           style.maxLines ?? 0,
           !!style.ellipsis,
           style.kerning !== false,
@@ -436,8 +445,13 @@ export class FontBook {
       previous: ResolvedChar | undefined;
     const offsets = [0];
     for (const character of text) {
-      const current = this.#resolve(character.codePointAt(0)!, false, fonts);
+      const code = character.codePointAt(0)!;
       if (character.length === 2) offsets.push(width);
+      if (style.wrap && invisible(code)) {
+        offsets.push(width);
+        continue;
+      }
+      const current = this.#resolve(style.wrap && code === 9 ? 32 : code, false, fonts);
       width += advance(previous, current);
       previous = current;
       offsets.push(width);
@@ -495,6 +509,27 @@ export class FontBook {
       plain += value;
       return { ...this.#resolve(code, emphasis, fonts), start, end: plain.length };
     };
+    const scalars: Scalar[] = [];
+    const hyphen = style.wrap ? [0x2010, 45].find((c) => fonts.some((font) => font.glyphs.has(c))) : undefined;
+    const finish = () => {
+      if (style.wrap) {
+        wrapParagraph(
+          scalars,
+          style.wrap,
+          maxWidth,
+          hyphen,
+          (code, em) => this.#resolve(code, em, fonts),
+          advance,
+          append,
+          (start) => {
+            // Discard an over-wide indent instead of inserting a phantom line.
+            if (line.chars.length) nextLine(start);
+            else line.start = start;
+          },
+        );
+        scalars.length = 0;
+      } else flush();
+    };
     let emphasis = false;
     for (let i = 0; i < text.length; i++) {
       const ch = text[i]!;
@@ -502,10 +537,16 @@ export class FontBook {
         emphasis = !emphasis;
         i++;
       } else if (ch === '\n') {
-        flush();
+        finish();
         pendingSpaces = [];
         plain += '\n';
         nextLine(plain.length);
+      } else if (style.wrap) {
+        const code = text.codePointAt(i)!;
+        if (code > 0xffff) i++;
+        const start = plain.length;
+        plain += String.fromCodePoint(code);
+        scalars.push({ code, start, end: plain.length, emphasis });
       } else if (ch === ' ') {
         flush();
         pendingSpaces.push(resolve(32, ' '));
@@ -515,19 +556,31 @@ export class FontBook {
         word.push(resolve(code, String.fromCodePoint(code)));
       }
     }
-    flush();
-    if (style.maxLines && lines.length > style.maxLines) {
+    finish();
+    const overflows =
+      style.wrap &&
+      (style.wrap === 'none' || style.ellipsis) &&
+      lines.length === style.maxLines &&
+      line.width > maxWidth + 0.01;
+    if (style.maxLines && (lines.length > style.maxLines || overflows)) {
       lines.length = style.maxLines;
       line = lines.at(-1)!;
+      const removeCluster = () => {
+        let last: ResolvedChar;
+        do {
+          last = line.chars.pop()!;
+          line.width -= advance(line.chars.at(-1), last);
+        } while (last.joined);
+        if (!line.chars.length) line.width = 0;
+      };
       if (style.ellipsis) {
-        line = lines.at(-1)!;
+        if (line.chars.at(-1)?.discretionary) removeCluster();
         const codes = fonts.some((font) => font.glyphs.has(0x2026)) ? [0x2026] : [46, 46, 46];
         let marker = codes.map((code) => this.#resolve(code, false, fonts));
         // A marker that cannot fit is omitted instead of drawing beyond the box.
         if (measure(marker) > maxWidth) marker = [];
         while (line.chars.length && line.width + measure(marker, line.chars.at(-1)) > maxWidth + 0.01) {
-          const last = line.chars.pop()!;
-          line.width -= advance(line.chars.at(-1), last);
+          removeCluster();
         }
         plain = plain.slice(0, line.chars.at(-1)?.end ?? line.start);
         for (const char of marker) {
@@ -536,6 +589,8 @@ export class FontBook {
           char.end = plain.length;
           append(char);
         }
+      } else if (style.wrap === 'none') {
+        while (line.chars.length && line.width > maxWidth + 0.01) removeCluster();
       }
       plain = plain.slice(0, line.chars.at(-1)?.end ?? line.start);
     }

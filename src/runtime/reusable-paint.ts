@@ -5,7 +5,16 @@ import type { PaintFrame } from './paint.ts';
 import type { TextStyleProp } from './types.ts';
 
 const placement = ['position', 'left', 'top', 'width', 'flexShrink', 'paddingX'];
-const textStyles = new Set([...placement, 'fontSize', 'fontFamily', 'textAlign', 'color', 'maxLines', 'textOverflow']);
+const textStyles = new Set([
+  ...placement,
+  'fontSize',
+  'fontFamily',
+  'textAlign',
+  'color',
+  'maxLines',
+  'textWrap',
+  'textOverflow',
+]);
 const textProps = new Set(['children', 'style', 'reusePaint', 'pointerEvents']);
 const viewStyles = new Set([
   ...placement,
