@@ -91,7 +91,10 @@ export class Painter {
   #value(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition): number[] {
     const now = this.#f.now;
     const reducedMotion = this.#f.reducedMotion;
-    const property = transitionFor(transition, key);
+    const pending = node.transactions?.get(key);
+    node.transactions?.delete(key);
+    const property =
+      pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
     // Preserve instant changes for legacy numeric transitions under reduced motion.
     if (!this.#scale || (reducedMotion && !(typeof property === 'object' && property.reducedMotion === 'keep'))) {
       node.tweens.delete(key);
