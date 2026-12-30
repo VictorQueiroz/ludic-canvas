@@ -163,6 +163,7 @@ export class PointerRouter {
       prevented = false;
     for (let n: HostNode | undefined = target; n && inside(n, this.modal); n = n.parent) {
       const event: UIPointerEvent = {
+        scaleX: n.box.w ? n.abs.w / n.box.w || 1 : 1,
         x,
         y,
         localX: (x - n.abs.x) / (n.abs.w / n.box.w || 1),

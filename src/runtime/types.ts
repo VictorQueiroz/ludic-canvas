@@ -180,6 +180,8 @@ export interface UIEvent {
 }
 /** Coordinates are CSS pixels; local coordinates include the node's inherited scale. */
 export interface UIPointerEvent extends UIEvent {
+  /** Surface pixels per logical horizontal unit at the current event target. */
+  scaleX?: number;
   x: number;
   y: number;
   localX: number;
