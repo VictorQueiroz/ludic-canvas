@@ -424,6 +424,15 @@ const columns = {
 const batch = (palette: string[], extra: object = {}) =>
   createElement(RectBatch, { style: { left: 10, top: 20, width: 100, height: 50 }, ...columns, palette, ...extra });
 
+test('a fully clipped batch submits no rectangles to the renderer', async () => {
+  const ui = await batchFixture();
+  await ui.render(
+    <View style={{ width: 120, height: 10, overflow: 'hidden' }}>{batch(['#ff0000', '#800000', 'transparent'])}</View>,
+  );
+  assert.deepEqual(rects(ui), []);
+  ui.destroy();
+});
+
 test('a batch clips its rectangles to its box and skips those outside it', async () => {
   const ui = await batchFixture();
   await ui.render(batch(['#ff0000', '#800000', 'transparent']));

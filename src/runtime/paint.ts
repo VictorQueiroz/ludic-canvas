@@ -492,6 +492,7 @@ export class Painter {
     };
     if (!Number.isSafeInteger(run.count) || run.count < 0 || !Number.isFinite(run.radius) || run.radius < 0)
       throw new Error('Invalid rectangle batch count or radius');
+    if (!this.#overlaps(drawClip, x, y, x + w, y + h)) return;
     const batch = this.#f.batch;
     // Rounded rectangles keep their shape, so the node's bounds clip them.
     const bounded = run.radius ? intersect(drawClip ?? { x, y, w, h }, { x, y, w, h }) : undefined;
