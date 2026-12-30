@@ -1,3 +1,4 @@
+import type { AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
 
 // Descriptions, including keyframe values, are plain data. The portable host
@@ -10,4 +11,10 @@ function snapshot(value: unknown): unknown {
 
 export function copyTimelineCommand(command: TimelineCommand): TimelineCommand {
   return command.type === 'create' ? (snapshot(command) as TimelineCommand) : { ...command };
+}
+
+export function copyValueCommand(command: AnimatedValueCommand): AnimatedValueCommand {
+  return command.op === 'derive' || command.op === 'animate'
+    ? (snapshot(command) as AnimatedValueCommand)
+    : { ...command };
 }

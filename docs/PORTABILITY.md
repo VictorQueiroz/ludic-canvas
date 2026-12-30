@@ -243,10 +243,50 @@ the model, clear retained lists and enqueue cancellation events.
 
 Native bridges require **all** of `drawVersion === 2`, `motionVersion === 1`
 and `timelineVersion === 1`. A nonempty timeline sidecar adds three trailing
-arguments to the seven-argument submit: `null, null, timelines`. The two
-reserved positions are for animation transactions and bindings. Other calls
-keep their original arity. The bundled macOS proof host does **not** advertise
-timeline playback.
+arguments to the seven-argument submit: `null, bindings ?? null, timelines`.
+The first slot is reserved for animation transactions. The bundled macOS
+proof host does **not** advertise timeline or animated-value playback.
+
+## Host animated values
+
+A version 2 host can accept immediate scalar commands and bind their
+results to retained layer channels. This low-level path does not change the
+clock of a React root. Give each surface a separate player and command stream:
+
+```ts
+import { CommandRenderer, LayerTimelinePlayer, LayerValuePlayer } from 'ludic-canvas/core';
+import { AnimatedValue, AnimatedValueSystem } from 'ludic-canvas/motion';
+
+const values = new LayerValuePlayer();
+const player = new LayerTimelinePlayer(values);
+const writer = new CommandRenderer((frame) => player.submit(frame), {
+  version: 2,
+  values: (commands) => values.apply(commands, performance.now()),
+});
+const system = new AnimatedValueSystem(() => performance.now(), writer.animatedValues);
+const x = new AnimatedValue(system, 0);
+// Between begin() and end(), alongside the layer's commands:
+writer.bind!({ handle: x.handle, layer: 2, channel: 'translateX', factor: 2 });
+```
+
+For tests, `new RecordingRenderer({ version: 2, recordValues: true })`
+captures the immediate stream in `valueCommands` until disposal.
+
+Each frame replaces **all** bindings, including when layers reuse content.
+A factor maps the scalar to layer units (device pixels for translation,
+radians for rotation). For a scroll-driven input, bind
+`{ handle, scrollRegion, offset }` as well. On each host refresh call
+`player.sample(nowMs, offsets)`, where `offsets` maps region IDs to CSS-pixel
+offsets. Missing entries use the submitted offset. Scroll inputs are read
+before derived expressions. A timeline overrides only its own channels.
+Pass every report from `values.takeEvents()` to `system.event(report)` after
+commands and samples, including the final interruptions after `player.clear()`.
+Sample while `player.running()` or when a scroll offset or command changes.
+
+A native bridge opts in with `drawVersion === 2`, `motionVersion === 1` and
+`animatedValues(surface, commands)`. A submission with only value bindings
+appends `null, bindings`; a submission with neither sidecar keeps the old
+arity. A timeline version is not required to animate values.
 
 ## Portable subtree replay
 

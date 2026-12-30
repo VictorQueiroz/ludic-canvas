@@ -1,3 +1,4 @@
+import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
 import { CommandRenderer } from './commands.ts';
 
@@ -5,6 +6,7 @@ export interface DrawBridge {
   drawVersion?: number;
   motionVersion?: number;
   timelineVersion?: number;
+  animatedValues?(surface: number, commands: AnimatedValueCommand[]): void;
   submit(
     surface: number,
     commands: Float32Array,
@@ -14,7 +16,7 @@ export interface DrawBridge {
     time: number,
     version?: 2,
     animations?: null,
-    bindings?: null,
+    bindings?: readonly AnimatedValueBinding[] | null,
     timelines?: readonly TimelineCommand[],
   ): void;
 }
@@ -22,6 +24,7 @@ export interface DrawBridge {
 /** Old bindings take exactly six arguments. Never infer layer support from the bridge ABI. */
 export function nativeCommands(bridge: DrawBridge, surface: number) {
   const version = bridge.drawVersion === 2 ? 2 : 1;
+  const motion = version === 2 && bridge.motionVersion === 1;
   return new CommandRenderer(
     (frame) => {
       const resources = frame.resources.map((resource) => Number(resource.handle));
@@ -35,13 +38,31 @@ export function nativeCommands(bridge: DrawBridge, surface: number) {
           frame.time,
           2,
           null,
-          null,
+          frame.bindings ?? null,
           frame.timelines,
+        );
+      else if (frame.version === 2 && frame.bindings?.length)
+        bridge.submit(
+          surface,
+          frame.commands,
+          resources,
+          frame.width,
+          frame.height,
+          frame.time,
+          2,
+          null,
+          frame.bindings,
         );
       else if (frame.version === 2)
         bridge.submit(surface, frame.commands, resources, frame.width, frame.height, frame.time, 2);
       else bridge.submit(surface, frame.commands, resources, frame.width, frame.height, frame.time);
     },
-    { version, timelines: version === 2 && bridge.motionVersion === 1 && bridge.timelineVersion === 1 },
+    {
+      version,
+      timelines: motion && bridge.timelineVersion === 1,
+      ...(motion && typeof bridge.animatedValues === 'function'
+        ? { values: (commands) => bridge.animatedValues!(surface, commands) }
+        : {}),
+    },
   );
 }

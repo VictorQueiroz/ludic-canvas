@@ -1,3 +1,4 @@
+import type { LayerValuePlayer } from './layer-values.ts';
 import { Timelines, resolveTimeline, type TimelineCommand } from '../motion/timeline.ts';
 import type { Color, Transform } from '../motion/spec.ts';
 import { kindOf, toVector } from '../motion/values.ts';
@@ -51,6 +52,10 @@ export class LayerTimelinePlayer {
   readonly #clock = new Timelines();
   #model?: DrawFrame;
   #layers: number[] = [];
+  readonly #values: LayerValuePlayer | undefined;
+  constructor(values?: LayerValuePlayer) {
+    this.#values = values;
+  }
 
   /** Apply once per accepted submission. DrawFrame.time is in seconds. */
   submit(frame: DrawFrame) {
@@ -60,7 +65,10 @@ export class LayerTimelinePlayer {
       throw new Error('Expected a version 2 frame with a finite timestamp');
     }
     const commands = frame.timelines?.map(copyTimelineCommand);
+    let bind;
     try {
+      if (frame.bindings?.length && !this.#values) throw new Error('Missing animated value player');
+      bind = this.#values?.stage(frame.bindings);
       commands?.forEach(validate);
     } catch (error) {
       this.#decoder.clear();
@@ -68,6 +76,8 @@ export class LayerTimelinePlayer {
     }
     const model = this.#decoder.decode(frame);
     delete model.timelines;
+    delete model.bindings;
+    bind?.();
     this.#model = model;
     this.#layers = [];
     for (let at = 0; at < model.commands.length; at += stride)
@@ -77,19 +87,21 @@ export class LayerTimelinePlayer {
   }
 
   /** Return an owned, expanded list at the host clock time in milliseconds. */
-  sample(now: number): DrawFrame | undefined {
+  sample(now: number, offsets?: ReadonlyMap<number, number>): DrawFrame | undefined {
+    this.#values?.sample(now, offsets);
     if (!this.#model) return;
     if (!Number.isFinite(now)) throw new Error('Expected a finite presentation time');
     this.#clock.sample(now);
     const commands = this.#model.commands.slice();
-    if (this.#clock.size) {
+    if (this.#clock.size || this.#values) {
       for (const at of this.#layers) {
         const layer = commands[at + 1]!;
         const transform = this.#clock.presented(layer, 'transform') as Transform | undefined;
         for (const property of keys) {
           const value =
             this.#clock.presented(layer, property) ??
-            (transform && Object.hasOwn(transform, property) ? transform[property as keyof Transform] : undefined);
+            (transform && Object.hasOwn(transform, property) ? transform[property as keyof Transform] : undefined) ??
+            this.#values?.presented(layer, property);
           if (typeof value === 'number') commands[at + properties[property]] = value;
         }
         const background = this.#clock.presented(layer, 'background') as Color | undefined;
@@ -111,13 +123,14 @@ export class LayerTimelinePlayer {
     return { ...this.#model, time: now / 1000, commands, resources: [...this.#model.resources] };
   }
   running() {
-    return this.#clock.running();
+    return this.#clock.running() || !!this.#values?.running();
   }
   takeEvents() {
     return this.#clock.takeEvents();
   }
   /** Release the retained list and enqueue cancellation events for live handles. */
   clear() {
+    this.#values?.clear();
     this.#clock.clear();
     this.#decoder.clear();
     this.#model = undefined;
