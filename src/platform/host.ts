@@ -57,10 +57,42 @@ export type PlatformEvent =
   | ({ type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' } & HostPointerEvent)
   | ({ type: 'wheel' } & HostWheelEvent)
   | ({ type: 'keydown' } & HostKeyEvent)
+  | { type: 'composition'; text: string; start: number; length: number }
   | { type: 'leave' | 'blur' }
   | { type: 'activate' | 'focus'; key?: number }
   | { type: 'edit'; key: number; value: string; composing: boolean }
   | { type: 'compositionend'; key: number; value: string };
+
+/**
+ * A platform event as the input router receives it: the fields a host leaves out take their
+ * defaults, and `preventDefault()` sets `defaultPrevented`, which the router reads before it
+ * traverses focus or activates a control. The native host and the headless host both build their
+ * events here.
+ */
+export function hostEvent(raw: Record<string, unknown>): PlatformEvent & HostEvent {
+  const event = {
+    defaultPrevented: false,
+    shiftKey: false,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    deltaX: 0,
+    deltaY: 0,
+    deltaZ: 0,
+    deltaMode: 0,
+    repeat: false,
+    pointerId: 1,
+    pointerType: 'mouse',
+    button: 0,
+    buttons: 0,
+    ...raw,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    stopPropagation() {},
+  };
+  return event as unknown as PlatformEvent & HostEvent;
+}
 
 /** Native services are root-local. Implementations must keep editor instances stable by key. */
 export interface PlatformHost extends PointerSurface {
@@ -71,11 +103,40 @@ export interface PlatformHost extends PointerSurface {
   focus(key: number | undefined): boolean;
   selectEditor(key: number): boolean;
   announce(text: string): void;
+  /**
+   * The caret of the focused node (`textCaret`), in surface units, or nothing while it has none. A
+   * native host puts an input method's candidate window beside it.
+   */
+  syncTextCaret?(caret: TextCaretRect | undefined): void;
   destroy(): void;
 }
 
-/** Test host with real event routing and inspectable semantic output; it does not render pixels. */
-export function createHeadlessHost(initialSize: { width: number; height: number; scale?: number }) {
+export interface TextCaretRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where the headless host reads the time; performance.now() unless a test supplies its own. */
+export interface HeadlessClock {
+  now(): number;
+}
+
+export interface HeadlessHostOptions {
+  /** A test's clock, such as a ManualClock, so frames run at chosen times. */
+  clock?: HeadlessClock;
+}
+
+/**
+ * Test host with real event routing and inspectable semantic output; it does not render pixels.
+ * Frames run only when the test calls tick(), at the time it passes or the clock's time.
+ */
+export function createHeadlessHost(
+  initialSize: { width: number; height: number; scale?: number },
+  options: HeadlessHostOptions = {},
+) {
+  const clock: HeadlessClock = options.clock ?? { now: () => performance.now() };
   let size = { ...initialSize, scale: initialSize.scale ?? 1 };
   let handler: ((event: PlatformEvent) => void) | undefined;
   let captured: number | undefined;
@@ -86,16 +147,19 @@ export function createHeadlessHost(initialSize: { width: number; height: number;
     focused?: number;
     destroyed: boolean;
     announcements: string[];
-    dispatch(event: PlatformEvent): void;
+    textCaret?: TextCaretRect;
+    /** Delivers an event, given in full or as the fields a host sends; true when the app prevented its default. */
+    dispatch(event: PlatformEvent | Record<string, unknown>): boolean;
     activate(id: string): void;
     resize(width: number, height: number, scale?: number): void;
-    tick(now: number): void;
+    /** Runs the frames requested so far at `now`, the clock's time by default. */
+    tick(now?: number): void;
   } = {
     semantics: [],
     destroyed: false,
     announcements: [],
     scheduler: {
-      now: () => performance.now(),
+      now: () => clock.now(),
       microtask: (callback) => queueMicrotask(callback),
       requestFrame(callback) {
         const id = ++nextFrame;
@@ -110,7 +174,7 @@ export function createHeadlessHost(initialSize: { width: number; height: number;
     resize(width, height, scale = size.scale) {
       size = { width, height, scale };
     },
-    tick(now) {
+    tick(now = clock.now()) {
       const pending = [...frames.values()];
       frames.clear();
       for (const callback of pending) callback(now);
@@ -122,9 +186,24 @@ export function createHeadlessHost(initialSize: { width: number; height: number;
         handler = undefined;
       };
     },
-    dispatch: (event) => handler?.(event),
+    dispatch(raw) {
+      // Preserve the caller's event object and cancellation hooks for full events.
+      const event =
+        'preventDefault' in raw &&
+        'stopPropagation' in raw &&
+        typeof raw.preventDefault === 'function' &&
+        typeof raw.stopPropagation === 'function'
+          ? (raw as PlatformEvent & HostEvent)
+          : hostEvent(raw as Record<string, unknown>);
+      handler?.(event);
+      return event.defaultPrevented;
+    },
     syncSemantics(nodes) {
       host.semantics = nodes;
+    },
+    syncTextCaret(caret) {
+      if (caret) host.textCaret = caret;
+      else delete host.textCaret;
     },
     focus(key) {
       host.focused = key;
