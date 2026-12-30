@@ -1,3 +1,4 @@
+export { withAnimation } from './runtime/reconciler.ts';
 export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 export { createUI } from './root.ts';
 export type {

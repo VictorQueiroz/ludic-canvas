@@ -368,6 +368,7 @@ for (const file of [
   'defaults',
   'runtime/types',
   'runtime/motion/transition-spec',
+  'runtime/reconciler',
   'runtime/profile',
   'scroll',
   'virtual-list',

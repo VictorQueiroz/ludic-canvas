@@ -1,3 +1,4 @@
+export { withAnimation } from './runtime/reconciler.ts';
 export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';

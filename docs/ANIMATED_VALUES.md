@@ -42,7 +42,8 @@ function Marker() {
 
 Bind a value or a derived expression to opacity, translateX, translateY
 or uniform scale. The painter reads it directly rather than starting a
-second transition. Hover and press overrides remain numeric. When manually
+second transition. Switching back to a numeric style in a transaction
+animates from the last painted sample. Hover and press overrides remain numeric. When manually
 driving frames, pass times from the same clock as the host scheduler.
 Unmounting interrupts pending animations and destroys the component's
 value. Do not bind it in another root or after unmount.
