@@ -1,0 +1,231 @@
+import { readFile } from 'node:fs/promises';
+import { createRef } from 'react';
+import { expect, test, vi } from 'vitest';
+import {
+  View,
+  createPortableUI,
+  RecordingRenderer,
+  FontBook,
+  createHeadlessHost,
+  DRAW_COMMAND_STRIDE,
+  type NodeHandle,
+  type TimelineHandle,
+  useTimeline,
+  createTimeline,
+  animate,
+  step,
+  label,
+  sequence,
+  parallel,
+  stagger,
+} from '../../src/core.ts';
+import { YogaLayout } from '../../src/wasm/layout.ts';
+
+const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
+async function fixture(reducedMotion = false) {
+  const layout = await YogaLayout.load(
+    new Uint8Array(await readFile(new URL('../../assets/layout.wasm', import.meta.url))),
+  );
+  const renderer = new RecordingRenderer();
+  const ui = createPortableUI({
+    host: createHeadlessHost({ width: 400, height: 300 }),
+    layout,
+    renderer,
+    fonts: new FontBook(),
+    reducedMotion,
+  });
+  return {
+    ui,
+    frame(time: number) {
+      ui.frame(time);
+      return renderer.frame.commands;
+    },
+  };
+}
+const mounted = (...refs: { readonly current: NodeHandle | null }[]) =>
+  vi.waitFor(() => refs.forEach((ref) => expect(ref.current).not.toBeNull()), { interval: 5 });
+const style = { width: 100, height: 50, background: '#ff0000' };
+
+test('a state-driven entrance reverses into its exit with staggered steps and a single clock', async () => {
+  const { ui, frame } = await fixture();
+  const panel = createRef<NodeHandle>(),
+    row = createRef<NodeHandle>();
+  const done: number[] = [];
+  let handle!: TimelineHandle;
+  function Panel({ open }: { open: boolean }) {
+    handle = useTimeline(
+      () =>
+        sequence([
+          parallel([
+            animate(panel, { translateY: { from: 20 } }, linear),
+            animate(panel, { opacity: { from: 0 } }, linear),
+          ]),
+          label('rows'),
+          stagger(40, [
+            animate(panel, { background: '#00ff00' }, linear),
+            animate(row, { translateX: [10, 0] }, linear),
+          ]),
+        ]),
+      [],
+      { active: open, onFinished: (direction) => done.push(direction) },
+    );
+    return (
+      <View ref={panel} style={style}>
+        <View ref={row} style={style} />
+      </View>
+    );
+  }
+  ui.render(<Panel open />);
+  await mounted(panel, row);
+  expect(frame(1000)).toHaveLength(0);
+  const mid = frame(1050);
+  expect(mid[2]).toBe(10);
+  expect(mid[8]).toBe(0.5);
+  expect(mid[DRAW_COMMAND_STRIDE + 8]).toBe(0.5);
+  const entering = frame(1190);
+  expect(entering[DRAW_COMMAND_STRIDE + 1]).toBe(5);
+  expect(entering[6]).toBeCloseTo(0.9);
+  frame(1240);
+  expect(await handle.finished).toBe(true);
+  expect(done).toEqual([1]);
+  ui.render(<Panel open={false} />);
+  await vi.waitFor(() => expect(handle.direction).toBe(-1), { interval: 5 });
+  frame(1400);
+  expect(handle.direction).toBe(-1);
+  expect(frame(1450)[DRAW_COMMAND_STRIDE + 1]).toBe(5);
+  expect(frame(1640)).toHaveLength(0);
+  expect(await handle.finished).toBe(true);
+  expect(done).toEqual([1, -1]);
+  ui.destroy();
+});
+test('label seeks, speed changes, pauses, cancellation and scale preserve the model', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  ui.render(<View ref={target} style={style} />);
+  await mounted(target);
+  const handle = createTimeline(
+    sequence([
+      animate(target, { translateX: 20 }, linear),
+      step({ target, values: { translateX: 60, scale: 0.5 } }, linear, { label: 'shrink' }),
+    ]),
+  );
+  handle.seek('shrink');
+  expect(frame(40)[1]).toBe(20);
+  expect(frame(400)[1]).toBe(20);
+  handle.speed(2);
+  handle.play();
+  frame(500);
+  const mid = frame(525);
+  expect(mid[3]).toBe(75);
+  expect(mid[1]).toBe(52.5);
+  handle.pause();
+  frame(525);
+  expect(frame(900)[3]).toBe(75);
+  handle.cancel();
+  expect(await handle.finished).toBe(false);
+  expect(frame(950)[1]).toBe(0);
+  expect(frame(950)[3]).toBe(100);
+  ui.destroy();
+});
+test('reduced motion jumps movement while fading, unless explicitly kept', async () => {
+  const { ui, frame } = await fixture(true);
+  const target = createRef<NodeHandle>();
+  ui.render(<View ref={target} style={style} />);
+  await mounted(target);
+  const handle = createTimeline(
+    parallel([
+      animate(target, { translateX: 40, opacity: 0.5 }, linear),
+      animate(target, { translateY: 40 }, { ...linear, reducedMotion: 'keep' }),
+    ]),
+  );
+  handle.play();
+  frame(0);
+  const mid = frame(50);
+  expect(mid[1]).toBe(40);
+  expect(mid[2]).toBe(20);
+  expect(mid[8]).toBeCloseTo(0.75);
+  ui.destroy();
+  expect(await handle.finished).toBe(false);
+});
+test('reject mixed roots, stale handles, invalid labels and cancel on target removal', async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const one = createRef<NodeHandle>(),
+    two = createRef<NodeHandle>();
+  a.ui.render(<View ref={one} style={style} />);
+  b.ui.render(<View ref={two} style={style} />);
+  await mounted(one, two);
+  const node = one.current!;
+  const item = animate(node, { opacity: 0.5 }, linear);
+  expect(() => createTimeline(parallel([item, animate(two, { opacity: 0 }, linear)]))).toThrow(/root/);
+  expect(() => createTimeline(animate(node, { opacity: 0 }, linear, { at: { label: 'missing' } }))).toThrow(/label/);
+  const handle = createTimeline(item);
+  expect(() => handle.seek('missing')).toThrow(/label/);
+  expect(() => handle.speed(0)).toThrow(/positive/);
+  expect(() => handle.seek(NaN)).toThrow(/finite/);
+  handle.play();
+  a.frame(0);
+  a.ui.render(null);
+
+  expect(await handle.finished).toBe(false);
+  expect(() => createTimeline(item)).toThrow(/mounted/);
+  a.ui.destroy();
+  b.ui.destroy();
+});
+
+test('implicit starts honor autoreversed endpoints and reject mismatched keyframes before registration', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  ui.render(<View ref={target} style={style} />);
+  await mounted(target);
+  expect(() =>
+    createTimeline(
+      animate(
+        target,
+        { background: '#00ff00' },
+        { type: 'keyframes', duration: 100, frames: [{ offset: 0.5, value: 5 }] },
+      ),
+    ),
+  ).toThrow(/keyframe/);
+  const h = createTimeline(
+    sequence([
+      animate(target, { translateX: 20 }, { ...linear, autoreverse: true, repeat: 1 }),
+      animate(target, { translateX: 100 }, linear),
+    ]),
+  );
+  h.seek(250);
+  expect(frame(0)[1]).toBe(50);
+  ui.destroy();
+});
+
+test('a replacement before the completion microtask cannot deliver a stale callback', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  const done: number[] = [];
+  let handle!: TimelineHandle;
+  function Reveal({ value, active }: { value: number; active: boolean }) {
+    handle = useTimeline(() => animate(target, { translateX: value }, linear), [value], {
+      active,
+      onFinished: (direction) => done.push(direction),
+    });
+    return <View ref={target} style={style} />;
+  }
+  ui.render(<Reveal active value={80} />);
+  await mounted(target);
+  frame(0);
+  frame(100);
+  handle.reverse();
+  frame(100);
+  await Promise.resolve();
+  expect(done).toEqual([]);
+  const old = handle.finished;
+  ui.render(<Reveal active={false} value={60} />);
+  expect(await old).toBe(false);
+  expect(frame(200)[1]).toBe(0);
+  expect(frame(500)[1]).toBe(0);
+  handle.play();
+  frame(600);
+  expect(frame(650)[1]).toBe(30);
+  ui.destroy();
+  expect(await handle.finished).toBe(false);
+});

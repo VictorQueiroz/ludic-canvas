@@ -1,5 +1,6 @@
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
+import { TimelineRegistry } from './timelines.ts';
 import type { ReactNode } from 'react';
 import type {
   RenderContext,
@@ -39,6 +40,10 @@ export class UiRuntime {
       fonts: options.fonts,
       textScale: 1,
       scheduler: options.scheduler,
+      timelines: new TimelineRegistry(
+        () => this.reducedMotion,
+        (callback) => options.scheduler.microtask(callback),
+      ),
       invalidate: () => {
         this.#revision++;
       },
@@ -139,6 +144,7 @@ export class UiRuntime {
     // including when the application calls frame() immediately after scrollTo().
     for (let pass = 0; pass < 3; pass++) {
       layoutPasses++;
+      if (this.ctx.timelines?.begin(now)) this.#revision++;
       const layoutAt = profile ? this.ctx.scheduler!.now() : 0;
       this.#layout.calculate(root.yoga, cssW, cssH);
       const readAt = profile ? this.ctx.scheduler!.now() : 0;

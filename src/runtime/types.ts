@@ -1,7 +1,7 @@
 // Prop types for the four host primitives of the WebGL UI. Styles mix
 // Yoga layout properties with visual ones, React-Native style.
 
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { FontFamily } from '../gfx/font.ts';
 import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
 import type { EditorProps } from '../platform/editor-types.ts';
@@ -219,7 +219,13 @@ export interface UIKeyEvent extends UIEvent {
   metaKey: boolean;
 }
 
+/** A node ref identifies the mounted primitive in its own root. */
+export interface NodeHandle {
+  readonly id: number;
+}
+
 export interface CommonProps extends Interactive {
+  ref?: Ref<NodeHandle>;
   /** Called (asynchronously) when the node's laid-out size or position changes. */
   onLayout?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** Milliseconds; animates opacity/transform/colour changes. */

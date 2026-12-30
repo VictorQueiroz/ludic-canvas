@@ -143,14 +143,19 @@ export class Painter {
     const [tx] = this.#value(node, 'tx', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'ty', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
-    let opacity = this.#enter(node, 'opacity', pick('opacity', baseOpacity!)) * parentOpacity;
+    const timeline = node.ctx.timelines?.values(node.id);
+    let opacity = (timeline?.opacity ?? this.#enter(node, 'opacity', pick('opacity', baseOpacity!))) * parentOpacity;
     if (style.breathe && !this.#f.reducedMotion)
       opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));
     if (node.props.disabled) opacity *= 0.45;
-    const localScale = Math.max(0, this.#enter(node, 'scale', pick('scale', sc!)));
+    const localScale = Math.max(0, timeline?.scale ?? this.#enter(node, 'scale', pick('scale', sc!)));
     const scale = parentScale * localScale;
-    const x = px + (node.box.x + this.#enter(node, 'translateX', pick('translateX', tx!))) * parentScale;
-    const y = py + (node.box.y + this.#enter(node, 'translateY', pick('translateY', ty!))) * parentScale;
+    const x =
+      px +
+      (node.box.x + (timeline?.translateX ?? this.#enter(node, 'translateX', pick('translateX', tx!)))) * parentScale;
+    const y =
+      py +
+      (node.box.y + (timeline?.translateY ?? this.#enter(node, 'translateY', pick('translateY', ty!)))) * parentScale;
     const w = node.box.w * scale;
     const h = node.box.h * scale;
     const ax = x + (node.box.w * parentScale - w) / 2;
@@ -229,7 +234,7 @@ export class Painter {
         ay * d,
         w * d,
         h * d,
-        fade(hoverColor('background', style.background as string | undefined)),
+        fade(timeline?.background ?? hoverColor('background', style.background as string | undefined)),
         radius,
       );
     }

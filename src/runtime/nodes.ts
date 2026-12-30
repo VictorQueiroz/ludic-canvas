@@ -3,6 +3,7 @@
 // read those boxes. Style objects are diffed key-by-key so only changed
 // properties cross into wasm.
 
+import type { TimelineRegistry } from './timelines.ts';
 import {
   ALIGN,
   DISPLAY,
@@ -35,6 +36,7 @@ export interface RuntimeContext {
   fonts: FontBook;
   textScale: number;
   scheduler?: Scheduler;
+  timelines?: TimelineRegistry;
   invalidate(): void;
   onError?: (error: unknown) => void;
   nextNodeId?: number;
@@ -225,6 +227,7 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.ctx.timelines?.remove(this.id);
     this.releaseEditor?.();
     detachScroll(this.props.scrollHandle, this);
     for (const c of this.children) if (c instanceof HostNode) c.destroy();
