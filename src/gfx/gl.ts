@@ -1,5 +1,7 @@
-// Thin WebGL 1.0 helpers: programs, textures, framebuffers. No abstractions
+// Thin WebGL helpers: programs, textures, framebuffers. No abstractions
 // beyond what the renderers actually share.
+
+import { isWebGL2 } from './webgl.ts';
 
 export type GL = WebGLRenderingContext;
 
@@ -98,14 +100,27 @@ export function createTexture(
   // Decodes resolve between frames. Restore upload state so an engine's cached
   // bindings, alignment and Y orientation remain valid until the UI draw pass.
   const binding = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-  const parameters = [
+  const parameters: number[] = [
     gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,
     gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,
     gl.UNPACK_FLIP_Y_WEBGL,
     gl.UNPACK_ALIGNMENT,
   ];
+  const gl2 = isWebGL2(gl) ? gl : undefined;
+  const unpackBuffer = gl2?.getParameter(gl2.PIXEL_UNPACK_BUFFER_BINDING);
+  const offset = parameters.length;
+  if (gl2)
+    parameters.push(
+      gl2.UNPACK_ROW_LENGTH,
+      gl2.UNPACK_SKIP_PIXELS,
+      gl2.UNPACK_SKIP_ROWS,
+      gl2.UNPACK_IMAGE_HEIGHT,
+      gl2.UNPACK_SKIP_IMAGES,
+    );
   const values = parameters.map((parameter) => gl.getParameter(parameter) as number);
   try {
+    if (gl2 && unpackBuffer) gl2.bindBuffer(gl2.PIXEL_UNPACK_BUFFER, null);
+    for (let i = offset; i < parameters.length; i++) gl.pixelStorei(parameters[i]!, 0);
     gl.bindTexture(gl.TEXTURE_2D, handle);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, options.premultiply ?? true);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -128,6 +143,7 @@ export function createTexture(
   } finally {
     for (const [index, parameter] of parameters.entries()) gl.pixelStorei(parameter, values[index]!);
     gl.bindTexture(gl.TEXTURE_2D, binding);
+    if (gl2 && unpackBuffer) gl2.bindBuffer(gl2.PIXEL_UNPACK_BUFFER, unpackBuffer);
   }
 }
 

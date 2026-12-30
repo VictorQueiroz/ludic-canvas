@@ -2,6 +2,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import vectors from '../fixtures/motion/vectors.json' with { type: 'json' };
 import { activeDuration, sample, sampleVector, type VectorSpec } from '../../src/motion/sample.ts';
+import { steps } from '../../src/motion/curves.ts';
 import { oscillator, springParameters } from '../../src/motion/spring.ts';
 import { defaultMotion, type AnimationSpec, type MotionValue } from '../../src/motion/spec.ts';
 import { toVector } from '../../src/motion/values.ts';
@@ -180,4 +181,32 @@ test('timing remains accurate on either side of a stationary Bézier coordinate'
     const expected = 100 * t * t * (3 - 2 * t);
     assert.ok(Math.abs(sample<number>(spec, 0, 100, ms).value - expected) < 1e-6);
   }
+});
+
+test('repeat boundaries use the elapsed clock even at fractional speeds', () => {
+  const spec = { type: 'timing', duration: 1000, curve: 'linear', speed: 2.7, repeat: 4 } as const;
+  for (const delay of [0, 137.25]) {
+    for (let i = 1; i <= 4; i++) {
+      const edge = delay + (i * spec.duration) / spec.speed;
+      assert.ok(sample<number>({ ...spec, delay }, 0, 100, edge - 1e-7).value > 99.99);
+      assert.equal(sample<number>({ ...spec, delay }, 0, 100, edge).value, 0);
+      const reversed = sample<number>({ ...spec, delay, autoreverse: true }, 0, 100, edge);
+      assert.equal(reversed.value, i % 2 ? 100 : 0);
+      assert.equal(reversed.velocity, i % 2 ? -270 : 270);
+    }
+  }
+});
+
+test('step edges use the same clock as the end of a fractional run', () => {
+  const spec = { type: 'timing', duration: 0.1, repeat: 5, curve: { steps: 1 } } as const;
+  const end = activeDuration(spec, [0], [1]);
+  assert.ok(0.6 < end);
+  assert.equal(sample<number>(spec, 0, 1, 0.6).value, 0);
+  assert.equal(sample<number>(spec, 0, 1, end).value, 1);
+});
+test('direct step easing and clock sampling agree where multiplying progress rounds down', () => {
+  const spec = { type: 'timing', duration: 100, curve: { steps: 100 } } as const;
+  assert.equal(steps(100).at(0.29), 0.29);
+  assert.equal(sample<number>(spec, 0, 1, 29).value, 0.29);
+  assert.equal(sample<number>(spec, 0, 1, 29 - 1e-12).value, 0.28);
 });

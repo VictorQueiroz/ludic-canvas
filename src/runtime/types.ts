@@ -1,4 +1,12 @@
+// Prop types for the four host primitives of the WebGL UI. Styles mix
+// Yoga layout properties with visual ones, React-Native style.
+
+import type { ReactNode } from 'react';
+import type { FontFamily } from '../gfx/font.ts';
+import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
+import type { EditorProps } from '../platform/editor-types.ts';
 import type { Transition } from './motion/transition-spec.ts';
+
 export interface PlatformMotion {
   duration: number;
   curve: readonly [number, number, number, number];
@@ -19,14 +27,6 @@ export const defaultPlatformMotion: PlatformMotion = {
   spring: { response: 500, dampingFraction: 1 },
   animationScale: 1,
 };
-
-// Prop types for the four host primitives of the WebGL UI. Styles mix
-// Yoga layout properties with visual ones, React-Native style.
-
-import type { ReactNode } from 'react';
-import type { FontFamily } from '../gfx/font.ts';
-import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
-import type { EditorProps } from '../platform/editor-types.ts';
 
 export type Dim = number | `${number}%` | 'auto';
 
@@ -181,6 +181,12 @@ export interface Interactive {
   onPointerCancel?: (event: UIPointerEvent) => void;
   /** Bubbles through the frontmost input surface's ancestors. Cancel to override built-in scrolling. */
   onWheel?: (event: UIWheelEvent) => void;
+  /** On supporting native hosts, keep vertical scrolling while handling horizontal wheel input. */
+  wheelSideways?: boolean;
+  /** Preedit text from a portable host input method, distinct from key presses. */
+  onComposition?: (event: UICompositionEvent) => void;
+  /** Local position of a portable control's input-method caret. */
+  textCaret?: TextCaretPlace | (() => TextCaretPlace);
   onKeyDown?: (event: UIKeyEvent) => void;
   onPress?: () => void;
   onHover?: (hovered: boolean) => void;
@@ -239,6 +245,19 @@ export interface UIWheelEvent extends UIEvent {
   /** True once a callback cancels the default, even if the browser event is not cancelable. */
   readonly defaultPrevented: boolean;
 }
+export interface TextCaretPlace {
+  x: number;
+  y: number;
+  height: number;
+}
+
+/** The input method's text still being composed, and its own selection inside it in code points. */
+export interface UICompositionEvent {
+  text: string;
+  start: number;
+  length: number;
+  stopPropagation(): void;
+}
 export interface UIKeyEvent extends UIEvent {
   key: string;
   code: string;
@@ -250,6 +269,8 @@ export interface UIKeyEvent extends UIEvent {
 }
 
 export interface CommonProps extends Interactive {
+  /** Browser text selection policy, inherited by descendants. Defaults to text, except inside controls/editors. */
+  userSelect?: 'auto' | 'text' | 'none' | 'all';
   /** Called (asynchronously) when the node's laid-out size or position changes. */
   onLayout?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */
@@ -264,6 +285,8 @@ export interface ViewProps extends CommonProps {
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
+  /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
+  initialScrollOffset?: (viewportHeight: number) => number;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;
   /** Coalesced layout/offset notification after the frame. */

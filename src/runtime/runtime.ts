@@ -15,7 +15,7 @@ import { LayoutReadback } from './layout-readback.ts';
 import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
-import { updateScroll, prepareScroll, finishScrollFrame, stepOverscroll } from '../scroll.ts';
+import { updateScroll, prepareScroll, finishScrollFrame, hasPendingScroll, stepOverscroll } from '../scroll.ts';
 import type { ScrollPresentation } from './presentation.ts';
 
 export class UiRuntime {
@@ -29,6 +29,10 @@ export class UiRuntime {
   #size = [0, 0];
   #scale = 0;
   #revision = 0;
+  #layoutDirty = true;
+  #treeDirty = true;
+  #nodes: HostNode[] = [];
+  #scrollNodes: HostNode[] = [];
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
   motion?: PlatformMotion;
   reducedMotion = false;
@@ -41,7 +45,9 @@ export class UiRuntime {
       fonts: options.fonts,
       textScale: 1,
       scheduler: options.scheduler,
-      invalidate: () => {
+      invalidate: (change) => {
+        if (change) this.#layoutDirty = true;
+        if (change === 'tree') this.#treeDirty = true;
         this.#revision++;
       },
       onError: options.onError,
@@ -73,6 +79,8 @@ export class UiRuntime {
 
   destroy() {
     this.#readback.clear();
+    this.#nodes = [];
+    this.#scrollNodes = [];
     try {
       this.input.destroy();
     } finally {
@@ -91,13 +99,28 @@ export class UiRuntime {
   setTextScale(scale: number) {
     if (this.ctx.textScale === scale) return;
     this.ctx.textScale = scale;
-    this.ctx.invalidate();
+    this.ctx.invalidate('layout');
     // Every text leaf must re-measure.
     const walk = (n: HostNode) => {
       if (n.type === 'text') this.#layout.markDirty(n.yoga);
       for (const c of n.children) if (c instanceof HostNode) walk(c);
     };
     walk(this.#root.root);
+  }
+
+  #collect(root: HostNode) {
+    // New arrays preserve the previous readback order until it has compared node identity.
+    const nodes: HostNode[] = [],
+      regions: HostNode[] = [];
+    const visit = (node: HostNode) => {
+      nodes.push(node);
+      if (node.props.style?.overflow === 'scroll') regions.push(node);
+      for (const child of node.children) if (child instanceof HostNode) visit(child);
+    };
+    visit(root);
+    this.#nodes = nodes;
+    this.#scrollNodes = regions;
+    this.#treeDirty = false;
   }
 
   frame(
@@ -112,18 +135,23 @@ export class UiRuntime {
     const startedAt = profile ? this.ctx.scheduler!.now() : 0;
     const { width, height, dpr } = size;
     if (this.#scale !== dpr) {
-      this.#scale = dpr;
       this.#layout.setPointScale(dpr);
+      this.#scale = dpr;
+      this.#layoutDirty = true;
     }
     const cssW = size.cssWidth ?? width / dpr;
     const cssH = size.cssHeight ?? height / dpr;
-    if (this.#size[0] !== cssW || this.#size[1] !== cssH) this.#size = [cssW, cssH];
+    if (this.#size[0] !== cssW || this.#size[1] !== cssH) {
+      this.#size = [cssW, cssH];
+      this.#layoutDirty = true;
+    }
     const root = this.#root.root;
     const paintFrame: PaintFrame = {
       batch,
       textures,
       fonts,
       dpr,
+      pixelSize: Math.max(1 / dpr, cssW / width, cssH / height),
       now,
       time: now / 1000,
       dt,
@@ -132,7 +160,6 @@ export class UiRuntime {
       motion: this.motion,
     };
     let measured = false;
-    let nodes: HostNode[] = [];
     const changed = new Set<HostNode>();
     let layoutMs = 0,
       readLayoutMs = 0,
@@ -140,44 +167,60 @@ export class UiRuntime {
       layoutPasses = 0;
     // A scroll-window commit changes the mounted tree. Settle it before painting,
     // including when the application calls frame() immediately after scrollTo().
-    for (let pass = 0; pass < 3; pass++) {
-      layoutPasses++;
-      const layoutAt = profile ? this.ctx.scheduler!.now() : 0;
-      this.#layout.calculate(root.yoga, cssW, cssH);
-      const readAt = profile ? this.ctx.scheduler!.now() : 0;
-      nodes = [];
-      const collect = (n: HostNode) => {
-        nodes.push(n);
-        for (const c of n.children) if (c instanceof HostNode) collect(c);
-      };
-      collect(root);
-      this.#readback.update(this.#layout, nodes, changed);
+    const settlementLimit = 3;
+    let commandsOnly = false;
+    for (let publications = 0; ; publications++) {
+      // Even without cross-frame reuse, a command-only retry uses the boxes
+      // calculated in this frame. A React commit restores the backend policy.
+      if (this.#layoutDirty || (!commandsOnly && !this.#layout.canReuseLayout)) {
+        if (layoutPasses === settlementLimit)
+          throw new Error('Scroll subscriptions did not settle within the layout budget');
+        layoutPasses++;
+        const layoutAt = profile ? this.ctx.scheduler!.now() : 0;
+        this.#layout.calculate(root.yoga, cssW, cssH);
+        const readAt = profile ? this.ctx.scheduler!.now() : 0;
+        if (this.#treeDirty) this.#collect(root);
+        this.#readback.update(this.#layout, this.#nodes, changed);
+        // A failed calculation or read must be retried even at the same viewport size.
+        this.#layoutDirty = false;
+        if (profile) {
+          layoutMs += readAt - layoutAt;
+          readLayoutMs += this.ctx.scheduler!.now() - readAt;
+        }
+      }
+      // Scroll offsets and hit geometry change independently of relative layout boxes.
       const commitAt = profile ? this.ctx.scheduler!.now() : 0;
       const notifications: (() => void)[] = [];
-      for (const n of nodes) prepareScroll(n);
+      for (const n of this.#scrollNodes) prepareScroll(n);
       if (this.#presentation)
         measured =
           this.#presentation.prepare(
             root,
-            nodes,
+            this.#nodes,
             this.#painter,
             { ...paintFrame, dt: measured ? 0 : dt },
             size,
             this.#revision,
           ) || measured;
-      for (const n of nodes) updateScroll(n, notifications, true);
+      // A final commit may only consume the last snapshot. Verify it without
+      // publishing another round or losing an unreported change on failure.
+      for (const n of this.#scrollNodes)
+        updateScroll(n, notifications, publications === settlementLimit ? 'verify' : 'publish');
       const revision = this.#revision;
       if (notifications.length)
         this.#root.flushSync(() => {
           for (const notify of notifications) notify();
         });
-      if (profile) {
-        layoutMs += readAt - layoutAt;
-        readLayoutMs += commitAt - readAt;
-        scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
-      }
-      if (revision === this.#revision) break;
-      if (pass === 2) throw new Error('Scroll subscriptions did not settle within three layout passes');
+      if (profile) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
+      commandsOnly = revision === this.#revision;
+      if (!commandsOnly) continue;
+      // Subscribers can queue commands on any region without a React commit.
+      // Only this root's mounted regions can require another pass.
+      if (
+        !notifications.length ||
+        !this.#scrollNodes.some((n) => n.props.scrollHandle && hasPendingScroll(n.props.scrollHandle))
+      )
+        break;
     }
     if (changed.size) {
       this.ctx.scheduler!.microtask(() => {
@@ -195,7 +238,7 @@ export class UiRuntime {
 
     const readAt = profile ? this.ctx.scheduler!.now() : 0;
     // Stretched canvas regions spring back (the rubber band, scroll.ts).
-    for (const n of nodes) if (n.overscrollY !== 0) stepOverscroll(n, now);
+    for (const n of this.#scrollNodes) if (n.overscrollY !== 0) stepOverscroll(n, now);
     this.#presentation?.capture(paintFrame, size);
     batch.begin(cssW * dpr, cssH * dpr, now / 1000, width, height);
     try {
@@ -206,7 +249,7 @@ export class UiRuntime {
     const paintedAt = profile ? this.ctx.scheduler!.now() : 0;
     this.input.afterPaint();
     this.#presentation?.afterPaint();
-    for (const node of nodes) finishScrollFrame(node);
+    for (const node of this.#scrollNodes) finishScrollFrame(node);
 
     // Live region: the newest announced text.
     for (let i = this.#painter.visible.length - 1; i >= 0; i--) {
@@ -229,7 +272,7 @@ export class UiRuntime {
         paintMs: paintedAt - readAt,
         inputMs: endedAt - paintedAt,
         totalMs: endedAt - startedAt,
-        mountedNodes: nodes.length,
+        mountedNodes: this.#nodes.length,
         layoutPasses,
         paintedNodes: this.#painter.visible.length,
         submittedQuads: batch.submittedQuads + (this.#presentation?.info.submittedQuads ?? 0),

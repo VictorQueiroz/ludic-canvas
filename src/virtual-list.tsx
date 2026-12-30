@@ -1,3 +1,4 @@
+import { ItemIndex } from './virtual/keys.ts';
 import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ScrollAreaProps } from './controls.tsx';
 import { useUIRoot } from './context.ts';
@@ -6,6 +7,7 @@ import {
   createScrollHandle,
   observeScrollFrames,
   hasPendingScroll,
+  scrollTarget,
   getScrollRenderRange,
   nativeScrollCallback,
   type ScrollHandle,
@@ -25,7 +27,10 @@ export interface VirtualListHandle {
   focusKey(key: VirtualItemKey): Promise<boolean>;
 }
 export interface VirtualItemState {
+  /** The list's current tab stop, even while another control has focus. */
   active: boolean;
+  /** True only while this row holds keyboard focus. */
+  focused: boolean;
   selected: boolean;
   disabled: boolean;
 }
@@ -36,6 +41,7 @@ interface Controller {
 }
 interface Interaction {
   active?: string;
+  focused?: string;
   pointer?: string;
   pending?: string;
 }
@@ -45,7 +51,6 @@ interface CollectionStore {
   subscribe(listener: () => void): () => void;
   getSnapshot(): Interaction;
   listeners: Set<() => void>;
-  focused: boolean;
   pending?: { key: string; resolve: (focused: boolean) => void };
 }
 const controllers = new WeakMap<VirtualListHandle, CollectionStore>();
@@ -53,6 +58,7 @@ const keyString = (key: VirtualItemKey) => `${typeof key}:${key}`;
 function publish(store: CollectionStore, next: Interaction) {
   if (
     store.snapshot.active === next.active &&
+    store.snapshot.focused === next.focused &&
     store.snapshot.pointer === next.pointer &&
     store.snapshot.pending === next.pending
   )
@@ -72,7 +78,6 @@ export function createVirtualListHandle(): VirtualListHandle {
   const store: CollectionStore = {
     snapshot: Object.freeze({}),
     listeners,
-    focused: false,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -102,6 +107,10 @@ export interface VirtualListProps<T> extends Omit<ScrollAreaProps, 'children' | 
   contentPadding?: number;
   /** Extra rows on each side. Default: 2, in addition to any native raster overscan. Interaction targets may retain three more rows. */
   overscan?: number;
+  /** Retain the mounted window until the viewport leaves the overscan. */
+  retainWindow?: boolean;
+  /** Lazy lookup requires unique stable keys and skips collection-wide duplicate validation. */
+  keyLookup?: 'validated' | 'lazy';
   rowStyle?: ViewStyle | ((item: T, index: number, state: VirtualItemState) => ViewStyle);
   rowHoverStyle?: Interactive['hoverStyle'];
   rowPressStyle?: Interactive['pressStyle'];
@@ -138,6 +147,8 @@ export function VirtualList<T>({
   gap = 0,
   contentPadding = 0,
   overscan = 2,
+  retainWindow = false,
+  keyLookup = 'validated',
   rowStyle,
   rowHoverStyle,
   rowPressStyle,
@@ -157,68 +168,77 @@ export function VirtualList<T>({
   if (!store) throw new Error('Use createVirtualListHandle() to create collection handles');
   const prefix = useId();
   const id = (key: string) => `${prefix}-${key}`;
-  const metadata = useMemo(() => {
-    const keys: string[] = [],
-      indexes = new Map<string, number>(),
-      enabled: number[] = [],
-      enabledPositions = new Map<number, number>();
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index]!,
-        key = getItemKey(item, index);
-      if ((typeof key !== 'string' && typeof key !== 'number') || (typeof key === 'number' && !Number.isFinite(key)))
-        throw new Error('Item keys must be strings or finite numbers');
-      const encoded = keyString(key);
-      if (indexes.has(encoded)) throw new Error(`Duplicate virtual item key: ${key}`);
-      keys.push(encoded);
-      indexes.set(encoded, index);
-      if (!props.disabled && !isItemDisabled?.(item, index)) {
-        enabledPositions.set(index, enabled.length);
-        enabled.push(index);
-      }
-    }
-    return { keys, indexes, enabled, enabledPositions };
-  }, [items, getItemKey, isItemDisabled, props.disabled]);
+  const prior = useRef<ItemIndex<T, string> | undefined>(undefined);
+  const metadata = useMemo(
+    () =>
+      new ItemIndex(
+        items,
+        (item, index) => {
+          const key = getItemKey(item, index);
+          if (
+            (typeof key !== 'string' && typeof key !== 'number') ||
+            (typeof key === 'number' && !Number.isFinite(key))
+          )
+            throw new Error('Item keys must be strings or finite numbers');
+          return keyString(key);
+        },
+        isItemDisabled,
+        !!props.disabled,
+        prior.current,
+        keyLookup !== 'lazy',
+      ),
+    [items, getItemKey, isItemDisabled, props.disabled, keyLookup],
+  );
+  useLayoutEffect(() => {
+    prior.current = metadata;
+  }, [metadata]);
   const interaction = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const selection = selectedKey === undefined ? undefined : keyString(selectedKey);
-  const data = { ...metadata, items, itemHeight, gap, padding: contentPadding, getItemLabel, selection };
+  const data = { metadata, items, itemHeight, gap, padding: contentPadding, getItemLabel, selection };
   const committed = useRef(data);
-  const activeIndex = interaction.active === undefined ? undefined : metadata.indexes.get(interaction.active);
-  const initialIndex = selection === undefined ? undefined : metadata.indexes.get(selection);
+  const activeIndex = interaction.active === undefined ? undefined : metadata.indexOf(interaction.active);
+  const initialIndex = selection === undefined ? undefined : metadata.indexOf(selection);
   const tabIndex =
-    activeIndex !== undefined && metadata.enabledPositions.has(activeIndex)
+    activeIndex !== undefined && metadata.isEnabled(activeIndex)
       ? activeIndex
-      : initialIndex !== undefined && metadata.enabledPositions.has(initialIndex)
+      : initialIndex !== undefined && metadata.isEnabled(initialIndex)
         ? initialIndex
         : metadata.enabled[0];
-  const active = tabIndex === undefined ? undefined : metadata.keys[tabIndex];
+  const active = tabIndex === undefined ? undefined : metadata.track(tabIndex);
   const getRange = useMemo(() => {
+    let previousViewport = -1;
     let previous: (ReturnType<typeof fixedRange> & { hasViewport: boolean }) | undefined;
     return () => {
       const snapshot = handle.scroll.getSnapshot();
       const raster = getScrollRenderRange(handle.scroll);
-      const next = {
-        ...fixedRange({
-          count: items.length,
-          itemHeight,
-          gap,
-          padding: contentPadding,
-          viewport: raster ? raster.end - raster.start : snapshot.viewportHeight,
-          offset: raster ? raster.start : snapshot.offset,
-          overscan,
-        }),
-        hasViewport: snapshot.viewportHeight > 0,
+      const viewport = raster ? raster.end - raster.start : snapshot.viewportHeight;
+      const options = {
+        count: items.length,
+        itemHeight,
+        gap,
+        padding: contentPadding,
+        viewport,
+        offset: raster ? raster.start : snapshot.offset,
+        overscan,
       };
+      const hasViewport = snapshot.viewportHeight > 0;
+      if (retainWindow && previous && viewport === previousViewport && hasViewport === previous.hasViewport) {
+        const visible = fixedRange({ ...options, overscan: 0 });
+        if (previous.start <= visible.start && previous.end >= visible.end) return previous;
+      }
+      const next = { ...fixedRange(options), hasViewport };
+      previousViewport = viewport;
       if (
         previous &&
         previous.start === next.start &&
         previous.end === next.end &&
         previous.totalHeight === next.totalHeight &&
-        previous.hasViewport === next.hasViewport
+        previous.hasViewport === hasViewport
       )
         return previous;
       return (previous = next);
     };
-  }, [handle, items.length, itemHeight, gap, contentPadding, overscan]);
+  }, [handle, items.length, itemHeight, gap, contentPadding, overscan, retainWindow]);
   const range = useSyncExternalStore(handle.scroll.subscribe, getRange);
 
   useLayoutEffect(() => {
@@ -226,17 +246,16 @@ export function VirtualList<T>({
     committed.current = data;
     const state = handle.scroll.getSnapshot();
     if (store.pending) {
-      const index = data.indexes.get(store.pending.key);
-      if (index === undefined || !data.enabledPositions.has(index)) complete(store, false);
+      const index = metadata.indexOf(store.pending.key);
+      if (index === undefined || !metadata.isEnabled(index)) complete(store, false);
     }
     // Preserve a surviving viewport anchor across item and row-geometry changes.
     if (
       state.connected &&
       !store.pending &&
       !hasPendingScroll(handle.scroll) &&
-      previous.keys.length &&
-      ((previous.keys !== data.keys &&
-        (previous.keys.length !== data.keys.length || previous.keys.some((key, index) => key !== data.keys[index]))) ||
+      previous.metadata.length &&
+      (previous.metadata !== metadata ||
         previous.itemHeight !== itemHeight ||
         previous.gap !== gap ||
         previous.padding !== contentPadding)
@@ -244,44 +263,56 @@ export function VirtualList<T>({
       const oldIndex = Math.max(
         0,
         Math.min(
-          previous.keys.length - 1,
+          previous.metadata.length - 1,
           Math.floor((state.offset - previous.padding) / (previous.itemHeight + previous.gap)),
         ),
       );
-      const anchor = [previous.keys[oldIndex], previous.keys[oldIndex + 1], previous.keys[oldIndex - 1]].find(
-        (key) => key !== undefined && data.indexes.has(key),
-      );
-      if (anchor !== undefined) {
-        const oldAnchor = previous.indexes.get(anchor)!,
-          newAnchor = data.indexes.get(anchor)!;
+      for (const oldAnchor of [oldIndex, oldIndex + 1, oldIndex - 1]) {
+        if (oldAnchor < 0 || oldAnchor >= previous.metadata.length) continue;
+        const newAnchor = metadata.indexOf(previous.metadata.key(oldAnchor), oldAnchor);
+        if (newAnchor === undefined) continue;
+        if (
+          oldAnchor === newAnchor &&
+          previous.itemHeight === itemHeight &&
+          previous.gap === gap &&
+          previous.padding === contentPadding
+        )
+          break;
         const within = state.offset - previous.padding - oldAnchor * (previous.itemHeight + previous.gap);
         handle.scroll.scrollTo(contentPadding + newAnchor * (itemHeight + gap) + Math.min(within, itemHeight + gap));
+        break;
       }
     }
+    // An empty viewport unmounts even the pinned row without firing blur.
+    if (!range.hasViewport && store.snapshot.focused !== undefined)
+      publish(store, { ...store.snapshot, focused: undefined });
     let next = store.snapshot.active;
-    const oldIndex = next === undefined ? undefined : previous.indexes.get(next);
-    const newIndex = next === undefined ? undefined : data.indexes.get(next);
-    const unavailable = next !== undefined && (newIndex === undefined || !data.enabledPositions.has(newIndex));
+    const oldIndex = next === undefined ? undefined : previous.metadata.indexOf(next);
+    const newIndex = next === undefined ? undefined : metadata.indexOf(next);
+    const unavailable = next !== undefined && (newIndex === undefined || !metadata.isEnabled(newIndex));
     if (next === undefined || unavailable) {
-      const selected = selection === undefined ? undefined : data.indexes.get(selection);
+      const selected = selection === undefined ? undefined : metadata.indexOf(selection);
       const replacement =
-        !unavailable && selected !== undefined && data.enabledPositions.has(selected)
+        !unavailable && selected !== undefined && metadata.isEnabled(selected)
           ? selected
-          : (data.enabled.find((index) => index >= (oldIndex ?? 0)) ?? data.enabled.at(-1));
-      next = replacement === undefined ? undefined : data.keys[replacement];
-      publish(store, { ...store.snapshot, active: next });
-      if (unavailable && store.focused && next !== undefined && !store.pending) {
+          : metadata.enabledFrom(oldIndex ?? 0);
+      next = replacement === undefined ? undefined : metadata.track(replacement);
+      // A destroyed row cannot deliver blur. The replacement receives focus
+      // only when its host focus event arrives, never when it becomes active.
+      const wasFocused = store.snapshot.focused !== undefined;
+      publish(store, { ...store.snapshot, active: next, focused: undefined });
+      if (unavailable && wasFocused && next !== undefined && !store.pending) {
         store.pending = { key: next, resolve: () => {} };
         publish(store, { ...store.snapshot, pending: next });
       }
     }
     if (store.pending) {
-      const index = data.indexes.get(store.pending.key);
-      if (index === undefined || !data.enabledPositions.has(index)) complete(store, false);
+      const index = metadata.indexOf(store.pending.key);
+      if (index === undefined || !metadata.isEnabled(index)) complete(store, false);
       else store.current?.scrollToIndex(index);
     }
-    const pointerIndex = store.snapshot.pointer === undefined ? undefined : data.indexes.get(store.snapshot.pointer);
-    if (store.snapshot.pointer && (pointerIndex === undefined || !data.enabledPositions.has(pointerIndex)))
+    const pointerIndex = store.snapshot.pointer === undefined ? undefined : metadata.indexOf(store.snapshot.pointer);
+    if (store.snapshot.pointer && (pointerIndex === undefined || !metadata.isEnabled(pointerIndex)))
       publish(store, { ...store.snapshot, pointer: undefined });
   });
 
@@ -306,7 +337,7 @@ export function VirtualList<T>({
             gap: data.gap,
             padding: data.padding,
             viewport: state.viewportHeight,
-            offset: state.offset,
+            offset: scrollTarget(handle.scroll),
             index,
             align,
           }),
@@ -315,9 +346,9 @@ export function VirtualList<T>({
       },
       focusIndex(index) {
         const data = committed.current;
-        if (!data.enabledPositions.has(index) || !current.scrollToIndex(index)) return Promise.resolve(false);
+        if (!data.metadata.isEnabled(index) || !current.scrollToIndex(index)) return Promise.resolve(false);
         complete(store, false);
-        const key = data.keys[index]!;
+        const key = data.metadata.track(index);
         const promise = new Promise<boolean>((resolve) => {
           store.pending = { key, resolve };
         });
@@ -325,33 +356,32 @@ export function VirtualList<T>({
         return promise;
       },
       focusKey(key) {
-        const index = committed.current.indexes.get(keyString(key));
+        const index = committed.current.metadata.indexOf(keyString(key));
         return index === undefined ? Promise.resolve(false) : current.focusIndex(index);
       },
     };
     store.current = current;
     const stop = observeScrollFrames(handle.scroll, () => {
       if (!store.pending) return;
-      const index = committed.current.indexes.get(store.pending.key);
+      const index = committed.current.metadata.indexOf(store.pending.key);
       complete(
         store,
         index !== undefined &&
-          committed.current.enabledPositions.has(index) &&
+          committed.current.metadata.isEnabled(index) &&
           root.focus(`${prefix}-${store.pending.key}`),
       );
     });
     return () => {
       stop();
       complete(store, false);
-      store.focused = false;
       if (store.current === current) store.current = undefined;
       publish(store, {});
     };
   }, [store, handle, root, prefix]);
 
   const move = (from: number, delta: number) => {
-    const position = metadata.enabledPositions.get(from);
-    if (position === undefined) return false;
+    const position = metadata.positions[from];
+    if (position === undefined || position < 0) return false;
     const target = metadata.enabled[Math.max(0, Math.min(metadata.enabled.length - 1, position + delta))];
     if (target === undefined || target === from) return false;
     void handle.focusIndex(target);
@@ -389,7 +419,7 @@ export function VirtualList<T>({
       typing.current.text = now - typing.current.at < 600 ? (typing.current.text + character).slice(-64) : character;
       typing.current.at = now;
       const query = [...typing.current.text].every((letter) => letter === character) ? character : typing.current.text;
-      const position = metadata.enabledPositions.get(index) ?? -1;
+      const position = metadata.positions[index] ?? -1;
       for (let step = 1; step <= metadata.enabled.length; step++) {
         const next = metadata.enabled[(position + step) % metadata.enabled.length]!;
         if (getItemLabel(items[next]!, next).normalize('NFKC').toLocaleLowerCase().startsWith(query)) {
@@ -404,21 +434,25 @@ export function VirtualList<T>({
   const indices = new Set<number>();
   for (let index = range.start; index < range.end; index++) indices.add(index);
   for (const key of range.hasViewport ? [active, interaction.pointer, interaction.pending] : []) {
-    const index = key === undefined ? undefined : metadata.indexes.get(key);
+    const index = key === undefined ? undefined : metadata.indexOf(key);
     if (index !== undefined) indices.add(index);
   }
+  const mountedKeys = new Set<string>();
   const rows = [...indices]
     .sort((a, b) => a - b)
     .map((index) => {
       const item = items[index]!,
-        key = metadata.keys[index]!,
+        key = metadata.key(index),
         label = getItemLabel(item, index);
+      if (mountedKeys.has(key)) throw new Error(`Duplicate virtual item key: ${key}`);
+      mountedKeys.add(key);
       if (typeof label !== 'string' || !label.trim())
         throw new Error('Virtual items require nonempty accessible labels');
       const state: VirtualItemState = {
         active: key === active,
+        focused: key === active && key === interaction.focused,
         selected: isItemSelected ? isItemSelected(item, index) : key === selection,
-        disabled: !metadata.enabledPositions.has(index),
+        disabled: !metadata.isEnabled(index),
       };
       return (
         <View
@@ -435,17 +469,18 @@ export function VirtualList<T>({
           hoverStyle={rowHoverStyle}
           pressStyle={rowPressStyle}
           onFocus={() => {
-            store.focused = true;
-            publish(store, { ...store.snapshot, active: key });
+            metadata.track(index);
+            publish(store, { ...store.snapshot, active: key, focused: key });
           }}
           onBlur={() => {
-            store.focused = false;
+            if (store.snapshot.focused === key) publish(store, { ...store.snapshot, focused: undefined });
           }}
           onNavigate={(direction) =>
             direction === 'up' ? move(index, -1) : direction === 'down' ? move(index, 1) : false
           }
           onKeyDown={(event) => keyboard(event, index)}
           onPointerDown={nativeScrollCallback(() => {
+            metadata.track(index);
             publish(store, { ...store.snapshot, pointer: key });
             root.focus(id(key));
           })}
