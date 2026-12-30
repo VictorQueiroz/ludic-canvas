@@ -82,3 +82,29 @@ per active pointer, call `reset()` on a new gesture, and feed
 `addPosition(timeMs, x, y)` in logical coordinates. Its `velocity()` returns
 `{ x, y }` in logical units per second for use as a spring or decay's initial
 velocity. A pause of at least 40 ms between samples starts a new history.
+
+### Delegate bindings to a host
+
+A portable root delegates when the renderer provides layers, `bind` and
+`animatedValues`, and the host provides `presentedTransforms`. Otherwise
+values use the root frame clock. On a delegated root, pass each value
+report to `ui.animatedValueEvent?.(report)` in order. This updates the
+component's mirror and settles the promises returned by `animateTo`. A
+native bridge can deliver these reports as `animatedValue` events instead.
+Hosts that cannot accept the entire graph must omit the binding capability
+before root creation. Roots using a separate scroll presentation stay local.
+A failed submission preserves the last accepted bindings until a successful
+retry. A live reduced-motion change finishes instant tracks. A zero animation
+scale finishes all tracks.
+
+Bindings apply to the local group. Translations use device pixels and
+include any inherited inline scale. Uniform scale drives both axes unless
+an axis has its own binding; use a numeric factor on the other channel to
+multiply the bound value. Timeline tracks take precedence on the channels
+they own. Keep simultaneous interaction effects on a wrapper to avoid
+competing with a live binding on the same channel.
+
+The root sends source creation on mount and registers expressions only
+when a layer first needs them. Expressions omitted by an accepted frame
+are released and can be used again. Removing the owner releases its
+dependent expressions before destroying the source.

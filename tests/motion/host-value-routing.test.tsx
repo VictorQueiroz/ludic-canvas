@@ -1,0 +1,295 @@
+import { StrictMode, createRef, useState } from 'react';
+import { expect, test, vi } from 'vitest';
+import {
+  createHeadlessHost,
+  defaultPlatformMotion,
+  createPortableUI,
+  createTimeline,
+  animate,
+  CommandRenderer,
+  FontBook,
+  LayerTimelinePlayer,
+  LayerValuePlayer,
+  ManualClock,
+  View,
+  ScrollArea,
+  useAnimatedValue,
+  type DrawFrame,
+  type NodeHandle,
+} from '../../src/core.ts';
+import type { AnimatedValueCommand } from '../../src/motion/index.ts';
+import { FixedLayout } from '../support/fixed-layout.ts';
+
+function fixture(transforms = true) {
+  const clock = new ManualClock();
+  const host = createHeadlessHost({ width: 240, height: 160, scale: 2 }, { clock });
+  if (transforms) host.presentedTransforms = () => undefined;
+  const values = new LayerValuePlayer(),
+    player = new LayerTimelinePlayer(values);
+  const log: AnimatedValueCommand[] = [],
+    frames: DrawFrame[] = [];
+  let reject = false;
+  const renderer = new CommandRenderer(
+    (frame) => {
+      if (reject) throw new Error('Rejected bindings');
+      player.submit(frame);
+      frames.push({ ...frame, commands: frame.commands.slice() });
+    },
+    {
+      version: 2,
+      values: (batch) => {
+        values.apply(batch, clock.now());
+        log.push(...batch);
+      },
+    },
+  );
+  const ui = createPortableUI({ host, layout: new FixedLayout(), renderer, fonts: new FontBook(), retainFrame: true });
+  const present = (time: number, offsets?: ReadonlyMap<number, number>) => {
+    clock.set(time);
+    const frame = player.sample(time, offsets)!;
+    for (const event of values.takeEvents()) ui.animatedValueEvent!(event);
+    return frame.commands;
+  };
+  return {
+    ui,
+    frames,
+    log,
+    present,
+    clock,
+    reject: (value: boolean) => {
+      reject = value;
+    },
+  };
+}
+const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
+const style = { width: 40, height: 20, background: '#fff' };
+
+test('delegates transforms at device scale and resolves the mirror from host events while frames are retained', async () => {
+  const { ui, frames, log, present } = fixture();
+  let x!: ReturnType<typeof useAnimatedValue>;
+  const ref = createRef<NodeHandle>();
+  function Control() {
+    x = useAnimatedValue(0);
+    return (
+      <View ref={ref} style={{ ...style, translateX: x, opacity: x.linear(-0.01, 1), scaleX: x.linear(0.01, 1) }} />
+    );
+  }
+  ui.render(
+    <StrictMode>
+      <Control />
+    </StrictMode>,
+  );
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect(log.map((c) => c.op)).toEqual(['create', 'derive', 'derive']);
+  expect(frames[0]?.bindings).toHaveLength(3);
+  const pending = x.animateTo(100, linear);
+  expect(present(50).slice(8, 12)).toEqual(new Float32Array([0.5, 100, 0, 1.5]));
+  expect(ui.frame().drawCalls).toBe(0);
+  present(100);
+  await expect(pending).resolves.toEqual({ value: 100, velocity: 0 });
+  expect(x.value).toBe(100);
+  expect(frames).toHaveLength(1);
+  ui.destroy();
+  expect(log.filter((c) => c.op === 'destroy')).toHaveLength(3);
+});
+
+test('reads a scroll region on the host before its first sibling, keeping zero-opacity layers drawable', async () => {
+  const { ui, frames, present } = fixture();
+  const ref = createRef<NodeHandle>();
+  function Panel() {
+    const y = useAnimatedValue(0);
+    return (
+      <View>
+        <View ref={ref} style={{ ...style, opacity: y.linear(0.01) }} />
+        <ScrollArea label="Rows" style={{ width: 80, height: 20 }} scrollValue={y}>
+          <View style={{ height: 200 }} />
+        </ScrollArea>
+      </View>
+    );
+  }
+  ui.render(<Panel />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  const link = frames[0]!.bindings?.find((b) => 'scrollRegion' in b);
+  expect(link).toBeDefined();
+  expect(present(0)[8]).toBe(0);
+  expect(present(30, new Map([[link!.scrollRegion, 50]]))[8]).toBe(0.5);
+  ui.destroy();
+});
+
+test('without transform readback even a value-capable renderer stays on the local clock', async () => {
+  const { ui, log, frames, clock } = fixture(false);
+  let x!: ReturnType<typeof useAnimatedValue>;
+  const ref = createRef<NodeHandle>();
+  function Control() {
+    x = useAnimatedValue(0);
+    return <View ref={ref} style={{ ...style, translateX: x }} />;
+  }
+  ui.render(<Control />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  void x.animateTo(100, linear);
+  clock.set(50);
+  ui.frame();
+  expect(frames.at(-1)?.commands[2]).toBe(100);
+  expect(log).toHaveLength(0);
+  expect(ui.animatedValueEvent).toBeUndefined();
+  ui.destroy();
+});
+
+test('a locally sampled timeline owns its channel until cancellation even with a host value clock', async () => {
+  const { ui, present } = fixture();
+  let x!: ReturnType<typeof useAnimatedValue>;
+  const ref = createRef<NodeHandle>();
+  function Control() {
+    x = useAnimatedValue(10);
+    return <View ref={ref} style={{ ...style, translateX: x, translateY: x }} />;
+  }
+  ui.render(<Control />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  const handle = createTimeline(animate(ref, { translateX: 50 }, linear));
+  handle.seek(50);
+  ui.frame();
+  x.snapTo(12);
+  expect([...present(0).slice(9, 11)]).toEqual([60, 24]);
+  handle.cancel();
+  ui.frame();
+  expect([...present(0).slice(9, 11)]).toEqual([24, 24]);
+  ui.destroy();
+});
+
+test('reclaim only expressions omitted from the last accepted frame, then restore a shared expression', async () => {
+  const { ui, log, present } = fixture();
+  let x!: ReturnType<typeof useAnimatedValue>;
+  function Control({ visible, ref }: { visible: boolean; ref: React.RefObject<NodeHandle | null> }) {
+    x = useAnimatedValue(1);
+    const [shared] = useState(() => x.linear(2).linear(3));
+    return <View ref={ref} style={{ ...style, translateX: visible ? shared : 0, translateY: visible ? shared : 0 }} />;
+  }
+  for (const visible of [true, false, true]) {
+    const ref = createRef<NodeHandle>();
+    ui.render(<Control visible={visible} ref={ref} />);
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    ui.frame();
+    if (visible) expect([...present(0).slice(9, 11)]).toEqual([12, 12]);
+  }
+  expect(log.map((c) => c.op)).toEqual(['create', 'derive', 'derive', 'destroy', 'destroy', 'derive', 'derive']);
+  ui.destroy();
+  expect(log.slice(-3).map((c) => c.op)).toEqual(['destroy', 'destroy', 'destroy']);
+});
+
+test('zero scale completes a delegated run and ignores the late snap interruption', async () => {
+  const { ui, present, log } = fixture();
+  let x!: ReturnType<typeof useAnimatedValue>;
+  const ref = createRef<NodeHandle>();
+  function Control() {
+    x = useAnimatedValue(0);
+    return <View ref={ref} style={{ ...style, translateX: x }} />;
+  }
+  ui.render(<Control />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  const pending = x.animateTo(100, linear);
+  present(20);
+  ui.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
+  ui.frame();
+  expect(log.at(-1)?.op).toBe('snap');
+  expect(present(30)[9]).toBe(200);
+  await expect(pending).resolves.toEqual({ value: 100, velocity: 0 });
+  expect(x.value).toBe(100);
+  expect(x.isRunning).toBe(false);
+  ui.destroy();
+});
+
+test('a bound axis overrides uniform scale without stealing the other axis', async () => {
+  const { ui, present } = fixture();
+  const ref = createRef<NodeHandle>();
+  function Control() {
+    const scale = useAnimatedValue(2);
+    const horizontal = useAnimatedValue(3);
+    return <View ref={ref} style={{ ...style, scale, scaleX: horizontal }} />;
+  }
+  ui.render(<Control />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect([...present(0).slice(11, 13)]).toEqual([3, 2]);
+  ui.destroy();
+});
+
+for (const hosted of [true, false]) {
+  test(`live reduction settles instant values on the ${hosted ? 'host' : 'local'} clock`, async () => {
+    const { ui, clock, present } = fixture(hosted);
+    const ref = createRef<NodeHandle>();
+    let x!: ReturnType<typeof useAnimatedValue>;
+    function Control() {
+      x = useAnimatedValue(0);
+      return <View ref={ref} style={{ ...style, translateX: x }} />;
+    }
+    ui.render(<Control />);
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    ui.frame();
+    const pending = x.animateTo(80, { ...linear, reducedMotion: 'instant' });
+    clock.set(25);
+    ui.setReducedMotion(true);
+    ui.frame();
+    if (hosted) expect(present(25)[9]).toBe(160);
+    expect(x.value).toBe(80);
+    await expect(pending).resolves.toEqual({ value: 80, velocity: 0 });
+    ui.destroy();
+  });
+}
+
+test('a rejected replacement releases only the new graph and retries without doubling translation', async () => {
+  const { ui, log, present, reject } = fixture();
+  let x!: ReturnType<typeof useAnimatedValue>;
+  function Control({ factor, ref }: { factor: number; ref: React.RefObject<NodeHandle | null> }) {
+    x = useAnimatedValue(4);
+    return <View ref={ref} style={{ ...style, translateX: x.linear(factor) }} />;
+  }
+  for (const factor of [2, 3]) {
+    const ref = createRef<NodeHandle>();
+    ui.render(<Control factor={factor} ref={ref} />);
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    if (factor === 3) {
+      reject(true);
+      expect(() => ui.frame()).toThrow('Rejected bindings');
+      const created = log.at(-2)!;
+      expect(created.op).toBe('derive');
+      expect(log.at(-1)).toEqual({ op: 'destroy', handle: created.handle });
+      x.snapTo(5);
+      expect(present(0)[9]).toBe(20);
+      reject(false);
+    }
+    ui.frame();
+    expect(present(0)[9]).toBe(x.value * factor * 2);
+  }
+  ui.destroy();
+});
+
+test('late events after disposal cannot settle a sibling with matching handle and run IDs', async () => {
+  const a = fixture(),
+    b = fixture();
+  const values: ReturnType<typeof useAnimatedValue>[] = [];
+  function Control({ slot, ref }: { slot: number; ref: React.RefObject<NodeHandle | null> }) {
+    const x = useAnimatedValue(0);
+    values[slot] = x;
+    return <View ref={ref} style={{ ...style, translateX: x }} />;
+  }
+  for (const [slot, f] of [a, b].entries()) {
+    const ref = createRef<NodeHandle>();
+    f.ui.render(<Control ref={ref} slot={slot} />);
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    f.ui.frame();
+  }
+  const interrupted = values[0]!.animateTo(10, linear);
+  const running = values[1]!.animateTo(20, linear);
+  a.ui.destroy();
+  a.ui.animatedValueEvent!({ phase: 'completed', handle: values[0]!.handle, id: 1, value: 10, velocity: 0 });
+  await expect(interrupted).rejects.toMatchObject({ value: 0 });
+  expect(values[1]!.isRunning).toBe(true);
+  b.present(100);
+  await expect(running).resolves.toMatchObject({ value: 20 });
+  b.ui.destroy();
+});

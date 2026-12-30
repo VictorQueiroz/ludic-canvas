@@ -1,3 +1,4 @@
+import { HostedValues } from './motion/hosted-values.ts';
 import { SurfaceJournal } from './presence/surface.ts';
 import { copyRows, rememberRects } from './presence/content.ts';
 import { selectedBreakWidth } from './selection-break.ts';
@@ -531,7 +532,15 @@ export class Painter {
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
-    const hosted = !node.retained && node.ctx.timelines?.holds(node);
+    const values = node.ctx.animatedValues;
+    const bound =
+      !node.retained &&
+      this.#surface &&
+      values instanceof HostedValues &&
+      transformChannels.some((key) => typeof style[key] === 'object')
+        ? values
+        : undefined;
+    const hosted = bound || (!node.retained && node.ctx.timelines?.holds(node));
     // Reuse the presentation object on the surface. Measurements and tile
     // passes must never overwrite the last painted pose.
     const pose = frozen ??
@@ -639,16 +648,17 @@ export class Painter {
       py += (y ?? 0) * parentScale;
     }
     if (this.#surface && !node.retained) this.surface.place(node);
-    let opacity = localOpacity * parentOpacity;
+    let alphaFactor = parentOpacity;
     const breatheOnHost =
       style.breathe && this.#decorationTime !== undefined && canLoop(this.#f.batch, node, this.#f.nativeScrolling);
     if (style.breathe && this.#decorationTime !== undefined && !breatheOnHost) {
       // Record the clock used for this sample. Descendant tweens can settle
       // during the walk and make a future breath eligible for delegation.
       if (this.#recording) this.#cache.markChanging();
-      opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
+      alphaFactor *= breatheFactor(style.breathe, node.id, this.#decorationTime);
     }
-    if (node.retainedDisabled ?? node.props.disabled) opacity *= 0.45;
+    if (node.retainedDisabled ?? node.props.disabled) alphaFactor *= 0.45;
+    let opacity = localOpacity * alphaFactor;
     const localScale = Math.max(0, zoom);
     const sx = Math.max(0, scaleX) * localScale;
     const sy = Math.max(0, scaleY) * localScale;
@@ -734,6 +744,7 @@ export class Painter {
         cornerRadius: 0,
         clip: false,
       };
+      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, timeline);
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
       // Placement-only layers translate the inherited culling bounds, not

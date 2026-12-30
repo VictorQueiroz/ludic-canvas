@@ -66,6 +66,10 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       if (ids.length) throw new Error('No image provider configured');
     },
   };
+  const sendValues =
+    renderer.openLayer && renderer.closeLayer && renderer.bind && host.presentedTransforms && !options.presentation
+      ? renderer.animatedValues?.bind(renderer)
+      : undefined;
   let runtime: UiRuntime;
   let input!: PlatformInput;
   try {
@@ -74,6 +78,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       throw new Error('textScale must be positive');
     runtime = new UiRuntime({
       nativeText: options.nativeText,
+      ...(sendValues ? { sendValues } : {}),
       layout,
       ...(options.presentation ? { presentation: options.presentation } : {}),
       fonts,
@@ -138,6 +143,13 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
   timelines?.enableHost();
   const root: PortableUIRoot = {
     tooltips: runtime.input.tooltips ?? noTooltips,
+    ...(sendValues
+      ? {
+          animatedValueEvent(event: import('../runtime/motion/values.ts').AnimatedValueEvent) {
+            if (!destroyed) runtime.ctx.animatedValues!.event(event);
+          },
+        }
+      : {}),
     ...(timelines
       ? {
           timelineEvent(event: import('../motion/timeline.ts').TimelineEvent) {

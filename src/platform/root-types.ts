@@ -109,6 +109,8 @@ export interface PortableFocus {
 export interface UIRoot extends Partial<PortableFocus> {
   /** Current hovered hint and its root-local geometry. */
   readonly tooltips: TooltipStore;
+  /** Deliver host reports for the negotiated scalar animation clock. */
+  animatedValueEvent?(event: import('../runtime/motion/values.ts').AnimatedValueEvent): void;
   /** Return terminal events from the negotiated layer timeline clock. */
   timelineEvent?(event: import('../motion/timeline.ts').TimelineEvent): void;
   /** Return compositor reports so completed state tags can retire. */

@@ -34,7 +34,7 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
     callback:
       | ((
           event: Record<string, unknown> & {
-            type: PlatformEvent['type'] | 'close' | 'motion' | 'timeline' | 'animation';
+            type: PlatformEvent['type'] | 'close' | 'motion' | 'timeline' | 'animation' | 'animatedValue';
           },
         ) => boolean)
       | null,
@@ -97,6 +97,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
     ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
+        if (raw.type === 'animatedValue') {
+          root?.animatedValueEvent?.(raw as unknown as import('../runtime/motion/values.ts').AnimatedValueEvent);
+          return true;
+        }
         if (raw.type === 'timeline') {
           root?.timelineEvent?.(raw as unknown as import('../motion/timeline.ts').TimelineEvent);
           return true;
