@@ -35,13 +35,32 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     );
     const host = createHeadlessHost({ width: 720, height: 640, scale: 2 }),
       renderer = new RecordingRenderer();
-    const ui = createPortableUI({ host, renderer, fonts, layout: await createLayout(), reducedMotion: true });
-    const ready = new Promise<void>((resolve) => ui.render(<ContractApp onCommit={resolve} />));
-    roots.push({ ui, host, renderer, ready });
+    let rejectRender: ((error: unknown) => void) | undefined;
+    const ui = createPortableUI({
+      host,
+      renderer,
+      fonts,
+      layout: await createLayout(),
+      reducedMotion: true,
+      onError(error) {
+        if (!rejectRender) throw error;
+        rejectRender(error);
+      },
+    });
+    const render = () =>
+      new Promise<void>((resolve, reject) => {
+        rejectRender = reject;
+        const onCommit = () => {
+          rejectRender = undefined;
+          resolve();
+        };
+        ui.render(<ContractApp onCommit={onCommit} />);
+      });
+    roots.push({ ui, host, renderer, render });
   }
   // Concurrent rendering may yield between roots. Wait for both commits, not a timer
   // or the counter value whose isolation the contract is about to test.
-  await Promise.all(roots.map((root) => root.ready));
+  await Promise.all(roots.map((root) => root.render()));
   const [a, b] = roots;
   a!.ui.frame(0);
   b!.ui.frame(0);
