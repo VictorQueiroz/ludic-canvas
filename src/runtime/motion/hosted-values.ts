@@ -1,3 +1,4 @@
+import { settledTween } from './channel.ts';
 import type { HostNode } from '../nodes.ts';
 import type { LayerSpace } from '../presence/origin.ts';
 import type { TimelineRegistry } from '../timelines.ts';
@@ -102,7 +103,24 @@ export class HostedValues extends AnimatedValueSystem {
     for (const node of this.#live.values()) if (node instanceof AnimatedValue) node.finishHosted();
   }
 
+  #samples?: ReadonlyMap<number, number>;
+  // Ordinary retained frames never need a round trip. Share one readback
+  // across local takeovers during the same submission.
+  sample(node: HostNode, handle: number) {
+    this.#samples ??= node.ctx.presentedValues?.();
+    return this.#samples?.get(handle);
+  }
+  handoff(node: HostNode, style: ViewStyle, now: number) {
+    const links = this.#accepted.get(node.id);
+    if (!links) return;
+    for (const { link, key } of links) {
+      if (style[key] instanceof AnimatedNode) continue;
+      const value = this.sample(node, link.handle);
+      if (value !== undefined) node.tweens.set(key, settledTween([value], now));
+    }
+  }
   begin() {
+    this.#samples = undefined;
     this.#staged.clear();
     this.#used.clear();
   }
@@ -123,6 +141,7 @@ export class HostedValues extends AnimatedValueSystem {
     } else if (!this.#live.has(node.handle)) throw new Error('Expected a mounted animated value');
   }
   finish(accepted: boolean) {
+    this.#samples = undefined;
     // Derivations are sent before the layer batch. A rejected batch must
     // leave the previous graph alive without retaining speculative nodes.
     const created = this.#created.splice(0);
@@ -161,8 +180,9 @@ export class HostedValues extends AnimatedValueSystem {
       factor: number,
       property: Sample['key'] = key === 'rotation' ? 'rotate' : key,
     ) => {
-      if (!(source instanceof AnimatedNode) || controlled?.has(property) || controlled?.has(key)) return;
+      if (!(source instanceof AnimatedNode)) return;
       this.#require(source);
+      if (controlled?.has(property) || controlled?.has(key)) return;
       const link = { layer, channel: key, handle: source.handle, factor };
       links.push({ link, key: property });
       batch.bind!(link);
