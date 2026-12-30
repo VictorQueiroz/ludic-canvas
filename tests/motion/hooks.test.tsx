@@ -364,67 +364,77 @@ test('child layout effects control the replacement handle before the parent atta
   ui.destroy();
 });
 
-test('a descendant can drive the same handle after layout effect cleanup and replay', async () => {
-  const { ui, frame } = await fixture();
-  const target = createRef<NodeHandle>();
-  let current!: TimelineHandle;
-  let setups = 0,
-    cleanups = 0;
-  function Control({ handle }: { handle: TimelineHandle }) {
-    useLayoutEffect(() => {
-      current = handle;
-      setups++;
-      handle.seek(50);
-      handle.play();
-      return () => {
-        cleanups++;
-      };
-    }, [handle]);
-    return null;
-  }
-  function Panel() {
-    const handle = useTimeline(() => animate(target, { translateX: [0, 100] }, linear), []);
-    return (
-      <View ref={target} style={style}>
-        <Control handle={handle} />
-      </View>
+test.each(['visible', 'hidden'])(
+  'layout effect replay accepts commands until explicit cancellation while %s',
+  async (when) => {
+    const { ui, frame } = await fixture();
+    const target = createRef<NodeHandle>();
+    let current!: TimelineHandle;
+    let setups = 0,
+      cleanups = 0;
+    function Control({ handle }: { handle: TimelineHandle }) {
+      useLayoutEffect(() => {
+        current = handle;
+        setups++;
+        handle.seek(50);
+        handle.play();
+        return () => {
+          cleanups++;
+        };
+      }, [handle]);
+      return null;
+    }
+    function Panel() {
+      const handle = useTimeline(() => animate(target, { translateX: [0, 100] }, linear), []);
+      return (
+        <View ref={target} style={style}>
+          <Control handle={handle} />
+        </View>
+      );
+    }
+    ui.render(
+      <Activity mode="visible">
+        <Panel />
+      </Activity>,
     );
-  }
-  ui.render(
-    <Activity mode="visible">
-      <Panel />
-    </Activity>,
-  );
-  await mounted(target);
-  expect(frame(0)[1]).toBe(50);
-  ui.render(
-    <Activity mode="hidden">
-      <Panel />
-    </Activity>,
-  );
-  await vi.waitFor(() => expect(cleanups).toBe(1), { interval: 5 });
-  ui.render(
-    <Activity mode="visible">
-      <Panel />
-    </Activity>,
-  );
-  await vi.waitFor(() => expect(setups).toBe(2), { interval: 5 });
-  expect(frame(0)[1]).toBe(50);
-  expect(frame(25)[1]).toBe(75);
-  current.cancel();
-  ui.render(
-    <Activity mode="hidden">
-      <Panel />
-    </Activity>,
-  );
-  await vi.waitFor(() => expect(cleanups).toBe(2), { interval: 5 });
-  ui.render(
-    <Activity mode="visible">
-      <Panel />
-    </Activity>,
-  );
-  await vi.waitFor(() => expect(setups).toBe(3), { interval: 5 });
-  expect(frame(50)[1]).toBe(0);
-  expect(await current.finished).toBe(false);
-  ui.destroy();
-});
+    await mounted(target);
+    expect(frame(0)[1]).toBe(50);
+    ui.render(
+      <Activity mode="hidden">
+        <Panel />
+      </Activity>,
+    );
+    await vi.waitFor(() => expect(cleanups).toBe(1), { interval: 5 });
+    ui.render(
+      <Activity mode="visible">
+        <Panel />
+      </Activity>,
+    );
+    await vi.waitFor(() => expect(setups).toBe(2), { interval: 5 });
+    expect(frame(0)[1]).toBe(50);
+    expect(frame(25)[1]).toBe(75);
+    if (when === 'visible') current.cancel();
+    ui.render(
+      <Activity mode="hidden">
+        <Panel />
+      </Activity>,
+    );
+    await vi.waitFor(() => expect(cleanups).toBe(2), { interval: 5 });
+    if (when === 'hidden') {
+      current.seek(30);
+      current.play();
+      const pending = current.finished;
+      current.cancel();
+      expect(await Promise.race([pending, Promise.resolve('unsettled')])).toBe(false);
+    }
+    ui.render(
+      <Activity mode="visible">
+        <Panel />
+      </Activity>,
+    );
+    await vi.waitFor(() => expect(setups).toBe(3), { interval: 5 });
+    expect(frame(50)[1]).toBe(0);
+    expect(await current.finished).toBe(false);
+    ui.destroy();
+  },
+);

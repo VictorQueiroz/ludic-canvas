@@ -387,8 +387,8 @@ class TimelineController implements TimelineHandle {
     this.#send({ type: 'speed', speed: rate });
   }
   cancel() {
-    this.#queue = [];
-    this.#send({ type: 'cancel' });
+    // Cancellation is terminal even before attachment or while layout effects are suspended.
+    this.dispose();
   }
 }
 
