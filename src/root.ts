@@ -57,6 +57,8 @@ export interface UIOptions {
    * scroll views do (natively scrolled regions get the browser's own). Default: on macOS and iOS.
    */
   elasticScroll?: boolean;
+  /** Opt in to clipped edge stretch on native tiles for cancelable wheel and touch pulls. Off by default. */
+  nativeElasticScroll?: boolean;
 
   /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */
   nativeScrollBudgetBytes?: number;
@@ -382,6 +384,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     const nativeScrolling =
       gl &&
       new NativeScrollManager(canvas, a11y, gl, {
+        edge: options.nativeElasticScroll ? () => !!runtime && !runtime.reducedMotion : undefined,
         mode: options.scrollMode ?? 'auto',
         budget: options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET,
         ownedContext: !options.context,

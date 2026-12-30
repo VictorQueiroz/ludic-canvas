@@ -281,6 +281,7 @@ export class InputSystem extends PointerRouter {
       false,
     );
     const loseFocus = () => {
+      this.#native?.resetEdges();
       this.#lighting.clear();
       this.#cancelNativePointer();
       this.cancelPointer();
@@ -620,7 +621,7 @@ export class InputSystem extends PointerRouter {
       } else if (!native && group?.dataset.ludicScrollHost) {
         const previousGroup = group;
         group = document.createElement('div');
-        const content = previousGroup.querySelector('[data-ludic-scroll] > div');
+        const content = previousGroup.querySelector('[data-ludic-scroll-content]');
         if (content) for (const child of [...content.childNodes]) group.append(child);
         previousGroup.replaceWith(group);
         this.#groups.set(n, group);

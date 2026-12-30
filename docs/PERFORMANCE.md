@@ -57,6 +57,20 @@ Save the original JSON and a SHA-256 checksum, profiler traces and screenshots
 with the matching inputs. In a source checkout, `shasum -a 256 report.json` records
 the acquired file's hash. Compare traces before attributing stalls to a subsystem.
 
+## Dense rectangle uploads
+
+The WebGL renderer can split a `RectBatch` of at least 128 entries out of
+the mixed draw stream. It uses WebGL 2 instancing or WebGL 1 with both
+`ANGLE_instanced_arrays` and `OES_vertex_array_object`. Smaller runs and
+unsupported contexts continue to use indexed quads.
+
+Each visible instance occupies 44 bytes instead of four 72-byte vertices.
+The corners share one static 32-byte buffer. This reduces full uploads, not
+necessarily draw calls: adjacent mixed primitives can require separate draws.
+Unchanged batches still reuse their buffers. The upload and pixel contracts
+are tested in `tests/render-cache.test.ts` and `tests/browser/webgl.spec.ts`;
+the historical workloads above do not measure this path.
+
 ## Opt-in frame profiles
 
 Pass `profile: true` to `createUI` to obtain `frame.profile` on drawn frames. It

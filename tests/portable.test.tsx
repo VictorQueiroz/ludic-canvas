@@ -1,3 +1,4 @@
+import { rectsOneByOne } from '../src/platform/commands.ts';
 import { TextBatch, TextBatchHandle, type NativeTextProvider } from '../src/core.ts';
 import { readFile } from 'node:fs/promises';
 import { createElement, createRef, useLayoutEffect, useState, StrictMode } from 'react';
@@ -3002,4 +3003,91 @@ it('retains a completed autoreversing transaction under reduced motion', async (
   ui.frame(250);
   expect(renderer.frame.commands[1]).toBe(50);
   ui.destroy();
+});
+
+test('pixel snapping keeps flat hairlines visible within the batch at fractional scale', async ({ onTestFinished }) => {
+  const ui = await batchFixture(1.5);
+  onTestFinished(ui.destroy);
+  const geometry = {
+    x: [1.25, 0, 99.875, 100],
+    y: [0, 1.25, 49.875, 0],
+    width: [0.125, 3.25, 1, 1],
+    height: [3.25, 0.125, 1, 1],
+    colorIndex: [0, 0, 0, 0],
+  };
+  const draw = (options: object) => ui.render(batch(['#ff0000'], { ...geometry, ...options }));
+  await draw({});
+  assert.deepEqual(rects(ui)[0], [16.875, 30, 0.1875, 4.875, 255, 1]);
+  await draw({ pixelSnap: true });
+  assert.deepEqual(rects(ui), [
+    [17, 30, 1, 5, 255, 1],
+    [15, 32, 5, 1, 255, 1],
+    [164, 104, 1, 1, 255, 1],
+  ]);
+  await draw({ pixelSnap: true, radius: 1 });
+  assert.deepEqual(rects(ui)[0], [16.875, 30, 0.1875, 4.875, 255, 1]);
+});
+
+test('snapped edge dividers prefer whole pixels inside fractional batch bounds', () => {
+  const spans = (size: number) => {
+    const boxes: number[][] = [];
+    rectsOneByOne(
+      {
+        rect(x, y, w, h) {
+          boxes.push([x, y, w, h]);
+        },
+      },
+      {
+        originX: 0.25,
+        originY: 0.75,
+        scale: 1,
+        right: size,
+        bottom: size,
+        radius: 0,
+        pixelSnap: true,
+        count: 2,
+        colors: [[1, 1, 1, 1]],
+        colorIndex: [0, 0],
+        x: [0, size - 0.1],
+        y: [0, size - 0.1],
+        width: [0.1, 0.1],
+        height: [0.1, 0.1],
+      },
+    );
+    return boxes;
+  };
+  assert.deepEqual(spans(100), [
+    [1, 1, 1, 1],
+    [99, 99, 1, 1],
+  ]);
+  assert.deepEqual(spans(0.5), [
+    [0.25, 0.75, 0.5, 0.5],
+    [0.25, 0.75, 0.5, 0.5],
+  ]);
+});
+
+test('snapped hairlines use accumulated placement on the surface, not the layer grid', async ({ onTestFinished }) => {
+  const owned = await services();
+  const renderer = new RecordingRenderer({ version: 2 });
+  const ui = createPortableUI({ ...owned, renderer, reducedMotion: true });
+  onTestFinished(() => ui.destroy());
+  ui.render(
+    <View layer style={{ width: 120, height: 80, translateX: 0.125, translateY: 0.25 }}>
+      {batch(['#fff'], {
+        layer: true,
+        pixelSnap: true,
+        style: { width: 80, height: 60, translateX: 0.125, translateY: 0.5 },
+        x: [1],
+        y: [1],
+        width: [0.1],
+        height: [0.1],
+      })}
+    </View>,
+  );
+  await settle();
+  ui.frame();
+  const data = renderer.frame.commands;
+  const at = 2 * DRAW_COMMAND_STRIDE;
+  expect(data[at]).toBe(DrawOp.Rect);
+  expect([...data.slice(at + 1, at + 5)]).toEqual([0.75, 1.25, 1, 1]);
 });
