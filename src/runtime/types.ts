@@ -122,6 +122,7 @@ export interface Interactive {
   modal?: boolean;
   focusable?: boolean;
   role?:
+    | 'textbox'
     | 'button'
     | 'checkbox'
     | 'radio'
@@ -158,6 +159,12 @@ export interface Interactive {
   onPointerCancel?: (event: UIPointerEvent) => void;
   /** Bubbles through the frontmost input surface's ancestors. Cancel to override built-in scrolling. */
   onWheel?: (event: UIWheelEvent) => void;
+  /** On supporting native hosts, keep vertical scrolling while handling horizontal wheel input. */
+  wheelSideways?: boolean;
+  /** Preedit text from a portable host input method, distinct from key presses. */
+  onComposition?: (event: UICompositionEvent) => void;
+  /** Local position of a portable control's input-method caret. */
+  textCaret?: TextCaretPlace | (() => TextCaretPlace);
   onKeyDown?: (event: UIKeyEvent) => void;
   onPress?: () => void;
   onHover?: (hovered: boolean) => void;
@@ -171,7 +178,7 @@ export interface Interactive {
   pointerEvents?: 'auto' | 'none' | 'box-none';
   /** Block input to surfaces behind this box, including wheel input and external world hit queries. */
   block?: boolean;
-  cursor?: 'pointer' | 'default';
+  cursor?: 'pointer' | 'default' | 'text' | 'col-resize' | 'row-resize';
 }
 
 export interface UIEvent {
@@ -186,6 +193,13 @@ export interface UIPointerEvent extends UIEvent {
   localY: number;
   pointerId: number;
   pointerType: string;
+  /** Captured pointer velocity in logical pixels per second; zero on press or after a pause. */
+  velocityX?: number;
+  velocityY?: number;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
   button: number;
   buttons: number;
 }
@@ -208,6 +222,19 @@ export interface UIWheelEvent extends UIEvent {
   metaKey: boolean;
   /** True once a callback cancels the default, even if the browser event is not cancelable. */
   readonly defaultPrevented: boolean;
+}
+export interface TextCaretPlace {
+  x: number;
+  y: number;
+  height: number;
+}
+
+/** The input method's text still being composed, and its own selection inside it in code points. */
+export interface UICompositionEvent {
+  text: string;
+  start: number;
+  length: number;
+  stopPropagation(): void;
 }
 export interface UIKeyEvent extends UIEvent {
   key: string;
