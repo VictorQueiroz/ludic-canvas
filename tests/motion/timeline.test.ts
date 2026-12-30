@@ -166,3 +166,17 @@ test('a reversed spring plays its curve backwards in time', () => {
     close(store.presented(1, 'opacity') as number, forward, `${elapsed} ms into the reverse`);
   }
 });
+
+test('clearing a running clock reports its last sampled position', () => {
+  const store = new Timelines();
+  store.apply(
+    [
+      { timeline: 1, sequence: 1, type: 'create', description: fade(1, linear(1000)) },
+      { timeline: 1, sequence: 2, type: 'play' },
+    ],
+    0,
+  );
+  store.sample(500);
+  store.clear();
+  assert.deepEqual(store.takeEvents(), [{ phase: 'cancelled', timeline: 1, sequence: 2, time: 500 }]);
+});

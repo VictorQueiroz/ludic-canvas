@@ -109,3 +109,29 @@ test("the painter's tweens are timing specs", () => {
   assert.equal(sampleVector(enter, [0.4], [1], 50).value[0], 0.4);
   assert.equal(sampleVector(enter, [0.4], [1], 80 + 420).value[0], 1);
 });
+
+test('reversed keyframes end at their explicit first frame', () => {
+  const result = sample<number>(
+    {
+      type: 'keyframes',
+      duration: 100,
+      repeat: 1,
+      autoreverse: true,
+      frames: [
+        { offset: 0, value: 20 },
+        { offset: 1, value: 100 },
+      ],
+    },
+    0,
+    100,
+    200,
+  );
+  assert.deepEqual(result, { value: 20, velocity: 0, settled: true });
+});
+
+test('coincident endpoint handles retain the limiting Bézier slope', () => {
+  const spec = { type: 'timing', duration: 1000, curve: { cubicBezier: [0, 0, 1, 1] } } as const;
+  assert.equal(sample<number>(spec, 0, 100, 0).velocity, 100);
+  assert.equal(sample<number>(spec, 0, 100, 500, 100).value, 50);
+  assert.equal(sample<number>({ ...spec, autoreverse: true, repeat: 1 }, 0, 100, 1000).velocity, -100);
+});

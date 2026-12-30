@@ -252,6 +252,7 @@ const clockAt = (clock: Clock, now: number) =>
  */
 export class Timelines {
   readonly #timelines = new Map<number, Clock>();
+  #lastRefresh = 0;
   #presented = new Map<string, MotionValue>();
   #events: TimelineEvent[] = [];
 
@@ -348,6 +349,7 @@ export class Timelines {
   }
 
   #refresh(defaults: MotionDefaults, now: number) {
+    this.#lastRefresh = now;
     this.#presented = new Map();
     // A later timeline's value for the same property replaces an earlier one's.
     for (const clock of this.#timelines.values())
@@ -380,7 +382,12 @@ export class Timelines {
   /** Cancels every timeline. */
   clear() {
     for (const [id, clock] of this.#timelines)
-      this.#events.push({ phase: 'cancelled', timeline: id, sequence: clock.sequence, time: clock.time });
+      this.#events.push({
+        phase: 'cancelled',
+        timeline: id,
+        sequence: clock.sequence,
+        time: clockAt(clock, this.#lastRefresh),
+      });
     this.#timelines.clear();
     this.#presented = new Map();
   }

@@ -46,6 +46,9 @@ export function cubicBezier([x1, y1, x2, y2]: readonly [number, number, number, 
     at: (x) => (x <= 0 ? 0 : x >= 1 ? 1 : axis(y1, y2, solve(x))),
     slope: (x) => {
       const t = solve(Math.min(1, Math.max(0, x)));
+      // Coincident handles: take the direction of the next distinct control point.
+      if (t === 0 && x1 === 0 && y1 === 0) return x2 !== 0 ? y2 / x2 : y2 === 0 ? 1 : 0;
+      if (t === 1 && x2 === 1 && y2 === 1) return x1 !== 1 ? (1 - y1) / (1 - x1) : y1 === 1 ? 1 : 0;
       const dx = axisSlope(x1, x2, t);
       return Math.abs(dx) < 1e-9 ? 0 : axisSlope(y1, y2, t) / dx;
     },

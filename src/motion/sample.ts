@@ -153,7 +153,7 @@ export function sampleVector(
   const runs = spec.repeat === 'forever' ? Infinity : 1 + Math.max(0, Math.floor(spec.repeat ?? 0));
   const reversedAt = (index: number) => spec.autoreverse === true && index % 2 === 1;
   const finish = (): VectorSample => ({
-    value: runs !== Infinity && reversedAt(runs - 1) ? [...from] : motion.end,
+    value: runs !== Infinity && reversedAt(runs - 1) ? motion.at(0).value : motion.end,
     velocity: zeros(n),
     settled: true,
   });
