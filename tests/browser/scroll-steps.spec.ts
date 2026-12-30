@@ -100,3 +100,78 @@ for (const action of ['focus', 'editor', 'selection']) {
     ).toBe(0);
   });
 }
+
+for (const endpoint of ['anchor', 'focus', 'menu', 'long press']) {
+  test(`selection ownership stops a pending line step: ${endpoint}`, async ({ page, browserName, isMobile }) => {
+    test.skip(browserName !== 'chromium' || !isMobile, 'Trusted touch input requires the mobile Chromium project.');
+    await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=canvas&step-selection');
+    await expect(page.getByRole('region', { name: 'Native rows' })).toHaveAttribute('tabindex', '0');
+    await page.evaluate(() => (window as any).nativeScrolling.pause());
+    const session = await page.context().newCDPSession(page);
+    const press = (x: number, y: number, id: number) =>
+      session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id }] });
+    const release = () => session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const canvas = page.locator('canvas').first();
+    const queueStep = () =>
+      canvas.evaluate((element, onPress) => {
+        const step = () => {
+          const handled = !element.dispatchEvent(
+            new WheelEvent('wheel', {
+              bubbles: true,
+              cancelable: true,
+              deltaMode: 1,
+              deltaY: 2,
+              clientX: 40,
+              clientY: 90,
+            }),
+          );
+          element.setAttribute('data-handled', String(handled));
+        };
+        if (onPress) element.addEventListener('pointerdown', step, { once: true });
+        else step();
+      }, endpoint === 'long press');
+    try {
+      // A step can arrive after contact but before long-press capture transfers.
+      if (endpoint === 'long press') await queueStep();
+      await press(120, 10, 1);
+      await expect(page.locator('[data-ludic-selection-handle="focus"]')).toBeVisible();
+      const selected = await page.evaluate(() => (window as any).nativeScrolling.root.selection.text());
+      expect(selected).not.toBe('');
+      if (endpoint !== 'long press') {
+        await release();
+        await queueStep();
+        const grip =
+          endpoint === 'menu'
+            ? page.getByRole('menuitem', { name: 'Select all' })
+            : page.locator(`[data-ludic-selection-handle="${endpoint}"]`);
+        await expect(grip).toBeVisible();
+        const box = (await grip.boundingBox())!;
+        await grip.evaluate((element) =>
+          element.addEventListener(
+            'pointerdown',
+            (event) => {
+              element.setAttribute(
+                'data-captured',
+                String(element.hasPointerCapture((event as PointerEvent).pointerId)),
+              );
+            },
+            { once: true },
+          ),
+        );
+        await press(box.x + box.width / 2, box.y + box.height / 2, 2);
+        await expect(grip).toHaveAttribute('data-captured', 'true');
+      }
+      await expect(canvas).toHaveAttribute('data-handled', 'true');
+      expect(
+        await page.evaluate(() => {
+          const { root, scroll, errors } = (window as any).nativeScrolling;
+          root.frame(performance.now() + 1000);
+          return { offset: scroll.getSnapshot().offset, selected: root.selection.text(), errors };
+        }),
+      ).toEqual({ offset: 0, selected, errors: [] });
+      await release();
+    } finally {
+      await session.detach();
+    }
+  });
+}

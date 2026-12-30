@@ -443,6 +443,8 @@ export class TextSelectionManager {
         // A label may have focused its accessibility mirror on pointer down.
         this.canvas.focus({ preventScroll: true });
         if (!this.#touch || point.node.unmounted) return;
+        // A wheel step may have started since the initial touch.
+        interruptScrollPath(point.node);
         const [start, end] = this.#bounds(point, 'word', true);
         this.#made = { seed: [start, end], unit: 'word' };
         this.#anchor = start;
@@ -738,6 +740,10 @@ export class TextSelectionManager {
       handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        const position = endpoint === 'anchor' ? this.#anchor : this.#focus;
+        if (!this.#enabled || !this.#handles.includes(grip) || !position || position.node.unmounted) return;
+        // The grip owns capture directly, bypassing the canvas press route.
+        interruptScrollPath(position.node);
         this.#hideMenu();
         handle.setPointerCapture(e.pointerId);
         const rect = this.canvas.getBoundingClientRect();
@@ -919,7 +925,12 @@ export class TextSelectionManager {
         'appearance:none;position:static;transform:none;margin:0;padding:8px 12px;width:auto;height:auto;border:0;border-radius:3px;background:#233754;color:white;font:14px system-ui;cursor:pointer';
       control.disabled = disabled;
       if (disabled) Object.assign(control.style, { opacity: '0.5', cursor: 'default' });
-      control.addEventListener('pointerdown', (e) => e.preventDefault());
+      control.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (control.disabled || !this.#enabled || this.#menu !== menu || e.button !== 0) return;
+        interruptScrollPath(this.#context?.node ?? this.#anchor?.node);
+        if (this.#focus?.node !== this.#anchor?.node) interruptScrollPath(this.#focus?.node);
+      });
       control.addEventListener('click', () => {
         if (!control.disabled && this.#enabled && this.#menu === menu) action();
       });
