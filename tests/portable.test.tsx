@@ -65,6 +65,34 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
 });
 
 describe('portable UI contract', () => {
+  it('keeps the final logical row pixel-aligned beyond layout precision', async () => {
+    const { ui, host } = await fixture();
+    const handle = createScrollHandle();
+    const height = 880_000_006,
+      origin = 839 * 2 ** 20;
+    ui.render(
+      <ScrollArea
+        label="Window"
+        scrollHandle={handle}
+        scrollContent={{ height, origin }}
+        style={{ width: 100, height: 100 }}
+      >
+        <Button
+          id="last"
+          label="Last"
+          style={{ position: 'absolute', top: height - origin - 22, width: 100, height: 22 }}
+          onPress={() => {}}
+        />
+      </ScrollArea>,
+    );
+    await settle();
+    handle.scrollTo(height);
+    ui.frame(0);
+    expect(handle.getSnapshot()).toMatchObject({ contentHeight: height, offset: height - 100, mode: 'canvas' });
+    expect(host.semantics.find((n) => n.id === 'last')).toMatchObject({ y: 78, height: 22 });
+    ui.destroy();
+  });
+
   it('initializes a scroll region once from its viewport unless a command was queued', async () => {
     const { ui } = await fixture();
     const a = createScrollHandle(),

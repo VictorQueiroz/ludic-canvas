@@ -272,7 +272,7 @@ export class Painter {
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
-    const oy = style.overflow === 'scroll' ? -node.paintedScrollY : 0;
+    const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
     if (native) this.#f = { ...this.#f, batch: emptyRenderer };

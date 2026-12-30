@@ -107,7 +107,16 @@ export function prepareScroll(node: HostNode) {
     throw new Error('Native scrolling requires a supported browser root');
   let bottom = 0;
   for (const child of node.children) if ('box' in child) bottom = Math.max(bottom, child.box.y + child.box.h);
-  node.contentHeight = Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
+  const content = node.props.scrollContent;
+  if (content) {
+    if (!Number.isFinite(content.height) || content.height < 0 || !Number.isFinite(content.origin))
+      throw new Error('scrollContent requires a finite nonnegative height and finite origin');
+    if (node.props.scrollMode === 'native') throw new Error('scrollContent requires canvas scrolling');
+    // Detach before issuing commands: the previous host extent may truncate the logical offset.
+    node.scrollDriver = undefined;
+    node.scrollRenderRange = undefined;
+  }
+  node.contentHeight = content?.height ?? Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
   node.scrollDriver?.setExtent(node.contentHeight, node.box.h);

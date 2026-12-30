@@ -93,7 +93,10 @@ export function createVirtualListHandle(): VirtualListHandle {
   return handle;
 }
 /** Fixed-height listbox with application-owned selection. Row contents are visual; put independent controls outside options. */
-export interface VirtualListProps<T> extends Omit<ScrollAreaProps, 'children' | 'scrollHandle' | 'multiSelectable'> {
+export interface VirtualListProps<T> extends Omit<
+  ScrollAreaProps,
+  'children' | 'scrollHandle' | 'scrollContent' | 'multiSelectable'
+> {
   items: readonly T[];
   getItemKey(item: T, index: number): VirtualItemKey;
   getItemLabel(item: T, index: number): string;
