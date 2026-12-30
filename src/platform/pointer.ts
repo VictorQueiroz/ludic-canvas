@@ -202,6 +202,7 @@ export class PointerRouter {
     const owner = this.#thumb?.node ?? this.#capture ?? (this.#drag?.momentum ? this.#drag.node : undefined);
     return owner !== undefined && !this.#placed(owner, this.#transforms);
   }
+  readonly scrollPlaced = (owner: HostNode) => this.#placed(owner, this.#presentation());
   #placed(owner: HostNode, transforms: PresentedTransforms | undefined) {
     if (!transforms || owner.hitLayer === undefined) return true;
     for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)
@@ -667,9 +668,7 @@ export class PointerRouter {
       if (this.#drag !== drag || this.#pointerId !== e.pointerId) return;
       if (node.ctx.pendingGlide === drag) {
         this.#glideRoot = node.ctx;
-        TouchGlide.release(node, velocity.releaseY(time, 90), now, (owner) =>
-          this.#placed(owner, this.#presentation()),
-        );
+        TouchGlide.release(node, velocity.releaseY(time, 90), now, this.scrollPlaced);
         if (this.#drag !== drag) return;
       }
     }

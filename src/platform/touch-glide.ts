@@ -1,10 +1,9 @@
+import { scrollRouteVisible } from './scroll-visibility.ts';
 import { sampleVector } from '../motion/sample.ts';
 import type { HostNode } from '../runtime/nodes.ts';
 
 type Placed = (owner: HostNode) => boolean;
 
-const factor = (value?: number | { readonly value: number }) =>
-  typeof value === 'number' ? value : (value?.value ?? 1);
 const rate = 0.998;
 const rest = 20; // logical pixels per second
 const scale = (node: HostNode) => (node.layerBox ?? node.abs).h / node.box.h || 1;
@@ -22,30 +21,7 @@ function participates(node: HostNode) {
 
 export function canGlide(node: HostNode) {
   if (!participates(node)) return false;
-  // A release runs before paint, so the previous hit list can still include
-  // descendants of a hidden Activity or a container which just stopped input.
-  let opacity = 1;
-  for (let n: HostNode | undefined = node; n; n = n.parent) {
-    const style = n.props.style;
-    if (n.unmounted || n.hidden || n.props.pointerEvents === 'none' || style?.display === 'none') return false;
-    // The host may still be presenting a fully visible timeline over a
-    // transparent model. Local timelines likewise override the base style.
-    if (n.ctx.timelines?.holds(n)) continue;
-    const presented = n.ctx.timelines?.values(n);
-    const alpha = presented?.opacity ?? style?.opacity;
-    const zoom = presented?.scale ?? style?.scale;
-    opacity *= factor(alpha) * (n.props.disabled ? 0.45 : 1);
-    if (
-      n.paintedOpacity <= 0.003 ||
-      n.paintedScale <= 0 ||
-      opacity <= 0.003 ||
-      factor(zoom) <= 0 ||
-      factor(style?.scaleX) <= 0 ||
-      factor(style?.scaleY) <= 0
-    )
-      return false;
-  }
-  return true;
+  return scrollRouteVisible(node, true);
 }
 
 function parentOf(node: HostNode) {

@@ -59,6 +59,7 @@ export interface RuntimeContext {
   pendingBranches?: Set<HostNode>;
   nativeScrollSupported?: boolean;
   hostPlacesLayers?: boolean;
+  scrollPlaced?: (node: HostNode) => boolean;
 }
 
 export class TextInstance {
@@ -411,8 +412,17 @@ export class HostNode {
   set hidden(value: boolean) {
     if (value === this.#hidden) return;
     this.#hidden = value;
-    if (value) interruptGlide(this);
+    if (value) {
+      interruptGlide(this);
+      this.#cancelSeeks();
+    }
     this.#touch();
+  }
+  // React hides only the root of an Activity branch. Revoke destinations
+  // during the mutation, even if the branch reappears before another frame.
+  #cancelSeeks() {
+    this.scrollSeek = undefined;
+    for (const child of this.children) if (child instanceof HostNode) child.#cancelSeeks();
   }
   destroyed = false;
 
@@ -719,6 +729,7 @@ export class HostNode {
     if (this.type === 'texts' && prev.batch !== next.batch) prev.batch?.detach(this);
     this.reusablePaint = undefined;
     this.props = next;
+    if (next.style?.display === 'none' && prev.style?.display !== 'none') this.#cancelSeeks();
     if (
       this.scrollSeek &&
       (!next.smoothScrollSteps ||

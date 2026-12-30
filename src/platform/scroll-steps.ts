@@ -1,4 +1,5 @@
 import type { HostNode } from '../runtime/nodes.ts';
+import { scrollRouteVisible } from './scroll-visibility.ts';
 import { interruptGlide, setScrollPosition } from '../scroll.ts';
 
 const clamp = (n: HostNode, offset: number) => Math.max(0, Math.min(offset, n.contentHeight - n.box.h));
@@ -7,14 +8,25 @@ const clamp = (n: HostNode, offset: number) => Math.max(0, Math.min(offset, n.co
 export const stepTarget = (node: HostNode) =>
   clamp(node, node.scrollDriver?.getOffset() ?? node.scrollSeek?.target ?? node.scrollY);
 
-/** Sample before publishing, or before replacing a target between frames. */
+function visible(node: HostNode) {
+  if (node.ctx.hostPlacesLayers && node.hitLayer !== undefined && node.ctx.scrollPlaced?.(node) === false) return false;
+  return !node.scrollDriver && node.box.h > 0 && scrollRouteVisible(node, false);
+}
+
 export function advanceSeek(node: HostNode, now: number) {
   const seek = node.scrollSeek;
+  if (!seek) return;
+  // Host placement can synchronously replace or interrupt this destination.
+  const active = visible(node);
+  if (node.scrollSeek !== seek) return;
+  if (active) sample(node, now);
+  else node.scrollSeek = undefined;
+}
+
+/** Sample before publishing, or before replacing a target between frames. */
+function sample(node: HostNode, now: number) {
+  const seek = node.scrollSeek;
   if (seek?.time === undefined) return;
-  if (node.unmounted || node.scrollDriver || node.box.h <= 0 || node.hidden) {
-    node.scrollSeek = undefined;
-    return;
-  }
   seek.target = clamp(node, seek.target);
   const elapsed = Math.max(0, now - seek.time);
   seek.time += elapsed;
@@ -28,10 +40,11 @@ export function advanceSeek(node: HostNode, now: number) {
 /** Keyboard and discrete wheel input share a clamped destination. */
 export function scrollStep(node: HostNode, offset: number, current: number) {
   if (node.unmounted || !Number.isFinite(offset) || node.box.h <= 0) return false;
+  if (node.props.smoothScrollSteps && !node.scrollDriver && !scrollRouteVisible(node, false)) return false;
   const target = clamp(node, offset);
   // Do not scroll the page behind a region that is still approaching its limit.
   if (current === target) return !!node.scrollSeek && !node.scrollDriver && node.scrollY !== target;
-  if (!node.props.smoothScrollSteps || node.scrollDriver || node.ctx.motionPreferences?.reducedMotion) {
+  if (!node.props.smoothScrollSteps || node.scrollDriver) {
     setScrollPosition(node, target);
     return true;
   }
@@ -41,15 +54,23 @@ export function scrollStep(node: HostNode, offset: number, current: number) {
   const previous = node.scrollSeek;
   const request = (node.scrollSeek = { target });
   let now: number;
+  let active: boolean;
   try {
-    now = Math.max(previous?.time ?? -Infinity, node.ctx.scheduler!.now());
+    now = node.ctx.motionPreferences?.reducedMotion
+      ? 0
+      : Math.max(previous?.time ?? -Infinity, node.ctx.scheduler!.now());
+    active = node.scrollSeek === request && visible(node);
   } catch (error) {
     if (node.scrollSeek === request) node.scrollSeek = previous;
     throw error;
   }
   if (node.scrollSeek !== request) return true;
+  if (!active) {
+    node.scrollSeek = undefined;
+    return false;
+  }
   node.scrollSeek = previous;
-  advanceSeek(node, now);
+  sample(node, now);
   const immediate = node.ctx.motionPreferences?.reducedMotion || Math.abs(node.scrollY - target) <= 0.5;
   setScrollPosition(node, immediate ? target : node.scrollY);
   if (!immediate) node.scrollSeek = { target, time: now };

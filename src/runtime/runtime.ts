@@ -192,6 +192,7 @@ export class UiRuntime {
 
   destroy() {
     this.#destroyed = true;
+    delete this.ctx.scrollPlaced;
     this.#observer = undefined;
     this.#readback.clear();
     this.#nodes = [];
@@ -319,7 +320,11 @@ export class UiRuntime {
       let followers: Map<AnimatedValue, HostNode> | undefined;
       for (const n of this.#scrollNodes) {
         prepareScroll(n, this.#layoutVersion);
-        if (n.scrollSeek) advanceSeek(n, now);
+        if (n.scrollSeek) {
+          advanceSeek(n, now);
+          // A host placement callback can synchronously dispose the root.
+          if (this.#destroyed) return;
+        }
         const value = n.props.scrollValue;
         if (value === undefined) continue;
         if (!(value instanceof AnimatedValue) || !value.belongsTo(this.#values))
@@ -328,6 +333,7 @@ export class UiRuntime {
         (followers ??= new Map()).set(value, n);
       }
       this.ctx.touchGlide?.step(now);
+      if (this.#destroyed) return;
       // Sample before measuring, not during traversal: an earlier sibling or
       // native tile may read a derived value from a later scroll region.
       if (followers) for (const [value, node] of followers) value.follow(node.scrollY, now);
@@ -364,6 +370,7 @@ export class UiRuntime {
         this.#root.flushSync(() => {
           for (const notify of notifications) notify();
         });
+      if (this.#destroyed) return;
       if (timed) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
       commandsOnly = revision === this.#revision;
       if (!commandsOnly) continue;

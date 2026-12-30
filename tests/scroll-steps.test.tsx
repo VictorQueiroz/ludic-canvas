@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { createRef, useEffect } from 'react';
+import { Activity, createRef, useEffect, type ReactNode } from 'react';
 import type { HostNode } from '../src/runtime/nodes.ts';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import {
   createHeadlessHost,
   createPortableUI,
@@ -11,20 +11,27 @@ import {
   RecordingRenderer,
   ScrollArea,
   View,
+  type PresentedTransforms,
   type ViewProps,
 } from '../src/core.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 
-async function fixture(props: ViewProps = {}) {
+async function fixture(
+  props: ViewProps = {},
+  wrap: (child: ReactNode) => ReactNode = (child) => child,
+  placement?: () => PresentedTransforms | undefined,
+) {
   let now = 0;
   const host = createHeadlessHost({ width: 300, height: 300 }, { clock: { now: () => now } });
   const layout = await YogaLayout.load(
     new Uint8Array(await readFile(new URL('../assets/layout.wasm', import.meta.url))),
   );
+  if (placement) host.presentedTransforms = placement;
+  const renderer = new RecordingRenderer({ version: placement ? 2 : 1 });
   const ui = createPortableUI({
     host,
     layout,
-    renderer: new RecordingRenderer(),
+    renderer,
     fonts: new FontBook(),
     retainFrame: true,
   });
@@ -32,7 +39,7 @@ async function fixture(props: ViewProps = {}) {
   const scroll = createScrollHandle();
   function Region({ ready, height, options }: { ready: () => void; height: number; options: ViewProps }) {
     useEffect(() => ready(), [ready]);
-    return (
+    return wrap(
       <ScrollArea
         id="list"
         label="List"
@@ -45,7 +52,7 @@ async function fixture(props: ViewProps = {}) {
         <View style={{ height, flexShrink: 0 }}>
           <View label="Item" id="item" focusable style={{ position: 'absolute', top: 60, width: 100, height: 30 }} />
         </View>
-      </ScrollArea>
+      </ScrollArea>,
     );
   }
   const render = (options = props, height = 600) =>
@@ -64,6 +71,7 @@ async function fixture(props: ViewProps = {}) {
   return {
     ui,
     host,
+    renderer,
     scroll,
     render,
     frame,
@@ -338,4 +346,167 @@ it('does not move a retained exit or transfer its destination to a replacement',
   expect(frame(200)).toBe(0);
   expect(ref.current).not.toBe(old);
   expect(frame(1000)).toBe(0);
+});
+
+it.each(['frame', 'between frames', 'reduced', 'retry'])(
+  'interrupts an Activity descendant during %s',
+  async (mode) => {
+    let hidden = false;
+    const { frame, key, render, scroll, ui, renderer } = await fixture({}, (child) => (
+      <Activity mode={hidden ? 'hidden' : 'visible'}>
+        <View>
+          <View>{child}</View>
+        </View>
+      </Activity>
+    ));
+    expect(key('End')).toBe(true);
+    const position = frame(20);
+    expect(position).toBeGreaterThan(0);
+    expect(position).toBeLessThan(500);
+    const changes: number[] = [];
+    onTestFinished(scroll.subscribe(() => changes.push(scroll.getSnapshot().offset)));
+    hidden = true;
+    await render();
+    if (mode === 'reduced') ui.setMotion({ ...defaultPlatformMotion, reducedMotion: true });
+    if (mode === 'retry') {
+      vi.spyOn(renderer, 'submit').mockImplementationOnce(() => {
+        throw new Error('rejected');
+      });
+      expect(() => frame(100)).toThrow('rejected');
+    }
+    if (mode !== 'between frames') expect(frame(100)).toBe(position);
+    hidden = false;
+    await render();
+    expect(frame(500)).toBe(position);
+    expect(changes).toEqual([]);
+  },
+);
+
+it.each(['activity', 'display'])('rejects stale wheel and keyboard targets under %s before repaint', async (kind) => {
+  let hidden = false;
+  const { key, wheel, frame, render } = await fixture({}, (child) => (
+    <Activity mode={hidden && kind === 'activity' ? 'hidden' : 'visible'}>
+      <View style={{ display: hidden && kind === 'display' ? 'none' : 'flex' }}>
+        <View>{child}</View>
+      </View>
+    </Activity>
+  ));
+  hidden = true;
+  await render();
+  expect(key('End')).toBe(false);
+  expect(wheel(2, 1)).toBe(false);
+  hidden = false;
+  await render();
+  expect(frame(500)).toBe(0);
+});
+
+it('does not revive a step whose ancestor hides and reappears during the clock query', async () => {
+  const ref = createRef<HostNode>();
+  const { frame, key, host } = await fixture({}, (child) => (
+    <View ref={ref}>
+      <View>{child}</View>
+    </View>
+  ));
+  const now = host.scheduler.now;
+  host.scheduler.now = () => {
+    host.scheduler.now = now;
+    ref.current!.hidden = true;
+    ref.current!.hidden = false;
+    return 0;
+  };
+  key('End');
+  expect(frame(500)).toBe(0);
+});
+
+it.each(['opacity', 'scale', 'scaleX', 'scaleY'])(
+  'stops when a containing layer collapses via %s',
+  async (property) => {
+    let hidden = false;
+    const { frame, key, render } = await fixture({}, (child) => (
+      <View style={{ [property]: hidden ? 0 : 1 }}>
+        <View>{child}</View>
+      </View>
+    ));
+    key('End');
+    const position = frame(20);
+    hidden = true;
+    await render();
+    expect(frame(100)).toBe(position);
+    hidden = false;
+    await render();
+    expect(frame(500)).toBe(position);
+  },
+);
+
+it.each(['missing', 'collapsed', 'reentrant'])(
+  'stops at a %s host placement without overwriting newer input',
+  async (kind) => {
+    const ref = createRef<HostNode>();
+    let hide = false;
+    let replace: (() => void) | undefined;
+    const { key, frame, wheel } = await fixture(
+      {},
+      (child) => (
+        <View ref={ref} layer>
+          <View>{child}</View>
+        </View>
+      ),
+      () => {
+        const pending = replace;
+        replace = undefined;
+        pending?.();
+        if (!ref.current) return undefined;
+        if (hide && kind === 'missing') return {};
+        return { [ref.current.id]: hide ? [0, 0, 0, 0, 0, 0] : [1, 0, 0, 1, 0, 0] };
+      },
+    );
+    expect(key('End')).toBe(true);
+    const position = frame(20);
+    expect(position).toBeGreaterThan(0);
+    if (kind === 'reentrant')
+      replace = () => {
+        wheel(7, 0);
+      };
+    else hide = true;
+    const expected = kind === 'reentrant' ? position + 7 : position;
+    expect(frame(100)).toBe(expected);
+    hide = false;
+    expect(frame(500)).toBe(expected);
+  },
+);
+
+it('does not submit or reactivate a seek if the host tears down during a placement query', async () => {
+  const ref = createRef<HostNode>();
+  let teardown: (() => void) | undefined;
+  const { ui, key, frame, renderer } = await fixture(
+    { ref, layer: true },
+    (child) => child,
+    () => {
+      const pending = teardown;
+      teardown = undefined;
+      pending?.();
+      return ref.current ? { [ref.current.id]: [1, 0, 0, 1, 0, 0] } : undefined;
+    },
+  );
+  const node = ref.current!;
+  key('End');
+  const position = frame(20);
+  const submit = vi.spyOn(renderer, 'submit');
+  teardown = () => ui.destroy();
+  frame(100);
+  expect(node.unmounted).toBe(true);
+  expect(node.scrollSeek).toBeUndefined();
+  expect(node.scrollY).toBe(position);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it('allows a subscriber to tear down the root while a step is publishing', async () => {
+  const { ui, scroll, frame, key, renderer } = await fixture();
+  const submit = vi.spyOn(renderer, 'submit');
+  key('End');
+  const remove = scroll.subscribe(() => ui.destroy());
+  frame(20);
+  remove();
+  expect(submit).not.toHaveBeenCalled();
+  expect(scroll.getSnapshot().connected).toBe(false);
 });

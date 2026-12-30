@@ -127,6 +127,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
         faces: ReturnType<FontBook['all']>;
       }
     | undefined;
+  runtime.ctx.scrollPlaced = input.scrollPlaced;
   if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
   const timelines =
     renderer.timeline && renderer.openLayer && renderer.closeLayer && host.presentedTransforms
@@ -234,6 +235,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
           }
         : undefined;
       const profile = runtime.frame(renderer, images, fonts, frame, now, dt, options.profile);
+      if (destroyed) return frame;
       painted = current;
       return {
         ...frame,
