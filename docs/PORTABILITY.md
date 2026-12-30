@@ -235,7 +235,8 @@ as `host.textCaret`. This does not replace the browser's native editing controls
 ### Retaining an unchanged portable frame
 
 Set `retainFrame: true` on `createPortableUI` only when the host preserves the
-last submitted pixels and its renderer supports command recording. The native
+last submitted pixels and its renderer supports command recording. The layout
+backend must also opt into layout reuse (`canReuseLayout`). The native
 bridge can make the same guarantee with `retainsFrame: true`. Ordinary portable
 roots submit every frame. Browser roots never assume that a WebGL or WebGPU
 swap chain preserves its contents.

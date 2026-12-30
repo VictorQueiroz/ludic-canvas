@@ -60,12 +60,29 @@ export class UiRuntime {
     }
   }
 
+  /** Development aid: the host tree with computed boxes. */
+  dump(): unknown {
+    const walk = (n: HostNode): unknown => ({
+      t: n.type,
+      text: n.type === 'text' ? n.text.slice(0, 24) : undefined,
+      box: [n.box.x, n.box.y, n.box.w, n.box.h].map((v) => Math.round(v * 10) / 10),
+      c: n.children.filter((c): c is HostNode => c instanceof HostNode).map(walk),
+    });
+    return walk(this.#root.root);
+  }
+
   get revision() {
     return this.#revision;
   }
 
   canRetain(stableImages: boolean) {
-    if (this.#layoutDirty || this.#root.root.needsPaint || !this.#painter.canRetain(stableImages)) return false;
+    if (
+      !this.#layout.canReuseLayout ||
+      this.#layoutDirty ||
+      this.#root.root.needsPaint ||
+      !this.#painter.canRetain(stableImages)
+    )
+      return false;
     if (this.#presentation && this.#presentation.moved?.() !== false) return false;
     for (const node of this.#scrollNodes) {
       if (node.overscrollY || node.scrollY !== node.paintedScrollY) return false;
@@ -77,17 +94,6 @@ export class UiRuntime {
 
   repaintAll() {
     this.#painter.invalidateRecording();
-  }
-
-  /** Development aid: the host tree with computed boxes. */
-  dump(): unknown {
-    const walk = (n: HostNode): unknown => ({
-      t: n.type,
-      text: n.type === 'text' ? n.text.slice(0, 24) : undefined,
-      box: [n.box.x, n.box.y, n.box.w, n.box.h].map((v) => Math.round(v * 10) / 10),
-      c: n.children.filter((c): c is HostNode => c instanceof HostNode).map(walk),
-    });
-    return walk(this.#root.root);
   }
 
   render(element: ReactNode) {

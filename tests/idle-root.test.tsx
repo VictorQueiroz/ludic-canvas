@@ -250,3 +250,14 @@ test('host input wakes only its own root and explicit frame timestamps do not re
   first.destroy();
   expect(() => first.root.frame(3)).toThrow(/destroyed/);
 });
+
+test('a layout backend without a reuse guarantee still calculates on every tick', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true, deferQuietPaint: () => true });
+  onTestFinished(ui.destroy);
+  Object.defineProperty(ui.layout, 'canReuseLayout', { value: undefined });
+  const first = await ui.render(card());
+  const calculate = vi.spyOn(ui.layout, 'calculate');
+  const next = ui.advance(10);
+  expect(calculate).toHaveBeenCalledOnce();
+  expect(next).not.toBe(first);
+});
