@@ -276,7 +276,7 @@ export function wheelScroll(node: HostNode, delta: number, elastic: boolean, now
   const max = Math.max(0, node.contentHeight - node.box.h);
   const extent = node.box.h;
   if (!delta || !Number.isFinite(delta)) return false;
-  if (!elastic || node.scrollDriver || max === 0 || extent <= 0) {
+  if (!elastic || node.ctx.motionPreferences?.reducedMotion || node.scrollDriver || max === 0 || extent <= 0) {
     const before = node.scrollY;
     setScrollPosition(node, before + delta);
     return node.scrollY !== before;
