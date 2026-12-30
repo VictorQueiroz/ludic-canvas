@@ -15,19 +15,26 @@ import {
   ScrollArea,
   View,
   type ViewProps,
+  type PresentedTransforms,
 } from '../src/core.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 
-async function fixture(props: ViewProps = {}, height = 1200, parent?: boolean) {
+async function fixture(
+  props: ViewProps = {},
+  height = 1200,
+  parent?: boolean,
+  presentation?: () => PresentedTransforms | undefined,
+) {
   let now = 0;
   const host = createHeadlessHost({ width: 300, height: 300 }, { clock: { now: () => now } });
+  if (presentation) host.presentedTransforms = presentation;
   const layout = await YogaLayout.load(
     new Uint8Array(await readFile(new URL('../assets/layout.wasm', import.meta.url))),
   );
   const ui = createPortableUI({
     host,
     layout,
-    renderer: new RecordingRenderer({ version: props.layer ? 2 : 1 }),
+    renderer: new RecordingRenderer({ version: props.layer || presentation ? 2 : 1, timelines: !!presentation }),
     fonts: new FontBook(),
     retainFrame: true,
   });
@@ -284,6 +291,52 @@ it('keeps moving when a visible presentation overrides a transparent model', asy
   const { flick, frame } = await fixture({ ref, style: { opacity: 0 } });
   createTimeline(animate(ref, { opacity: [1, 1] }, { type: 'timing', duration: 1000, curve: 'linear' })).play();
   frame(0);
+  expect(flick()).toBe(50);
+  expect(frame(250)).toBeGreaterThan(200);
+});
+
+it.each(['owner', 'ancestor', 'shared', 'visible', 'fallback'])(
+  'tracks the current host presentation during a coast: %s',
+  async (kind) => {
+    const ref = createRef<HostNode>();
+    let snapshot: PresentedTransforms | undefined;
+    const { frame, flick, outer } = await fixture({ ref, layer: kind === 'ancestor' }, 180, true, () => snapshot);
+    const child = ref.current!;
+    const owner = kind === 'owner' ? child : child.parent!;
+    createTimeline(animate(owner, { scale: [1, 0] }, { type: 'timing', duration: 200, curve: 'linear' })).play();
+    const visible = [1, 0, 0, 1, 0, 0] as const;
+    snapshot = { [owner.id]: visible, [child.id]: visible };
+    frame(0);
+    expect(owner.ctx.timelines!.holds(owner)).toBe(true);
+    expect(flick()).toBe(50);
+    const before = frame(60);
+    expect(before).toBeGreaterThan(50);
+    const valid = snapshot;
+    if (kind === 'fallback') snapshot = undefined;
+    else if (kind === 'owner') snapshot = {};
+    else if (kind === 'ancestor') snapshot = { [child.id]: visible };
+    else if (kind === 'shared') snapshot = { [owner.id]: [0, 0, 0, 0, 0, 0] };
+    if (kind === 'visible' || kind === 'fallback') {
+      expect(frame(250)).toBe(80);
+      expect(outer.getSnapshot().offset).toBeGreaterThan(0);
+    } else {
+      expect(frame(250)).toBe(before);
+      expect(outer.getSnapshot().offset).toBe(0);
+      snapshot = valid;
+      expect(frame(500)).toBe(before);
+      expect(outer.getSnapshot().offset).toBe(0);
+    }
+  },
+);
+
+it('follows a host-visible layer even when the base model is transparent', async () => {
+  const ref = createRef<HostNode>();
+  const { flick, frame } = await fixture({ ref, style: { opacity: 0 } }, 1200, undefined, () =>
+    ref.current ? { [ref.current.id]: [1, 0, 0, 1, 0, 0] } : undefined,
+  );
+  createTimeline(animate(ref, { opacity: [1, 1] }, { type: 'timing', duration: 1000, curve: 'linear' })).play();
+  frame(0);
+  expect(ref.current!.ctx.timelines!.holds(ref.current!)).toBe(true);
   expect(flick()).toBe(50);
   expect(frame(250)).toBeGreaterThan(200);
 });

@@ -149,8 +149,11 @@ export class PointerRouter {
     this.surface = surface;
   }
   #transforms: PresentedTransforms | undefined;
+  #presentation() {
+    return this.surface.presentedTransforms?.() ?? this.painter.transforms;
+  }
   #readPresentation() {
-    this.#transforms = this.surface.presentedTransforms?.() ?? this.painter.transforms;
+    this.#transforms = this.#presentation();
   }
   #paintedTrack(node: HostNode) {
     // Hidden subtrees keep old thumb state. Consult the latest hit list for
@@ -172,10 +175,13 @@ export class PointerRouter {
     if (this.#drag?.momentum && (!canGlide(this.#drag.node) || !this.painter.hitList.includes(this.#drag.node)))
       return true;
     const owner = this.#thumb?.node ?? this.#capture ?? (this.#drag?.momentum ? this.#drag.node : undefined);
-    if (!this.#transforms || owner?.hitLayer === undefined) return false;
+    return owner !== undefined && !this.#placed(owner, this.#transforms);
+  }
+  #placed(owner: HostNode, transforms: PresentedTransforms | undefined) {
+    if (!transforms || owner.hitLayer === undefined) return true;
     for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)
-      if (node.hitLayer === node.id && !unproject(this.#transforms[node.id], 0, 0)) return true;
-    return false;
+      if (node.hitLayer === node.id && !unproject(transforms[node.id], 0, 0)) return false;
+    return true;
   }
   /** Resume ordinary hover after a different gesture owner releases the mouse. */
   protected resumeHoverAt(x: number, y: number) {
@@ -544,7 +550,9 @@ export class PointerRouter {
     if (!prevented && !e.defaultPrevented && dragged && this.#drag?.velocity && e.pointerType === 'touch') {
       const { node, velocity } = this.#drag;
       this.#glideRoot = node.ctx;
-      TouchGlide.release(node, velocity.releaseY(e.timeStamp ?? node.ctx.scheduler!.now(), 90));
+      TouchGlide.release(node, velocity.releaseY(e.timeStamp ?? node.ctx.scheduler!.now(), 90), (owner) =>
+        this.#placed(owner, this.#presentation()),
+      );
     }
     this.cancelPointer(e, false);
     if (!prevented && !dragged && pressed && !pressed.destroyed && this.hit(x, y, pointerTarget) === pressed)

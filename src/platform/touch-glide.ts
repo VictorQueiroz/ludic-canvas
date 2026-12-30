@@ -1,6 +1,8 @@
 import { sampleVector } from '../motion/sample.ts';
 import type { HostNode } from '../runtime/nodes.ts';
 
+type Placed = (owner: HostNode) => boolean;
+
 const rate = 0.998;
 const rest = 20; // logical pixels per second
 const scale = (node: HostNode) => (node.layerBox ?? node.abs).h / node.box.h || 1;
@@ -46,20 +48,22 @@ function parentOf(node: HostNode) {
 /** One canvas release per root. Travel is sampled on the frame clock, not integrated per paint. */
 export class TouchGlide {
   #node: HostNode;
+  readonly #placed: Placed;
   readonly #speed: number;
   readonly #start: number;
   readonly #duration: number;
   #elapsed = 0;
   #travel = 0;
   #ratio = 1;
-  private constructor(node: HostNode, speed: number, now: number) {
+  private constructor(node: HostNode, speed: number, now: number, placed: Placed) {
+    this.#placed = placed;
     this.#node = node;
     this.#speed = speed;
     this.#start = now;
     this.#duration = Math.log(rest / Math.abs(speed)) / Math.log(rate);
   }
 
-  static release(node: HostNode, velocity: number) {
+  static release(node: HostNode, velocity: number, placed: Placed) {
     const speed = Math.max(-8000, Math.min(8000, velocity));
     if (
       !Number.isFinite(speed) ||
@@ -68,7 +72,7 @@ export class TouchGlide {
       node.ctx.motionPreferences?.reducedMotion
     )
       return;
-    node.ctx.touchGlide = new TouchGlide(node, speed, node.ctx.scheduler!.now());
+    node.ctx.touchGlide = new TouchGlide(node, speed, node.ctx.scheduler!.now(), placed);
     node.ctx.invalidate();
   }
 
@@ -82,7 +86,13 @@ export class TouchGlide {
 
   step(now: number) {
     const ctx = this.#node.ctx;
-    if (ctx.motionPreferences?.reducedMotion || !canGlide(this.#node)) {
+    // Capture has ended. A host can still remove or collapse any layer on
+    // the route between frames, without changing the submitted model.
+    if (
+      ctx.motionPreferences?.reducedMotion ||
+      !canGlide(this.#node) ||
+      (this.#node.hitLayer !== undefined && !this.#placed(this.#node))
+    ) {
       ctx.touchGlide = undefined;
       return;
     }
