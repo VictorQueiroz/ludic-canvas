@@ -96,6 +96,26 @@ int main() {
     bad[0] = 0;
     bad[13] = std::numeric_limits<float>::infinity();
     reject(2, bad);
+    Commands treated(24);
+    treated[3] = treated[4] = 16;
+    treated[11] = 4098;
+    treated[12] = treated[16] = 8;
+    list.submit(2, treated, {}, images);
+    check(list.commands() == treated);
+    for (float flags : {1.f, 4096.5f, 8192.f, 1e30f}) {
+      auto invalid = treated;
+      invalid[11] = flags;
+      reject(2, invalid);
+      list.submit(1, invalid, {}, images); // V1 never interprets padding.
+      check(list.version() == 1);
+    }
+    for (float radius : {-1.f, 9.f}) {
+      auto invalid = treated;
+      invalid[12] = radius;
+      reject(2, invalid);
+    }
+    treated[16] = 7;
+    reject(2, treated);
     Commands deep;
     for (int i = 1; i <= 6000; i++)
       append(deep, 9, i);

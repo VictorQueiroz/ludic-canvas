@@ -13,6 +13,8 @@ export interface CommandRendererOptions {
   version?: 1 | 2;
   /** Opt into ordered timeline sidecars. Requires version 2 and a host playback clock. */
   timelines?: boolean;
+  /** Enable treated shape payloads only for a version 2 consumer supporting surface version 1. */
+  surfaceTreatments?: boolean;
   /** A version 2 host that accepts immediate scalar commands and per-frame bindings. */
   values?: (commands: AnimatedValueCommand[]) => void;
 }
@@ -63,6 +65,7 @@ export class CommandRenderer implements RenderContext {
   readonly bind?: (binding: AnimatedValueBinding) => void;
   readonly animatedValues?: (commands: AnimatedValueCommand[]) => void;
   readonly timeline?: (command: TimelineCommand) => void;
+  readonly surface?: RenderContext['surface'];
   readonly openLayer?: (id: number, layer: LayerProperties) => void;
   readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
   constructor(submit: (frame: DrawFrame) => void, options: CommandRendererOptions = {}) {
@@ -83,6 +86,22 @@ export class CommandRenderer implements RenderContext {
           if (!this.#open) throw new Error('Timeline command outside a frame');
           this.#timelines.push(copyTimelineCommand(command));
         };
+      if (options.surfaceTreatments === true) {
+        this.surface = (x, y, w, h, top, bottom, treatment, stroke) => {
+          const { flags, radii, overhang } = treatment;
+          // Preserve all ordinary fields. Use the reserved tail starting at
+          // float 11 (rect/ring) or 14 (gradient), including symmetric padding.
+          const shape = [
+            flags,
+            ...radii,
+            Math.max(overhang.left, overhang.right),
+            Math.max(overhang.top, overhang.bottom),
+          ];
+          if (stroke > 0) this.#write(DrawOp.Ring, [x, y, w, h, ...top, 0, stroke, ...shape]);
+          else if (top === bottom) this.#write(DrawOp.Rect, [x, y, w, h, ...top, 0, 0, ...shape]);
+          else this.#write(DrawOp.Gradient, [x, y, w, h, ...top, ...bottom, 0, ...shape]);
+        };
+      }
       const layers = (this.#layers = new LayerCache());
       this.openLayer = (id, p) => {
         if (!this.#open) throw new Error('Draw outside a frame');

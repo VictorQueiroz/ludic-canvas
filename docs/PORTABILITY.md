@@ -409,8 +409,40 @@ stroke but keeps the arcs connecting adjacent stroked edges.
 
 Portable renderers opt in with `RenderContext.surface`. Without it, the
 painter uses the ordinary `borderRadius` and all four border sides. This
-includes the current recording and native Skia renderers for both command
-versions. They receive no new opcodes or payloads.
+includes default recording renderers, version 1 and older version 2 hosts.
+
+### Optional surface payloads
+
+The macOS proof host advertises both `drawVersion: 2` and `surfaceVersion: 1`.
+The native writer requires both values exactly. To record or submit the same
+payloads with another version 2 renderer, pass
+`{ version: 2, surfaceTreatments: true }` to the writer **only** when its
+consumer understands this extension. Capability negotiation adds no parameters
+to `submit`. A renderer that can expand retained layers need not support these
+shapes.
+
+The 24-float stride, base fields and opcodes stay unchanged. For treated
+backgrounds and borders, a seven-float payload starts at record index 11 for
+`Rect` and `Ring`, or 14 for `Gradient`, counting the opcode as index 0:
+
+- A zero header means ordinary drawing. Otherwise bit 12 is set. Bits 0–7
+  encode the four corners using two bits each (0 round, 1 scoop, 2 horizontal
+  flare, 3 vertical flare). Bits 8–11 suppress the top, right, bottom and
+  left straight strokes respectively.
+- Four radii in device pixels, in top-left, top-right, bottom-left,
+  bottom-right order.
+- Horizontal and vertical padding: the larger overhang on each axis, excluding
+  the shader's antialiasing pixel. These bounds include the stroke at open joins.
+
+Both decoders validate the payload before retaining a version 2 frame. Version
+1 ignores these slots. A layer retains its shape payload independently of
+placement; changing one end requires fresh content. The Skia renderer uses
+local coordinates, so parent clips, transforms and group opacity still apply.
+
+The native raster tests cover the Skia runtime shader on a CPU surface.
+They do not qualify Metal output, AppKit presentation or GPU timings. The
+separate GUI host contract checks bridge negotiation and submission in a
+logged-in macOS session.
 
 ### Paint clipping
 

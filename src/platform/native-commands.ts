@@ -4,6 +4,7 @@ import { CommandRenderer } from './commands.ts';
 
 export interface DrawBridge {
   drawVersion?: number;
+  surfaceVersion?: number;
   motionVersion?: number;
   timelineVersion?: number;
   animatedValues?(surface: number, commands: AnimatedValueCommand[]): void;
@@ -58,6 +59,7 @@ export function nativeCommands(bridge: DrawBridge, surface: number) {
       else bridge.submit(surface, frame.commands, resources, frame.width, frame.height, frame.time);
     },
     {
+      surfaceTreatments: version === 2 && bridge.surfaceVersion === 1,
       version,
       timelines: motion && bridge.timelineVersion === 1,
       ...(motion && typeof bridge.animatedValues === 'function'
