@@ -122,6 +122,9 @@ export class HostedValues extends AnimatedValueSystem {
     this.#samples ??= node.ctx.presentedValues?.();
     return this.#samples?.get(handle);
   }
+  // Division cannot express an independent axis against a collapsed
+  // uniform scale. Tween that axis in layer units until it reaches zero.
+  readonly absoluteAxes = new WeakSet<Tween>();
   handoff(node: HostNode, style: ViewStyle, now: number) {
     const links = this.#accepted.get(node.id);
     if (!links || !node.shown || !links.some(({ key }) => !(style[key] instanceof AnimatedNode))) return;
@@ -130,7 +133,15 @@ export class HostedValues extends AnimatedValueSystem {
     const pose = { ...node.shown };
     restorePose(pose, links, this.#samples);
     for (const { key } of links) {
-      if (!(style[key] instanceof AnimatedNode)) node.tweens.set(key, settledTween([pose[key]], now));
+      if (style[key] instanceof AnimatedNode) continue;
+      const origin = settledTween([pose[key]], now);
+      if (
+        (key === 'scaleX' || key === 'scaleY') &&
+        style.scale instanceof AnimatedNode &&
+        (this.#samples.get(style.scale.handle) ?? style.scale.value) <= 0
+      )
+        this.absoluteAxes.add(origin);
+      node.tweens.set(key, origin);
     }
   }
   begin() {
@@ -229,7 +240,8 @@ export class HostedValues extends AnimatedValueSystem {
           }
         }
         channel(axis, key, Math.max(0, factor), key, clock);
-      } else if (timeline?.scale === undefined) channel(style.scale, key, Math.max(0, axes[key]), 'scale');
+      } else if (timeline?.scale === undefined && !this.absoluteAxes.has(node.tweens.get(key)!))
+        channel(style.scale, key, Math.max(0, axes[key]), 'scale');
     }
   }
 }

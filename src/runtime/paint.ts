@@ -535,6 +535,21 @@ export class Painter {
         if (node.transactions?.has(key)) node.tweens.set(key, settledTween([fallback], this.#f.now));
         else if (!transitions && style[key] === undefined) return pick(key, fallback);
       }
+      if (
+        (key === 'scaleX' || key === 'scaleY') &&
+        bound &&
+        typeof style[key] !== 'object' &&
+        typeof style.scale === 'object' &&
+        bound.absoluteAxes.has(node.tweens.get(key)!)
+      ) {
+        const amount = this.#value(node, key, [0], duration)[0]!;
+        const tween = node.tweens.get(key)!;
+        if (tween.spec) {
+          bound.absoluteAxes.add(tween);
+          return pick(key, amount);
+        }
+        node.tweens.set(key, settledTween([style[key] ?? fallback], this.#f.now));
+      }
       return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
     };
     // Only the exiting node drives a new pose. Descendants stay at the
@@ -574,6 +589,11 @@ export class Painter {
       pose.scale = pick('scale', sc!);
       pose.scaleX = axis('scaleX', 1);
       pose.scaleY = axis('scaleY', 1);
+      if (
+        bound &&
+        (bound.absoluteAxes.has(node.tweens.get('scaleX')!) || bound.absoluteAxes.has(node.tweens.get('scaleY')!))
+      )
+        pose.scale = 1;
       pose.rotate = axis('rotate', 0);
       pose.anchorX = axis('anchorX', 0.5);
       pose.anchorY = axis('anchorY', 0.5);

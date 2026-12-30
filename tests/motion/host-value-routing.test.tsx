@@ -475,3 +475,35 @@ test('negative bound scale collapses rather than reflecting the layer', async ({
   ui.frame();
   expect([...present(0).slice(11, 13)]).toEqual([0, 0]);
 });
+
+test.each([0, -1])('an axis transitions independently back to a collapsed uniform scale %s', async (initial) => {
+  const { ui, present, clock } = fixture();
+  let changed = false;
+  function Card({ numeric = false }) {
+    useLayoutEffect(() => {
+      changed = numeric;
+    }, [numeric]);
+    const scale = useAnimatedValue(initial);
+    const x = useAnimatedValue(3);
+    return <View transition={linear} style={{ ...style, scale, scaleX: numeric ? 1 : x }} />;
+  }
+  try {
+    ui.render(<Card />);
+    await vi.waitFor(
+      () => {
+        ui.frame();
+        expect([...present(0).slice(11, 13)]).toEqual([3, 0]);
+      },
+      { interval: 2 },
+    );
+    ui.render(<Card numeric />);
+    await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
+    for (const time of [0, 50, 100]) {
+      clock.set(time);
+      ui.frame();
+      expect([...present(time).slice(11, 13)]).toEqual([3 * (1 - time / 100), 0]);
+    }
+  } finally {
+    ui.destroy();
+  }
+});
