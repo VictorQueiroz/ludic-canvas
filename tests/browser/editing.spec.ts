@@ -264,3 +264,14 @@ test('hiding a mounted field preserves its element and follows native undo behav
   await name.press('ControlOrMeta+z');
   await expect(name).toHaveValue(nativeUndo);
 });
+
+test('editor hover refreshes ancestor tooltips without moving the pointer', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const hint = () => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot()?.text);
+  await field.hover();
+  await expect.poll(hint).toBe('Ada');
+  await page.evaluate(() => (window as any).editing.controls.first.reset('Updated'));
+  await expect.poll(hint).toBe('Updated');
+  await field.click();
+  await expect.poll(hint).toBeUndefined();
+});

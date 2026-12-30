@@ -119,13 +119,17 @@ export class InputSystem extends PointerRouter {
       this.#nativePressed = { node, event: input };
       this.dispatchPointer(handler, node, input);
     };
+    const overlay = (event: PointerEvent) =>
+      event.pointerType !== 'touch' &&
+      event.isPrimary &&
+      (this.#native?.containsTarget(event.target) ||
+        (event.target instanceof HTMLElement && event.target.hasAttribute('data-ludic-editor')));
     listen(a11y, 'pointermove', (event) => {
-      if (this.#native?.containsTarget(event.target) && event.pointerType !== 'touch')
-        this.updateTooltip(...this.#local(event));
+      if (overlay(event)) this.overlayTooltip(...this.#local(event));
     });
     listen(a11y, 'pointerleave', () => this.pointerLeave());
     listen(a11y, 'pointerdown', (event) => {
-      if (this.#native?.containsTarget(event.target)) this.updateTooltip(...this.#local(event), true);
+      if (overlay(event)) this.overlayTooltip(...this.#local(event), true);
       nativePointer(event, 'onPointerDown');
     });
     listen(a11y, 'pointerup', (event) => nativePointer(event, 'onPointerUp'));

@@ -68,7 +68,7 @@ function Form({ id }: { id: string }) {
   return (
     <View style={{ width: '100%', height: '100%', background: '#18263c', padding: 16, gap: 12 }}>
       <Text>Native editing form</Text>
-      <View style={{ scale, translateX: 4, opacity: 0.8, display: hidden ? 'none' : 'flex' }}>
+      <View tooltip={name} style={{ scale, translateX: 4, opacity: 0.8, display: hidden ? 'none' : 'flex' }}>
         <ScrollArea id="form-scroll" label="Form fields" style={{ height: 138, gap: 10, background: '#22344f' }}>
           {show && (
             <TextInput

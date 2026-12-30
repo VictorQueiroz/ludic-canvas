@@ -141,7 +141,12 @@ export class PointerRouter {
       return matches && !n.props.disabled ? n : undefined;
     }
   }
-  protected updateTooltip(x: number, y: number, press = false) {
+  protected overlayTooltip(x: number, y: number, press = false) {
+    if (!this.enabled) return;
+    this.#pointer = [x, y];
+    this.updateTooltip(x, y, press);
+  }
+  private updateTooltip(x: number, y: number, press = false) {
     let node = this.surfaceAt(x, y);
     while (node && inside(node, this.modal) && !node.props.tooltip) node = node.parent;
     if (node && !inside(node, this.modal)) node = undefined;
