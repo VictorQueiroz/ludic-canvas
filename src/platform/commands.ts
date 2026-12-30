@@ -13,7 +13,7 @@ import type {
   TextureResource,
 } from './contracts.ts';
 
-import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun } from './draw-ops.ts';
+import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun, patchCode } from './draw-ops.ts';
 import { LayerCache } from './layer-cache.ts';
 export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
 
@@ -29,10 +29,6 @@ export const patchCodes = {
   progressBar: 9,
   progressRing: 10,
 } as const;
-export function patchCode(commands: Float32Array, at: number) {
-  return Math.floor(commands[at + 22]! / 8);
-}
-
 export interface CommandRendererOptions {
   /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
   version?: 1 | 2;

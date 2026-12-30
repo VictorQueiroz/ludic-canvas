@@ -1,7 +1,7 @@
 import type { Color } from '../motion/spec.ts';
 import type { LayerAnimations } from './layer-animations.ts';
-import { patchCode, patchCodes } from './commands.ts';
-import { DRAW_COMMAND_STRIDE as stride, DrawOp } from './draw-ops.ts';
+import { patchCodes } from './commands.ts';
+import { DRAW_COMMAND_STRIDE as stride, DrawOp, patchCode } from './draw-ops.ts';
 import type { ContentPatch } from './contracts.ts';
 
 type Patch = { layer: number; at: number; kind: ContentPatch };

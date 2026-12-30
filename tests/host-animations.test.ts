@@ -300,3 +300,46 @@ it('translates only a progress ring center while moving both endpoints of other 
   const rendered = host.sample(10)!.commands;
   expect([...rendered.slice(stride + 1, stride + 3)]).toEqual([13, 19]);
 });
+
+it('rejects orphaned patches before copying any part of a mixed range or registering nested layers', () => {
+  const { host, writer } = setup();
+  const recording = writer.recording;
+  writer.begin(80, 80, 0);
+  writer.openLayer!(1, box);
+  const start = recording.position;
+  writer.openLayer!(2, box);
+  writer.patch!('fill', 0.5);
+  writer.rect(0, 0, 60, 20, [1, 0, 0, 1]);
+  writer.closeLayer!();
+  const sibling = recording.position;
+  writer.patch!('fill', 0.25);
+  writer.rect(0, 0, 60, 20, [0, 0, 1, 1]);
+  const end = recording.position;
+  writer.closeLayer!();
+  const complete = recording.position;
+  writer.end();
+  host.submit(writer.frame);
+
+  writer.begin(80, 80, 0.01);
+  expect(recording.replay(sibling, end)).toBe(false);
+  expect(recording.replayMoved(sibling, end, 3, 4)).toBe(false);
+  // The child contains a valid patch, but cannot enclose its following sibling.
+  expect(recording.replay(start, end)).toBe(false);
+  expect(recording.position).toBe(0);
+  expect(writer.submittedQuads).toBe(0);
+  expect(recording.replay(0, complete)).toBe(true);
+  writer.end();
+  expect(writer.frame.commands[0]).toBe(DrawOp.LayerReuse);
+  host.submit(writer.frame);
+  expect(host.sample(10)!.commands[4 * stride + 3]).toBe(15);
+
+  writer.begin(80, 80, 0.02);
+  writer.openLayer!(1, box);
+  expect(recording.replay(start, end)).toBe(true);
+  // A copied close cannot consume the destination's own enclosing layer.
+  expect(recording.replay(end, complete)).toBe(false);
+  writer.closeLayer!();
+  writer.end();
+  host.submit(writer.frame);
+  expect(host.sample(20)!.commands[2 * stride + 3]).toBe(30);
+});
