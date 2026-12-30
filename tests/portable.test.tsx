@@ -85,8 +85,9 @@ describe('clipped paint', () => {
   });
   it('bounds draw volume by the viewport rather than the number of mounted rows', async () => {
     const { ui, renderer, host } = await fixture();
+    const scrollHandle = createScrollHandle();
     ui.render(
-      <ScrollArea label="Rows" style={{ width: 200, height: 100 }}>
+      <ScrollArea scrollHandle={scrollHandle} label="Rows" style={{ width: 200, height: 100 }}>
         {Array.from({ length: 100 }, (_, i) => (
           <View key={i} style={{ height: 20, flexShrink: 0, background: '#fff' }}>
             <Text style={{ fontSize: 12 }}>Row</Text>
@@ -94,8 +95,10 @@ describe('clipped paint', () => {
         ))}
       </ScrollArea>,
     );
-    await settle();
-    ui.frame(0);
+    await vi.waitFor(() => {
+      ui.frame(0);
+      expect(scrollHandle.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 100 });
+    });
     expect(renderer.submittedQuads).toBeGreaterThanOrEqual(20);
     expect(renderer.submittedQuads).toBeLessThan(30);
     host.dispatch({ ...key(''), type: 'wheel', x: 30, y: 30, deltaX: 0, deltaY: 710, deltaZ: 0, deltaMode: 0 });
@@ -241,8 +244,12 @@ describe('portable UI contract', () => {
         style={{ height: 100 }}
       />,
     );
-    await settle();
-    ui.frame(0);
+    // A timer tick need not flush the concurrent mount. Observe the initial
+    // viewport before issuing both commands, without a frame between them.
+    await vi.waitFor(() => {
+      ui.frame(0);
+      expect(handle.scroll.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 100 });
+    });
     expect(handle.scrollToIndex(40, 'start')).toBe(true);
     expect(handle.scrollToIndex(41)).toBe(true);
     expect(handle.scroll.getSnapshot().offset).toBe(0);
