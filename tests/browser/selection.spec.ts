@@ -89,6 +89,117 @@ test('Shift click extends across Text elements and selection policies are respec
   await expect.poll(() => selected(page)).toBe('Select this whole reference: LC-2048');
 });
 
+test('context actions offer Select all before a range exists', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Uses the secondary mouse button.');
+  const p = await textPoint(page, 'first');
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: 'Select all' }).click();
+  await expect.poll(() => selected(page)).toContain('Alpha');
+  await expect(menu).toHaveCount(0);
+});
+
+test('Escape is consumed only while an unselected menu is open', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Uses the secondary mouse button.');
+  const p = await textPoint(page, 'first');
+  const canvas = page.locator('#one');
+  await canvas.focus();
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await expect(menu).toBeVisible();
+  await expect(canvas).toBeFocused();
+  const escape = () =>
+    canvas.evaluate((el) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    );
+  expect(await escape()).toBe(false);
+  await expect(menu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  expect(await escape()).toBe(true);
+  expect(await selected(page)).toBe('');
+});
+
+test('context keyboard navigation skips disabled actions and keeps focus local', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Uses the secondary mouse button.');
+  const p = await textPoint(page, 'first');
+  const canvas = page.locator('#one');
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  const all = menu.getByRole('menuitem', { name: 'Select all' });
+  await expect(all).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(all).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  await expect(all).toBeVisible();
+  await page.keyboard.press('ArrowUp');
+  await expect(all).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  await expect.poll(() => selected(page)).toContain('Alpha');
+});
+
+test('unselected menus do not outlive focus or page activity', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Uses the secondary mouse button.');
+  const p = await textPoint(page, 'first');
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  for (const dismiss of ['other root', 'blur', 'Tab']) {
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await expect(menu).toBeVisible();
+    if (dismiss === 'other root') await page.locator('#two').focus();
+    else if (dismiss === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else await page.keyboard.press('Tab');
+    await expect(menu).toHaveCount(0);
+  }
+});
+
+test('a tap outside an unselected menu dismisses it without starting a selection', async ({
+  page,
+  isMobile,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium' || isMobile, 'Hybrid mouse and touch input uses Chromium CDP.');
+  const p = await textPoint(page, 'first');
+  await page.mouse.click(p.x + 90, p.y, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await expect(menu).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 8 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(menu).toHaveCount(0);
+    expect(await selected(page)).toBe('');
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('blank canvas and touch suppress browser callouts only on selection-enabled roots', async ({ page }) => {
+  await page.goto('/tests/browser/selection/?customSelection');
+  await page.waitForFunction(() => (window as any).selectionDemo?.ready);
+  const p = await textPoint(page, 'first');
+  const prevented = await page.evaluate((p) => {
+    function request(id: string, pointerType: string, clientX: number, clientY: number) {
+      const canvas = document.getElementById(id)!;
+      return !canvas.dispatchEvent(
+        new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType, clientX, clientY }),
+      );
+    }
+    const rect = document.getElementById('one')!.getBoundingClientRect();
+    return [
+      request('one', 'mouse', rect.left + 505, rect.top + 20),
+      request('one', 'touch', p.x, p.y),
+      request('two', 'mouse', p.x, p.y),
+    ];
+  }, p);
+  expect(prevented).toEqual([true, true, false]);
+  await expect(page.getByRole('menu', { name: 'Text selection' })).toHaveCount(0);
+});
+
 test('replacing selected content cancels stale ranges and context menus', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Uses mouse gestures.');
   const p = await textPoint(page, 'first');
@@ -720,6 +831,146 @@ test('tapping a selected word toggles the touch menu without clearing the range'
   }
 });
 
+test('native handles travel with the selected tile before the next application frame', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  await page.goto('/tests/browser/selection/?scroll=native');
+  await page.waitForFunction(
+    () =>
+      (window as any).selectionDemo?.ready && (window as any).selectionDemo.scrolls.one.getSnapshot().mode === 'native',
+  );
+  const geometry = await page.evaluate(() => (window as any).selectionDemo.boxes['one:scroll']);
+  const p = await point(page, 'one', geometry.x + 25, geometry.y + 20);
+  const cdp = await page.context().newCDPSession(page);
+  const handles = page.locator('section:has(#one) [data-ludic-scroll] [data-ludic-selection-handle]');
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 31 }] });
+    await expect(menu).toBeVisible();
+    await expect(handles).toHaveCount(2);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(await selected(page)).toBe('Log');
+    await expect(page.locator('#one')).toBeFocused();
+    const shift = await handles.evaluateAll((controls) => {
+      const viewport = controls[0]!.closest('[data-ludic-scroll]')!;
+      const before = controls.map((c) => c.getBoundingClientRect().top);
+      viewport.scrollTop = 12;
+      return {
+        offset: viewport.scrollTop,
+        drift: controls.map((c, i) => before[i]! - c.getBoundingClientRect().top - viewport.scrollTop),
+      };
+    });
+    expect(shift.offset).toBeGreaterThan(10);
+    for (const drift of shift.drift) expect(Math.abs(drift)).toBeLessThan(0.1);
+    const scroll = (offset: number) =>
+      page.evaluate((offset) => (window as any).selectionDemo.scrolls.one.scrollTo(offset), offset);
+    await scroll(72);
+    await expect(handles.first()).toBeHidden();
+    await expect(menu).toBeHidden();
+    await scroll(12);
+    await expect(handles.first()).toBeVisible();
+    await expect(menu).toBeVisible();
+    expect((await menu.boundingBox())!.y).toBeGreaterThan(p.y - 100);
+    await page.evaluate(() => (window as any).selectionDemo.roots[0].selection.clear());
+    await expect(handles).toHaveCount(0);
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('native selection keeps edge grips usable without extending the viewport or owning the menu', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  await page.evaluate(() => (window as any).nativeEdges((window as any).selectionDemo.roots[0]));
+  const viewport = page.locator('section:has(#one) [data-ludic-scroll]');
+  const handles = viewport.locator('[data-ludic-selection-handle]');
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await expect(viewport).toBeVisible();
+  const box = (await viewport.boundingBox())!;
+  const extent = () => viewport.evaluate((v) => v.scrollHeight);
+  const height = await extent();
+  const cdp = await page.context().newCDPSession(page);
+  const press = (x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 9 }] });
+  const release = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  try {
+    for (const bottom of [false, true]) {
+      if (bottom) {
+        await page.evaluate(() => {
+          (window as any).selectionDemo.roots[0].selection.clear();
+          (window as any).edgeScroll.scrollTo(200);
+        });
+        await expect.poll(() => page.evaluate(() => (window as any).edgeScroll.getSnapshot().offset)).toBe(200);
+      }
+      await press(box.x + (bottom ? 216 : 2), box.y + (bottom ? 89 : 11));
+      await expect(menu).toBeVisible();
+      await release();
+      await expect(handles).toHaveCount(2);
+      expect(await selected(page)).toBe(bottom ? 'Evening' : 'I');
+      expect(await extent()).toBe(height);
+      await expect(viewport.getByRole('menu')).toHaveCount(0);
+      for (const handle of await handles.all()) {
+        const rect = (await handle.boundingBox())!;
+        expect(rect.x).toBeGreaterThanOrEqual(box.x - 0.1);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(box.x + 240.1);
+        expect(rect.y).toBeGreaterThanOrEqual(box.y - 0.1);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(box.y + 100.1);
+        expect(
+          await handle.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+          }),
+        ).toBe(true);
+      }
+    }
+    const end = (await handles.last().boundingBox())!;
+    await press(end.x + end.width / 2, end.y + end.height / 2);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: end.x - 20, y: end.y + end.height / 2, id: 9 }],
+    });
+    await release();
+    await expect.poll(() => selected(page)).toMatch(/^Eve(n(in?)?)?$/);
+    await expect(menu).toBeVisible();
+    await expect(viewport.getByRole('menu')).toHaveCount(0);
+    expect(await extent()).toBe(height);
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('a touch handle grows by words and shrinks by characters', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const cdp = await page.context().newCDPSession(page);
+  const p = await textPoint(page, 'first');
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 9 }] });
+    await expect.poll(() => selected(page)).toBe('Alpha');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const handle = await page.locator('[data-ludic-selection-handle="focus"]').boundingBox();
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: handle!.x + 10, y: handle!.y + 10, id: 7 }],
+    });
+    const move = (x: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: p.x + x, y: p.y + 10, id: 7 }],
+      });
+    await move(65);
+    await expect.poll(() => selected(page)).toBe('Alpha bravo');
+    await move(54);
+    await expect.poll(() => selected(page)).toMatch(/^Alpha b(?:r(?:av?)?)?$/);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+});
+
 test('scrolling the selected word out of view hides its menu until the handles settle back', async ({
   page,
   browserName,
@@ -798,6 +1049,35 @@ for (const state of ['visible', 'hidden', 'box-none', 'blurred', 'background']) 
     } else {
       expect(offset).toBe(0);
       expect(await selected(page)).not.toBe('');
+    }
+  });
+}
+
+for (const [agent, points, color, width, corner] of [
+  ['Macintosh', 5, 'rgb(0, 122, 255)', '4px', '50%'],
+  ['Android', 5, 'rgb(26, 115, 232)', '2px', '0px'],
+] as const) {
+  test(`touch selection defaults follow ${agent} with multiple contacts`, async ({ page, browserName, isMobile }) => {
+    test.skip(browserName !== 'chromium' || !isMobile, 'Trusted touch injection uses mobile Chromium.');
+    await page.addInitScript(
+      ({ agent, points }) => {
+        Object.defineProperties(navigator, { userAgent: { value: agent }, maxTouchPoints: { value: points } });
+      },
+      { agent, points },
+    );
+    await page.reload();
+    await page.waitForFunction(() => (window as any).selectionDemo?.ready);
+    const p = await textPoint(page, 'first');
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+      const handle = page.locator('[data-ludic-selection-handle]').first();
+      await expect(handle).toHaveCSS('background-color', color);
+      await expect(handle).toHaveCSS('border-top-width', width);
+      await expect(handle).toHaveCSS('border-top-left-radius', corner);
+    } finally {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await session.detach();
     }
   });
 }

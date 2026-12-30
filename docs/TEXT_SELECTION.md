@@ -62,7 +62,9 @@ Each browser root owns its selection manager. Anchor and extent stay directional
 with word/paragraph seeds retained while dragging. Runs follow React tree order
 across Text elements. Frontmost surfaces and clipping constrain gesture starts.
 Scroll-edge dragging uses the existing scroll writer. Native scroll tiles include
-selection in their cache key.
+selection in their cache key. Touch handles attach to their respective scrolling
+content so they travel with the selected glyphs between application frames.
+The copy menu stays in root coordinates.
 
 `userSelect` accepts `auto`, `text`, `none` and `all`, inherited through CommonProps.
 Plain text defaults to selectable; controls/editors are excluded unless a text

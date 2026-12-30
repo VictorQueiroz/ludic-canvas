@@ -1,3 +1,4 @@
+import { selectedBreakWidth } from './selection-break.ts';
 import { resolveTreatments, roundedBox } from './treatments.ts';
 import type { PlatformMotion } from './types.ts';
 // The painter: walks the host tree after layout and turns it into batched
@@ -7,7 +8,7 @@ import type { PlatformMotion } from './types.ts';
 import { intersect, layerBounds, layerTransform, unproject, type LayerTransform } from '../platform/layer-geometry.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
-import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
+import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import { rememberPaint, reusablePaint } from './reusable-paint.ts';
 import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
@@ -102,7 +103,17 @@ export class Painter {
   }
   readonly #cache = new PaintCache();
   #recording = false;
-  #layer: { alpha: number; scale: number; id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
+  #layer:
+    | {
+        alpha: number;
+        scale: number;
+        id: number;
+        matrix: LayerTransform;
+        clip: Box | undefined;
+        cull: Box | undefined;
+        omitIfEmpty: boolean;
+      }
+    | undefined;
   walked = 0;
   /** Used by input when the host has not overridden the submitted transforms. */
   transforms: Record<number, LayerTransform> | undefined;
@@ -267,10 +278,16 @@ export class Painter {
   // ── Traversal ──────────────────────────────────────────────────────────────
 
   #overlaps(clip: Box | undefined, left: number, top: number, right: number, bottom: number) {
-    if (!clip) return true;
+    const inherited = this.#layer?.cull;
+    if (!clip && !inherited) return true;
     // Scissors round outward by up to a physical pixel. The distance-field
     // renderer also pads a decoration by one command-space pixel.
     const margin = 1 / this.#f.dpr + (this.#f.pixelSize ?? 1 / this.#f.dpr);
+    if (inherited && !this.#within(inherited, left, top, right, bottom, margin)) return false;
+    return !clip || this.#within(clip, left, top, right, bottom, margin);
+  }
+
+  #within(clip: Box, left: number, top: number, right: number, bottom: number, margin: number) {
     return (
       left < clip.x + clip.w + margin &&
       right > clip.x - margin &&
@@ -308,8 +325,9 @@ export class Painter {
       this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
     } finally {
       if (parent !== this.#layer) {
+        const omit = this.#layer?.omitIfEmpty;
         this.#layer = parent;
-        this.#f.batch.closeLayer!();
+        this.#f.batch.closeLayer!(omit);
       }
     }
     if (this.#recording) this.#cache.leave(node);
@@ -491,8 +509,16 @@ export class Painter {
       };
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
+      // Placement-only layers translate the inherited culling bounds, not
+      // the renderer's scissor. A moving group or independent host transform
+      // can expose different content without repainting the display list.
+      let bounds: Box | undefined;
+      if (!group && !node.ctx.hostPlacesLayers)
+        bounds = clip && parent?.cull ? intersect(clip, parent.cull) : (clip ?? parent?.cull);
       this.#layer = {
         id: node.id,
+        cull: bounds && { x: bounds.x - ax, y: bounds.y - ay, w: bounds.w, h: bounds.h },
+        omitIfEmpty: !!bounds && !this.#overlaps(clip, ax, ay, ax + w, ay + h),
         matrix: node.layerMatrix,
         clip: node.clip,
         alpha: group && !hosted ? alpha : (parent?.alpha ?? 1),
@@ -811,13 +837,16 @@ export class Painter {
     opacity: number,
     stateColor: (k: 'color', base: string | undefined) => Rgba,
     clip: Box | undefined,
-    cached?: ShapedText,
+    cached?: ShapedText | NativeTextRun,
   ) {
     const f = this.#f;
     const d = f.dpr;
-    const ts = node.textStyle();
     if (node.ctx.nativeText) {
       if (!f.batch.textRun) return;
+      if (cached && 'id' in cached && opacity === 1) {
+        f.batch.textRun(cached.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
+        return;
+      }
       const run = node.nativeShape(node.box.w, 1)!;
       const fade = (color: Rgba): Rgba => [
         color[0] * opacity,
@@ -841,14 +870,22 @@ export class Painter {
       }
       if (style.shadow) {
         const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
-        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, ts.size * scale * 0.04)) * d, scale * d, shadow, shadow);
+        f.batch.textRun(
+          run.id,
+          x * d,
+          (y + Math.max(1.5, node.textStyle().size * scale * 0.04)) * d,
+          scale * d,
+          shadow,
+          shadow,
+        );
       }
       const color = fade(stateColor('color', style.color ?? f.textColor));
       const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
       f.batch.textRun(run.id, x * d, y * d, scale * d, color, emphasis);
       return;
     }
-    const shaped = cached ?? f.fonts.shape(node.text, ts, node.box.w);
+    const ts = node.textStyle();
+    const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>
       Math.max(1, font.distanceRange * ((size * d) / font.atlasEm));
@@ -857,7 +894,7 @@ export class Painter {
     const weight = style.weight ?? 0;
     const oy = 0;
     const selected = node.textSelection;
-    if (selected) {
+    if (selected && selected[0] < selected[1]) {
       const [r, g, b, a] = f.selectionColor ? this.#color(f.selectionColor) : [0.16, 0.36, 0.75, 1];
       let cellIndex = 0;
       for (let i = 0; i < shaped.selection.lines.length; i++) {
@@ -869,6 +906,11 @@ export class Painter {
           if (cell.end <= selected[0] || cell.start >= selected[1]) continue;
           left ??= cell.x0;
           right = cell.x1;
+        }
+        const gap = selectedBreakWidth(shaped.selection.lines, i, selected[0], selected[1]);
+        if (gap) {
+          left ??= line.x + line.width;
+          right = line.x + line.width + gap;
         }
         if (left === undefined) continue;
         f.batch.rect(
@@ -887,7 +929,7 @@ export class Painter {
       const off = Math.max(1.5, size * 0.04);
       for (const g of shaped.glyphs) {
         if (
-          clip &&
+          (clip || this.#layer?.cull) &&
           !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale + off, x + g.x1 * scale, y + g.y1 * scale + off)
         )
           continue;
@@ -906,7 +948,10 @@ export class Painter {
       }
     }
     for (const g of shaped.glyphs) {
-      if (clip && !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale, x + g.x1 * scale, y + g.y1 * scale))
+      if (
+        (clip || this.#layer?.cull) &&
+        !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale, x + g.x1 * scale, y + g.y1 * scale)
+      )
         continue;
       const font = f.fonts.get(g.font);
       const c: Rgba =

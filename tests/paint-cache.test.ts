@@ -625,6 +625,32 @@ it('reuses atlas shaping and stable wrapper geometry targets while rebuilding cl
   expect(targets).toHaveBeenCalledTimes(5);
 });
 
+it('paints selected newlines on blank rows and extends a selection across wraps', () => {
+  const s = surface(false);
+  const label = s.add(s.root, { children: 'A\n\nB' }, { x: 0, y: 0, w: 180, h: 120 }, 'text');
+  const rect = vi.spyOn(s.batch, 'rect');
+  function painted(start: number, end: number) {
+    rect.mockClear();
+    label.textSelection = [start, end];
+    s.paint();
+    return rect.mock.calls.map(([x, y, w, h]) => ({ x, y, w, h }));
+  }
+  const first = painted(0, 1)[0]!;
+  const newline = painted(1, 3);
+  expect(newline).toHaveLength(2);
+  expect(newline[0]).toEqual({ ...first, x: first.w, w: first.h / 4 });
+  expect(newline[1]).toEqual({ ...first, y: first.h, w: first.h / 4 });
+  expect(painted(1, 1)).toEqual([]);
+  expect(painted(0, 4)[0]!.w).toBeCloseTo(first.w + first.h / 4);
+  expect(painted(3, 4)).toHaveLength(1);
+  label.update({ children: 'AB' });
+  label.box.w = first.w + 0.01;
+  const wrapped = painted(0, 2);
+  expect(wrapped).toHaveLength(2);
+  expect(wrapped[0]!.w).toBeCloseTo(first.w + first.h / 4);
+  expect(painted(1, 2)).toEqual([wrapped[1]]);
+});
+
 it('invalidates saved labels for width, text scale, new content, color and selection', () => {
   const a = cells(true),
     b = cells(false);
@@ -753,16 +779,133 @@ it('rebuilds nested content across independent updates, decoration and input cha
   }
 });
 
-it('keeps native text runs out of reusable atlas cells', () => {
-  const s = cells(true);
+it('reuses only the live native paint slot, never the atlas or an evicted measurement', () => {
+  const a = cells(true),
+    b = cells(false);
+  const atlas = vi.spyOn(a.frame.fonts, 'shape');
+  const left = new FixedText(),
+    right = new FixedText();
+  a.root.ctx.nativeText = left;
+  b.root.ctx.nativeText = right;
+  const probe = (width: number, slot: 0 | 1) => {
+    for (const s of [a, b]) s.label.nativeShape(width, slot);
+  };
+  const compare = () => {
+    const output = a.paint();
+    expect(output).toEqual(b.paint());
+    expect(left.runs).toEqual(right.runs);
+    expect(left.runs.size).toBeLessThanOrEqual(2);
+    for (let i = 0; i < output.commands.length; i += stride)
+      if (output.commands[i] === DrawOp.TextRun) expect(left.runs.has(output.commands[i + 1]!)).toBe(true);
+  };
+  probe(a.label.box.w, 0);
+  compare();
+  probe(120, 0);
+  probe(140, 0);
+  expect([...left.runs.keys()]).toEqual([1, 3]);
+  const lookup = vi.spyOn(a.label, 'nativeShape');
+  for (const offset of [2, 3.25, 20]) {
+    a.scroll.scrollY = b.scroll.scrollY = offset;
+    compare();
+  }
+  expect(lookup).not.toHaveBeenCalled();
+  probe(80, 1);
+  expect(left.runs.has(1)).toBe(false);
+  lookup.mockClear();
+  compare();
+  expect(lookup).toHaveBeenCalledOnce();
+
+  for (const update of [
+    (s: typeof a) => {
+      s.label.box.w = 45;
+    },
+    (s: typeof a) => {
+      s.root.ctx.textScale = 1.5;
+    },
+    (s: typeof a) => {
+      s.label.update({ ...s.label.props, children: 'different' });
+    },
+    (s: typeof a) => {
+      s.label.update({ ...s.label.props, style: { fontSize: 12, color: '#ff00ff' } });
+    },
+    (s: typeof a) => {
+      s.frame.emphasisColor = '#ff9900';
+    },
+    (s: typeof a) => {
+      s.frame.reducedMotion = true;
+    },
+  ]) {
+    update(a);
+    update(b);
+    lookup.mockClear();
+    compare();
+    compare();
+    expect(lookup).toHaveBeenCalledOnce();
+  }
+  for (const update of [
+    (s: typeof a) => {
+      s.row.update({ ...s.row.props, style: { opacity: 0.5 } });
+    },
+    (s: typeof a) => {
+      s.row.update({ ...s.row.props, style: {} });
+      s.label.update({
+        ...s.label.props,
+        nativeSelection: { start: 0, end: 2, color: '#123456', caretColor: '#abcdef' },
+      });
+    },
+    (s: typeof a) => {
+      s.label.update({
+        children: 'rich',
+        reusePaint: s.label.props.reusePaint,
+        style: { color: '#ffaa11' },
+        rich: true,
+      });
+    },
+  ]) {
+    update(a);
+    update(b);
+    lookup.mockClear();
+    compare();
+    compare();
+    expect(lookup).toHaveBeenCalledTimes(2);
+  }
+  expect(atlas).not.toHaveBeenCalled();
+  a.root.destroy();
+  b.root.destroy();
+  expect(left.runs.size + right.runs.size).toBe(0);
+});
+
+it.each([true, false])('never replays a stale label across provider changes (recording: %s)', (recording) => {
+  const s = cells(true, recording);
+  const first = new FixedText(),
+    second = new FixedText();
+  const atlas = s.paint();
+  s.root.ctx.nativeText = first;
+  s.paint();
+  expect(first.runs.size).toBe(1);
+  s.root.ctx.nativeText = second;
+  s.paint();
+  expect(first.runs.size).toBe(0);
+  expect(second.runs.size).toBe(1);
+  s.root.ctx.nativeText = undefined;
+  expect(s.paint()).toEqual(atlas);
+  s.root.destroy();
+  expect(second.runs.size).toBe(0);
+});
+
+it.each([false, true])('drops native reuse on passes without text commands (recording: %s)', (recording) => {
+  const s = cells(true, recording);
   const provider = new FixedText();
   s.root.ctx.nativeText = provider;
-  const shape = vi.spyOn(s.frame.fonts, 'shape');
   const first = s.paint();
-  expect(s.paint()).toEqual(first);
-  expect(shape).not.toHaveBeenCalled();
+  const lookup = vi.spyOn(s.label, 'nativeShape');
+  Object.defineProperty(s.batch, 'textRun', { value: undefined, configurable: true });
+  expect(s.paint().commands).not.toEqual(first.commands);
   expect(s.label.reusablePaint).toBeUndefined();
-  expect(provider.runs.size).toBe(1);
+  Reflect.deleteProperty(s.batch, 'textRun');
+  expect(s.paint()).toEqual(first);
+  expect(s.paint()).toEqual(first);
+  expect(lookup).toHaveBeenCalledOnce();
   s.root.destroy();
   expect(provider.runs.size).toBe(0);
 });

@@ -23,6 +23,7 @@ export type {
   ScrollDiagnostics,
 } from './platform/root-types.ts';
 import { InputSystem } from './runtime/input.ts';
+import { selectionStyle } from './browser/selection-style.ts';
 import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
@@ -30,16 +31,19 @@ import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
 import type { ScrollMode } from './scroll.ts';
 import { defaultResourceLimits, fetchBytes, throwIfAborted, type ResourceLimits } from './resources.ts';
 
-/** Browser root configuration. Game state and image content stay application-owned. */
+/** Presentation of browser text highlights and touch controls. */
+export type SelectionPlatform = 'ios' | 'android' | 'desktop';
+
 export interface TextSelectionOptions {
   /** Canvas highlight color, in the same format as Text colors. */
   color?: string;
   /** CSS color for the touch handles. */
   handleColor?: string;
-  /** Override the selection controls' presentation, not browser hit testing. */
-  platform?: 'ios' | 'android' | 'desktop';
+  /** Override the detected platform palette and touch controls, not browser hit testing. */
+  platform?: SelectionPlatform;
 }
 
+/** Browser root configuration. Game state and image content stay application-owned. */
 export interface UIOptions {
   /** Set false to disable canvas text selection without disabling native editing. */
   textSelection?: boolean | TextSelectionOptions;
@@ -372,6 +376,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           gl!.clear(gl!.COLOR_BUFFER_BIT);
         },
       });
+    const textSelection = selectionStyle(
+      options.textSelection,
+      canvas.ownerDocument.defaultView?.navigator ?? navigator,
+    );
     let selection: UIRoot['selection'];
     const keyboard = new KeyboardInset(canvas);
     let revealFrame = 0;
@@ -389,7 +397,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       onError: report,
       ...(options.observer ? { observer: options.observer } : {}),
       input: (painter, commit) => {
-        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling, options.textSelection);
+        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling, textSelection);
         selection = input.selection;
         if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
         input.keyboardTop = keyboard.top;
@@ -408,7 +416,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       },
     });
     Object.assign(runtime.theme, options.theme);
-    if (typeof options.textSelection === 'object') runtime.selectionColor = options.textSelection?.color;
+    if (textSelection) runtime.selectionColor = textSelection.color;
     runtime.setTextScale(options.textScale ?? 1);
     const preferences = runtime.preferences;
     preferences.override = options.reducedMotion;
