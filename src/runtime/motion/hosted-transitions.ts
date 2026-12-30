@@ -33,6 +33,12 @@ const properties = (key: AnimatableProperty): LayerProperty[] => {
 const value = (v: number[], unit: number): MotionValue =>
   v.length === 4 ? [v[0]!, v[1]!, v[2]!, v[3]!] : v[0]! * unit;
 
+// A retiring parent freezes its children at the last locally painted pose.
+function insideExit(node: HostNode) {
+  for (let parent = node.parent; parent; parent = parent.parent) if (parent.props.exit) return true;
+  return false;
+}
+
 // These specs can finish away from their model. Keep the existing local
 // presentation until a subsequent model change replaces it.
 function customEndpoint(transition?: Transition): boolean {
@@ -109,6 +115,7 @@ export class HostedTransitions {
       !node.phase &&
       !node.retained &&
       !node.props.exit &&
+      !insideExit(node) &&
       !node.props.move &&
       !enter &&
       !node.props.progressRing &&

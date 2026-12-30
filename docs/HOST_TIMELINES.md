@@ -180,7 +180,7 @@ A reversal starts from the current presentation, not the old target.
 
 Keep a mixed transition together on the local clock. This includes views
 with custom corner or edge treatments, gradients, glow, interaction styles,
-presence or move effects, and tracks with custom endpoints such as decay or autoreverse.
+presence or move effects, descendants of exiting containers, and tracks with custom endpoints such as decay or autoreverse.
 Switches between uniform and per-axis scale and tracks that can cross zero
 remain local to preserve clamping. On handoff the painter resumes the last
 accepted clock, including when a style retargets in the same commit.

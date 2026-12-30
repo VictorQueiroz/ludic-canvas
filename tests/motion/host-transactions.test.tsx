@@ -29,6 +29,7 @@ async function fixture(
     reducedMotion?: boolean;
     presentation?: PortableUIOptions['presentation'];
     bound?: boolean;
+    exitingParent?: boolean;
   } = {},
 ) {
   const clock = new ManualClock();
@@ -74,7 +75,15 @@ async function fixture(
       />
     );
   }
-  ui.render(<Card />);
+  ui.render(
+    options.exitingParent ? (
+      <View exit={{ opacity: 0, animation: linear }}>
+        <Card />
+      </View>
+    ) : (
+      <Card />
+    ),
+  );
   await vi.waitFor(() => expect(card.current).not.toBeNull(), { interval: 2 });
   ui.frame();
   const layers = new LayerSnapshots();
@@ -391,4 +400,16 @@ test('an unrelated commit preserves the accepted reduced-motion keep policy', as
   f.change({ style, label: 'Updated' });
   expect(f.frame(50).animations).toBeUndefined();
   expectLayer(f.present(75), { opacity: 0.4 });
+});
+
+test('an exit-bearing ancestor keeps descendant styles on the local clock', async ({ onTestFinished }) => {
+  const f = await fixture({ transition: linear }, { exitingParent: true });
+  onTestFinished(f.ui.destroy);
+  f.change({ transition: linear, style: { opacity: 0.2 } });
+  expect(f.frame(0).animations).toBeUndefined();
+  const mid = f.frame(50);
+  expect(mid.commands[8]).toBeCloseTo(0.6);
+  f.ui.render(null);
+  await vi.waitFor(() => expect(f.card.current).toBeNull(), { interval: 2 });
+  expect(f.frame(50).commands[8]).toBeCloseTo(0.6);
 });
