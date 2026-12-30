@@ -1,4 +1,4 @@
-import { layerBounds, projectLayers } from './layer-geometry.ts';
+import { layerBounds, projectLayers, verticalRange } from './layer-geometry.ts';
 import { setScrollPosition } from '../scroll.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -130,11 +130,30 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #reveal(node: HostNode) {
     for (let p = node.parent; p; p = p.parent) {
       if (p.props.style?.overflow !== 'scroll') continue;
-      const top = Math.max(p.abs.y, p.clip?.y ?? -Infinity),
-        bottom = Math.min(p.abs.y + p.abs.h, p.clip ? p.clip.y + p.clip.h : Infinity);
-      const dy =
-        node.abs.y < top ? node.abs.y - top : node.abs.y + node.abs.h > bottom ? node.abs.y + node.abs.h - bottom : 0;
-      if (dy) setScrollPosition(p, p.scrollY + dy / (p.abs.h / p.box.h || 1));
+      // Scroll offsets follow the viewport's local Y axis, even if the
+      // presentation rotates it or moves the target independently.
+      const viewport = this.#projected?.get(p);
+      const range = (n: HostNode) => {
+        const projected = this.#projected?.get(n);
+        return verticalRange(viewport?.matrix, projected?.matrix, projected ? n.layerBox! : n.abs);
+      };
+      const box = viewport ? p.layerBox! : p.abs;
+      let top = box.y,
+        bottom = box.y + box.h;
+      if (!viewport && p.clip) {
+        top = Math.max(top, p.clip.y);
+        bottom = Math.min(bottom, p.clip.y + p.clip.h);
+      }
+      for (let parent = viewport ? p.parent : undefined; parent; parent = parent.parent) {
+        const overflow = parent.props.style?.overflow;
+        if (overflow !== 'scroll' && overflow !== 'hidden') continue;
+        const clip = range(parent);
+        top = Math.max(top, clip.top);
+        bottom = Math.min(bottom, clip.bottom);
+      }
+      const target = range(node);
+      const dy = target.top < top ? target.top - top : Math.max(0, target.bottom - bottom);
+      if (dy) setScrollPosition(p, p.scrollY + dy / (box.h / p.box.h || 1));
     }
   }
   focus(id: string) {
@@ -152,12 +171,14 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     const current = this.#focused;
     for (let n = current; n && inside(n, this.modal); n = n.parent) if (n.props.onNavigate?.(direction)) return true;
     if (!current) return this.#host.focus(candidates[0]!.id);
+    const from = this.#projected?.get(current)?.abs ?? current.abs;
     let best: HostNode | undefined,
       score = Infinity;
     for (const n of candidates) {
       if (n === current) continue;
-      const dx = n.abs.x + n.abs.w / 2 - current.abs.x - current.abs.w / 2,
-        dy = n.abs.y + n.abs.h / 2 - current.abs.y - current.abs.h / 2;
+      const to = this.#projected?.get(n)?.abs ?? n.abs;
+      const dx = to.x + to.w / 2 - from.x - from.w / 2,
+        dy = to.y + to.h / 2 - from.y - from.h / 2;
       const forward = direction === 'right' ? dx : direction === 'left' ? -dx : direction === 'down' ? dy : -dy;
       const cross = direction === 'right' || direction === 'left' ? Math.abs(dy) : Math.abs(dx);
       const distance = forward + cross * 2 + (cross * cross) / Math.max(1, forward);

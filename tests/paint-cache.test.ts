@@ -434,6 +434,50 @@ it('resumes replay once focus, press and hover settle at ordinary frame interval
   }
 });
 
+it('keeps a retained branch live across fractional step boundaries and reuses its settled frame', () => {
+  const { add, root, paint, painter } = surface();
+  const scroll = add(root, { style: { overflow: 'scroll' }, scrollContent: { height: 50000000, origin: 40000000 } });
+  scroll.scrollY = 40000006;
+  const branch = add(scroll);
+  const child = add(branch, button());
+  paint(0);
+  child.update({
+    style: { background: '#ff0000', translateX: 30 },
+    transition: { translateX: { duration: 1000, curve: { steps: 2 } } },
+  });
+  paint(24.1);
+  for (const [now, x] of [
+    [524.099, 0],
+    [524.1, 15],
+    [1024.099, 15],
+    [1024.1, 30],
+  ] as const) {
+    paint(now);
+    expect(child.abs).toMatchObject({ x, y: -6 });
+    expect(painter.walked).toBe(4);
+  }
+  const final = paint(1024.2);
+  expect(painter.walked).toBe(2);
+  expect(paint(1100)).toEqual(final);
+});
+
+it('retains the reversed presentation endpoint rather than the model after the last repeat', () => {
+  const { add, root, paint, painter } = surface();
+  const child = add(root, button());
+  paint(0);
+  child.update({
+    style: { background: '#ff0000', translateX: 100 },
+    transition: { translateX: { duration: 1000, curve: 'linear', speed: 2.7, repeat: 1, autoreverse: true } },
+  });
+  const start = 141.7;
+  paint(start);
+  expect(paint(start + 1000 / 2.7).commands[1]).toBe(100);
+  const final = paint(start + 2000 / 2.7);
+  expect(final.commands[1]).toBe(0);
+  expect(paint()).toEqual(final);
+  expect(painter.walked).toBe(1);
+});
+
 it('invalidates replay for imperative selection changes without requiring a prop update', () => {
   function scene(cached: boolean) {
     const s = surface(cached);

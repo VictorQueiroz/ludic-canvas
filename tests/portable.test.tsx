@@ -300,6 +300,59 @@ describe('retained View placement', () => {
     ui.destroy();
   });
 
+  it('navigates both ways by the presented centers of retained controls', async () => {
+    const owned = await services();
+    const { host } = owned;
+    const renderer = new RecordingRenderer({ version: 2 });
+    const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+    Object.assign(host, { presentedTransforms: () => transforms });
+    const ui = createPortableUI({ ...owned, renderer, retainFrame: true, reducedMotion: true });
+    ui.render(
+      <View style={{ flexDirection: 'row' }}>
+        <View layer focusable label="A" id="a" style={{ width: 100, height: 40 }} />
+        <View layer focusable label="B" id="b" style={{ width: 100, height: 40 }} />
+      </View>,
+    );
+    await settle();
+    ui.frame();
+    const a = host.semantics.find((n) => n.id === 'a')!.key,
+      b = host.semantics.find((n) => n.id === 'b')!.key;
+    transforms[a] = [1, 0, 0, 1, 100, 0];
+    transforms[b] = [1, 0, 0, 1, 0, 0];
+    expect(ui.frame().drawCalls).toBe(0);
+    expect(ui.focus('b')).toBe(true);
+    expect(ui.navigate('right')).toBe(true);
+    expect(host.focused).toBe(a);
+    expect(ui.navigate('left')).toBe(true);
+    expect(host.focused).toBe(b);
+    ui.destroy();
+  });
+
+  it('reveals a focused control at its presented offset inside an inline scroller', async () => {
+    const owned = await services();
+    const { host } = owned;
+    const renderer = new RecordingRenderer({ version: 2 });
+    const scroll = createScrollHandle();
+    const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+    Object.assign(host, { presentedTransforms: () => transforms });
+    const ui = createPortableUI({ ...owned, renderer });
+    ui.render(
+      <View scrollHandle={scroll} style={{ width: 200, height: 100, overflow: 'scroll' }}>
+        <View layer focusable id="moving" label="Moving" style={{ width: 80, height: 20, flexShrink: 0 }} />
+        <View style={{ height: 400, flexShrink: 0 }} />
+      </View>,
+    );
+    await settle();
+    ui.frame();
+    const id = host.semantics.find((n) => n.id === 'moving')!.key;
+    transforms[id] = [1, 0, 0, 1, 0, 180];
+    ui.frame();
+    expect(ui.focus('moving')).toBe(true);
+    ui.frame();
+    expect(scroll.getSnapshot().offset).toBe(100);
+    ui.destroy();
+  });
+
   it('keeps explicit layers inline for original draw hosts', async () => {
     const { ui, renderer } = await fixture();
     ui.render(<View layer style={{ width: 20, height: 12, translateX: 32, background: '#fff' }} />);
@@ -1245,4 +1298,44 @@ describe('virtual row focus feedback', () => {
       ui.destroy();
     }
   });
+});
+
+it('times position separately from opacity and respects reduced motion', async () => {
+  const { ui, renderer } = await fixture();
+  async function move(target: number) {
+    ui.render(
+      <View
+        transition={{ translateX: { duration: 100, curve: 'linear' } }}
+        style={{ width: 50, height: 50, background: '#fff', translateX: target, opacity: target ? 0.5 : 1 }}
+      />,
+    );
+    await settle();
+  }
+  await move(0);
+  ui.frame(0);
+  await move(100);
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.5);
+  ui.setReducedMotion(true);
+  ui.frame(65);
+  expect(renderer.frame.commands[1]).toBe(100);
+  ui.destroy();
+});
+
+it('uses the host curve and duration scale for platform transitions', async () => {
+  const owned = await services();
+  const ui = createPortableUI({
+    ...owned,
+    motion: { duration: 100, curve: [0, 0, 1, 1], reducedMotion: false, animationScale: 2 },
+  });
+  for (const target of [0, 100]) {
+    ui.render(<View transition="platform" style={{ width: 50, height: 50, background: '#fff', translateX: target }} />);
+    await settle();
+    ui.frame(target);
+  }
+  ui.frame(200);
+  expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
+  ui.destroy();
 });

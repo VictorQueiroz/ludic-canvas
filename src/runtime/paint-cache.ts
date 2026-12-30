@@ -65,8 +65,7 @@ function sameClip(a?: Box, b?: Box) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 }
 
-function changing(node: HostNode, now: number) {
-  for (const tween of node.tweens.values()) if (tween.duration > 0 && now - tween.start < tween.duration) return true;
+function changing(node: HostNode) {
   const { style, hoverStyle, pressStyle, editor } = node.props;
   return (
     node.type === 'line' ||
@@ -232,7 +231,7 @@ export class PaintCache {
       span = this.#spans.get(node)!;
     // Static clips and scroll regions block subtree replay, but need no new
     // submission until a scroll offset or other external input changes.
-    if (changing(node, this.#frame.now)) this.markChanging();
+    if (changing(node)) this.markChanging();
     else if (this.#current.visible.length === walk.now.visible || node.props.style?.overflow === 'scroll')
       this.#changing++;
     span.still = this.#changing === walk.changing;

@@ -83,3 +83,21 @@ export function projectLayers(nodes: readonly HostNode[], transforms: PresentedT
   }
   return result;
 }
+
+const identity: LayerTransform = [1, 0, 0, 1, 0, 0];
+
+/** Project the corners onto a scroll layer's Y axis, not the screen Y axis.
+ * Matrices come from projectLayers, which excludes singular transforms. */
+export function verticalRange(viewport: LayerTransform = identity, target: LayerTransform = identity, box: Box) {
+  if (viewport === target) return { top: box.y, bottom: box.y + box.h };
+  const [a, b, c, d, x, y] = viewport;
+  const [p, q, r, s, u, v] = target;
+  const det = a * d - b * c;
+  const dx = (a * q - b * p) / det,
+    dy = (a * s - b * r) / det;
+  const origin = dx * box.x + dy * box.y + (a * (v - y) - b * (u - x)) / det;
+  return {
+    top: origin + Math.min(0, dx * box.w) + Math.min(0, dy * box.h),
+    bottom: origin + Math.max(0, dx * box.w) + Math.max(0, dy * box.h),
+  };
+}

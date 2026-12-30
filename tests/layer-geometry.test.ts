@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import type { LayerProperties } from '../src/platform/contracts.ts';
-import { layerBounds, layerTransform, unproject, type LayerTransform } from '../src/platform/layer-geometry.ts';
+import {
+  layerBounds,
+  layerTransform,
+  unproject,
+  verticalRange,
+  type LayerTransform,
+} from '../src/platform/layer-geometry.ts';
 
 const layer: LayerProperties = {
   x: 20,
@@ -52,4 +58,14 @@ it('rejects missing, singular and non-finite transforms rather than falling thro
   expect(unproject([1, 2, 3, 6, 0, 0], 1, 2)).toBeUndefined();
   expect(unproject([1, 0, 0, 1, Infinity, 0], 0, 0)).toBeUndefined();
   expect(unproject([1, 0, 0, NaN, 0, 0], 3, 5)).toBeUndefined();
+});
+
+it('measures reveal distances in the rotated viewport, not the screen Y axis', () => {
+  const viewport: LayerTransform = [0, 2, -2, 0, 300, 20];
+  // Screen x 120..180 corresponds to viewport y 90..60, even with a separately mirrored child.
+  expect(verticalRange(viewport, [-3, 0, 0, 1, 180, 20], { x: 0, y: 0, w: 20, h: 40 })).toEqual({
+    top: 60,
+    bottom: 90,
+  });
+  expect(verticalRange(viewport, viewport, bounds)).toEqual({ top: 0, bottom: 20 });
 });
