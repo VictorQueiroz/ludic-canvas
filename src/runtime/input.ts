@@ -616,12 +616,13 @@ export class InputSystem extends PointerRouter {
       });
     }
     element.addEventListener('focus', () => {
-      if (n.destroyed) return;
+      if (n.destroyed || !element.isConnected || this.#controls.get(n) !== element) return;
       n.focused = true;
       this.#reveal(n);
       this.call(n.props.onFocus);
     });
     element.addEventListener('blur', () => {
+      if (this.#controls.get(n) !== element) return;
       n.focused = false;
       if (!n.destroyed) this.call(n.props.onBlur);
     });
@@ -666,7 +667,8 @@ export class InputSystem extends PointerRouter {
       let group = this.#groups.get(n);
       const native = this.#native?.host(n);
       // Detaching a focused group need not dispatch blur in every engine.
-      if (group && focusedBefore === n && !keyboardRegion(n)) group.blur();
+      const replacing = native ? group !== native : group?.dataset.ludicScrollHost;
+      if (group && focusedBefore === n && (replacing || !keyboardRegion(n))) group.blur();
       if (native && group !== native) {
         if (group) {
           for (const child of [...group.childNodes]) this.#native!.content(n)!.append(child);
@@ -834,18 +836,27 @@ export class InputSystem extends PointerRouter {
         button.focus({ preventScroll: true });
     }
     if (changedModal) {
+      // A modal can retire a native scroll host, then recreate it on close.
+      // Follow its node to the current mirror; never refocus a retired control.
+      const targets: HTMLElement[] = [];
+      for (const previous of restore) {
+        const node = this.#controlNodes.get(previous);
+        if (node) {
+          const current = this.#controls.get(node);
+          if (current?.isConnected && !node.destroyed && !disabled(current)) targets.push(current);
+        } else if (previous.isConnected && !('disabled' in previous && previous.disabled)) targets.push(previous);
+      }
       if (modal) {
         const eligible = this.#eligible();
         const target = returning
-          ? restore.find((element) => eligible.some(([, button]) => button === element))
+          ? targets.find((element) => eligible.some(([, button]) => button === element))
           : undefined;
         const first = eligible.find(([, button]) => button.tabIndex >= 0)?.[1];
         this.#pendingModalFocus = !target && !first;
         (target ?? first ?? this.#canvas).focus({ preventScroll: true });
       } else {
         this.#pendingModalFocus = false;
-        const target = restore.find((element) => element.isConnected && !('disabled' in element && element.disabled));
-        (target ?? this.#canvas).focus({ preventScroll: true });
+        (targets[0] ?? this.#canvas).focus({ preventScroll: true });
       }
     } else if (modal && (this.#pendingModalFocus || focusedBefore?.destroyed)) {
       const first = this.#eligible().find(([, button]) => button.tabIndex >= 0)?.[1];

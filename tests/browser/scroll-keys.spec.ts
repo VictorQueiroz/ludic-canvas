@@ -70,3 +70,31 @@ for (const mode of ['auto', 'canvas']) {
     await expect(region.getByRole('button', { name: 'Row 0 selected' })).toBeAttached();
   });
 }
+
+for (const closeTo of ['auto', 'key-off']) {
+  test(`modal return follows the current region mirror when closing to ${closeTo}`, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?keys&focus-log');
+    const region = page.getByRole('region', { name: 'Native rows' });
+    await expect(region.locator('[data-ludic-scroll]')).toBeAttached();
+    await region.focus();
+    await expect(region).toBeFocused();
+    const original = await region.elementHandle();
+    await page.evaluate(() => (window as any).nativeScrolling.change('key-modal'));
+    await expect(page.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+    await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
+    expect(await original!.evaluate((el) => el.isConnected)).toBe(false);
+    await page.evaluate((kind) => (window as any).nativeScrolling.change(kind), closeTo);
+    await expect(region.locator('[data-ludic-scroll]')).toBeAttached();
+    const target = closeTo === 'auto' ? region : page.locator('canvas').first();
+    await expect(target).toBeFocused();
+    const log = () => page.evaluate(() => (window as any).nativeScrolling.regionFocus);
+    const events = closeTo === 'auto' ? ['focus', 'blur', 'focus'] : ['focus', 'blur'];
+    expect(await log()).toEqual(events);
+    await original!.evaluate((el) => {
+      el.dispatchEvent(new FocusEvent('focus'));
+      el.dispatchEvent(new FocusEvent('blur'));
+    });
+    expect(await log()).toEqual(events);
+    await expect(target).toBeFocused();
+  });
+}
