@@ -158,6 +158,10 @@ export interface Interactive {
   onPointerCancel?: (event: UIPointerEvent) => void;
   /** Bubbles through the frontmost input surface's ancestors. Cancel to override built-in scrolling. */
   onWheel?: (event: UIWheelEvent) => void;
+  /** Preedit text from a portable host input method, distinct from key presses. */
+  onComposition?: (event: UICompositionEvent) => void;
+  /** Local position of a portable control's input-method caret. */
+  textCaret?: TextCaretPlace | (() => TextCaretPlace);
   onKeyDown?: (event: UIKeyEvent) => void;
   onPress?: () => void;
   onHover?: (hovered: boolean) => void;
@@ -208,6 +212,19 @@ export interface UIWheelEvent extends UIEvent {
   metaKey: boolean;
   /** True once a callback cancels the default, even if the browser event is not cancelable. */
   readonly defaultPrevented: boolean;
+}
+export interface TextCaretPlace {
+  x: number;
+  y: number;
+  height: number;
+}
+
+/** The input method's text still being composed, and its own selection inside it in code points. */
+export interface UICompositionEvent {
+  text: string;
+  start: number;
+  length: number;
+  stopPropagation(): void;
 }
 export interface UIKeyEvent extends UIEvent {
   key: string;
