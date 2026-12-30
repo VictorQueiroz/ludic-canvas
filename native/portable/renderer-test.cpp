@@ -125,6 +125,7 @@ int main() {
     draw(border, {}, 2);
     check(SkColorGetG(pixel(16, 8)) > 230 && !pixel(16, 23));
     check(SkColorGetG(pixel(6, 23)) > 200 && SkColorGetG(pixel(25, 23)) > 200);
+    check(SkColorGetA(pixel(5, 25)) > 40); // Beyond the antialiasing pixel at the open join.
     canvas->clear(SK_ColorTRANSPARENT);
     // The stroke owns both adjoining flares, not the omitted left and top segments.
     std::vector<float> adjacent;

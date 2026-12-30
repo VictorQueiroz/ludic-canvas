@@ -28,6 +28,13 @@ function checkSurface(data: Float32Array, at: number) {
     const radius = data[shape + 1 + i]!;
     if (radius < 0 || radius > limit / 2 || (kind === 2 && radius > padX) || (kind === 3 && radius > padY))
       throw new Error('Invalid surface radius');
+    // An open join extends the stroke perpendicular to the flare.
+    if (data[at] === DrawOp.Ring && radius > 0 && kind >= 2) {
+      const horizontal = kind === 2;
+      const edge = horizontal ? (i & 2 ? 10 : 8) : i & 1 ? 9 : 11;
+      if (flags & (1 << edge) && (horizontal ? padY : padX) < data[at + 10]!)
+        throw new Error('Invalid surface join padding');
+    }
   }
 }
 

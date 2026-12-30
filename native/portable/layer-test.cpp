@@ -116,6 +116,28 @@ int main() {
     }
     treated[16] = 7;
     reject(2, treated);
+    // Open bottom and right joins require the full stroke in the other axis.
+    for (bool horizontal : {true, false}) {
+      Commands ring(24);
+      ring[0] = 1;
+      ring[3] = ring[4] = 16;
+      ring[10] = 2;
+      const int omitted = horizontal ? 1024 : 512;
+      ring[11] = 4096 + omitted + (horizontal ? 32 : 12);
+      ring[horizontal ? 14 : 13] = 6;
+      ring[horizontal ? 16 : 17] = 6;
+      const int join = horizontal ? 17 : 16;
+      ring[join] = 2;
+      list.submit(2, ring, {}, images);
+      for (float pad : {0.f, 1.875f}) {
+        ring[join] = pad;
+        reject(2, ring);
+        list.submit(1, ring, {}, images);
+      }
+      ring[join] = 0;
+      ring[11] -= omitted;
+      list.submit(2, ring, {}, images);
+    }
     Commands deep;
     for (int i = 1; i <= 6000; i++)
       append(deep, 9, i);

@@ -43,6 +43,13 @@ template <class Image> class DisplayList {
       const float r = shape[i + 1];
       if (r < 0 || r > limit / 2 || (kind == 2 && r > shape[5]) || (kind == 3 && r > shape[6]))
         throw std::runtime_error("Invalid surface radius");
+      // An open join extends the stroke perpendicular to the flare.
+      if (record[0] == 1 && r > 0 && kind >= 2) {
+        const bool horizontal = kind == 2;
+        const int edge = horizontal ? (i & 2 ? 10 : 8) : (i & 1 ? 9 : 11);
+        if ((flags & (1 << edge)) && shape[horizontal ? 6 : 5] < record[10])
+          throw std::runtime_error("Invalid surface join padding");
+      }
     }
   }
 

@@ -106,3 +106,44 @@ it('validates shape payloads only for version 2', () => {
   }
   writer.dispose();
 });
+
+it.each(['top', 'right', 'bottom', 'left'] as const)(
+  'requires perpendicular stroke padding for open %s flare joins',
+  (edge) => {
+    const join = edge === 'top' || edge === 'bottom' ? 17 : 16;
+    const writer = new RecordingRenderer({ version: 2, surfaceTreatments: true });
+    const decoder = new RetainedLayerDecoder();
+    const width = 1.5,
+      unit = 1.25;
+    for (const end of ['start', 'end']) {
+      for (const border of [true, false]) {
+        const treatment = resolveTreatments(
+          {
+            edges: { [edge]: { [end]: { shape: 'flare', radius: 6 }, border } },
+            borderWidth: width,
+          },
+          16,
+          16,
+          0,
+          unit,
+        )!;
+        writer.begin(32, 32, 0);
+        writer.surface!(8, 8, 16, 16, top, top, treatment, width * unit);
+        writer.end();
+        const { commands } = writer.frame;
+        expect(commands[join]).toBe(border ? 0 : width * unit);
+        expect(decoder.decode(writer.frame).commands).toEqual(commands);
+        if (border) continue;
+        for (const padding of [0, width * unit - 0.125]) {
+          const short = commands.slice();
+          short[join] = padding;
+          expect(() => decoder.decode({ ...writer.frame, commands: short })).toThrow(/surface/);
+          expect(decoder.decode({ ...writer.frame, version: 1, commands: short }).commands).toEqual(short);
+          short[0] = DrawOp.Rect;
+          expect(decoder.decode({ ...writer.frame, commands: short }).commands).toEqual(short);
+        }
+      }
+    }
+    writer.dispose();
+  },
+);
