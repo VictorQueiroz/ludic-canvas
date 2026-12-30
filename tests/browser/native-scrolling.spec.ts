@@ -529,3 +529,16 @@ test('a live browser reduction request settles active tiles even with a custom p
   await page.evaluate(() => (window as any).nativeScrolling.destroy());
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 });
+
+test('only a pointer-lit ancestor requires canvas presentation', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?light=fixed');
+  await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
+  await page.goto('/tests/browser/native-scrolling/?light=pointer');
+  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  expect(await page.evaluate(() => (window as any).nativeScrolling.scroll.getSnapshot().mode)).toBe('canvas');
+  await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
+  await page.goto('/tests/browser/native-scrolling/?kind=required&light=pointer');
+  await expect
+    .poll(() => page.evaluate(() => (window as any).nativeScrolling?.errors.join(' ') ?? ''))
+    .toContain('canvas presentation for pointer lighting');
+});

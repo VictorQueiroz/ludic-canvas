@@ -183,6 +183,8 @@ export class NativeScrollManager implements ScrollPresentation {
       return 'an unclipped scroll surface inside the canvas';
     for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
       if (ancestor.props.style?.overflow === 'scroll') return blame(ancestor, 'a top-level scrolling region');
+      if (ancestor.props.style?.innerGlow?.followPointer)
+        return blame(ancestor, 'canvas presentation for pointer lighting');
       if (
         ancestor.props.onWheel ||
         pointerHandlers.some((key) => ancestor.props[key] && !isNativeScrollCallback(ancestor.props[key]))
