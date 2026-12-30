@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import {
   Font,
   FontBook,
@@ -9,6 +10,11 @@ import {
 } from '../../src/core.ts';
 import metrics from '../../assets/default-font.json';
 import { App } from '../../examples/portable/App.tsx';
+
+function ContractApp({ onCommit }: { onCommit: () => void }) {
+  useLayoutEffect(onCommit, [onCommit]);
+  return <App />;
+}
 
 export async function contract(createLayout: () => Promise<LayoutBackend> | LayoutBackend) {
   let checks = 0;
@@ -30,10 +36,12 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     const host = createHeadlessHost({ width: 720, height: 640, scale: 2 }),
       renderer = new RecordingRenderer();
     const ui = createPortableUI({ host, renderer, fonts, layout: await createLayout(), reducedMotion: true });
-    ui.render(<App />);
-    roots.push({ ui, host, renderer });
+    const ready = new Promise<void>((resolve) => ui.render(<ContractApp onCommit={resolve} />));
+    roots.push({ ui, host, renderer, ready });
   }
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  // Concurrent rendering may yield between roots. Wait for both commits, not a timer
+  // or the counter value whose isolation the contract is about to test.
+  await Promise.all(roots.map((root) => root.ready));
   const [a, b] = roots;
   a!.ui.frame(0);
   b!.ui.frame(0);
