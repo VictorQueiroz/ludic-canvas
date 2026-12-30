@@ -279,3 +279,51 @@ for (const [layer, x, expected] of [
       .toBe(expected);
   });
 }
+
+test('a drag scans advance cells only on the winning line', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse drag');
+  await page.evaluate(() => (window as any).renderParagraph((window as any).selectionDemo.roots[0]));
+  await page.waitForFunction(() => (window as any).paragraphReady);
+  await page.evaluate(() =>
+    document.querySelector('#one')!.addEventListener(
+      'pointerdown',
+      (event) => {
+        (window as any).dragPointer = (event as PointerEvent).pointerId;
+      },
+      { once: true },
+    ),
+  );
+  await page.mouse.move(4, 6);
+  await page.mouse.down();
+  const visits = await page.evaluate(() => {
+    const node = (window as any).paragraph;
+    const cells = node.shape(node.box.w).selection.cells;
+    const iterate = cells[Symbol.iterator];
+    let visits = 0;
+    cells[Symbol.iterator] = function* () {
+      for (const cell of iterate.call(cells)) {
+        visits++;
+        yield cell;
+      }
+    };
+    try {
+      document.querySelector('#one')!.dispatchEvent(
+        new PointerEvent('pointermove', {
+          pointerId: (window as any).dragPointer,
+          pointerType: 'mouse',
+          clientX: 28,
+          clientY: 600,
+          bubbles: true,
+          isPrimary: true,
+          buttons: 1,
+        }),
+      );
+      return visits / cells.length;
+    } finally {
+      delete cells[Symbol.iterator];
+    }
+  });
+  expect(visits).toBeGreaterThan(0);
+  expect(visits).toBeLessThanOrEqual(1);
+  await page.mouse.up();
+});

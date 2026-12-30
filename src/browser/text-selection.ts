@@ -199,7 +199,7 @@ export class TextSelectionManager {
     this.#placeHandles();
   }
   #at(x: number, y: number, nearest = false): Position | undefined {
-    let best: Position | undefined,
+    let winner: { run: Run; line: TextSelectionLayout['lines'][number] } | undefined,
       distance = Infinity;
     // Resolve overlaps front to back, independently of logical copy order.
     const visible = this.painter.visible;
@@ -227,27 +227,31 @@ export class TextSelectionManager {
           dx = Math.max(left - x, 0, x - right);
         const score = dy * dy * 1000 + dx * dx;
         if (score >= distance) continue;
-        let offset = line.start;
-        let hit: number | undefined;
-        for (const cell of layout.cells) {
-          if (layout.lines[cell.line] !== line) continue;
-          // Word gestures use the glyph under the pointer, not the nearest caret.
-          if (x >= node.abs.x + cell.x0 * scale && x < node.abs.x + cell.x1 * scale) hit = cell.start;
-          offset = x < node.abs.x + ((cell.x0 + cell.x1) * scale) / 2 ? cell.start : cell.end;
-          if (offset === cell.start) break;
-        }
-        best = { node, offset, hit };
+        winner = { run, line };
         distance = score;
       }
     }
-    // Snap just the winning caret, without materializing every grapheme per line.
-    if (best) {
-      const text = this.#hits.get(best.node)!.layout.text;
-      const cluster = this.#graphemes.segment(text).containing(best.offset);
-      if (cluster && best.offset > cluster.index)
-        best.offset =
-          cluster.index + (best.offset - cluster.index < cluster.segment.length / 2 ? 0 : cluster.segment.length);
+    if (!winner) return;
+    // A nearest-line search may improve once per line. Resolve the caret only once.
+    const {
+      run: { node, layout, scale },
+      line,
+    } = winner;
+    let offset = line.start;
+    let hit: number | undefined;
+    for (const cell of layout.cells) {
+      if (layout.lines[cell.line] !== line) continue;
+      // Word gestures use the glyph under the pointer, not the nearest caret.
+      if (x >= node.abs.x + cell.x0 * scale && x < node.abs.x + cell.x1 * scale) hit = cell.start;
+      offset = x < node.abs.x + ((cell.x0 + cell.x1) * scale) / 2 ? cell.start : cell.end;
+      if (offset === cell.start) break;
     }
+    const best = { node, offset, hit };
+    const text = layout.text;
+    const cluster = this.#graphemes.segment(text).containing(best.offset);
+    if (cluster && best.offset > cluster.index)
+      best.offset =
+        cluster.index + (best.offset - cluster.index < cluster.segment.length / 2 ? 0 : cluster.segment.length);
     return best;
   }
   #compare(a: Position, b: Position) {

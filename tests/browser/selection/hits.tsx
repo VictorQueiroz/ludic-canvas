@@ -36,3 +36,22 @@ Object.assign(window, {
     );
   },
 });
+
+Object.assign(window, {
+  renderParagraph(root: UIRoot) {
+    const ref = {
+      ref: (node: any) => {
+        if (node) (window as any).paragraph = node;
+      },
+    };
+    root.render(
+      <Text
+        {...ref}
+        style={{ width: 260, height: 700, fontSize: 12 }}
+        onLayout={() => Object.assign(window, { paragraphReady: true })}
+      >
+        {'words here\n'.repeat(45)}
+      </Text>,
+    );
+  },
+});
