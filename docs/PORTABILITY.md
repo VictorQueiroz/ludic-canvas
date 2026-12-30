@@ -134,6 +134,33 @@ Pointer hits and wheel routing share the same paint-order logic on both hosts.
 use `clientX/clientY`, including when they also expose `x/y` aliases. A host
 without browser viewport coordinates treats the compatibility form as root-local.
 
+## Portable subtree replay
+
+A recording renderer still receives a complete submission every frame. The
+painter always visits the root. It can copy a stable branch from the preceding
+submission instead of constructing its commands again. With profiling enabled,
+`walkedNodes` counts actual visits and `paintedNodes` counts visible nodes in
+paint order, including replay. Neither is a timing measurement.
+
+Each record indexes commands, visible nodes, ordered pointer targets and image
+requests relative to its parent. A parent token identifies the walk that made
+those offsets valid. This keeps unchanged descendants addressable when an earlier
+sibling grows, without accidentally using ranges from detached children. Focus and
+accessibility read current node props from the resulting lists. Image requests
+are repeated at their original pixel sizes; a changed resource, including a newly
+ready or released image, requires drawing again. Treat styles and texture metadata
+as immutable and replace a texture object when its geometry or mask changes.
+
+Reuse requires contiguous recording generations, a completed paint, matching
+frame and parent inputs, and a clean path through the tree. A failed submission,
+a backward clock step or changing font registrations breaks continuity. Scroll
+containers, editors, lines, entry effects and active interpolation are walked.
+Only plain, unscaled view branches with exact integer translations at unit DPR
+can move as a block. Each descendant must fit inside the same external clip before
+and after the move. Internal clips, text, decoration overhang and partial visibility
+fall back to traversal. Renderers without recording and native scroll tile passes
+do not use the cache. No browser swap-chain contents are assumed to persist.
+
 ## Optional native image hooks
 
 A host implementing `loadVector(surface, path, width, height, mask)` can serve

@@ -247,6 +247,8 @@ export interface UIKeyEvent extends UIEvent {
 }
 
 export interface CommonProps extends Interactive {
+  /** Browser text selection policy, inherited by descendants. Defaults to text, except inside controls/editors. */
+  userSelect?: 'auto' | 'text' | 'none' | 'all';
   /** Called (asynchronously) when the node's laid-out size or position changes. */
   onLayout?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** Milliseconds; animates opacity/transform/colour changes. */
@@ -261,6 +263,8 @@ export interface ViewProps extends CommonProps {
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
+  /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */
+  scrollContent?: { height: number; origin: number };
   /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
   initialScrollOffset?: (viewportHeight: number) => number;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */

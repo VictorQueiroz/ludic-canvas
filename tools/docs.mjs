@@ -1,4 +1,5 @@
 import { editingGuide } from './docs-editing.mjs';
+import { selectionPage } from './docs-selection.mjs';
 import { portabilityGuide } from './docs-portability.mjs';
 import { inputGuide, inputPage } from './docs-input.mjs';
 import { typographyGuide } from './docs-typography.mjs';
@@ -27,6 +28,7 @@ const routes = {
   guide: { path: 'guide/' },
   api: { path: 'api/' },
   input: { path: 'input/', script: '/input/main.ts' },
+  selection: { path: 'selection/', script: '/selection/main.tsx', nav: 'guide' },
   components: {
     path: 'components/',
     main: 'components-document',
@@ -205,7 +207,20 @@ function tick(now: number) {
 requestAnimationFrame(tick);`,
       'tsx',
       'Game-loop recipe',
-    )}<p>A transparent overlay canvas is the simplest integration with any browser rendering engine: give the world and UI separate canvases in the same positioned container. Use <code>renderer: 'auto'</code> to try WebGL 2 before WebGL 1, or request <code>'webgl2'</code> or <code>'webgl1'</code> to require that version. Omit this option to keep WebGL 1 or use the version of a supplied context. The batcher uses core vertex arrays on WebGL 2 and detects <code>OES_vertex_array_object</code> on WebGL 1. Without it, the batcher rebinds attributes and resets instancing divisors when available. For shared rendering, pass a WebGL 1 or 2 <code>context</code> and call <code>frame()</code> after the game pass. Canvas dimensions remain engine-owned by default when a context is supplied.</p><p>The UI binds the default framebuffer and changes viewport, buffers, shaders, texture bindings, vertex attributes, blending and depth/cull/scissor state. It does not snapshot or restore the engine's GL state. Reset or invalidate your engine's state cache before its next draw. End transform feedback before the UI pass. The UI draws to the default framebuffer only. Use an overlay with non-WebGL renderers.</p><p>New React renders commit asynchronously. Re-render after game state changes; do not re-render solely to advance animations. Call <code>stop()</code> to pause automatic frames and <code>destroy()</code> when leaving a scene. Destroying is idempotent and allows the same canvas to be mounted again.</p>`,
+    )}<p>A transparent overlay canvas is the simplest integration with any browser rendering engine: give the world and UI separate canvases in the same positioned container. With default scroll settings use <code>renderer: 'auto'</code> to try WebGL 2 before WebGL 1, or request <code>'webgl2'</code> or <code>'webgl1'</code> to require that version. Omit this option to keep WebGL 1 or use the version of a supplied context. The batcher uses core vertex arrays on WebGL 2 and detects <code>OES_vertex_array_object</code> on WebGL 1. Without it, the batcher rebinds attributes and resets instancing divisors when available. For shared rendering, pass a WebGL 1 or 2 <code>context</code> and call <code>frame()</code> after the game pass. Canvas dimensions remain engine-owned by default when a context is supplied.</p><p>The UI binds the default framebuffer and changes viewport, buffers, shaders, texture bindings, vertex attributes, blending and depth/cull/scissor state. It does not snapshot or restore the engine's GL state. Reset or invalidate your engine's state cache before its next draw. End transform feedback before the UI pass. The UI draws to the default framebuffer only. Use an overlay with non-WebGL renderers.</p><p>New React renders commit asynchronously. Re-render after game state changes; do not re-render solely to advance animations. Call <code>stop()</code> to pause automatic frames and <code>destroy()</code> when leaving a scene. Destroying is idempotent and allows the same canvas to be mounted again.</p>`,
+  ],
+  [
+    'motion',
+    'Sampling motion',
+    `<p>Use the optional <code>ludic-canvas/motion</code> entry point to sample values from your own clock. No renderer or animation loop is created. Durations and elapsed times are in milliseconds.</p>${code(
+      `import { sample, timing, spring } from 'ludic-canvas/motion';
+
+const midway = sample(timing(200, 'linear'), 0, 100, 100);
+// Change the target without discarding the current velocity.
+const next = sample(spring(), midway.value, 150, 16, midway.velocity);`,
+      'typescript',
+      'Retarget a moving value',
+    )}<p>Use the returned <code>value</code> in the next frame. Stop sampling when <code>settled</code> is true. For sequences and parallel tracks, resolve the description with <code>resolveTimeline</code> and pass the result to <code>sampleTimeline</code>.</p>`,
   ],
   [
     'webgpu',
@@ -219,7 +234,7 @@ requestAnimationFrame(tick);`,
 });`,
       'tsx',
       'Dedicated WebGPU canvas',
-    )}<p>Use a secure context with an available WebGPU adapter. The root requests a dedicated device, loads its shader on demand and uses the preferred canvas format. Each instance carries a single primitive; changes of clip and image share a vertex upload within a batch. Adapters with <code>shader-f16</code> interpolate colors at half precision. Positions and distance fields remain full precision.</p><p>This opt-in renderer uses canvas scrolling, not native scroll tiles. Do not provide a shared WebGL context or force native scrolling. <code>renderer: 'auto'</code> selects between the WebGL renderers only. If initialization fails, use a fresh canvas to retry with WebGL: a canvas cannot switch context type. Device loss suspends drawing and input. Destroy and recreate the root; automatic context restoration is WebGL-only.</p>`,
+    )}<p>Use a secure context with an available WebGPU adapter. The root requests a dedicated device, loads its shader on demand and uses the preferred canvas format. Each instance carries a single primitive; changes of clip and image share a vertex upload within a batch. Adapters with <code>shader-f16</code> interpolate colors at half precision. Positions and distance fields remain full precision.</p><p>This opt-in renderer uses canvas scrolling, not native scroll tiles. Do not provide a shared WebGL context or force native scrolling. To choose at runtime, pair <code>renderer: 'auto'</code> with <code>scrollMode: 'canvas'</code> on a dedicated surface. The renderer attempts WebGPU first, then WebGL 2 and WebGL 1 if no WebGPU context was claimed. Shared WebGL contexts and native scrolling never request a device. If initialization fails, use a fresh canvas to retry with WebGL: a canvas cannot switch context type. Device loss suspends drawing and input. Destroy and recreate the root; automatic context restoration is WebGL-only.</p>`,
   ],
   ['text-entry', 'Native text entry', editingGuide(code, version)],
   [
@@ -318,6 +333,7 @@ for (const [path, html] of [
   ['docs/native-scroll/index.html', layout('Native scrolling experiment', 'nativeScroll', nativeScrollPage())],
   ['docs/index.html', layout('React interfaces for browser games', 'home', home)],
   ['docs/input/index.html', layout('Map and sidebar input', 'input', inputPage())],
+  ['docs/selection/index.html', layout('Text selection', 'selection', selectionPage())],
   [
     'docs/guide/index.html',
     layout(

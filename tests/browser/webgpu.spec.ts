@@ -51,3 +51,78 @@ test('WebGPU paints batched primitives, clips, updates live images and releases 
   expect(await page.evaluate(() => (window as any).gpuDemo.errors)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('automatic selection upgrades dedicated canvas scrolling and falls back before claiming the surface', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'chromium', 'Uses the Chromium software adapter');
+  await page.goto('/tests/browser/');
+  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  const results = await page.evaluate(async () => {
+    const { createUI } = (window as any).contract;
+    async function render(context?: WebGLRenderingContext) {
+      const canvas = (context?.canvas as HTMLCanvasElement | undefined) ?? document.createElement('canvas');
+      document.body.append(canvas);
+      const ui = await createUI({ canvas, context, renderer: 'auto', scrollMode: 'canvas', autoStart: false });
+      try {
+        return canvas.getContext('webgpu') ? 'webgpu' : canvas.getContext('webgl2') ? 'webgl2' : 'webgl1';
+      } finally {
+        ui.destroy();
+        canvas.remove();
+      }
+    }
+    const first = await render();
+    const shared = document.createElement('canvas').getContext('webgl')!;
+    const second = await render(shared);
+    let attempts = 0;
+    Object.defineProperty(navigator, 'gpu', {
+      value: {
+        async requestAdapter() {
+          attempts++;
+          throw new Error('denied');
+        },
+      },
+    });
+    const fallback = await render();
+    return { first, second, fallback, attempts };
+  });
+  expect(results).toEqual({ first: 'webgpu', second: 'webgl1', fallback: 'webgl2', attempts: 1 });
+});
+
+test('cancelling automatic adapter selection never claims the canvas', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Uses a secure test origin');
+  await page.goto('/tests/browser/');
+  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const { createUI } = (window as any).contract;
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const abort = new AbortController();
+    let attempts = 0;
+    const original = canvas.getContext.bind(canvas);
+    canvas.getContext = new Proxy(original, {
+      apply(target, self, args) {
+        attempts++;
+        return Reflect.apply(target, self, args);
+      },
+    });
+    Object.defineProperty(navigator, 'gpu', {
+      value: {
+        async requestAdapter() {
+          abort.abort();
+          return null;
+        },
+      },
+    });
+    const name = await createUI({ canvas, renderer: 'auto', scrollMode: 'canvas', signal: abort.signal }).then(
+      () => '',
+      (error: Error) => error.name,
+    );
+    const count = attempts;
+    const retry = await createUI({ canvas, renderer: 'webgl1', autoStart: false });
+    retry.destroy();
+    canvas.remove();
+    return { name, count };
+  });
+  expect(result).toEqual({ name: 'AbortError', count: 0 });
+});

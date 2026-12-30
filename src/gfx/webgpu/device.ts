@@ -48,15 +48,17 @@ export async function createWebGPU(
   signal: AbortSignal,
   report: (error: unknown) => void,
   lost: () => void,
+  allowFallback = false,
 ) {
-  throwIfAborted(signal);
-  const adapter = await navigator.gpu?.requestAdapter();
-  throwIfAborted(signal);
-  if (!adapter) throw new Error('WebGPU adapter unavailable; use a secure context with a supported GPU');
-  const half = adapter.features.has('shader-f16');
-  const device = await adapter.requestDevice({ requiredFeatures: half ? ['shader-f16'] : [] });
   let context: GPUCanvasContext | null = null;
+  let device: GPUDevice | undefined;
   try {
+    throwIfAborted(signal);
+    const adapter = await navigator.gpu?.requestAdapter();
+    throwIfAborted(signal);
+    if (!adapter) throw new Error('WebGPU adapter unavailable; use a secure context with a supported GPU');
+    const half = adapter.features.has('shader-f16');
+    device = await adapter.requestDevice({ requiredFeatures: half ? ['shader-f16'] : [] });
     throwIfAborted(signal);
     device.addEventListener('uncapturederror', (event) => report(event.error), { signal });
     const format = navigator.gpu.getPreferredCanvasFormat();
@@ -92,7 +94,10 @@ export async function createWebGPU(
     return { batch: new GpuBatch(device, context, pipeline), uploader: textures(device) };
   } catch (error) {
     context?.unconfigure();
-    device.destroy();
+    device?.destroy();
+    // After a successful getContext the surface can never be rebound to WebGL.
+    throwIfAborted(signal);
+    if (allowFallback && !context) return undefined;
     throw error;
   }
 }
