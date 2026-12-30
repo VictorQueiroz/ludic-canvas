@@ -1,3 +1,4 @@
+import { settledTween } from './channel.ts';
 import type { HostNode } from '../nodes.ts';
 import type { LayerSpace } from '../presence/origin.ts';
 import type { TimelineRegistry } from '../timelines.ts';
@@ -25,11 +26,31 @@ export class HostedValues extends AnimatedValueSystem {
   // A departing ancestor's layer is also the coordinate basis for child exits.
   capture(node: HostNode, samples: ReadonlyMap<number, number>) {
     const pose = node.shown;
-    if (pose)
-      for (const { link, key } of this.#accepted.get(node.id) ?? []) {
+    const links = this.#accepted.get(node.id);
+    if (pose && links) {
+      // A bound axis can override (rather than multiply) a bound uniform
+      // scale. Reconstruct the two accepted products before freezing them.
+      let x = pose.scale * pose.scaleX,
+        y = pose.scale * pose.scaleY;
+      let axes = false;
+      for (const { link, key } of links) {
         const value = samples.get(link.handle);
-        if (value !== undefined) pose[key] = value;
+        if (value === undefined) continue;
+        if (key === 'scale') pose.scale = value;
+        if (link.channel === 'scaleX') {
+          x = value * link.factor;
+          axes = true;
+        } else if (link.channel === 'scaleY') {
+          y = value * link.factor;
+          axes = true;
+        } else pose[key] = value;
       }
+      if (axes) {
+        if (pose.scale <= 0) pose.scale = 1;
+        pose.scaleX = x / pose.scale;
+        pose.scaleY = y / pose.scale;
+      }
+    }
     for (let space: LayerSpace | undefined = node.shownOrigin?.space; space; space = space.parent) {
       for (const { link } of this.#accepted.get(space.id) ?? []) {
         const value = samples.get(link.handle);
@@ -82,7 +103,24 @@ export class HostedValues extends AnimatedValueSystem {
     for (const node of this.#live.values()) if (node instanceof AnimatedValue) node.finishHosted();
   }
 
+  #samples?: ReadonlyMap<number, number>;
+  // Ordinary retained frames never need a round trip. Share one readback
+  // across local takeovers during the same submission.
+  sample(node: HostNode, handle: number) {
+    this.#samples ??= node.ctx.presentedValues?.();
+    return this.#samples?.get(handle);
+  }
+  handoff(node: HostNode, style: ViewStyle, now: number) {
+    const links = this.#accepted.get(node.id);
+    if (!links) return;
+    for (const { link, key } of links) {
+      if (style[key] instanceof AnimatedNode) continue;
+      const value = this.sample(node, link.handle);
+      if (value !== undefined) node.tweens.set(key, settledTween([value], now));
+    }
+  }
   begin() {
+    this.#samples = undefined;
     this.#staged.clear();
     this.#used.clear();
   }
@@ -103,6 +141,7 @@ export class HostedValues extends AnimatedValueSystem {
     } else if (!this.#live.has(node.handle)) throw new Error('Expected a mounted animated value');
   }
   finish(accepted: boolean) {
+    this.#samples = undefined;
     // Derivations are sent before the layer batch. A rejected batch must
     // leave the previous graph alive without retaining speculative nodes.
     const created = this.#created.splice(0);
@@ -131,6 +170,7 @@ export class HostedValues extends AnimatedValueSystem {
     alpha: number,
     scale: number,
     timeline: ReturnType<TimelineRegistry['values']>,
+    controlled?: ReadonlySet<string>,
   ) {
     const links: Sample[] = [];
     this.#staged.set(layer, links);
@@ -142,6 +182,7 @@ export class HostedValues extends AnimatedValueSystem {
     ) => {
       if (!(source instanceof AnimatedNode)) return;
       this.#require(source);
+      if (controlled?.has(property) || controlled?.has(key)) return;
       const link = { layer, channel: key, handle: source.handle, factor };
       links.push({ link, key: property });
       batch.bind!(link);
@@ -155,7 +196,11 @@ export class HostedValues extends AnimatedValueSystem {
     for (const key of ['scaleX', 'scaleY'] as const) {
       const axis = style[key];
       if (axis instanceof AnimatedNode)
-        channel(axis, key, timeline?.scale ?? (style.scale instanceof AnimatedNode ? 1 : scale));
+        channel(
+          axis,
+          key,
+          timeline?.scale ?? (style.scale instanceof AnimatedNode && !controlled?.has('scale') ? 1 : scale),
+        );
       else if (timeline?.scale === undefined) channel(style.scale, key, axis ?? 1, 'scale');
     }
   }

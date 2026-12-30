@@ -90,6 +90,7 @@ export function present(
   context: SpecContext,
   store: boolean,
   textColor: string,
+  controlled?: Set<string>,
 ) {
   const phase = node.phase;
   const start = phase ? (phase.start ?? now) : node.mountedAt;
@@ -148,6 +149,7 @@ export function present(
     )
       continue;
     const sample = sampleOnClock<number>(timed, from, target, now, start, undefined, context.defaults);
+    if (!sample.settled) controlled?.add(key);
     running ||= !sample.settled;
     pose[key] = sample.settled ? target : sample.value;
   }

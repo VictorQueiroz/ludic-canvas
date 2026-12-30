@@ -503,6 +503,8 @@ export class Painter {
       if (this.#surface && node.shownOrigin) this.surface.suppress(node.shownOrigin, true);
       return;
     }
+    const values = node.ctx.animatedValues;
+    if (this.#surface && !node.retained && values instanceof HostedValues) values.handoff(node, style, this.#f.now);
     if (node.phase?.recovery) this.#f.blends?.recover(node, this.#f.now);
     this.#delegate = this.#surface && !!this.#f.transitions?.prepare(node, parentOpacity, parentScale);
     const candidate = !this.#delegate && node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
@@ -516,10 +518,20 @@ export class Painter {
     if (node.retained && this.#surface) this.#f.blends?.freeze(node, this.#f.now);
     const hover = node.props.hoverStyle;
     const press = node.props.pressStyle;
+    let controlled: Set<string> | undefined;
     const pick = (key: (typeof transformChannels)[number], base: number) => {
       let v = base;
       const h = hover?.[key];
       const p = press?.[key];
+      if (
+        values instanceof HostedValues &&
+        !node.retained &&
+        ((node.hoverT && typeof h === 'number') || (node.pressT && typeof p === 'number'))
+      ) {
+        (controlled ??= new Set()).add(key);
+        const source = style[key];
+        if (typeof source === 'object') v = values.sample(node, source.handle) ?? base;
+      }
       if (typeof h === 'number') v += (h - v) * node.hoverT;
       if (typeof p === 'number') v += (p - v) * node.pressT;
       return v;
@@ -542,7 +554,6 @@ export class Painter {
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
-    const values = node.ctx.animatedValues;
     const bound =
       !node.retained &&
       this.#surface &&
@@ -579,6 +590,7 @@ export class Painter {
       pose.hoverGlow = !style.glow && hover?.glow ? node.hoverT : 0;
     }
     if (!frozen && (node.props.enter || node.props.exit || node.phase)) {
+      if (bound) controlled ??= new Set();
       const running = present(
         node,
         pose,
@@ -586,6 +598,7 @@ export class Painter {
         { scale: this.#scale, defaults: this.#defaults, reducedMotion: this.#f.reducedMotion },
         this.#surface,
         this.#f.textColor,
+        controlled,
       );
       if (node.exiting && !running) return;
       if (running && this.#recording) this.#cache.markChanging();
@@ -755,7 +768,7 @@ export class Painter {
         cornerRadius: 0,
         clip: false,
       };
-      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, timeline);
+      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, timeline, controlled);
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
       // Placement-only layers translate the inherited culling bounds, not

@@ -1,4 +1,4 @@
-import { StrictMode, createRef, useState } from 'react';
+import { StrictMode, useLayoutEffect, createRef, useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import {
   createHeadlessHost,
@@ -53,6 +53,7 @@ function fixture(transforms = true) {
   };
   return {
     ui,
+    host,
     frames,
     log,
     present,
@@ -210,10 +211,14 @@ test('a bound axis overrides uniform scale without stealing the other axis', asy
   function Control() {
     const scale = useAnimatedValue(2);
     const horizontal = useAnimatedValue(3);
-    return <View ref={ref} style={{ ...style, scale, scaleX: horizontal }} />;
+    return <View ref={ref} exit={{ opacity: 0, animation: linear }} style={{ ...style, scale, scaleX: horizontal }} />;
   }
   ui.render(<Control />);
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect([...present(0).slice(11, 13)]).toEqual([3, 2]);
+  ui.render(null);
+  await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
   ui.frame();
   expect([...present(0).slice(11, 13)]).toEqual([3, 2]);
   ui.destroy();
@@ -321,4 +326,108 @@ test('unmount freezes a derived exit at the accepted presentation and survives r
   expect(frame[2]! + frame[9]!).toBe(100);
   expect(log.filter((c) => c.op === 'destroy')).toHaveLength(2);
   ui.destroy();
+});
+
+test('an entrance owns only its active channels before handing back to the graph', async ({ onTestFinished }) => {
+  const { ui, present, clock, frames } = fixture();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  function Panel() {
+    const value = useAnimatedValue(1);
+    return (
+      <View
+        ref={ref}
+        enter={{ opacity: 0, translateX: 0, scale: 0, animation: linear }}
+        style={{ ...style, opacity: value, translateX: value, scale: value, translateY: value }}
+      />
+    );
+  }
+  ui.render(<Panel />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect([...present(0).slice(8, 13)]).toEqual([0, 0, 2, 0, 0]);
+  expect(frames.at(-1)?.bindings).toHaveLength(1);
+  clock.set(50);
+  ui.frame();
+  expect([...present(50).slice(8, 13)]).toEqual([0.5, 1, 2, 0.5, 0.5]);
+  clock.set(100);
+  ui.frame();
+  expect(frames.at(-1)?.bindings).toHaveLength(5);
+});
+
+test('hover and press own the bound opacity until interaction ends', async ({ onTestFinished }) => {
+  const { ui, host, present } = fixture();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  function Card() {
+    const opacity = useAnimatedValue(1);
+    return (
+      <View
+        ref={ref}
+        style={{ ...style, opacity }}
+        onPress={() => {}}
+        hoverStyle={{ opacity: 0.5 }}
+        pressStyle={{ opacity: 0.25 }}
+      />
+    );
+  }
+  ui.render(<Card />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.setReducedMotion(true);
+  ui.frame();
+  const pointer = (type: 'pointermove' | 'pointerdown' | 'pointerup', x = 10) => {
+    host.dispatch({
+      type,
+      x,
+      y: 10,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      buttons: type === 'pointerdown' ? 1 : 0,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      stopPropagation() {},
+    });
+    ui.frame();
+    return present(0)[8];
+  };
+  expect(pointer('pointermove')).toBe(0.5);
+  expect(pointer('pointerdown')).toBe(0.25);
+  pointer('pointerup');
+  expect(pointer('pointermove', 100)).toBe(1);
+});
+
+test('a numeric transition takes over at the accepted scalar presentation', async ({ onTestFinished }) => {
+  const { ui, present } = fixture();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  let offset!: ReturnType<typeof useAnimatedValue>;
+  let changed = false;
+  function Card({ numeric = false }) {
+    useLayoutEffect(() => {
+      changed = numeric;
+    }, [numeric]);
+    offset = useAnimatedValue(0);
+    return <View layer ref={ref} transition={linear} style={{ ...style, translateX: numeric ? 200 : offset }} />;
+  }
+  ui.render(<Card />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  void offset.animateTo(100, linear).catch(() => {});
+  expect(present(50)[9]).toBe(100);
+  ui.render(<Card numeric />);
+  await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
+  ui.frame();
+  const start = present(50);
+  expect(start[2]! + start[9]!).toBe(100);
+  present(100);
+  ui.frame();
+  const frame = present(100);
+  expect(frame[2]! + frame[9]!).toBeCloseTo(250);
 });
