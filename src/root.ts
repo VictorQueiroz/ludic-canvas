@@ -31,7 +31,18 @@ import type { ScrollMode } from './scroll.ts';
 import { defaultResourceLimits, fetchBytes, throwIfAborted, type ResourceLimits } from './resources.ts';
 
 /** Browser root configuration. Game state and image content stay application-owned. */
+export interface TextSelectionOptions {
+  /** Canvas highlight color, in the same format as Text colors. */
+  color?: string;
+  /** CSS color for the touch handles. */
+  handleColor?: string;
+  /** Override the selection controls' presentation, not browser hit testing. */
+  platform?: 'ios' | 'android' | 'desktop';
+}
+
 export interface UIOptions {
+  /** Set false to disable canvas text selection without disabling native editing. */
+  textSelection?: boolean | TextSelectionOptions;
   canvas: HTMLCanvasElement;
   /** Default scroll presentation. auto uses supported browser-native surfaces, otherwise canvas. */
   scrollMode?: ScrollMode;
@@ -359,6 +370,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           gl!.clear(gl!.COLOR_BUFFER_BIT);
         },
       });
+    let selection: UIRoot['selection'];
     const keyboard = new KeyboardInset(canvas);
     let revealFrame = 0;
     signal.addEventListener(
@@ -374,7 +386,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       fonts,
       onError: report,
       input: (painter, commit) => {
-        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
+        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling, options.textSelection);
+        selection = input.selection;
         if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
         input.keyboardTop = keyboard.top;
         keyboard.subscribe(() => {
@@ -392,6 +405,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       },
     });
     Object.assign(runtime.theme, options.theme);
+    if (typeof options.textSelection === 'object') runtime.selectionColor = options.textSelection?.color;
     runtime.setTextScale(options.textScale ?? 1);
     runtime.motion = options.motion;
     runtime.reducedMotion =
@@ -405,6 +419,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (destroyed) throw new Error('UI has been destroyed');
     };
     const root: UIRoot = {
+      selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {
         ensureAlive();

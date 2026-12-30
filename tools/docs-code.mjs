@@ -13,6 +13,14 @@ export async function createCodeRenderer() {
     langs: Object.keys(labels),
     engine: createJavaScriptRegexEngine(),
   });
+  function render(source, lang, title, id) {
+    const name = title || labels[lang];
+    const html = highlighter
+      .codeToHtml(source.trim(), { lang, theme: 'github-dark-default' })
+      .replace('<pre ', `<pre id="${id}" aria-labelledby="${id}-caption" `);
+    return `<figure class="code-block" data-language="${lang}"><figcaption><span id="${id}-caption" class="code-title">${escapeHtml(name)}</span><span class="code-actions">${title ? `<span class="code-language">${labels[lang]}</span>` : ''}<button type="button" data-copy-code aria-controls="${id}" aria-label="Copy ${escapeHtml(name)} code" hidden>Copy</button></span></figcaption>${html}</figure>`;
+  }
+  const symbols = new Set();
   const occurrences = new Map();
   return {
     code(source, lang = 'tsx', title = '') {
@@ -23,11 +31,15 @@ export async function createCodeRenderer() {
       const count = (occurrences.get(key) ?? 0) + 1;
       occurrences.set(key, count);
       const id = `code-${key}-${count}`;
-      const name = title || labels[lang];
-      const html = highlighter
-        .codeToHtml(source.trim(), { lang, theme: 'github-dark-default' })
-        .replace('<pre ', `<pre id="${id}" aria-labelledby="${id}-caption" `);
-      return `<figure class="code-block" data-language="${lang}"><figcaption><span id="${id}-caption" class="code-title">${escapeHtml(name)}</span><span class="code-actions">${title ? `<span class="code-language">${labels[lang]}</span>` : ''}<button type="button" data-copy-code aria-controls="${id}" aria-label="Copy ${escapeHtml(name)} code" hidden>Copy</button></span></figcaption>${html}</figure>`;
+      return render(source, lang, title, id);
+    },
+    // Declaration text changes when a property is edited. Its public name
+    // already identifies a unique section and also anchors its copy target.
+    apiCode(declaration, symbol) {
+      if (!/^\w+$/.test(symbol)) throw new Error(`Invalid API symbol: ${symbol}`);
+      if (symbols.has(symbol)) throw new Error(`Duplicate API symbol: ${symbol}`);
+      symbols.add(symbol);
+      return render(declaration, 'typescript', symbol, `code-api-${symbol}`);
     },
     dispose: () => highlighter.dispose(),
   };
