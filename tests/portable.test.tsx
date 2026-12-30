@@ -479,3 +479,30 @@ it('retains an explicit motion policy across transaction frames', async () => {
   expect(renderer.frame.commands[1]).toBe(200);
   ui.destroy();
 });
+
+it('retains a completed autoreversing transaction under reduced motion', async () => {
+  const { ui, renderer } = await fixture();
+  let move!: (x: number) => void;
+  function Item() {
+    const [x, set] = useState(0);
+    move = set;
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: x }} />;
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  ui.setReducedMotion(true);
+  withAnimation({ duration: 100, curve: 'linear', repeat: 1, autoreverse: true, reducedMotion: 'keep' }, () =>
+    move(100),
+  );
+  ui.frame(10);
+  for (const now of [210, 220, 240]) {
+    ui.frame(now);
+    expect(renderer.frame.commands[1]).toBe(0);
+  }
+  move(50);
+  await settle();
+  ui.frame(250);
+  expect(renderer.frame.commands[1]).toBe(50);
+  ui.destroy();
+});

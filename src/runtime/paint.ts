@@ -97,6 +97,8 @@ export class Painter {
       pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
     let tween = node.tweens.get(key);
     const changed = tween?.to.some((v, i) => v !== target[i]);
+    // A completed autoreverse, decay or keyframe may rest away from its model target.
+    if (tween && !changed && !tween.spec) return tween.from;
     // Pending specs live for one target change. Once running, the tween
     // itself owns its reduced-motion policy, not the node's next default.
     const policy = !changed && tween?.spec ? tween.spec : property;
