@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { renderedColors } from './rendered-pixels.ts';
+import { decodeScreenshot, screenshotColors } from './rendered-pixels.ts';
 test.beforeEach(async ({ page }) => {
   await page.goto('http://127.0.0.1:6174/3d/');
   await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true');
@@ -120,18 +120,26 @@ for (const width of [1280, 320]) {
       await expect(target).toBeAttached();
       // Accessibility visibility and offscreen tile pixels both pass when the
       // main canvas covers the tile. Assert the actual browser composite.
+      // Capture one viewport PNG for the artifact and both checks. On software
+      // GPUs a single readback can outlast the entire assertion retry window.
+      const capture = async () => {
+        const box = (await target.boundingBox())!;
+        const png = await page.screenshot({
+          scale: 'css',
+          path: test.info().outputPath(archive ? 'archive-painted.png' : 'collection-painted.png'),
+        });
+        return screenshotColors(decodeScreenshot(png), [archive ? [59, 79, 59] : [48, 64, 55]], box);
+      };
+      let sample = await capture();
+      let retry = false;
       await expect
         .poll(async () => {
-          const box = (await target.boundingBox())!;
-          const result = await renderedColors(page, box, [archive ? [59, 79, 59] : [48, 64, 55]]);
-          return result.counts[0]! / result.pixels;
+          if (retry) sample = await capture();
+          retry = true;
+          return sample.counts[0]! / sample.pixels;
         })
         .toBeGreaterThan(0.35);
-      const pixels = await renderedColors(page, (await target.boundingBox())!, []);
-      expect(pixels.light, 'label glyphs are visible on top of the row/button fill').toBeGreaterThan(20);
-      await page.screenshot({
-        path: test.info().outputPath(archive ? 'archive-painted.png' : 'collection-painted.png'),
-      });
+      expect(sample.light, 'label glyphs are visible on top of the row/button fill').toBeGreaterThan(20);
     });
   }
 }
