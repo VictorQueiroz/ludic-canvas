@@ -18,6 +18,8 @@ import {
   Font,
   FontBook,
   createScrollHandle,
+  VirtualList,
+  createVirtualListHandle,
   type TextInputHandle,
   type HostKeyEvent,
 } from '../src/core.ts';
@@ -63,6 +65,60 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
 });
 
 describe('portable UI contract', () => {
+  it('initializes a scroll region once from its viewport unless a command was queued', async () => {
+    const { ui } = await fixture();
+    const a = createScrollHandle(),
+      b = createScrollHandle();
+    const initial = vi.fn((height: number) => 500 - height);
+    b.scrollTo(12);
+    const scene = (height: number) => (
+      <View>
+        {[a, b].map((handle, i) => (
+          <ScrollArea label={String(i)} key={i} scrollHandle={handle} initialScrollOffset={initial} style={{ height }}>
+            <View style={{ height: 500, flexShrink: 0 }} />
+          </ScrollArea>
+        ))}
+      </View>
+    );
+    ui.render(scene(100));
+    await settle();
+    ui.frame(0);
+    expect(a.getSnapshot().offset).toBe(400);
+    expect(b.getSnapshot().offset).toBe(12);
+    a.scrollTo(50);
+    ui.render(scene(110));
+    await settle();
+    ui.frame(16);
+    expect(initial.mock.calls).toEqual([[100]]);
+    expect(a.getSnapshot().offset).toBe(50);
+    ui.destroy();
+  });
+
+  it('uses the pending target when revealing adjacent virtual rows before a frame', async () => {
+    const { ui } = await fixture();
+    const handle = createVirtualListHandle();
+    ui.render(
+      <VirtualList
+        label="Rows"
+        handle={handle}
+        items={Array.from({ length: 100 }, (_, i) => i)}
+        itemHeight={20}
+        getItemKey={(i) => i}
+        getItemLabel={String}
+        renderItem={(i) => <Text>{String(i)}</Text>}
+        style={{ height: 100 }}
+      />,
+    );
+    await settle();
+    ui.frame(0);
+    expect(handle.scrollToIndex(40, 'start')).toBe(true);
+    expect(handle.scrollToIndex(41)).toBe(true);
+    expect(handle.scroll.getSnapshot().offset).toBe(0);
+    ui.frame(16);
+    expect(handle.scroll.getSnapshot().offset).toBe(800);
+    ui.destroy();
+  });
+
   it('fits logical image dimensions independently of raster storage on portable hosts', async () => {
     const owned = await services();
     const ui = createPortableUI({
