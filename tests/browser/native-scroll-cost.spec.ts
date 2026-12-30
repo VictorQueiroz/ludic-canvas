@@ -169,13 +169,14 @@ for (const kind of ['border', 'meter']) {
   });
 }
 
-test('a pulsing glow reaches the preceding tile across the boundary', async ({ page }) => {
-  await page.goto('/tests/browser/native-scrolling/?kind=pulse');
-  await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
-  await page.evaluate(() => (window as any).nativeScrolling.pause());
-  await copied(page);
-  expect(await copied(page)).toBeGreaterThan(1);
-});
+for (const kind of ['pulse', 'offset-pulse'])
+  test(kind + ' reaches the preceding tile across the boundary', async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind);
+    await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+    await page.evaluate(() => (window as any).nativeScrolling.pause());
+    await copied(page);
+    expect(await copied(page)).toBeGreaterThan(1);
+  });
 
 for (const kind of ['jump', 'spill', 'glyphs']) {
   test('repaints both affected tiles for ' + kind, async ({ page }) => {
@@ -309,7 +310,7 @@ for (const kind of ['cursor', 'region', 'pass-cursor']) {
   });
 }
 
-for (const kind of ['stroke', 'clipped', 'glow', 'glyphs', 'scaled']) {
+for (const kind of ['stroke', 'clipped', 'glow', 'offset', 'glyphs', 'scaled']) {
   test('native stacking uses the painted footprint of an overlay ' + kind, async ({ page }) => {
     await page.goto('/tests/browser/native-scrolling/?kind=overlay-' + kind + '&reduced');
     await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();

@@ -458,6 +458,42 @@ describe('clipped paint', () => {
     ui.destroy();
   });
 
+  it('scales vertical glow displacement independently of layout and culls the displaced bounds', async ({
+    onTestFinished,
+  }) => {
+    const { ui, host, renderer } = await fixture();
+    onTestFinished(() => ui.destroy());
+    host.resize(200, 100, 2);
+    const glow = (offsetY: number) => ({ color: '#fff', spread: 2, offsetY });
+    ui.render(
+      <View style={{ width: 100, height: 100, overflow: 'hidden' }}>
+        <View
+          style={{
+            position: 'absolute',
+            top: 150,
+            width: 20,
+            height: 20,
+            scale: 2,
+            glow: glow(-40),
+            background: '#fff',
+          }}
+        />
+        <View style={{ position: 'absolute', top: 15, width: 20, height: 20, glow: glow(100), background: '#fff' }} />
+        <View style={{ position: 'absolute', top: -50, width: 20, height: 20, glow: glow(60) }} />
+      </View>,
+    );
+    await settle();
+    ui.frame(0);
+    const centers: number[] = [];
+    const boxes: number[] = [];
+    const { commands } = renderer.frame;
+    for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE) {
+      if (commands[at] === DrawOp.Glow) centers.push(commands[at + 2]!);
+      if (commands[at] === DrawOp.Rect) boxes.push(commands[at + 2]!);
+    }
+    expect(centers).toEqual([160, 40]);
+    expect(boxes).toEqual([30]);
+  });
   it('keeps overflowing children and glows but omits fully clipped paint', async () => {
     const { ui, renderer } = await fixture();
     ui.render(

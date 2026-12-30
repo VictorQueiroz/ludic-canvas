@@ -98,7 +98,14 @@ function App() {
         height: 40,
         flexShrink: 0,
         opacity: kind === 'transition-hidden' ? 0 : 1,
-        glow: kind === 'pulse' && index === 7 ? { color: '#ffffff', spread: 64, pulse: 1 } : undefined,
+        glow:
+          index !== 7
+            ? undefined
+            : kind === 'pulse'
+              ? { color: '#ffffff', spread: 64, pulse: 1 }
+              : kind === 'offset-pulse'
+                ? { color: '#ffffff', spread: 4, offsetY: -60, pulse: 1 }
+                : undefined,
         background: kind.startsWith('transition-')
           ? kind === 'transition-green'
             ? '#00ff00'
@@ -302,6 +309,16 @@ function App() {
                 height: 72,
                 background: '#ff0000',
                 edges: { bottom: { start: { shape: 'flare', radius: 24 } } },
+              }}
+            />
+          ) : kind === 'overlay-offset' ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: 300,
+                width: 40,
+                height: 20,
+                glow: { color: '#fff', spread: 4, offsetY: -100 },
               }}
             />
           ) : kind === 'overlay-glow' ? (

@@ -96,6 +96,8 @@ export interface EdgeTreatment {
 export interface GlowStyle {
   color: string;
   spread?: number; // px beyond the box
+  /** Vertical glow displacement in logical units, positive down. Does not move the box. */
+  offsetY?: number;
   falloff?: number; // 2 (wide) … 6 (tight)
   pulse?: number; // 0..1 breathing amplitude
 }
