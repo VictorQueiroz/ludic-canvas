@@ -328,8 +328,9 @@ export class InputSystem extends PointerRouter {
         this.#nativePressed.node.props.disabled)
     )
       this.#cancelNativePointer();
-    this.refreshPointer();
     this.#syncMirror();
+    // Hit-test the new frame against its own modal scope, even when the mouse has not moved.
+    this.refreshPointer();
     this.#selection.sync(this.enabled, this.modal);
   }
   isPointerOverUI(point: { clientX: number; clientY: number } | { x: number; y: number }): boolean {

@@ -351,3 +351,47 @@ test('small fields on touch surfaces keep their painted size with a focus-safe C
     await page.evaluate(() => (window as any).editing.roots[0].setTextScale(0.75));
   }
 });
+
+test('the first frame of a modal scope change updates a stationary editor hint', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  await field.hover();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot()?.text))
+    .toBe('Ada');
+  // The compact dialog leaves the field uncovered. Sample the same turn
+  // that updates the mirror, before a second frame can conceal a stale hint.
+  const change = (open: boolean) =>
+    page.evaluate(
+      (open) =>
+        new Promise<string | null>((resolve) => {
+          const { roots, controls } = (window as any).editing;
+          const first = document.querySelector('#first')!;
+          const observer = new MutationObserver(() => {
+            if (Boolean(first.querySelector('[aria-modal="true"]')) !== open) return;
+            observer.disconnect();
+            resolve(roots[0].tooltips.getSnapshot()?.text ?? null);
+          });
+          observer.observe(first, { subtree: true, childList: true, attributes: true });
+          controls.first.scope(open);
+        }),
+      open,
+    );
+  expect(await change(true)).toBeNull();
+  expect(await change(false)).toBe('Ada');
+});
+
+test('a disabled editor retains its ancestor hint at the current painted scale', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const hint = () => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot());
+  await field.hover();
+  await expect.poll(async () => (await hint())?.text).toBe('Ada');
+  const before = await hint();
+  await page.evaluate(() => {
+    const control = (window as any).editing.controls.first;
+    control.disable(true);
+    control.transform(0.75);
+  });
+  await expect(field).toBeDisabled();
+  await expect.poll(async () => (await hint())?.width).toBeCloseTo(before.width * 0.75);
+  expect((await hint()).text).toBe('Ada');
+});

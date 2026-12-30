@@ -588,3 +588,19 @@ test('only a pointer-lit ancestor requires canvas presentation', async ({ page }
     .poll(() => page.evaluate(() => (window as any).nativeScrolling?.errors.join(' ') ?? ''))
     .toContain('canvas presentation for pointer lighting');
 });
+
+test('native scrolling refreshes the tooltip beneath a stationary pointer', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=hover-button');
+  const hint = () => page.evaluate(() => (window as any).nativeScrolling.root.tooltips.getSnapshot()?.text);
+  await page.getByRole('button', { name: 'Row 0', exact: true }).hover();
+  await expect.poll(hint).toBe('Open');
+  const viewport = page.locator('[data-ludic-scroll]').first();
+  await viewport.evaluate((el) => {
+    el.scrollTop = 100;
+  });
+  await expect.poll(hint).toBeUndefined();
+  await viewport.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect.poll(hint).toBe('Open');
+});

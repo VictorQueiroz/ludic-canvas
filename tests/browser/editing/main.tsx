@@ -26,6 +26,7 @@ const controls: Record<
     error(value: string): void;
     transform(value: number): void;
     open(value: boolean): void;
+    scope(value: boolean): void;
     hide(value: boolean): void;
   }
 > = {};
@@ -47,6 +48,7 @@ function Form({ id }: { id: string }) {
   const [error, setError] = useState('');
   const [scale, transform] = useState(1);
   const [open, setOpen] = useState(false);
+  const [scoped, scope] = useState(false);
   const [nested, setNested] = useState(false);
   const [dialogName, setDialogName] = useState('Dialog');
   const [hotkeys, setHotkeys] = useState(0);
@@ -61,6 +63,7 @@ function Form({ id }: { id: string }) {
     error: setError,
     transform,
     open: setOpen,
+    scope,
     hide,
   };
   handles[id] = handle;
@@ -100,6 +103,7 @@ function Form({ id }: { id: string }) {
       <Button label="Hotkey action" hotkey="x" onPress={() => setHotkeys((n) => n + 1)} style={action}>
         <Text>Hotkey action</Text>
       </Button>
+      <Dialog open={scoped} onOpenChange={scope} label="Compact" zIndex={10} style={{ top: 400, height: 60 }} />
       <Dialog
         label="Edit profile"
         open={open}
