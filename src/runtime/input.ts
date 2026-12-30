@@ -68,7 +68,7 @@ export class InputSystem extends PointerRouter {
       canvas,
       a11y,
       painter,
-      (x, y) => this.overlayTooltip(x, y, true),
+      (x, y, press) => this.overlayTooltip(x, y, press),
       (node, x, y) => {
         const top = this.surfaceAt(x, y);
         // An eligible track paints above its descendants even though its

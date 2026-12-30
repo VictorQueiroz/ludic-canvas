@@ -24,7 +24,7 @@ export class TextSelectionManager {
   readonly canvas: HTMLCanvasElement;
   readonly container: HTMLElement;
   readonly painter: Painter;
-  readonly beforeCanvasCapture: (x: number, y: number) => void;
+  readonly trackTooltip: (x: number, y: number, press: boolean) => void;
   readonly accepts: (node: HostNode, x: number, y: number) => boolean;
   readonly activity: () => void;
   readonly #events = new AbortController();
@@ -67,7 +67,7 @@ export class TextSelectionManager {
     canvas: HTMLCanvasElement,
     container: HTMLElement,
     painter: Painter,
-    beforeCanvasCapture: (x: number, y: number) => void,
+    trackTooltip: (x: number, y: number, press: boolean) => void,
     accepts: (node: HostNode, x: number, y: number) => boolean,
     activity: () => void,
     config?: boolean | TextSelectionOptions,
@@ -77,7 +77,7 @@ export class TextSelectionManager {
     this.canvas = canvas;
     this.container = container;
     this.painter = painter;
-    this.beforeCanvasCapture = beforeCanvasCapture;
+    this.trackTooltip = trackTooltip;
     this.accepts = accepts;
     this.activity = activity;
     // Keep the browser callout off the drawing surface, not the clipboard
@@ -429,7 +429,7 @@ export class TextSelectionManager {
     }
     // A direct selection press skips ordinary control routing. Touch and
     // native overlays already process their presses before taking capture.
-    if (event.target === this.canvas) this.beforeCanvasCapture(x, y);
+    if (event.target === this.canvas) this.trackTooltip(x, y, true);
     this.#hideHandles();
     this.#hideMenu();
     const time = performance.now();
@@ -466,6 +466,9 @@ export class TextSelectionManager {
     if (this.#drag?.id === event.pointerId) {
       this.#drag.x = x;
       this.#drag.y = y;
+      // Selection owns the gesture, including the final move from pointerUp.
+      // Track exits without dispatching control events or creating touch hover.
+      if (event.target === this.canvas && event.pointerType !== 'touch') this.trackTooltip(x, y, false);
       this.#extend(x, y);
       event.preventDefault();
       this.activity();

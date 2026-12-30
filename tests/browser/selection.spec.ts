@@ -813,5 +813,15 @@ for (const owner of ['Text', 'Container']) {
     await page.mouse.move(p.x + 300, p.y);
     await page.mouse.move(p.x, p.y);
     await expect.poll(hint).toBe(owner);
+
+    // Captured selection movement exits the owner without leaving the canvas.
+    await page.mouse.down();
+    await page.mouse.move(p.x + 300, p.y, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => selected(page)).not.toBe('');
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 40, p.y);
+    await expect.poll(hint).toBe(owner);
+    expect(await page.evaluate(() => (window as any).hintGestures)).toEqual([]);
   });
 }

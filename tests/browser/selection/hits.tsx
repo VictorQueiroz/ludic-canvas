@@ -7,8 +7,18 @@ const opaque = source.toDataURL();
 
 Object.assign(window, {
   renderHint(root: UIRoot, ancestor: boolean) {
+    const gestures: string[] = [];
+    Object.assign(window, { hintGestures: gestures });
     root.render(
-      <View tooltip={ancestor ? 'Container' : undefined} style={{ width: 240, height: 60 }}>
+      <View
+        tooltip={ancestor ? 'Container' : undefined}
+        style={{ width: 240, height: 60 }}
+        onPointerDown={() => gestures.push('down')}
+        onPointerMove={(event) => {
+          if (event.buttons) gestures.push('drag');
+        }}
+        onPointerUp={() => gestures.push('up')}
+      >
         <Text
           tooltip={ancestor ? undefined : 'Text'}
           style={{ width: 220, fontSize: 20 }}
