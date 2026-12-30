@@ -94,10 +94,12 @@ export class HostNode {
     const previous = this.#textSelection;
     if (previous?.[0] === range?.[0] && previous?.[1] === range?.[1]) return;
     this.#textSelection = range;
+    this.reusablePaint = undefined;
     // Portable recordings must walk the changed branch. Native tiles track the
     // selection range independently so this does not evict the whole region.
     this.repaint();
   }
+  reusablePaint?: import('./reusable-paint.ts').ReusablePaint;
   releaseEditor?: () => void;
 
   // Interaction & animation state, owned by the painter/input system.
@@ -276,6 +278,7 @@ export class HostNode {
     const prev = this.props;
     if (prev.scrollHandle !== next.scrollHandle || next.style?.overflow !== 'scroll')
       detachScroll(prev.scrollHandle, this);
+    this.reusablePaint = undefined;
     this.props = next;
     const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
     if (scrollChanged) {

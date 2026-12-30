@@ -7,7 +7,8 @@ import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
-import type { FontBook } from '../gfx/font.ts';
+import { rememberPaint, reusablePaint } from './reusable-paint.ts';
+import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
 import { PaintCache } from './paint-cache.ts';
@@ -112,6 +113,9 @@ export class Painter {
 
   /** Returns the displayed value for a channel, starting a tween when the target changes. */
   #value(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition): number[] {
+    // Eligible cells have no transitions. The walk clears this hint before
+    // sampling a changed node, so its next transition can retarget normally.
+    if (node.reusablePaint) return target;
     const now = this.#f.now;
     const reducedMotion = this.#f.reducedMotion;
     const property = transitionFor(transition, key);
@@ -205,7 +209,12 @@ export class Painter {
     if (node.hidden || node.destroyed) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
     if (style.display === 'none') return;
-    this.#blend(node);
+    const candidate = node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
+    const saved = candidate ? reusablePaint(node, this.#f) : undefined;
+    if (!saved) {
+      node.reusablePaint = undefined;
+      this.#blend(node);
+    }
 
     const duration = node.props.transition ?? 0;
     const hover = node.props.hoverStyle;
@@ -364,7 +373,19 @@ export class Painter {
     if (childClip !== clip)
       f.batch.setClip(childClip ? [childClip.x * d, childClip.y * d, childClip.w * d, childClip.h * d] : undefined);
     // Content.
-    if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor, childClip);
+    let shaped: ShapedText | undefined;
+    if (node.type === 'text')
+      shaped = this.#text(
+        node,
+        style,
+        ax,
+        ay,
+        scale,
+        opacity,
+        hoverColor,
+        childClip,
+        saved === true ? undefined : saved,
+      );
     else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line')
@@ -378,6 +399,7 @@ export class Painter {
         Math.max(0, timeline?.scale ?? 1),
       );
 
+    if (candidate && !saved) node.reusablePaint = rememberPaint(node, f, shaped);
     const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
@@ -409,11 +431,12 @@ export class Painter {
     opacity: number,
     hoverColor: (k: 'color', base: string | undefined) => Rgba,
     clip: Box | undefined,
+    cached?: ShapedText,
   ) {
     const f = this.#f;
     const d = f.dpr;
     const ts = node.textStyle();
-    const shaped = f.fonts.shape(node.text, ts, node.box.w);
+    const shaped = cached ?? f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>
       Math.max(1, font.distanceRange * ((size * d) / font.atlasEm));
@@ -487,6 +510,7 @@ export class Painter {
         weight + (g.emphasis ? 0.03 : 0),
       );
     }
+    return shaped;
   }
 
   #image(
