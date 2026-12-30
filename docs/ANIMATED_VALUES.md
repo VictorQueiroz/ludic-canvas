@@ -27,3 +27,22 @@ For a compositor, pass a second constructor argument to receive command
 batches. Send started and terminal events to `system.event` with the command's
 handle and animation ID. Report a terminal event even on interruption.
 The last reported position is available without waiting for the compositor.
+
+## Bind to a component
+
+Import `useAnimatedValue` from the main entry point or `ludic-canvas/core`.
+Each component instance gets a value on its own root's clock.
+
+```tsx
+function Marker() {
+  const x = useAnimatedValue(0);
+  return <View style={{ width: 20, height: 20, background: '#fff', translateX: x }} onPress={() => x.snapTo(40)} />;
+}
+```
+
+Bind a value or a derived expression to opacity, translateX, translateY
+or uniform scale. The painter reads it directly rather than starting a
+second transition. Hover and press overrides remain numeric. When manually
+driving frames, pass times from the same clock as the host scheduler.
+Unmounting interrupts pending animations and destroys the component's
+value. Do not bind it in another root or after unmount.

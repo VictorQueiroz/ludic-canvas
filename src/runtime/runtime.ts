@@ -1,6 +1,8 @@
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
-import type { ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
+import { AnimatedContext } from '../context.ts';
+import { AnimatedValueSystem } from './motion/values.ts';
 import type {
   RenderContext,
   ImageProvider,
@@ -28,13 +30,17 @@ export class UiRuntime {
   #size = [0, 0];
   #scale = 0;
   #revision = 0;
+  readonly #values: AnimatedValueSystem;
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
   reducedMotion = false;
 
   constructor(options: RuntimeDependencies) {
     this.#layout = options.layout;
     this.#presentation = options.presentation;
+    this.#values = new AnimatedValueSystem(() => options.scheduler.now());
+    this.#values.reducedMotion = () => this.reducedMotion;
     this.ctx = {
+      animatedValues: this.#values,
       layout: options.layout,
       fonts: options.fonts,
       textScale: 1,
@@ -66,7 +72,7 @@ export class UiRuntime {
   }
 
   render(element: ReactNode) {
-    this.#root.render(element);
+    this.#root.render(createElement(AnimatedContext.Provider, { value: this.#values }, element));
   }
 
   destroy() {
@@ -108,6 +114,10 @@ export class UiRuntime {
     profile = false,
   ): FrameProfile | undefined {
     const startedAt = profile ? this.ctx.scheduler!.now() : 0;
+    if (this.#values.animating) {
+      this.#values.tick(now);
+      this.#revision++;
+    }
     const { width, height, dpr } = size;
     if (this.#scale !== dpr) {
       this.#scale = dpr;

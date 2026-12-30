@@ -1,3 +1,4 @@
+import type { AnimatedNode } from './motion/animated-value.ts';
 // The painter: walks the host tree after layout and turns it into batched
 // draw calls. It also owns per-node animation (transitions, enter, hover and
 // press blending) so React never re-renders for motion.
@@ -139,10 +140,18 @@ export class Painter {
       return v;
     };
 
-    const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
-    const [tx] = this.#value(node, 'tx', [style.translateX ?? 0], duration);
-    const [ty] = this.#value(node, 'ty', [style.translateY ?? 0], duration);
-    const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
+    const read = (key: string, target: number | AnimatedNode) => {
+      if (typeof target === 'number') return this.#value(node, key, [target], duration)[0]!;
+      const system = node.ctx.animatedValues;
+      if (!system || !target.belongsTo(system)) throw new Error('Expected a live animated value from this root');
+      // The value owns the clock, so never run a second transition over it.
+      node.tweens.delete(key);
+      return target.value;
+    };
+    const baseOpacity = read('opacity', style.opacity ?? 1);
+    const tx = read('tx', style.translateX ?? 0);
+    const ty = read('ty', style.translateY ?? 0);
+    const sc = read('scale', style.scale ?? 1);
     let opacity = this.#enter(node, 'opacity', pick('opacity', baseOpacity!)) * parentOpacity;
     if (style.breathe && !this.#f.reducedMotion)
       opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));

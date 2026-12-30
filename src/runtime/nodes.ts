@@ -31,6 +31,7 @@ export interface Box {
 }
 
 export interface RuntimeContext {
+  animatedValues?: import('./motion/values.ts').AnimatedValueSystem;
   layout: YogaLayout;
   fonts: FontBook;
   textScale: number;

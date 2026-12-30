@@ -69,12 +69,14 @@ export class AnimatedValueSystem {
 
   register(node: AnimatedNode): number {
     const handle = ++this.#nextHandle;
-    this.#nodes.set(handle, node);
+    // Only a compositor sends events by handle. Do not retain idle local
+    // values from abandoned React renders or inline derived expressions.
+    if (this.native) this.#nodes.set(handle, node);
     return handle;
   }
 
   unregister(node: AnimatedNode) {
-    if (!this.#nodes.delete(node.handle)) return;
+    if (this.native && !this.#nodes.delete(node.handle)) return;
     this.#running.delete(node as AnimatedValue);
     this.command({ op: 'destroy', handle: node.handle });
   }

@@ -59,11 +59,11 @@ export interface GlowStyle {
   pulse?: number; // 0..1 breathing amplitude
 }
 
-export interface VisualStyle {
-  opacity?: number;
-  translateX?: number;
-  translateY?: number;
-  scale?: number;
+export interface VisualStyle<T = number | import('./motion/animated-value.ts').AnimatedNode> {
+  opacity?: T;
+  translateX?: T;
+  translateY?: T;
+  scale?: T;
   background?: string | [string, string]; // colour or vertical gradient
   borderColor?: string;
   borderWidth?: number;
@@ -162,8 +162,8 @@ export interface Interactive {
   onPress?: () => void;
   onHover?: (hovered: boolean) => void;
   /** Style overrides blended in while hovered / pressed / focused. */
-  hoverStyle?: Partial<VisualStyle & TextVisualStyle & ImageVisualStyle>;
-  pressStyle?: Partial<VisualStyle>;
+  hoverStyle?: Partial<VisualStyle<number> & TextVisualStyle & ImageVisualStyle>;
+  pressStyle?: Partial<VisualStyle<number>>;
   disabled?: boolean;
   /** Accessible name; pressable nodes get an invisible DOM button mirror. */
   label?: string;

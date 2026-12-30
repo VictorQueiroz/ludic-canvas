@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { createElement, createRef, useState } from 'react';
+import { createElement, createRef, useState, StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   Button,
@@ -12,6 +12,7 @@ import {
   DrawOp,
   DRAW_COMMAND_STRIDE,
   createPortableUI,
+  useAnimatedValue,
   createHeadlessHost,
   RecordingRenderer,
   Font,
@@ -319,4 +320,67 @@ describe('portable UI contract', () => {
     expect(host.focused).toBe(host.semantics.find((n) => n.id === 'open')?.key);
     ui.destroy();
   });
+});
+
+it('binds animation to transforms and opacity without rendering React per frame', async () => {
+  const { ui, renderer, host } = await fixture();
+  let now = 0;
+  vi.spyOn(host.scheduler, 'now').mockImplementation(() => now);
+  let position!: import('../src/motion/index.ts').AnimatedValue;
+  let renders = 0;
+  function Row() {
+    renders++;
+    position = useAnimatedValue(0);
+    return (
+      <View
+        transition={500}
+        style={{ width: 20, height: 20, background: '#fff', translateX: position, opacity: position.linear(-0.005, 1) }}
+      />
+    );
+  }
+  ui.render(
+    <StrictMode>
+      <Row />
+    </StrictMode>,
+  );
+  await settle();
+  ui.frame(0);
+  const count = renders;
+  const done = position.animateTo(100, { type: 'timing', duration: 100, curve: 'linear' });
+  ui.frame((now = 50));
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.75);
+  ui.frame((now = 100));
+  await done;
+  expect(renderer.frame.commands[1]).toBe(100);
+  expect(renders).toBe(count);
+  position.snapTo(10);
+  ui.frame((now = 120));
+  expect(renderer.frame.commands[1]).toBe(10);
+  ui.destroy();
+  expect(() => position.snapTo(5)).toThrow(/destroyed/);
+});
+
+it('interrupts animations on unmount and honors root-local motion preferences', async () => {
+  const { ui, renderer } = await fixture();
+  let value!: import('../src/motion/index.ts').AnimatedValue;
+  function Item() {
+    value = useAnimatedValue(2);
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: value }} />;
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  ui.setReducedMotion(true);
+  await value.animateTo(12, { type: 'timing', duration: 200, reducedMotion: 'instant' });
+  ui.frame(1);
+  expect(renderer.frame.commands[1]).toBe(12);
+  ui.setReducedMotion(false);
+  const aborted = expect(value.animateTo(90, { type: 'timing', duration: 200 })).rejects.toMatchObject({
+    name: 'AnimationInterrupted',
+  });
+  ui.render(null);
+  await settle();
+  await aborted;
+  ui.destroy();
 });
