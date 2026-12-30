@@ -63,6 +63,20 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
 });
 
 describe('clipped paint', () => {
+  it('keeps decorations touching a fractional scissor edge', async () => {
+    const { ui, renderer } = await fixture();
+    ui.render(
+      <View style={{ width: 100, height: 100, translateX: 10.75, overflow: 'hidden' }}>
+        <View style={{ width: 10, height: 20, translateX: -10, background: '#fff' }} />
+      </View>,
+    );
+    await settle();
+    ui.frame(0);
+    const { commands } = renderer.frame;
+    expect(commands[DRAW_COMMAND_STRIDE]).toBe(DrawOp.Rect);
+    expect(commands[DRAW_COMMAND_STRIDE + 1]).toBe(0.75);
+    ui.destroy();
+  });
   it('bounds draw volume by the viewport rather than the number of mounted rows', async () => {
     const { ui, renderer, host } = await fixture();
     ui.render(
