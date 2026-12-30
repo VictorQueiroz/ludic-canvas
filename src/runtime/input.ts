@@ -74,6 +74,23 @@ export class InputSystem extends PointerRouter {
           if (layer) continue;
           if (front.props.style?.background || front.props.block || front.props.editor || front.props.onPress)
             return false;
+          if (front.type === 'text') {
+            const scale = front.abs.w / front.box.w || 1;
+            const localX = (x - front.abs.x) / scale;
+            const localY = (y - front.abs.y) / scale;
+            if (
+              front
+                .shape(front.box.w)
+                .selection.lines.some(
+                  (line) =>
+                    localX >= line.x &&
+                    localX < line.x + line.width &&
+                    localY >= line.y &&
+                    localY < line.y + line.height,
+                )
+            )
+              return false;
+          }
           if (painter.imageBounds.get(front)?.some((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h))
             return false;
         }

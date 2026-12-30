@@ -18,7 +18,7 @@ Object.assign(window, {
           {append ? 'Changed' : 'W next\nBravo'}
         </Text>
         <Text style={{ ...style, top: 250, height: 10, overflow: 'hidden' }}>Clipped</Text>
-        <Text style={{ ...style, top: 320 }}>OriginalLetters</Text>
+        <Text style={{ ...style, top: 320 }}>OriginalLettersWWWW</Text>
         <View pointerEvents="none" style={{ position: 'absolute', top: 320, width: 200, height: 50 }}>
           <View style={{ width: 60, height: 50, background: '#fff' }} />
         </View>
@@ -27,6 +27,9 @@ Object.assign(window, {
           style={{ position: 'absolute', top: 320, left: 60, width: 60, height: 50, background: '#fff' }}
         />
         <Image src={opaque} style={{ position: 'absolute', top: 320, left: 120, width: 50, height: 50 }} />
+        <Text userSelect="none" style={{ ...style, top: 320, left: 180, width: 200 }}>
+          W
+        </Text>
         {append ? (
           <Text style={{ ...style, top: 160 }} onLayout={() => Object.assign(window, { appended: true })}>
             Update

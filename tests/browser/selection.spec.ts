@@ -264,6 +264,8 @@ for (const [layer, x, expected] of [
   ['transparent parent', 10, true],
   ['box-none', 75, true],
   ['image', 125, false],
+  ['excluded text', 190, false],
+  ['unpainted text width', 240, true],
 ] as const) {
   test('selection occlusion respects ' + layer, async ({ page }) => {
     await page.evaluate(() => (window as any).renderHits((window as any).selectionDemo.roots[0]));
