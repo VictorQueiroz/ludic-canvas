@@ -80,7 +80,17 @@ export class HostNode {
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;
   /** Root-owned read-only text selection, expressed in the shaped display string. */
-  textSelection?: readonly [number, number];
+  get textSelection() {
+    return this.#selection;
+  }
+  set textSelection(value: readonly [number, number] | undefined) {
+    if (value === this.#selection) return;
+    this.#selection = value;
+    this.reusablePaint = undefined;
+    this.repaint();
+  }
+  #selection?: readonly [number, number];
+  reusablePaint?: import('./reusable-paint.ts').ReusablePaint;
   releaseEditor?: () => void;
 
   // Interaction & animation state, owned by the painter/input system.
@@ -249,6 +259,7 @@ export class HostNode {
     const prev = this.props;
     if (prev.scrollHandle !== next.scrollHandle || next.style?.overflow !== 'scroll')
       detachScroll(prev.scrollHandle, this);
+    this.reusablePaint = undefined;
     this.props = next;
     const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
     if (scrollChanged) {

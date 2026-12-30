@@ -4,7 +4,8 @@
 
 import type { RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
-import type { FontBook } from '../gfx/font.ts';
+import { rememberPaint, reusablePaint } from './reusable-paint.ts';
+import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
 import { PaintCache } from './paint-cache.ts';
@@ -175,7 +176,12 @@ export class Painter {
     if (node.hidden || node.destroyed) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
     if (style.display === 'none') return;
-    this.#blend(node);
+    const candidate = node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
+    const saved = candidate ? reusablePaint(node, this.#f) : undefined;
+    if (!saved) {
+      node.reusablePaint = undefined;
+      this.#blend(node);
+    }
 
     const duration = node.props.transition ?? 0;
     const hover = node.props.hoverStyle;
@@ -189,10 +195,10 @@ export class Painter {
       return v;
     };
 
-    const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
-    const [tx] = this.#value(node, 'tx', [style.translateX ?? 0], duration);
-    const [ty] = this.#value(node, 'ty', [style.translateY ?? 0], duration);
-    const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
+    const baseOpacity = saved ? 1 : this.#value(node, 'opacity', [style.opacity ?? 1], duration)[0];
+    const tx = saved ? 0 : this.#value(node, 'tx', [style.translateX ?? 0], duration)[0];
+    const ty = saved ? 0 : this.#value(node, 'ty', [style.translateY ?? 0], duration)[0];
+    const sc = saved ? 1 : this.#value(node, 'scale', [style.scale ?? 1], duration)[0];
     let opacity = this.#enter(node, 'opacity', pick('opacity', baseOpacity!)) * parentOpacity;
     if (style.breathe && !this.#f.reducedMotion)
       opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));
@@ -322,10 +328,23 @@ export class Painter {
     if (childClip !== clip)
       f.batch.setClip(childClip ? [childClip.x * d, childClip.y * d, childClip.w * d, childClip.h * d] : undefined);
     // Content.
-    if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor, childClip);
+    let shaped: ShapedText | undefined;
+    if (node.type === 'text')
+      shaped = this.#text(
+        node,
+        style,
+        ax,
+        ay,
+        scale,
+        opacity,
+        hoverColor,
+        childClip,
+        saved === true ? undefined : saved,
+      );
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
+    if (candidate && !saved) node.reusablePaint = rememberPaint(node, f, shaped);
     const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
@@ -357,11 +376,12 @@ export class Painter {
     opacity: number,
     hoverColor: (k: 'color', base: string | undefined) => Rgba,
     clip: Box | undefined,
+    cached?: ShapedText,
   ) {
     const f = this.#f;
     const d = f.dpr;
     const ts = node.textStyle();
-    const shaped = f.fonts.shape(node.text, ts, node.box.w);
+    const shaped = cached ?? f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>
       Math.max(1, font.distanceRange * ((size * d) / font.atlasEm));
@@ -435,6 +455,7 @@ export class Painter {
         weight + (g.emphasis ? 0.03 : 0),
       );
     }
+    return shaped;
   }
 
   #image(

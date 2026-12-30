@@ -260,6 +260,8 @@ export interface CommonProps extends Interactive {
 }
 
 export interface ViewProps extends CommonProps {
+  /** Opt into reuse for layout-only cells. Unsupported styles use normal painting. */
+  reusePaint?: boolean;
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
@@ -277,6 +279,8 @@ export interface ViewProps extends CommonProps {
 }
 
 export interface TextProps extends CommonProps {
+  /** Opt into reuse for plain atlas labels. Unsupported styles use normal painting. */
+  reusePaint?: boolean;
   style?: TextStyleProp;
   /** Parse **emphasis** markup. */
   rich?: boolean;
