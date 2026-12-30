@@ -5,6 +5,7 @@
 #include <span>
 
 namespace lc::engine {
+class Model;
 using Root = std::uint32_t;
 struct Handle {
   Root owner;
@@ -24,6 +25,7 @@ class Engine {
   Engine& operator=(const Engine&) = delete;
 
   bool alive(Root root) const noexcept { return find(root) != nullptr; }
+  Model* model(Root root) noexcept;
   Root create() noexcept;
   bool destroy(Root root) noexcept;
   Handle insert(Root root, Lease subscription = {}, Lease resource = {}) noexcept;

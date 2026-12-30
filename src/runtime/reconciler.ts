@@ -50,7 +50,19 @@ const hostConfig = {
   getPublicInstance: (instance: HostNode) => instance,
   prepareForCommit: () => null,
   resetAfterCommit(container: Container) {
-    container.ctx.invalidate();
+    const { ctx, root } = container;
+    if (ctx.commits) {
+      try {
+        ctx.commits.commit(root);
+      } catch (error) {
+        // React has already committed. Disable the shadow consumer rather
+        // than interrupting reconciliation or replaying a partial commit.
+        delete ctx.commits;
+        if (ctx.onError) ctx.onError(error);
+        else console.error('Engine mirror failed', error);
+      }
+    }
+    ctx.invalidate();
   },
   preparePortalMount() {},
   scheduleTimeout: setTimeout,

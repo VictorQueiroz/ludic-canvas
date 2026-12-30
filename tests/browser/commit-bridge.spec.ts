@@ -1,0 +1,28 @@
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+
+test('three commits submit before a frame without waking a sibling', async ({ page }) => {
+  await page.goto('/tests/browser/');
+  const artifact = process.env.LUDIC_ENGINE_WASM;
+  const report = await page.evaluate(
+    async (bytes) => {
+      const path = '/tests/support/commit-probe.tsx';
+      const { probe } = (await import(path)) as typeof import('../support/commit-probe.tsx');
+      return probe(bytes && new WebAssembly.Module(new Uint8Array(bytes)));
+    },
+    artifact ? Array.from(readFileSync(artifact)) : undefined,
+  );
+  console.log(
+    'engine commit probe',
+    artifact ? 'wasm' : 'writer',
+    report.calls.map((c) => c.bytes),
+  );
+  expect(report.sibling).toBe(0);
+  expect(report.snapshots).toEqual([
+    ['a0', 'b0'],
+    ['b1', 'a1'],
+    ['b2', 'a2'],
+  ]);
+  expect(report.calls).toHaveLength(4); // includes explicit unmount
+  expect(report.calls[1]!.ops.filter((op) => op === report.insert)).toHaveLength(1);
+});

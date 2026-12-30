@@ -25,6 +25,97 @@ inline constexpr std::uint32_t line = 4;
 inline constexpr std::uint32_t rects = 5;
 inline constexpr std::uint32_t texts = 6;
 }
+namespace Style {
+inline constexpr std::uint32_t display = 1;
+inline constexpr std::uint32_t position = 2;
+inline constexpr std::uint32_t flexDirection = 3;
+inline constexpr std::uint32_t justifyContent = 4;
+inline constexpr std::uint32_t alignItems = 5;
+inline constexpr std::uint32_t alignSelf = 6;
+inline constexpr std::uint32_t alignContent = 7;
+inline constexpr std::uint32_t flexWrap = 8;
+inline constexpr std::uint32_t overflow = 9;
+inline constexpr std::uint32_t flex = 10;
+inline constexpr std::uint32_t flexGrow = 11;
+inline constexpr std::uint32_t flexShrink = 12;
+inline constexpr std::uint32_t flexBasis = 13;
+inline constexpr std::uint32_t aspectRatio = 14;
+inline constexpr std::uint32_t width = 15;
+inline constexpr std::uint32_t height = 16;
+inline constexpr std::uint32_t minWidth = 17;
+inline constexpr std::uint32_t minHeight = 18;
+inline constexpr std::uint32_t maxWidth = 19;
+inline constexpr std::uint32_t maxHeight = 20;
+inline constexpr std::uint32_t top = 21;
+inline constexpr std::uint32_t left = 22;
+inline constexpr std::uint32_t right = 23;
+inline constexpr std::uint32_t bottom = 24;
+inline constexpr std::uint32_t margin = 25;
+inline constexpr std::uint32_t marginX = 26;
+inline constexpr std::uint32_t marginY = 27;
+inline constexpr std::uint32_t marginTop = 28;
+inline constexpr std::uint32_t marginBottom = 29;
+inline constexpr std::uint32_t marginLeft = 30;
+inline constexpr std::uint32_t marginRight = 31;
+inline constexpr std::uint32_t padding = 32;
+inline constexpr std::uint32_t paddingX = 33;
+inline constexpr std::uint32_t paddingY = 34;
+inline constexpr std::uint32_t paddingTop = 35;
+inline constexpr std::uint32_t paddingBottom = 36;
+inline constexpr std::uint32_t paddingLeft = 37;
+inline constexpr std::uint32_t paddingRight = 38;
+inline constexpr std::uint32_t gap = 39;
+inline constexpr std::uint32_t rowGap = 40;
+inline constexpr std::uint32_t columnGap = 41;
+inline constexpr std::uint32_t opacity = 42;
+inline constexpr std::uint32_t translateX = 43;
+inline constexpr std::uint32_t translateY = 44;
+inline constexpr std::uint32_t scale = 45;
+inline constexpr std::uint32_t scaleX = 46;
+inline constexpr std::uint32_t scaleY = 47;
+inline constexpr std::uint32_t rotate = 48;
+inline constexpr std::uint32_t anchorX = 49;
+inline constexpr std::uint32_t anchorY = 50;
+inline constexpr std::uint32_t background = 51;
+inline constexpr std::uint32_t borderColor = 52;
+inline constexpr std::uint32_t borderWidth = 53;
+inline constexpr std::uint32_t borderRadius = 54;
+inline constexpr std::uint32_t backdropBlur = 55;
+inline constexpr std::uint32_t breathe = 56;
+inline constexpr std::uint32_t color = 57;
+inline constexpr std::uint32_t emphasisColor = 58;
+inline constexpr std::uint32_t fontSize = 59;
+inline constexpr std::uint32_t fontFamily = 60;
+inline constexpr std::uint32_t fontKerning = 61;
+inline constexpr std::uint32_t lineHeight = 62;
+inline constexpr std::uint32_t letterSpacing = 63;
+inline constexpr std::uint32_t textWrap = 64;
+}
+namespace Prop {
+inline constexpr std::uint32_t zIndex = 101;
+inline constexpr std::uint32_t label = 102;
+inline constexpr std::uint32_t disabled = 103;
+inline constexpr std::uint32_t rich = 104;
+inline constexpr std::uint32_t src = 105;
+inline constexpr std::uint32_t src2 = 106;
+inline constexpr std::uint32_t mix = 107;
+inline constexpr std::uint32_t fill = 108;
+inline constexpr std::uint32_t fillColor = 109;
+inline constexpr std::uint32_t pointerEvents = 110;
+inline constexpr std::uint32_t userSelect = 111;
+inline constexpr std::uint32_t layer = 112;
+inline constexpr std::uint32_t touchMomentum = 113;
+inline constexpr std::uint32_t scrollMode = 114;
+inline constexpr std::uint32_t keyboardScroll = 115;
+inline constexpr std::uint32_t color = 116;
+inline constexpr std::uint32_t speed = 117;
+inline constexpr std::uint32_t dash = 118;
+inline constexpr std::uint32_t width = 119;
+inline constexpr std::uint32_t relative = 120;
+}
+namespace State {
+inline constexpr std::uint32_t hidden = 201;
+}
 namespace Batch {
 inline constexpr unsigned size = 12;
 inline void write(std::uint8_t* out, std::uint32_t version, std::uint32_t bytes, std::uint32_t count) {
