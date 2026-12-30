@@ -1,7 +1,7 @@
 import { nativeSemantics } from './native-semantics.ts';
 import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
-import { CommandRenderer } from './commands.ts';
+import { nativeCommands, type DrawBridge } from './native-commands.ts';
 import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
 import type { NativeTextProvider } from './contracts.ts';
@@ -9,12 +9,11 @@ import { createPortableUI, type PortableUIOptions } from './root.ts';
 import { nativeImages, type ImageBridge, type NativeAssets } from './native-images.ts';
 import type { UIRoot } from './root-types.ts';
 
-interface NativeBridge extends NativeLayoutBinding, ImageBridge {
+interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
   releaseText(surface: number, id: number): void;
   textRange(surface: number, id: number, start: number, end: number): ReturnType<NativeTextProvider['range']>;
   textCarets(surface: number, id: number): ReturnType<NativeTextProvider['carets']>;
-
   scrollRegions?(surface: number, geometry: number[]): void;
   scrollOffset?(surface: number, id: number): number | undefined;
   /** `contentHeight`, when given, is the region's extent now, ahead of its next published geometry. */
@@ -31,14 +30,6 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge {
   selectEditor(surface: number, key: number): boolean;
   cursor(surface: number, name: string): void;
   announce(surface: number, text: string): void;
-  submit(
-    surface: number,
-    commands: Float32Array,
-    resources: number[],
-    width: number,
-    height: number,
-    time: number,
-  ): void;
   readAsset(name: string): string;
   destroySurface(surface: number): void;
 }
@@ -154,16 +145,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       fonts.add(new Font(source.name, index, metrics, texture));
     }
     const layout = new NativeYogaLayout(bridge);
-    const renderer = new CommandRenderer((frame) =>
-      bridge.submit(
-        surface,
-        frame.commands,
-        frame.resources.map((resource) => Number(resource.handle)),
-        frame.width,
-        frame.height,
-        frame.time,
-      ),
-    );
+    const renderer = nativeCommands(bridge, surface);
     const presentation =
       bridge.scrollRegions && bridge.scrollOffset && bridge.setScrollOffset
         ? new NativeScrollPresentation(
