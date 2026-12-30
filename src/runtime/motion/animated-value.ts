@@ -206,7 +206,7 @@ export class AnimatedValue extends AnimatedNode {
     this.#current = undefined;
     this.#value = value;
     this.#velocity = 0;
-    this.system.changed();
+    this.system.changed(this);
   }
 
   /** Stops the running animation where it is; its promise rejects. */
@@ -235,11 +235,12 @@ export class AnimatedValue extends AnimatedNode {
       this.#interruptLocal(frameTime);
       this.#current = undefined;
     }
+    if (frameTime !== undefined) this.system.followed(this);
     if (offset === this.#value && !this.#velocity) return;
     this.#value = offset;
     this.#velocity = 0;
     // During a frame the painter will already consume this sample.
-    if (frameTime === undefined) this.system.changed();
+    if (frameTime === undefined) this.system.changed(this);
   }
 
   /** @internal The motion compositor's report. */

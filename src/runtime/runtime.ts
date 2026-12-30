@@ -343,11 +343,16 @@ export class UiRuntime {
       if (timed) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
       commandsOnly = revision === this.#revision;
       if (!commandsOnly) continue;
-      // Subscribers can queue commands on any region without a React commit.
-      // Only this root's mounted regions can require another pass.
+      if (!notifications.length) break;
+      // A subscriber can issue a command or overwrite another region's
+      // binding without committing. Resample before preparing tiles again,
+      // even for a new animation starting at the current scroll offset.
       if (
-        !notifications.length ||
-        !this.#scrollNodes.some((n) => n.props.scrollHandle && hasPendingScroll(n.props.scrollHandle))
+        !this.#scrollNodes.some(
+          ({ props: { scrollHandle, scrollValue }, scrollY }) =>
+            (scrollHandle && hasPendingScroll(scrollHandle)) ||
+            (scrollValue && (scrollValue.isRunning || scrollValue.value !== scrollY)),
+        )
       )
         break;
     }

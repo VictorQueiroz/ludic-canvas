@@ -47,6 +47,70 @@ test('scrollValue follows settled and clamped offset before an earlier sibling d
   ui.destroy();
 });
 
+test('a scroll subscription cannot replace the offset or start an animation before canvas paint', async () => {
+  const ui = createMotionHarness({ retainFrame: true });
+  const scroll = createScrollHandle();
+  let offset!: ReturnType<typeof useAnimatedValue>;
+  function Panel() {
+    offset = useAnimatedValue(0);
+    return (
+      <View>
+        <View style={{ width: 20, height: 20, translateX: offset, background: '#fff' }} />
+        <ScrollArea label="Rows" style={viewport} scrollHandle={scroll} scrollValue={offset}>
+          {content}
+        </ScrollArea>
+      </View>
+    );
+  }
+  await ui.render(<Panel />);
+  let run: Promise<unknown> | undefined;
+  const unsubscribe = scroll.subscribe(() => {
+    if (scroll.getSnapshot().offset === 40) offset.snapTo(17);
+    else run = offset.animateTo(100, { type: 'timing', duration: 100, curve: 'linear' });
+  });
+  scroll.scrollTo(40);
+  expect(commands(ui.frame(), DrawOp.Rect)[0]![1]).toBe(40);
+  expect(ui.root.frame().drawCalls).toBe(0);
+  scroll.scrollTo(50);
+  expect(commands(ui.frame(), DrawOp.Rect)[0]![1]).toBe(50);
+  expect(offset.isRunning).toBe(false);
+  await expect(run).rejects.toMatchObject({ value: 50 });
+  expect(ui.root.frame().drawCalls).toBe(0);
+  unsubscribe();
+  ui.destroy();
+});
+
+test('reconciling a subscriber write leaves unrelated animations active', async () => {
+  const ui = createMotionHarness({ retainFrame: true });
+  const scroll = createScrollHandle();
+  let offset!: ReturnType<typeof useAnimatedValue>;
+  let sibling!: ReturnType<typeof useAnimatedValue>;
+  function Panel() {
+    offset = useAnimatedValue(0);
+    sibling = useAnimatedValue(0);
+    return (
+      <View>
+        <View style={{ width: 20, height: 20, translateX: sibling, background: '#fff' }} />
+        <ScrollArea label="Rows" style={viewport} scrollHandle={scroll} scrollValue={offset}>
+          {content}
+        </ScrollArea>
+      </View>
+    );
+  }
+  await ui.render(<Panel />);
+  const unsubscribe = scroll.subscribe(() => {
+    offset.snapTo(17);
+    void sibling.animateTo(100, { type: 'timing', duration: 100, curve: 'linear' });
+  });
+  scroll.scrollTo(40);
+  ui.frame();
+  expect(offset.value).toBe(40);
+  expect(commands(ui.advance(50), DrawOp.Rect)[0]![1]).toBe(50);
+  expect(commands(ui.advance(50), DrawOp.Rect)[0]![1]).toBe(100);
+  unsubscribe();
+  ui.destroy();
+});
+
 test('only one scrolling region in the owning root may write to an animated value', async () => {
   const owner = createMotionHarness(),
     other = createMotionHarness();

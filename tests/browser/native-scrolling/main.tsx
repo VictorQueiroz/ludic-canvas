@@ -56,6 +56,7 @@ const STATIC_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNg+M+AghEEGBgAAP0GAf8w4XqVAAAAAElFTkSuQmCC';
 let committed = 0;
 let snap = () => {};
+let sampleOffset = () => 0;
 const marker = <View style={{ height: 32, flexShrink: 0, background: '#ff0000' }} />;
 function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
@@ -65,6 +66,7 @@ function App() {
   useLayoutEffect(() => {
     change = setKind;
     snap = () => offset.snapTo(-40);
+    sampleOffset = () => offset.value;
     bump = () => setOutside((n) => n + 1);
     committed++;
   });
@@ -345,6 +347,7 @@ Object.assign(window, {
     errors,
     hoverEvents,
     snap: () => snap(),
+    sampleOffset: () => sampleOffset(),
     frame,
     lineMotion: () =>
       createTimeline(
