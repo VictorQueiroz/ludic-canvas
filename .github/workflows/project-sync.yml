@@ -1,0 +1,63 @@
+name: Project sync
+
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply changes instead of previewing
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/project-sync.yml
+      - tools/ci/project-sync.ts
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: node tools/ci/project-sync.ts --test
+
+  reconcile:
+    if: >-
+      github.repository == 'VictorQueiroz/ludic-canvas' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    environment: project-sync
+    concurrency: ludic-project-sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: node tools/ci/project-sync.ts --test
+      - name: Reconcile Status and Unlocks
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_SYNC_TOKEN }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          test -n "$GH_TOKEN" || { echo "::error::Missing PROJECT_SYNC_TOKEN"; exit 1; }
+          if [ "$APPLY" = true ]; then
+            node tools/ci/project-sync.ts --apply
+          else
+            node tools/ci/project-sync.ts
+          fi
