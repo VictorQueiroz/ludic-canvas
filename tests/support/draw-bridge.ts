@@ -1,4 +1,4 @@
-import type { DrawFrame, TextureResource } from '../../src/core.ts';
+import { DRAW_COMMAND_STRIDE, DrawOp, type DrawFrame, type TextureResource } from '../../src/core.ts';
 import { nativeCommands, type DrawBridge } from '../../src/platform/native-commands.ts';
 import { nativeImages, type ImageBridge } from '../../src/platform/native-images.ts';
 import { LayerSnapshots } from './layer-snapshots.ts';
@@ -37,11 +37,25 @@ export function captureDrawBridge(surface: number, drawVersion?: number) {
       try {
         if (drawVersion === 2 ? args.length !== 7 || version !== 2 : args.length !== 6)
           throw new Error('Unexpected draw signature');
-        const resources = handles.map((handle) => {
-          const resource = pictures.get(handle);
-          if (!resource) throw new Error(`Unregistered pixel image ${handle}`);
-          return resource;
-        });
+        // Compact explicit texture slots as the display-list receiver does.
+        // Reused content owns its images; unused handles can be stale.
+        const data = commands.slice();
+        const slots = new Map<number, number>();
+        const resources: TextureResource[] = [];
+        for (let at = 0; at < data.length; at += DRAW_COMMAND_STRIDE) {
+          if (data[at] !== DrawOp.Image && data[at] !== DrawOp.Glyph) continue;
+          const handle = handles[data[at + 13]!];
+          if (handle === undefined) throw new Error('Invalid image slot');
+          let slot = slots.get(handle);
+          if (slot === undefined) {
+            const image = pictures.get(handle);
+            if (!image) throw new Error(`Unregistered pixel image ${handle}`);
+            slot = resources.length;
+            slots.set(handle, slot);
+            resources.push(image);
+          }
+          data[at + 13] = slot;
+        }
         // The bridge sends draw dimensions only. This fixture models a 1:1 drawable.
         const frame: DrawFrame = {
           version: version ?? 1,
@@ -50,7 +64,7 @@ export function captureDrawBridge(surface: number, drawVersion?: number) {
           height,
           physicalWidth: width,
           physicalHeight: height,
-          commands: commands.slice(),
+          commands: data,
           resources,
         };
         layers.read(frame);

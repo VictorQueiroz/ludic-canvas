@@ -63,13 +63,16 @@ test('wire capture owns submitted commands and keeps nested image content after 
   expectLayer(layers.layer(1), { x: 2, reused: true });
   expectLayer(layers.layer(2), { parent: 1, reused: true });
   images.release(first);
+  paint(3);
+  expect(commands(target.wire!, DrawOp.LayerReuse)).toHaveLength(1);
+  expectLayer(layers.layer(2), { parent: 1, reused: true });
   const presented = layers.frame!;
   expect(target.pictures.size).toBe(1);
   const resolved = commands(presented, DrawOp.Image).map((record) => presented.resources[record[13]!]);
   expect(resolved[0]).toBe(other);
   expect(resolved[1]).toBe(image);
   expect(layers.frame).toBe(presented);
-  r.begin(100, 60, 3);
+  r.begin(100, 60, 4);
   r.end();
   expect(layers.frame!.resources).toHaveLength(0);
   expect(layers.layer(1)).toBeUndefined();
