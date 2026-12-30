@@ -232,3 +232,38 @@ for (const kind of ['activity', 'display', 'opacity']) {
     expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
   });
 }
+
+test('invalidating a live image refreshes its native tile without an explicit update', async ({ page }) => {
+  await open(page, 'live');
+  await page.evaluate(() => (window as any).nativeScrolling.invalidateLive());
+  expect(await copied(page)).toBe(1);
+  expect(await copied(page)).toBe(0);
+});
+
+test('focusing a line refreshes the ring tile even when the stroke starts on another tile', async ({ page }) => {
+  await open(page, 'focus-line');
+  const result = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    const tile = () => document.querySelector('[data-ludic-scroll-tile="0"]');
+    const before = tile();
+    const focused = c.root.focus('line');
+    c.frame();
+    return { focused, replaced: Boolean(tile()) && before !== tile() };
+  });
+  expect(result).toEqual({ focused: true, replaced: true });
+});
+
+test('a distant flowing stroke without box effects leaves the first tile intact', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=distant-flow');
+  await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+  const changed = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    const now = performance.now();
+    c.root.frame(now);
+    const tile = document.querySelector('[data-ludic-scroll-tile="0"]')!;
+    const copied = c.root.frame(now + 50).nativeScroll.copiedTiles;
+    return { copied, retained: tile.isConnected };
+  });
+  expect(changed).toEqual({ copied: 1, retained: true });
+});

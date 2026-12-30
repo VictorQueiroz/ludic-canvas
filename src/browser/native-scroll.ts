@@ -750,31 +750,39 @@ function coversContent(n: HostNode) {
   );
 }
 
-/** A line paints from its parent's content origin, not its own layout box. */
 function paintedSpan(node: HostNode): [number, number] {
+  // Include both old and new hover states, so fading effects clear their outer pixels.
+  const scale = node.box.h ? node.abs.h / node.box.h : node.box.w ? node.abs.w / node.box.w : 1;
+  let extra = 0;
+  for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow])
+    if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - EFFECT_MARGIN);
+  let top = node.abs.y - extra;
+  let bottom = node.abs.y + node.abs.h + extra;
+  // Shaped glyphs may overflow both the line box and a constrained Yoga height.
+  if (node.type === 'text') {
+    const shadow = node.props.style?.shadow ? Math.max(1.5, node.textStyle().size * scale * 0.04) : 0;
+    for (const glyph of node.shape(node.box.w).glyphs) {
+      top = Math.min(top, node.abs.y + glyph.y0 * scale);
+      bottom = Math.max(bottom, node.abs.y + glyph.y1 * scale + shadow);
+    }
+  }
+  // Strokes use parent-relative endpoints, but a line's focus ring and other
+  // effects still paint at its own layout box.
   const { from, to, relative, width } = node.props;
   const parent = node.parent;
-  if (node.type !== 'line' || !parent || !from || !to) {
-    // Include both old and new hover states, so fading effects clear their outer pixels.
-    const scale = node.box.h ? node.abs.h / node.box.h : node.box.w ? node.abs.w / node.box.w : 1;
-    let extra = 0;
-    for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow])
-      if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - EFFECT_MARGIN);
-    let top = node.abs.y - extra;
-    let bottom = node.abs.y + node.abs.h + extra;
-    // Shaped glyphs may overflow both the line box and a constrained Yoga height.
-    if (node.type === 'text') {
-      const shadow = node.props.style?.shadow ? Math.max(1.5, node.textStyle().size * scale * 0.04) : 0;
-      for (const glyph of node.shape(node.box.w).glyphs) {
-        top = Math.min(top, node.abs.y + glyph.y0 * scale);
-        bottom = Math.max(bottom, node.abs.y + glyph.y1 * scale + shadow);
-      }
-    }
-    return [top, bottom];
+  if (node.type === 'line' && parent && from && to) {
+    const parentScale = parent.box.h ? parent.abs.h / parent.box.h : parent.box.w ? parent.abs.w / parent.box.w : 1;
+    const origin = parent.abs.y - parent.paintedScrollY * parentScale;
+    const unit = relative ? parent.abs.h : parentScale;
+    const radius = ((width ?? 1.5) * parentScale) / 2;
+    const strokeTop = origin + Math.min(from[1], to[1]) * unit - radius;
+    const strokeBottom = origin + Math.max(from[1], to[1]) * unit + radius;
+    // An undecorated moving stroke should not dirty every tile back to its layout origin.
+    const { style, pressStyle, hoverStyle, fill } = node.props;
+    if (!style && !pressStyle && !hoverStyle && fill === undefined && !node.focused && node.focusT <= 0.01)
+      return [strokeTop, strokeBottom];
+    top = Math.min(top, strokeTop);
+    bottom = Math.max(bottom, strokeBottom);
   }
-  const scale = parent.box.h ? parent.abs.h / parent.box.h : parent.box.w ? parent.abs.w / parent.box.w : 1;
-  const origin = parent.abs.y - parent.paintedScrollY * scale;
-  const unit = relative ? parent.abs.h : scale;
-  const radius = ((width ?? 1.5) * scale) / 2;
-  return [origin + Math.min(from[1], to[1]) * unit - radius, origin + Math.max(from[1], to[1]) * unit + radius];
+  return [top, bottom];
 }

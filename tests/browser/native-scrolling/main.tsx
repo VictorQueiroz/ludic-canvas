@@ -36,10 +36,13 @@ const liveCanvas = document.createElement('canvas');
 liveCanvas.width = liveCanvas.height = 32;
 let liveColor = 0;
 const live = root.createLiveImage!(liveCanvas);
-const redraw = () => {
+const draw = () => {
   const c = liveCanvas.getContext('2d')!;
   c.fillStyle = `hsl(${(liveColor += 40) % 360} 80% 50%)`;
   c.fillRect(0, 0, 32, 32);
+};
+const redraw = () => {
+  draw();
   live.update();
 };
 redraw();
@@ -155,6 +158,8 @@ function App() {
           {kind === 'glyphs' ? (
             <Text style={{ fontSize: 80, height: 40, flexShrink: 0, breathe: 1 }}>{'A\nB\nC\nD'}</Text>
           ) : null}
+          {kind === 'focus-line' ? <Line id="line" label="Path" focusable from={[0, 500]} to={[120, 800]} /> : null}
+          {kind === 'distant-flow' ? <Line from={[0, 310]} to={[120, 330]} dash={8} speed={30} /> : null}
           {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
             <View
@@ -256,6 +261,10 @@ Object.assign(window, {
     change: (kind: string) => change(kind),
     bump: () => bump(),
     redraw,
+    invalidateLive() {
+      draw();
+      root.invalidateImages([live.id]);
+    },
     second: async () => {
       const surface = document.createElement('canvas');
       surface.style.cssText = 'display:block;width:240px;height:160px';

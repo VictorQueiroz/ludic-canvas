@@ -51,6 +51,26 @@ describe('live images', () => {
     expect(store.bytes).toBe(0);
     store.dispose();
   });
+  it('advance only invalidated live-image versions before the next upload', () => {
+    const { gl } = graphics();
+    const store = new TextureStore(gl, createAssetResolver());
+    store.setLive('a', canvas(8, 8));
+    store.setLive('b', canvas(8, 8));
+    store.get('a');
+    store.get('b');
+    const a = store.version('a'),
+      b = store.version('b');
+    store.invalidate(['a']);
+    const next = store.version('a');
+    expect(next).toBeGreaterThan(a);
+    expect(store.version('b')).toBe(b);
+    store.get('a');
+    expect(store.version('a')).toBe(next);
+    store.invalidate();
+    expect(store.version('a')).toBeGreaterThan(next);
+    expect(store.version('b')).toBeGreaterThan(b);
+    store.dispose();
+  });
   it('survive invalidation (context loss) and upload again, and stop at disposal', () => {
     const { gl, mock } = graphics();
     const store = new TextureStore(gl, createAssetResolver());

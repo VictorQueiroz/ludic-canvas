@@ -214,7 +214,11 @@ export class TextureStore {
     if (!ids) this.#maxTextureSize = undefined;
     const selected = ids ? new Set(ids) : undefined;
     // Live images keep their source: the next paint uploads them again (context restoration included).
-    for (const [id, slot] of this.#live) if (!selected || selected.has(id)) this.#releaseLive(slot);
+    for (const [id, slot] of this.#live) {
+      if (selected && !selected.has(id)) continue;
+      this.#releaseLive(slot);
+      slot.version++;
+    }
     for (const slot of this.#slots.values()) if (!selected || selected.has(slot.id)) this.#remove(slot);
   }
 
