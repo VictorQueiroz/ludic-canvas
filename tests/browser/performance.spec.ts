@@ -18,6 +18,19 @@ test('fixed workloads export raw measurements and tear down every scene', async 
       execution: process.env.CI ? 'ci-software-rendering' : 'automated-browser',
     },
   );
+  expect(report.schemaVersion).toBe(2);
+  expect(report.path).toMatchObject({
+    implementation: 'typescript',
+    thread: 'main',
+    backend: 'webgl1',
+    transport: 'direct',
+    device: 'automated:' + testInfo.project.name,
+    fallback: 'none',
+    isolated: await page.evaluate(() => crossOriginIsolated),
+  });
+  expect(report.configuration.profile).toBe(false);
+  expect(report.feedback).toMatchObject({ gpuCompletion: 'unavailable', presentation: 'unavailable' });
+  expect(report.results.flatMap((r: any) => r.frames.map((f: any) => f.id))).toEqual([...Array(32).keys()]);
   expect(report.qualification).toBe('microbenchmark-only');
   expect(report.revision).not.toBe('unrecorded');
   expect(report.results.map((result: any) => result.workload)).toEqual([
@@ -27,6 +40,17 @@ test('fixed workloads export raw measurements and tear down every scene', async 
     'responsive-layout',
   ]);
   for (const result of report.results) {
+    expect(result.profiles).toBeUndefined();
+    expect(result.stages).toBe('not-collected');
+    expect(result.root).toBe(0);
+    expect(result.frames).toHaveLength(8);
+    for (const [index, frame] of result.frames.entries()) {
+      expect(frame.returnMs - frame.startMs).toBe(result.cpuFrameMs.samples[index]);
+      expect(frame.textureBytes).toBeGreaterThanOrEqual(0);
+      expect(frame.drawCalls).toBeGreaterThan(0);
+    }
+    expect(result.commits).toHaveLength(result.renderToCommitMs.samples.length);
+    if (result.workload === 'inventory-scroll') expect(result.inputs.map((i: any) => i.beforeFrame)).toEqual([17, 23]);
     expect(result.nodes).toBeGreaterThan(result.items);
     expect(result.cpuFrameMs.samples).toHaveLength(8);
     expect(result.cpuFrameMs.summary.count).toBe(8);
@@ -95,6 +119,7 @@ test('matched collections retain raw stage profiles and bounded virtual windows'
   for (const result of report.results) {
     expect(result.offsets).toHaveLength(8);
     expect(result.offsets.every((offset: any) => Math.abs(offset.requested - offset.actual) < 0.1)).toBe(true);
+    expect(result.stages).toBe('collected');
     expect(result.profiles).toHaveLength(8);
     expect(result.profiles.every((frame: any) => frame.layoutPasses <= 3 && frame.scrollCommitMs >= 0)).toBe(true);
     if (result.mode === 'virtual') {
@@ -108,4 +133,23 @@ test('matched collections retain raw stage profiles and bounded virtual windows'
     body: JSON.stringify(report, null, 2),
     contentType: 'application/json',
   });
+});
+
+test('a hidden interval invalidates a run even if visibility returns before the next frame', async ({ page }) => {
+  await page.goto('http://127.0.0.1:6174/performance/');
+  await page.waitForFunction(() => !!(window as any).ludicPerformance);
+  const reason = await page.evaluate(async () => {
+    const run = (window as any).ludicPerformance.run({ sampleFrames: 8 });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Reflect.deleteProperty(document, 'visibilityState');
+    return run.then(
+      () => 'completed',
+      (error: Error) => error.message,
+    );
+  });
+  expect(reason).toContain('hidden');
+  await expect(page.locator('#performance-status')).toContainText('Tab became hidden');
+  await expect(page.locator('#performance-download')).toBeHidden();
+  await expect(page.locator('[data-ludic-canvas]')).toHaveCount(0);
 });
