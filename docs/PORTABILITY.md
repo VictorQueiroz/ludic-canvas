@@ -288,19 +288,18 @@ do not use the cache. No browser swap-chain contents are assumed to persist.
 
 Use `<View reusePaint>` for a layout-only wrapper and
 `<Text reusePaint style={{ color: '#edf2ff' }}>Status</Text>` for a plain
-atlas label. This path also works without command recording. The initial paint
-establishes motion targets; stable cells can then skip blend and transform
-sampling. A label looks up its shaped text in the owning font book, never a
-second glyph cache. Eviction, replacement, width or text-scale changes force
-a fresh lookup. Hit testing, focus, clipping, child traversal and current
-layout positions are still evaluated by the ordinary painter.
+atlas or native label. This path also works without command recording. The
+initial paint establishes motion targets; stable cells can then skip blend
+and transform sampling. Atlas labels look up shaped text in the owning font
+book. Native labels check the node’s current paint slot against the shaping
+provider, content, width and resolved text style. Neither path keeps a second
+cache of glyphs or run IDs. Hit testing, focus, clipping, child traversal and
+current layout positions are still evaluated by the ordinary painter.
 
 The flag is a hint. Changes to props, input, selection, parent scale or opacity,
 unsupported decorations, active transitions and richer text use ordinary
-painting. Supply immutable props and styles. This path does not cache native
-text runs. A native integration must first validate the owning node, current
-measurement and paint slots, shape inputs, selection and release lifetime before
-reusing any handle; a stale or evicted handle must never reach the renderer.
+painting. Eviction, replacement, width or text-scale changes force a fresh
+lookup. Supply immutable props and styles.
 
 ## Portable pixel sources
 
@@ -587,8 +586,8 @@ in device pixels, leaving the host ID and draw scale intact.
 
 A native text node shares a matching measurement with its painted run. Later
 width probes cannot evict that run while command replay still needs it.
-`reusePaint` is an atlas-only hint for text; on a shaping host, the provider
-owns the runs. A native selection uses UTF-16 offsets into plain, unwrapped
+`reusePaint` borrows only the live paint slot and never a measurement-only
+run. A native selection uses UTF-16 offsets into plain, unwrapped
 text. Keep rich markup and uppercase transformation off for that text.
 
 On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`
