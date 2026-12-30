@@ -9,6 +9,7 @@ struct Vertex {
   @location(2) @interpolate(flat) params: vec4f,
   @location(3) @interpolate(flat) shape: vec4f,
   @location(4) local: vec2f,
+  @location(5) @interpolate(flat) bottom: ${color},
 }
 @group(0) @binding(0) var<uniform> frame: vec4f;
 @group(0) @binding(1) var linearSampler: sampler;
@@ -32,13 +33,18 @@ struct Vertex {
   let pad = select(1.0, 0.0, mode == 2.0 || mode == 3.0);
   var local = side * (bounds.zw * 0.5 + pad);
   var pos = bounds.xy + bounds.zw * 0.5 + local;
-  if (mode == 5.0) {
+  var tex = mix(uv.xy,uv.zw,corner);
+  if (mode >= 4096.0) {
+    local += side * params.zw;
+    pos = bounds.xy + bounds.zw * 0.5 + local;
+    tex = bounds.zw * 0.5;
+  } else if (mode == 5.0) {
     // For capsules bounds.xy carries the center and .zw the unit direction.
     local = side * vec2f(shape.x + shape.y + 1.0, shape.y + 1.0);
     pos = bounds.xy + local.x * bounds.zw + local.y * vec2f(-bounds.w, bounds.z);
   }
   let clip = pos / frame.xy * 2.0 - 1.0;
-  return Vertex(vec4f(clip.x,-clip.y,0.0,1.0),mix(uv.xy,uv.zw,corner),${color}(color),params,shape,local);
+  return Vertex(vec4f(clip.x,-clip.y,0.0,1.0),tex,${color}(color),params,shape,local,${color}(uv));
 }
 
 fn distanceToBox(p: vec2f, shape: vec4f) -> f32 {
@@ -46,10 +52,48 @@ fn distanceToBox(p: vec2f, shape: vec4f) -> f32 {
   return length(max(q,vec2f(0.0))) + min(max(q.x,q.y),0.0) - shape.z;
 }
 
+// Keep this signed-distance test in sync with the WebGL surface path.
+fn surfaceCoverage(v: Vertex) -> f32 {
+  let flags = u32(v.params.x);
+  let right = v.local.x > 0.0;
+  let bottom = v.local.y > 0.0;
+  let index = select(0u,1u,right) + select(0u,2u,bottom);
+  let kind = (flags >> (2u * index)) & 3u;
+  let r = v.shape[index];
+  var closed = vec2<bool>((flags & select(2048u,512u,right)) == 0u,
+                          (flags & select(256u,1024u,bottom)) == 0u);
+  let stroke = v.params.y;
+  var p = v.uv - abs(v.local);
+  var inside = min(p.x,p.y);
+  if (kind >= 2u && r > 0.0) {
+    if (kind == 3u) {
+      p = p.yx;
+      closed = closed.yx;
+    }
+    let arc = length(max(vec2f(p.x+r,r-p.y),vec2f(0.0))) - r;
+    inside = min(arc,p.x+r);
+    if (stroke <= 0.0 || closed.y) { inside = min(inside,p.y); }
+    if (p.y < r) { p.y = min(p.y,arc); }
+    p.x = arc;
+  } else if (r > 0.0 && max(p.x,p.y) < r) {
+    inside = select(min(inside,length(p)-r),r-length(vec2f(r)-p),kind == 0u);
+    p = vec2f(inside);
+  }
+  let coverage = saturate(0.5+inside);
+  if (stroke <= 0.0) { return coverage; }
+  if (!any(closed)) { return 0.0; }
+  let inset = select(select(p.y,p.x,closed.x),min(p.x,p.y),all(closed));
+  return coverage * saturate(0.5+stroke-inset);
+}
+
 @fragment fn fragment(v: Vertex) -> @location(0) vec4f {
   let p = v.params;
   let s = v.shape;
   let c = vec4f(v.color);
+  if (p.x >= 4096.0) {
+    let t = saturate(v.local.y / (2.0 * v.uv.y) + 0.5);
+    return mix(c, vec4f(v.bottom), t) * surfaceCoverage(v);
+  }
   switch u32(p.x) {
     case 0u: { return c * saturate(0.5 - distanceToBox(v.local,s)); }
     case 1u: {

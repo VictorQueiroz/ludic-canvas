@@ -1,3 +1,4 @@
+import type { PlatformMotion } from '../runtime/types.ts';
 import { nativeSemantics } from './native-semantics.ts';
 import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
@@ -21,13 +22,15 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   /** Only hosts preserving the presented surface may opt in. */
   retainsFrame?: boolean;
   deferQuietPaint?(): boolean;
+  motion?(surface: number): PlatformMotion;
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
   presentedTransforms?(surface: number): import('./layer-geometry.ts').PresentedTransforms | undefined;
   listen(
     surface: number,
-    callback: ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' }) => boolean) | null,
+    callback:
+      ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' | 'motion' }) => boolean) | null,
   ): void;
   semantics(surface: number, json: string): void;
   focus(surface: number, key: number): boolean;
@@ -78,6 +81,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   let captured: number | undefined,
     disposed = false;
   let root: UIRoot | undefined;
+  let updateMotion: (() => void) | undefined;
   const syncSemantics = nativeSemantics((json) => bridge.semantics(surface, json));
   const host: PlatformHost = {
     scheduler: {
@@ -94,6 +98,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
           root?.destroy();
           return true;
         }
+        if (raw.type === 'motion') {
+          updateMotion?.();
+          return true;
+        }
         // A rejected controlled edit must restore the previous value even when the model did not change.
         if (raw.type === 'edit' || raw.type === 'focus' || raw.type === 'blur') syncSemantics.invalidate();
         const event = hostEvent(raw);
@@ -101,6 +109,16 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
         return event.defaultPrevented;
       });
       return () => bridge.listen(surface, null);
+    },
+    subscribeMotion(listener) {
+      const read = bridge.motion?.bind(bridge);
+      if (read) {
+        updateMotion = () => listener(read(surface));
+        updateMotion();
+      }
+      return () => {
+        updateMotion = undefined;
+      };
     },
     syncSemantics,
     focus: (key) => bridge.focus(surface, key ?? 0),

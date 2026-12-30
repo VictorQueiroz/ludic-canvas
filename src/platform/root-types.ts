@@ -1,4 +1,5 @@
 import type { TooltipStore } from './tooltip.ts';
+import type { PlatformMotion } from '../runtime/types.ts';
 import type { ReactNode } from 'react';
 import type { AtlasJson } from '../gfx/font.ts';
 import type { FrameProfile } from '../runtime/profile.ts';
@@ -106,7 +107,10 @@ export interface UIRoot {
   /** Unmount React, cancel frames, remove listeners and free resources. Idempotent. */
   destroy(): void;
   setTextScale(scale: number): void;
+  /** Explicitly override the host and preset reduction flags. A zero animation scale still disables motion. */
   setReducedMotion(enabled: boolean): void;
+  /** Replace this root's application motion preset. Effective on the next frame. */
+  setMotion(motion: PlatformMotion): void;
   setTheme(theme: Partial<UITheme>): void;
   /** Preload image identifiers. Rejects on unknown assets or failed requests. */
   preloadImages(ids: readonly string[]): Promise<void>;

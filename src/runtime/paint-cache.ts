@@ -94,6 +94,7 @@ function canMove(nodes: HostNode[], start: number, count: number, clip: Box | un
       n.ctx.timelines?.values(n) ||
       s?.overflow === 'hidden' ||
       s?.glow ||
+      s?.edges ||
       n.focusT ||
       s?.scale !== undefined ||
       n.props.hoverStyle ||
@@ -159,6 +160,7 @@ export class PaintCache {
       frame.textColor,
       frame.emphasisColor,
       frame.reducedMotion,
+      frame.motion?.animationScale,
       root.ctx.textScale,
       frame.fonts,
       ...frame.fonts.all(),

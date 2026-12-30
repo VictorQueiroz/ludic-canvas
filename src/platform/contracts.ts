@@ -18,6 +18,7 @@ import type { Font, FontBook } from '../gfx/font.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
 import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { Painter } from '../runtime/paint.ts';
+import type { Treatments } from '../runtime/treatments.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
 
 /** Renderer-owned resource. Its opaque handle never crosses into the UI model. */
@@ -125,6 +126,17 @@ export interface LayerProperties {
 export interface RenderContext {
   textRun?(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba): void;
   readonly recording?: Recording;
+  /** Optional shaped background/border. Stroke 0 fills, positive widths stroke inside. */
+  surface?(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    top: Rgba,
+    bottom: Rgba,
+    treatment: Treatments,
+    stroke: number,
+  ): void;
   /** Submit once with this frame. Present only on a timeline-capable layer host. */
   timeline?(command: TimelineCommand): void;
   /** Set this submission's complete animated-value bindings, even on layer reuse. */

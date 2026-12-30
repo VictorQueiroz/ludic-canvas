@@ -375,6 +375,43 @@ After 1000 ms the root normally submits a fresh frame even when nothing changed.
 A busy host can return true from `deferQuietPaint()` to postpone only this periodic
 work. The root retries maintenance on each tick until the host is ready.
 
+### Corner and edge treatments
+
+WebGL 1, WebGL 2 and WebGPU support independent round or scooped corners on
+backgrounds, vertical gradients and borders. For example, this tab has two
+rounded corners and flares where it joins the panel below:
+
+```tsx
+<View
+  style={{
+    width: 120,
+    height: 48,
+    background: '#132638',
+    borderColor: '#8bd8fc',
+    borderRadius: 12,
+    edges: {
+      bottom: {
+        start: { shape: 'flare', radius: 16 },
+        end: { shape: 'flare', radius: 24 },
+        border: false,
+      },
+    },
+  }}
+/>
+```
+
+Use `corners: { topLeft: { shape: 'scoop', radius: 12 } }` to cut into one
+corner. Positive flares replace that corner; horizontal edges win a tie.
+A flare reaches at most halfway along the perpendicular side. Flares extend
+paint, not layout, child clipping, image masks, focus rings or hit regions.
+Each treated fill or border uses one quad. An open edge skips its straight
+stroke but keeps the arcs connecting adjacent stroked edges.
+
+Portable renderers opt in with `RenderContext.surface`. Without it, the
+painter uses the ordinary `borderRadius` and all four border sides. This
+includes the current recording and native Skia renderers for both command
+versions. They receive no new opcodes or payloads.
+
 ### Paint clipping
 
 The shared painter tests draw bounds against inherited clips. It checks
