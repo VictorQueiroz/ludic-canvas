@@ -66,6 +66,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
         (modal && node !== modal && !descends(node, modal)) ||
         node.props.style?.overflow !== 'scroll' ||
         node.props.scrollMode === 'canvas' ||
+        node.props.scrollContent ||
         node.props.disabled ||
         (node.props.onWheel && !node.props.wheelSideways)
       )

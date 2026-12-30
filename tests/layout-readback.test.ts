@@ -5,7 +5,12 @@ import { LayoutReadback } from '../src/runtime/layout-readback.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 
 function node(yoga: number) {
-  return { yoga, box: { x: 0, y: 0, w: 0, h: 0 }, props: { onLayout: vi.fn() } } as unknown as HostNode;
+  return {
+    yoga,
+    repaint: vi.fn(),
+    box: { x: 0, y: 0, w: 0, h: 0 },
+    props: { onLayout: vi.fn() },
+  } as unknown as HostNode;
 }
 
 it('skips unchanged boxes but initializes replacements even with the same handle', async () => {
