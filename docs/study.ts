@@ -31,10 +31,10 @@ function poses(t: number) {
     scaleX: 0.8 + 0.55 * sin(3 * a),
     scaleY: 0.8,
   };
-  return [orbit, wave, knot, orbit];
+  return [orbit, wave, knot, { ...orbit }];
 }
 
-function sculpture(): MotionScene {
+export function sculpture() {
   const layers = Array.from({ length: count }, (_, id) => {
     const angle = (tau * id) / count;
     return {
@@ -69,7 +69,7 @@ function sculpture(): MotionScene {
       spec: { type: 'keyframes' as const, duration: period, frames: holds },
     };
   });
-  return { width: 768, height: 672, layers, timeline: { type: 'step', tracks }, loop: true };
+  return { width: 768, height: 672, layers, timeline: { type: 'step', tracks }, loop: true } satisfies MotionScene;
 }
 
 export function mountStudy() {
