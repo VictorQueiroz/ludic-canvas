@@ -11,6 +11,7 @@
 <a href="#SurfacePoint">SurfacePoint</a>
 <a href="#ClientPoint">ClientPoint</a>
 <a href="#useUIRoot">useUIRoot</a>
+<a href="#useKeyboardInset">useKeyboardInset</a>
 <a href="#LiveDraw">LiveDraw</a>
 <a href="#useLiveImage">useLiveImage</a>
 <a href="#MotionLayer">MotionLayer</a>
@@ -248,8 +249,13 @@
 </section>
 <section id="UIRoot" class="api-entry">
 <h2>UIRoot<a class="anchor" href="#UIRoot" aria-label="Link to UIRoot">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-e77095cf0d508ffc-1-caption" class="code-title">UIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-e77095cf0d508ffc-1" aria-label="Copy UIRoot code" hidden>Copy</button></span></figcaption><pre id="code-e77095cf0d508ffc-1" aria-labelledby="code-e77095cf0d508ffc-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A mounted React interface and its layout, input and GPU resources. */</span></span>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-3de92c977a103f1d-1-caption" class="code-title">UIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-3de92c977a103f1d-1" aria-label="Copy UIRoot code" hidden>Copy</button></span></figcaption><pre id="code-3de92c977a103f1d-1" aria-labelledby="code-3de92c977a103f1d-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A mounted React interface and its layout, input and GPU resources. */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> UIRoot</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Estimated canvas occlusion by the visual viewport, in CSS pixels. Browser roots only. */</span></span>
+<span class="line"><span style="color:#FFA657">    keyboard</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#D2A8FF">        inset</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#D2A8FF">        subscribe</span><span style="color:#E6EDF3">(</span><span style="color:#D2A8FF">listener</span><span style="color:#FF7B72">:</span><span style="color:#E6EDF3"> () </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#E6EDF3"> () </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">    };</span></span>
 <span class="line"><span style="color:#8B949E">    /** Schedule an update. State, context and ordinary React hooks work inside the tree. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    render</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">element</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ReactNode</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */</span></span>
@@ -316,6 +322,14 @@
 <h2>useUIRoot<a class="anchor" href="#useUIRoot" aria-label="Link to useUIRoot">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-0d366b02a04a39f1-1-caption" class="code-title">useUIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-0d366b02a04a39f1-1" aria-label="Copy useUIRoot code" hidden>Copy</button></span></figcaption><pre id="code-0d366b02a04a39f1-1" aria-labelledby="code-0d366b02a04a39f1-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Access the owning root inside a component rendered by createUI(). No global root is used. */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> useUIRoot</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> UIRoot</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="useKeyboardInset" class="api-entry">
+<h2>useKeyboardInset<a class="anchor" href="#useKeyboardInset" aria-label="Link to useKeyboardInset">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-69259df5f00d9db5-1-caption" class="code-title">useKeyboardInset</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-69259df5f00d9db5-1" aria-label="Copy useKeyboardInset code" hidden>Copy</button></span></figcaption><pre id="code-69259df5f00d9db5-1" aria-labelledby="code-69259df5f00d9db5-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * CSS pixels of the root's canvas covered by the on-screen keyboard (0 without one): pad or move content that</span></span>
+<span class="line"><span style="color:#8B949E"> * must stay visible while a field is being edited on a phone.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> useKeyboardInset</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="LiveDraw" class="api-entry">
 <h2>LiveDraw<a class="anchor" href="#LiveDraw" aria-label="Link to LiveDraw">#</a></h2>

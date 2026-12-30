@@ -21,6 +21,7 @@ export type {
   ScrollDiagnostics,
 } from './platform/root-types.ts';
 import { InputSystem } from './runtime/input.ts';
+import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
@@ -355,14 +356,29 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           gl!.clear(gl!.COLOR_BUFFER_BIT);
         },
       });
+    const keyboard = new KeyboardInset(canvas);
+    let revealFrame = 0;
+    signal.addEventListener(
+      'abort',
+      () => {
+        cancelAnimationFrame(revealFrame);
+        keyboard.destroy();
+      },
+      { once: true },
+    );
     runtime = new UiRuntime({
       layout,
       fonts,
       onError: report,
       input: (painter, commit) => {
-        const system = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
-        if (options.elasticScroll !== undefined) system.elasticWheel = options.elasticScroll;
-        return system;
+        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
+        if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
+        input.keyboardTop = keyboard.top;
+        keyboard.subscribe(() => {
+          cancelAnimationFrame(revealFrame);
+          if (keyboard.get()) revealFrame = requestAnimationFrame(() => input.revealFocused());
+        });
+        return input;
       },
       presentation: nativeScrolling,
       scheduler: {
@@ -382,6 +398,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (destroyed) throw new Error('UI has been destroyed');
     };
     const root: UIRoot = {
+      keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {
         ensureAlive();
         ui.render(createElement(UIRootContext.Provider, { value: root }, element));
@@ -389,6 +406,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       frame(now = performance.now()) {
         ensureAlive();
         const rect = canvas.getBoundingClientRect();
+        keyboard.update(rect);
         if (options.manageCanvasSize ?? !options.context) {
           const scale = Math.min(options.maxDpr ?? 2, window.devicePixelRatio || 1);
           const width = Math.max(1, Math.round(rect.width * scale)),
