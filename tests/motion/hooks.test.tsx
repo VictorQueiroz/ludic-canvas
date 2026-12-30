@@ -34,6 +34,7 @@ async function fixture(reducedMotion = false) {
     renderer,
     fonts: new FontBook(),
     reducedMotion,
+    profile: true,
   });
   return {
     ui,
@@ -438,3 +439,26 @@ test.each(['visible', 'hidden'])(
     ui.destroy();
   },
 );
+
+test('a cached target wakes on seek and cancellation without relayout or walking a static sibling', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  ui.render(
+    <View>
+      <View ref={target} style={style} />
+      <View style={style} />
+    </View>,
+  );
+  await mounted(target);
+  frame(0);
+  expect(ui.frame(1).profile).toMatchObject({ walkedNodes: 1, layoutPasses: 0, paintedNodes: 4 });
+  const handle = createTimeline(animate(target, { translateX: 100 }, linear));
+  handle.seek(50);
+  expect(ui.frame(2).profile).toMatchObject({ walkedNodes: 3, layoutPasses: 0 });
+  expect(frame(3)[1]).toBe(50);
+  expect(ui.frame(4).profile?.walkedNodes).toBe(1);
+  handle.cancel();
+  expect(frame(5)[1]).toBe(0);
+  expect(ui.frame(6).profile?.walkedNodes).toBe(1);
+  ui.destroy();
+});

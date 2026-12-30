@@ -191,11 +191,11 @@ const position = (at: TimelinePlacement['at']): TimelinePosition | undefined =>
 function compile(item: TimelineItem): {
   description: TimelineDescription;
   registry: TimelineRegistry;
-  targets: Set<number>;
+  targets: Set<HostNode>;
   labels: Set<string>;
 } {
   let registry: TimelineRegistry | undefined;
-  const targets = new Set<number>();
+  const targets = new Set<HostNode>();
   const implicit = new Map<TimelineTrack, TimelineTrack['from']>();
   const walk = (item: TimelineItem): TimelineDescription => {
     const placed = {
@@ -226,8 +226,8 @@ function compile(item: TimelineItem): {
       registry = node.ctx.timelines;
       const spec = entry.spec ?? item.spec ?? platformSpec;
       const rest = resting(node);
-      targets.add(node.id);
-      const current = registry.values(node.id);
+      targets.add(node);
+      const current = registry.values(node);
       const values = entry.values;
       if (values.opacity !== undefined) {
         const [from, to] = ends(values.opacity, current?.opacity ?? rest.opacity, rest.opacity);

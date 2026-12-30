@@ -24,6 +24,8 @@ export type {
   UIPointerEvent,
   UIWheelEvent,
   UIKeyEvent,
+  UICompositionEvent,
+  TextCaretPlace,
   UIEvent,
   LayoutStyle,
   VisualStyle,

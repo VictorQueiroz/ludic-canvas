@@ -8,6 +8,7 @@ export interface ScrollDriver {
   setExtent(contentHeight: number, viewportHeight: number): void;
   getOffset(): number;
   setOffset(offset: number): void;
+  elasticOffset?(logicalOffset: number): number;
 }
 
 const nativeCallbacks = new WeakSet<object>();
@@ -106,13 +107,38 @@ export function prepareScroll(node: HostNode) {
     throw new Error('Native scrolling requires a supported browser root');
   let bottom = 0;
   for (const child of node.children) if ('box' in child) bottom = Math.max(bottom, child.box.y + child.box.h);
-  node.contentHeight = Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
+  const content = node.props.scrollContent;
+  if (content) {
+    if (!Number.isFinite(content.height) || content.height < 0 || !Number.isFinite(content.origin))
+      throw new Error('scrollContent requires a finite nonnegative height and finite origin');
+    if (node.props.scrollMode === 'native') throw new Error('scrollContent requires canvas scrolling');
+    // Detach before issuing commands: the previous host extent may truncate the logical offset.
+    if (node.scrollDriver)
+      node.scrollY = Math.max(
+        0,
+        Math.min(
+          node.scrollDriver.getOffset(),
+          node.scrollSnapshot?.maxOffset ?? Math.max(0, node.contentHeight - node.box.h),
+        ),
+      );
+    node.scrollDriver = undefined;
+    node.scrollRenderRange = undefined;
+  }
+  node.contentHeight = content?.height ?? Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
   node.scrollDriver?.setExtent(node.contentHeight, node.box.h);
   const handle = node.props.scrollHandle;
   const state = handle ? stores.get(handle) : undefined;
   if (handle && !state) throw new Error('Use createScrollHandle() to create scroll handles');
+  if (!node.scrollInitialized && (node.box.h > 0 || state?.pending !== undefined)) {
+    if (state?.pending === undefined && node.props.initialScrollOffset) {
+      const offset = node.props.initialScrollOffset(node.box.h);
+      finite(offset);
+      setScrollPosition(node, offset);
+    }
+    node.scrollInitialized = true;
+  }
   if (state) {
     if (state.node && state.node !== node)
       throw new Error('A scroll handle can attach to only one ScrollArea at a time');
@@ -337,16 +363,15 @@ export function getScrollRenderRange(handle: ScrollHandle) {
 }
 
 /** @internal Publish after layout and presentation synchronization, before paint. */
-export function updateScroll(node: HostNode, notifications?: (() => void)[], prepared = false) {
+export function updateScroll(node: HostNode, notifications: (() => void)[], publication: 'verify' | 'publish') {
   if (node.props.style?.overflow !== 'scroll') return;
-  if (!prepared) prepareScroll(node);
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
   const state = node.props.scrollHandle ? stores.get(node.props.scrollHandle) : undefined;
   const mode = node.scrollDriver ? 'native' : 'canvas';
   const range = node.scrollRenderRange;
   const previousRange = node.scrollPublishedRange;
   const prev = node.scrollSnapshot;
-  if (
+  const unchanged =
     prev &&
     prev.mode === mode &&
     previousRange?.start === range?.start &&
@@ -354,12 +379,13 @@ export function updateScroll(node: HostNode, notifications?: (() => void)[], pre
     prev.offset === node.scrollY &&
     prev.viewportWidth === node.box.w &&
     prev.viewportHeight === node.box.h &&
-    prev.contentHeight === node.contentHeight
-  ) {
+    prev.contentHeight === node.contentHeight;
+  if (publication === 'verify' && state?.listeners.size && (!unchanged || state.snapshot !== prev))
+    throw new Error('Scroll subscriptions did not settle within the publication budget');
+  if (unchanged) {
     if (state && state.snapshot !== prev) {
       state.snapshot = prev;
-      if (notifications && state.listeners.size) notifications.push(() => emit(state, node));
-      else emit(state, node);
+      if (state.listeners.size) notifications.push(() => emit(state, node));
     }
     return;
   }
@@ -376,8 +402,7 @@ export function updateScroll(node: HostNode, notifications?: (() => void)[], pre
   node.scrollPublishedRange = range;
   if (state) {
     state.snapshot = snapshot;
-    if (notifications && state.listeners.size) notifications.push(() => emit(state, node));
-    else emit(state, node);
+    if (state.listeners.size) notifications.push(() => emit(state, node));
   }
   if (node.props.onScroll && !node.scrollEventQueued) {
     node.scrollEventQueued = true;
@@ -411,7 +436,12 @@ export function observeScrollFrames(handle: ScrollHandle, listener: () => void):
     state.frameListeners.delete(listener);
   };
 }
-/** @internal Explicit application commands take precedence over collection anchoring. */
+/** @internal Include unflushed commands when computing a subsequent reveal. */
+export function scrollTarget(handle: ScrollHandle): number {
+  const state = stores.get(handle);
+  return state?.pending ?? state?.node?.scrollY ?? handle.getSnapshot().offset;
+}
+/** @internal */
 export function hasPendingScroll(handle: ScrollHandle): boolean {
   return stores.get(handle)?.pending !== undefined;
 }

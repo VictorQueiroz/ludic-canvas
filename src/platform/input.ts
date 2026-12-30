@@ -1,9 +1,10 @@
+import { setScrollPosition } from '../scroll.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ClientPoint, InputDriver, SurfacePoint } from './contracts.ts';
 import { PointerRouter, inside } from './pointer.ts';
 import { parseColor } from './color.ts';
-import type { HostKeyEvent, PlatformEvent, PlatformHost, SemanticNode } from './host.ts';
+import type { HostKeyEvent, PlatformEvent, PlatformHost, SemanticNode, TextCaretRect } from './host.ts';
 
 const group = (n: HostNode) => ['dialog', 'tablist', 'region', 'listbox'].includes(n.props.role ?? '');
 const control = (n: HostNode) => Boolean(n.props.onPress || n.props.focusable);
@@ -32,6 +33,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #reported = new Map<number, string>();
   #returns = new Map<HostNode, number | undefined>();
   #announced = '';
+  #textCaret?: TextCaretRect;
   #destroyed = false;
   constructor(painter: Painter, host: PlatformHost, commit: (callback: () => void) => void) {
     super(painter, host);
@@ -77,6 +79,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         }
         break;
       }
+      case 'composition':
+        this.#composition(e);
+        break;
       case 'keydown':
         this.#key(e);
         break;
@@ -114,6 +119,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.#reveal(next);
       this.call(next.props.onFocus);
     }
+    this.#syncTextCaret();
   }
   #reveal(node: HostNode) {
     for (let p = node.parent; p; p = p.parent) {
@@ -122,10 +128,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         bottom = Math.min(p.abs.y + p.abs.h, p.clip ? p.clip.y + p.clip.h : Infinity);
       const dy =
         node.abs.y < top ? node.abs.y - top : node.abs.y + node.abs.h > bottom ? node.abs.y + node.abs.h - bottom : 0;
-      p.scrollY = Math.max(
-        0,
-        Math.min(Math.max(0, p.contentHeight - p.box.h), p.scrollY + dy / (p.abs.h / p.box.h || 1)),
-      );
+      if (dy) setScrollPosition(p, p.scrollY + dy / (p.abs.h / p.box.h || 1));
     }
   }
   focus(id: string) {
@@ -159,8 +162,32 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     }
     return best ? this.#host.focus(best.id) : false;
   }
+  /**
+   * An input method's preedit, as the DOM's compositionupdate: its own event, never a key, so no
+   * key handler can mistake the text for Enter or F1. It bubbles from the focused node.
+   */
+  #composition(e: Extract<PlatformEvent, { type: 'composition' }>) {
+    let stopped = false;
+    if (!this.#eligible(this.#focused)) return;
+    for (let n: HostNode | undefined = this.#focused; n && inside(n, this.modal); n = n.parent) {
+      const handler = n.props.onComposition;
+      if (handler) {
+        this.call(() =>
+          handler({
+            text: e.text,
+            start: e.start,
+            length: e.length,
+            stopPropagation() {
+              stopped = true;
+            },
+          }),
+        );
+      }
+      if (stopped || n === this.modal) break;
+    }
+  }
   #key(e: HostKeyEvent) {
-    const focused = this.#focused,
+    const focused = this.#eligible(this.#focused) ? this.#focused : undefined,
       editor = focused?.props.editor;
     if (editor) {
       e.stopPropagation();
@@ -299,6 +326,28 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     }
     return result;
   }
+  /** Reports the focused node's caret where the frame just painted it, when it changed. */
+  #syncTextCaret() {
+    const node = this.#focused,
+      place = this.#eligible(node) ? node.props.textCaret : undefined,
+      caret = typeof place === 'function' ? place() : place;
+    let next: TextCaretRect | undefined;
+    if (node && caret && this.#eligible(node)) {
+      const scaleX = node.abs.w / node.box.w || 1,
+        scaleY = node.abs.h / node.box.h || 1;
+      next = {
+        x: node.abs.x + caret.x * scaleX,
+        y: node.abs.y + caret.y * scaleY,
+        width: scaleX,
+        height: caret.height * scaleY,
+      };
+    }
+    const last = this.#textCaret;
+    if (last?.x === next?.x && last?.y === next?.y && last?.width === next?.width && last?.height === next?.height)
+      return;
+    this.#textCaret = next;
+    this.#host.syncTextCaret?.(next);
+  }
   afterPaint() {
     const modal = this.painter.visible.findLast((n) => Boolean(n.props.modal));
     const changed = modal !== this.modal;
@@ -361,6 +410,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
             : undefined,
       );
     }
+    this.#syncTextCaret();
     this.refreshPointer();
   }
   isPointerOverUI(point: SurfacePoint | ClientPoint) {

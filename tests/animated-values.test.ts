@@ -122,3 +122,26 @@ it('freezes derived position and velocity when disposed', () => {
   expect(derived.value).toBe(200);
   expect(derived.velocity).toBe(0);
 });
+
+it('settles stepped values at an absolute fractional clock boundary', async () => {
+  const system = new AnimatedValueSystem(() => 24.1);
+  const value = new AnimatedValue(system, 0);
+  const done = value.animateTo(1, timing(1000, { steps: 1 }));
+  system.tick(1024.099);
+  expect(value.value).toBe(0);
+  system.tick(1024.1);
+  expect(value.value).toBe(1);
+  expect(value.isRunning).toBe(false);
+  await expect(done).resolves.toEqual({ value: 1, velocity: 0 });
+});
+
+it('resets on the exact accelerated repeat boundary without rounding the local clock', async () => {
+  const start = 141.7;
+  const system = new AnimatedValueSystem(() => start);
+  const value = new AnimatedValue(system, 0);
+  const done = value.animateTo(1, timing(1000, 'linear', { speed: 2.7, repeat: 1 }));
+  system.tick(start + 1000 / 2.7);
+  expect(value.value).toBe(0);
+  system.tick(start + 2000 / 2.7);
+  await expect(done).resolves.toEqual({ value: 1, velocity: 0 });
+});
