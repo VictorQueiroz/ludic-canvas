@@ -387,6 +387,23 @@ function App() {
           )}
         </View>
       ) : null}
+      {kind.startsWith('retire-') ? (
+        <View
+          style={{ position: 'absolute', top: 0, left: 0, width: 160, height: 100 }}
+          exit={{ opacity: 0, duration: 500, reducedMotion: 'keep' }}
+        >
+          <View
+            label="Retiring overlay"
+            onPress={() => {}}
+            style={{
+              width: 160,
+              height: 100,
+              background: kind === 'retire-fill' ? '#ff0000' : undefined,
+              backdropBlur: kind === 'retire-blur' ? 6 : undefined,
+            }}
+          />
+        </View>
+      ) : null}
       {kind === 'veil' ? (
         <View
           pointerEvents="box-none"

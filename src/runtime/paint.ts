@@ -142,9 +142,18 @@ export class Painter {
       for (const node of this.visible) if (node.layerMatrix) (this.transforms ??= {})[node.id] = node.layerMatrix;
   }
 
-  measure(root: HostNode, frame: PaintFrame) {
+  #measured?: HostNode[];
+  /** Full stacking order for paint-only clients. Exits can cover later DOM
+   * surfaces without regaining focus, hit testing or semantic ownership. */
+  measure(root: HostNode, frame: PaintFrame): readonly HostNode[] {
     const batch = frame.batch.openLayer && frame.batch.closeLayer ? measureLayers : emptyRenderer;
-    this.paint(root, { ...frame, batch, nativeScrolling: undefined });
+    if (root.ctx.exits?.size) this.#measured = [];
+    try {
+      this.paint(root, { ...frame, batch, nativeScrolling: undefined });
+      return this.#measured ?? this.visible;
+    } finally {
+      this.#measured = undefined;
+    }
   }
 
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
@@ -602,6 +611,7 @@ export class Painter {
     const suppressed = !hosted && (alpha <= 0.003 || scale <= 0);
     if (this.#surface && !node.retained && node.shownOrigin) node.shownOrigin.suppressed = suppressed;
     if (suppressed) return;
+    this.#measured?.push(node);
     if (node.retained) inputEnabled = false;
     else this.visible.push(node);
     const pe = node.props.pointerEvents ?? 'auto';

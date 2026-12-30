@@ -159,7 +159,12 @@ export class NativeScrollManager implements ScrollPresentation {
     );
   }
 
-  #unsupported(node: HostNode, { visible, hitList }: Painter, pixelSize: number): string | undefined {
+  #unsupported(
+    node: HostNode,
+    painted: readonly HostNode[],
+    hitList: readonly HostNode[],
+    pixelSize: number,
+  ): string | undefined {
     this.#culprit = undefined;
     this.#extentNote = undefined;
     const blame = (culprit: HostNode, reason: string) => {
@@ -224,9 +229,9 @@ export class NativeScrollManager implements ScrollPresentation {
     };
     const reason = visit(node);
     if (reason) return reason;
-    const at = visible.indexOf(node);
-    for (let i = at + 1; i < visible.length; i++) {
-      const other = visible[i]!;
+    const at = painted.indexOf(node);
+    for (let i = at + 1; i < painted.length; i++) {
+      const other = painted[i]!;
       if (inside(other, node) || inside(node, other)) continue;
       // A clipped pane may still sample pixels just outside its own clip.
       // Expand the source region before intersecting it with the visible mask.
@@ -365,7 +370,7 @@ export class NativeScrollManager implements ScrollPresentation {
       for (const node of this.#entries.keys()) this.#retire(node);
       return false;
     }
-    painter.measure(root, frame);
+    const painted = painter.measure(root, frame);
     const wanted = new Set<HostNode>();
     const modal = painter.visible.findLast((node) => Boolean(node.props.modal));
     let remaining = this.options.budget;
@@ -383,7 +388,7 @@ export class NativeScrollManager implements ScrollPresentation {
       )
         continue;
       const mode = node.props.scrollMode ?? this.options.mode;
-      const reason = this.#unsupported(node, painter, frame.pixelSize ?? 1 / frame.dpr);
+      const reason = this.#unsupported(node, painted, painter.hitList, frame.pixelSize ?? 1 / frame.dpr);
       const tileHeight = Math.min(384, Math.floor(size.height / frame.dpr));
       const plan = reason
         ? undefined
@@ -750,6 +755,8 @@ function paintsOverContent(n: HostNode) {
     n.focusT > 0 ||
     style.overflow === 'scroll' ||
     style.background ||
+    n.recoveringColor('background') ||
+    n.ctx.timelines?.values(n)?.background ||
     p.fill !== undefined ||
     p.progressBar ||
     p.progressRing ||

@@ -1096,3 +1096,24 @@ it('measures outgoing scroll content in surface coordinates and reprojects it pe
   expect(first).toEqual([20, 47, 0.5]);
   expect(second).toEqual([20, 27, 0.5]);
 });
+
+it('measures outgoing subtrees in paint order without restoring modal or hit eligibility', () => {
+  const { root, add, frame, painter, paint } = surface();
+  const back = add(root, button());
+  const pane = add(root, {
+    modal: true,
+    exit: { opacity: 0, animation: { type: 'timing', duration: 100, curve: 'linear' } },
+  });
+  const child = add(pane, button());
+  const front = add(root, button());
+  paint(0);
+  expect(pane.beginExit()).toBe(true);
+  paint(0);
+  frame.now = 50;
+  const ids = (nodes: readonly HostNode[]) => nodes.map((node) => node.id);
+  expect(ids(painter.measure(root, frame))).toEqual(ids([root, back, pane, child, front]));
+  expect(ids(painter.visible)).toEqual(ids([root, back, front]));
+  expect(ids(painter.hitList)).toEqual(ids([back, front]));
+  frame.now = 100;
+  expect(ids(painter.measure(root, frame))).toEqual(ids([root, back, front]));
+});
