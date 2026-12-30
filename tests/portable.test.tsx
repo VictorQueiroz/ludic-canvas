@@ -26,6 +26,7 @@ import {
   type TextInputHandle,
   type HostKeyEvent,
 } from '../src/core.ts';
+import { MotionPreferences } from '../src/runtime/motion-preferences.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 
 async function services() {
@@ -594,6 +595,18 @@ it('never rewinds the manual clock or accepts nonfinite steps', () => {
 });
 
 describe('live motion preferences', () => {
+  it('preserves a host animation cutoff across preset and reduction overrides', () => {
+    const preferences = new MotionPreferences();
+    preferences.setHostMotion({ ...defaultPlatformMotion, animationScale: 0 });
+    preferences.override = false;
+    preferences.setMotion({ ...defaultPlatformMotion, animationScale: 2 });
+    expect(preferences.reducedMotion).toBe(true);
+    expect(preferences.motion?.animationScale).toBe(0);
+    preferences.setHostMotion(defaultPlatformMotion);
+    expect(preferences.reducedMotion).toBe(false);
+    expect(preferences.motion?.animationScale).toBe(2);
+  });
+
   function Box({ x, ready }: { x: number; ready: () => void }) {
     useLayoutEffect(ready, [ready]);
     return <View transition={100} style={{ width: 20, height: 20, background: '#fff', translateX: x }} />;

@@ -24,6 +24,8 @@ export class MotionPreferences {
     this.#host = snapshot(motion);
   }
   get motion() {
+    // A zero scale disables even animations allowed under reduced motion.
+    if (this.#host?.animationScale === 0) return this.#host;
     return this.#app ?? this.#host;
   }
   get reducedMotion() {
