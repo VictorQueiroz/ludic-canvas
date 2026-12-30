@@ -1,13 +1,17 @@
 import type { Font } from '../gfx/font.ts';
-import type { Recording, RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
+import type { LayerProperties, Recording, RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
 
-/** Fixed-width records make one native submission possible without per-glyph bridge calls. */
-export const DRAW_COMMAND_VERSION = 1;
-export const DRAW_COMMAND_STRIDE = 24;
-export const DrawOp = { Rect: 0, Ring: 1, Gradient: 2, Image: 3, Glyph: 4, Glow: 5, Line: 6, Clip: 7 } as const;
+import { DRAW_COMMAND_STRIDE, DrawOp, textured } from './draw-ops.ts';
+import { LayerCache } from './layer-cache.ts';
+export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
+
+export interface CommandRendererOptions {
+  /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
+  version?: 1 | 2;
+}
 
 export interface DrawFrame {
-  version: typeof DRAW_COMMAND_VERSION;
+  version: 1 | 2;
   width: number;
   height: number;
   physicalWidth: number;
@@ -42,7 +46,43 @@ export class CommandRenderer implements RenderContext {
     time: 0,
   };
   readonly submit: (frame: DrawFrame) => void;
-  constructor(submit: (frame: DrawFrame) => void) {
+  readonly #layers?: LayerCache;
+  readonly openLayer?: (id: number, layer: LayerProperties) => void;
+  readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
+  constructor(submit: (frame: DrawFrame) => void, options: CommandRendererOptions = {}) {
+    if (options.version === 2) {
+      const layers = (this.#layers = new LayerCache());
+      this.openLayer = (id, p) => {
+        if (!this.#open) throw new Error('Draw outside a frame');
+        const values = [
+          id,
+          p.x,
+          p.y,
+          p.w,
+          p.h,
+          p.anchorX,
+          p.anchorY,
+          p.opacity,
+          p.translateX,
+          p.translateY,
+          p.scaleX,
+          p.scaleY,
+          p.rotation,
+          p.cornerRadius,
+          p.clip ? 1 : 0,
+        ];
+        if (!values.every((value) => Number.isFinite(Math.fround(value)))) throw new Error('Non-finite layer property');
+        layers.open(id, this.#length);
+        this.#write(DrawOp.LayerOpen, values);
+      };
+      this.closeLayer = (omitIfEmpty = false) => {
+        if (!this.#open) throw new Error('Draw outside a frame');
+        const reuse = layers.close(this.#data, this.#resources, this.#length, omitIfEmpty);
+        if (reuse === undefined) this.#length -= DRAW_COMMAND_STRIDE;
+        else this.#write(DrawOp.LayerClose, []);
+        return reuse ?? false;
+      };
+    }
     this.submit = submit;
     const renderer = this;
     this.recording = {
@@ -70,7 +110,7 @@ export class CommandRenderer implements RenderContext {
     this.#resources = [];
     this.#ids.clear();
     this.drawCalls = this.submittedQuads = 0;
-    this.#frame = { version: 1, width, height, physicalWidth, physicalHeight, time };
+    this.#frame = { version: this.#layers ? 2 : 1, width, height, physicalWidth, physicalHeight, time };
   }
   #write(op: number, values: readonly number[]) {
     if (!this.#open) throw new Error('Draw outside a frame');
@@ -80,7 +120,7 @@ export class CommandRenderer implements RenderContext {
     this.#data[this.#length] = op;
     this.#data.set(values, this.#length + 1);
     this.#length = end;
-    if (op !== DrawOp.Clip) this.submittedQuads++;
+    if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
   }
   #reserve(end: number) {
     if (end <= this.#data.length) return;
@@ -103,14 +143,17 @@ export class CommandRenderer implements RenderContext {
       !Number.isFinite(dy)
     )
       return false;
+    if (this.#layers && !this.#layers.canReplay(this.#previous, start, end, dx !== 0 || dy !== 0)) return false;
     const limit = this.#length + end - start;
     this.#reserve(limit);
     const data = this.#data;
     data.set(this.#previous.subarray(start, end), this.#length);
     for (let at = this.#length; at < limit; at += DRAW_COMMAND_STRIDE) {
-      const op = data[at];
-      if (op !== DrawOp.Clip) this.submittedQuads++;
-      if (op === DrawOp.Image || op === DrawOp.Glyph) {
+      const op = data[at]!;
+      if (op === DrawOp.LayerOpen) this.#layers!.open(data[at + 1]!, at);
+      else if (op === DrawOp.LayerClose) this.#layers!.close(data, this.#resources, at);
+      if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
+      if (textured(op)) {
         // The same resource can occupy a different slot after a partial repaint.
         data[at + 13] = this.#resource(this.#previousResources[data[at + 13]!]!);
       }
@@ -142,8 +185,11 @@ export class CommandRenderer implements RenderContext {
     if (!this.#open) return;
     this.#open = false;
     try {
-      this.submit({ ...this.#frame, commands: this.#data.subarray(0, this.#length), resources: this.#resources });
+      const full = this.#data.subarray(0, this.#length);
+      const commands = this.#layers?.submit(full, this.#resources) ?? full;
+      this.submit({ ...this.#frame, commands, resources: this.#resources });
     } catch (error) {
+      this.#layers?.clear();
       this.#length = 0;
       this.#generation++;
       throw error;
@@ -152,6 +198,7 @@ export class CommandRenderer implements RenderContext {
   }
   dispose() {
     this.destroyed = true;
+    this.#layers?.clear();
     this.#previousResources = [];
     this.#previous = new Float32Array(0);
     this.#length = this.#previousLength = 0;
@@ -261,10 +308,10 @@ export class RecordingRenderer extends CommandRenderer {
     resources: [],
   };
   declare destroyed: boolean;
-  constructor() {
+  constructor(options: CommandRendererOptions = {}) {
     super((frame) => {
       this.frame = { ...frame, commands: frame.commands.slice(), resources: [...frame.resources] };
-    });
+    }, options);
   }
   override dispose() {
     super.dispose();
