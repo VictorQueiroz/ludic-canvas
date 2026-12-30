@@ -214,10 +214,28 @@ test('native VirtualList fills a bounded raster window and paints a distant jump
   expect(result.errors).toEqual([]);
 });
 
+test('invalid backdrop radii do not disable native scrolling', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=invalid-blur');
+  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
+});
+
 test('unsupported arrangements preserve canvas scrolling and native surfaces survive mode changes', async ({
   page,
 }) => {
-  for (const kind of ['canvas', 'editor', 'nested', 'overlap', 'overlay-flare', 'gesture', 'scale', 'unlabeled']) {
+  for (const kind of [
+    'canvas',
+    'editor',
+    'nested',
+    'overlap',
+    'overlay-flare',
+    'blur',
+    'overlay-blur',
+    'pointer-light',
+    'gesture',
+    'scale',
+    'unlabeled',
+  ]) {
     await page.goto(`/tests/browser/native-scrolling/?kind=${kind}`);
     await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
     await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
@@ -549,4 +567,17 @@ test('a live browser reduction request settles active tiles even with a custom p
   await expect.poll(color).toEqual([0, 255, 0, 255]);
   await page.evaluate(() => (window as any).nativeScrolling.destroy());
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+});
+
+test('only a pointer-lit ancestor requires canvas presentation', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?light=fixed');
+  await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
+  await page.goto('/tests/browser/native-scrolling/?light=pointer');
+  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  expect(await page.evaluate(() => (window as any).nativeScrolling.scroll.getSnapshot().mode)).toBe('canvas');
+  await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
+  await page.goto('/tests/browser/native-scrolling/?kind=required&light=pointer');
+  await expect
+    .poll(() => page.evaluate(() => (window as any).nativeScrolling?.errors.join(' ') ?? ''))
+    .toContain('canvas presentation for pointer lighting');
 });

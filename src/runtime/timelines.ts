@@ -1,3 +1,4 @@
+import type { RenderContext } from '../platform/contracts.ts';
 import type { PlatformMotion } from './types.ts';
 import type { HostNode } from './nodes.ts';
 import { Timelines, type TimelineCommand, type TimelineDescription, type TimelineEvent } from '../motion/timeline.ts';
@@ -9,14 +10,50 @@ interface Live {
   targets: ReadonlySet<HostNode>;
   listener: (phase: TimelineEvent['phase']) => void;
   last: number;
+  completed?: number;
+  deferred?: TimelineEvent;
 }
 
-/** One root, one clock. Apply commands before both hit testing and drawing. */
+// The local painter clamps uniform scale at zero. Independent host axes allow
+// reflections, so delegate scale only when every sample stays nonnegative.
+function canDelegateScale(item: TimelineDescription): boolean {
+  if (item.type !== 'step') return item.children.every(canDelegateScale);
+  return item.tracks.every(({ property, from, to, spec }) => {
+    if (property !== 'scaleX') return true;
+    if (typeof from !== 'number' || from < 0 || typeof to !== 'number' || to < 0 || spec.type !== 'timing')
+      return false;
+    const curve = spec.curve;
+    if (!curve || curve === 'linear') return true;
+    if (curve === 'platform') return false;
+    if ('steps' in curve) return true;
+    const [, a, , b] = curve.cubicBezier;
+    return a >= 0 && a <= 1 && b >= 0 && b <= 1;
+  });
+}
+
+// The public scale channel is uniform. Layer records carry two independent axes.
+function inLayerUnits(item: TimelineDescription, length: number): TimelineDescription {
+  if (item.type !== 'step') return { ...item, children: item.children.map((child) => inLayerUnits(child, length)) };
+  return {
+    ...item,
+    tracks: item.tracks.flatMap((track) => {
+      const value = { ...track, units: { length, alpha: 1 } };
+      return track.property === 'scaleX' ? [value, { ...value, property: 'scaleY' as const }] : [value];
+    }),
+  };
+}
+
+/** Keep all timelines of a root on the same clock, including overlapping targets. */
 export class TimelineRegistry {
   readonly #store = new Timelines();
   readonly #live = new Map<number, Live>();
   readonly #targets = new Map<HostNode, Set<number>>();
   #pending: TimelineCommand[] = [];
+  #host = false;
+  #dpr = 1;
+  // Accepted controls also seed a dormant local clock for fallback and implicit starts.
+  readonly #submitted = new Map<number, number>();
+  #retire: TimelineCommand[] = [];
   #sequence = 0;
   #next = 0;
   readonly reducedMotion: () => boolean;
@@ -31,11 +68,18 @@ export class TimelineRegistry {
     this.motion = motion;
     this.#microtask = microtask;
   }
+  enableHost() {
+    this.#host = true;
+  }
+  holds(node: HostNode) {
+    return this.#host && this.#targets.has(node);
+  }
   create(description: TimelineDescription, targets: ReadonlySet<HostNode>, listener: Live['listener']) {
     const timeline = ++this.#next;
     const sequence = ++this.#sequence;
     this.#live.set(timeline, { targets, listener, last: sequence });
     for (const node of targets) {
+      if (this.#host) node.repaint();
       let ids = this.#targets.get(node);
       if (!ids) this.#targets.set(node, (ids = new Set()));
       ids.add(timeline);
@@ -63,26 +107,133 @@ export class TimelineRegistry {
     for (const id of this.#targets.get(node) ?? []) this.command(id, { type: 'cancel' });
   }
   busy() {
-    return this.#pending.length > 0 || this.#store.running();
+    return this.#pending.length > 0 || this.#retire.length > 0 || (!this.#host && this.#store.running());
   }
-  begin(now: number) {
-    if (!this.busy()) return;
+  // Flattened ancestor transforms alter layer units. A layer sidecar fixes its
+  // units at creation, so switch the whole root back rather than drift or restart.
+  #eligible(dpr: number) {
+    if (this.#submitted.size && this.#dpr !== dpr) return false;
+    for (const command of this.#pending)
+      if (command.type === 'create' && !canDelegateScale(command.description)) return false;
+    for (const node of this.#targets.keys()) {
+      const style = node.props.style;
+      if (
+        node.type === 'line' ||
+        node.id > 0xffffff ||
+        node.props.disabled ||
+        style?.breathe ||
+        [style, node.props.hoverStyle, node.props.pressStyle].some(
+          (state) => state?.scaleX !== undefined || state?.scaleY !== undefined,
+        )
+      )
+        return false;
+      for (let parent = node.parent; parent; parent = parent.parent) {
+        if (this.#targets.has(parent)) continue;
+        const p = parent.props;
+        if (
+          p.disabled ||
+          (p.style?.opacity ?? 1) !== 1 ||
+          (p.style?.scale ?? 1) !== 1 ||
+          p.style?.scaleX !== undefined ||
+          p.style?.scaleY !== undefined ||
+          p.style?.breathe ||
+          p.enter ||
+          p.transition ||
+          p.hoverStyle ||
+          p.pressStyle
+        )
+          return false;
+      }
+    }
+    return true;
+  }
+  begin(now: number, dpr: number) {
+    let fallback = false;
+    if (this.#host) {
+      if (this.#eligible(dpr)) {
+        this.#dpr = dpr;
+        return;
+      }
+      this.#host = false;
+      fallback = true;
+      for (const timeline of this.#submitted.keys())
+        this.#retire.push({ type: 'cancel', timeline, sequence: ++this.#sequence });
+      this.#submitted.clear();
+      for (const live of this.#live.values()) if (live.deferred) this.#report(live.deferred, false);
+      for (const node of this.#targets.keys()) node.repaint();
+    }
+    if (!fallback && !this.busy()) return;
     const commands = this.#pending;
     this.#pending = [];
     const applied = this.#store.apply(commands, now);
     const changed = this.#store.sample(now);
     for (const event of this.#store.takeEvents()) {
       if (event.phase === 'cancelled') continue;
-      this.#microtask(() => {
-        const live = this.#live.get(event.timeline);
-        if (live?.last === event.sequence) live.listener(event.phase);
-      });
+      this.#report(event, false);
     }
     // Invalidate the target paths, not the entire scene. Stable siblings and
     // paused timelines remain eligible for portable command replay.
     if (applied || changed) for (const node of this.#targets.keys()) node.repaint();
   }
+  #report(event: TimelineEvent, host: boolean) {
+    const { timeline, sequence, phase } = event;
+    this.#microtask(() => {
+      const live = this.#live.get(timeline);
+      if (
+        host !== this.#host ||
+        !live ||
+        live.last !== sequence ||
+        (host && this.#submitted.get(timeline) !== sequence)
+      )
+        return;
+      if (phase === 'cancelled') this.command(timeline, { type: 'cancel' });
+      else if (phase === 'finished' && live.completed !== sequence) {
+        live.completed = sequence;
+        live.listener(phase);
+      }
+    });
+  }
+  event(event: TimelineEvent) {
+    if (this.#host && Number.isFinite(event.time)) this.#report(event, true);
+  }
+
+  // Only retire commands after end() succeeds. A rejected surface submit
+  // invalidates the draw cache and must resend the identical control sequence.
+  stage(batch: RenderContext, now: number) {
+    const queue = this.#host ? this.#pending : this.#retire;
+    if (!queue.length) return;
+    const commands = queue.slice();
+    for (const command of commands) {
+      batch.timeline!(
+        command.type === 'create' ? { ...command, description: inLayerUnits(command.description, this.#dpr) } : command,
+      );
+    }
+    return () => {
+      queue.splice(0, commands.length);
+      if (!this.#host) return;
+      this.#store.apply(commands, now);
+      // Reading an implicit start may have crossed a terminal point before a
+      // host report arrived. Preserve it only for a future clock handoff.
+      for (const event of this.#store.takeEvents()) {
+        const live = this.#live.get(event.timeline);
+        if (live && event.phase === 'finished') live.deferred = event;
+      }
+      for (const command of commands) {
+        if (command.type === 'cancel') this.#submitted.delete(command.timeline);
+        else this.#submitted.set(command.timeline, command.sequence);
+      }
+    };
+  }
+  // An implicit start must see the previous presentation, not the model. Read
+  // the dormant clock only when a control compiles a new track, never per paint.
+  current(node: HostNode) {
+    if (this.#host && this.#targets.has(node)) this.#store.sample(node.ctx.scheduler!.now());
+    return this.#values(node);
+  }
   values(node: HostNode) {
+    if (!this.#host) return this.#values(node);
+  }
+  #values(node: HostNode) {
     if (!this.#targets.has(node)) return;
     return {
       opacity: this.#store.presented(node.id, 'opacity') as number | undefined,

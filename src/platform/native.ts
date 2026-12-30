@@ -8,9 +8,11 @@ import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
 import type { NativeTextProvider } from './contracts.ts';
 import { createPortableUI, type PortableUIOptions } from './root.ts';
 import { nativeImages, type ImageBridge, type NativeAssets } from './native-images.ts';
-import type { PortableUIRoot, UIRoot } from './root-types.ts';
+import type { PortableUIRoot } from './root-types.ts';
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
+  textVersion?: number;
+  textCaret?(surface: number, x?: number, y?: number, width?: number, height?: number): void;
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
   releaseText(surface: number, id: number): void;
   textRange(surface: number, id: number, start: number, end: number): ReturnType<NativeTextProvider['range']>;
@@ -30,7 +32,10 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   listen(
     surface: number,
     callback:
-      ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' | 'motion' }) => boolean) | null,
+      | ((
+          event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' | 'motion' | 'timeline' },
+        ) => boolean)
+      | null,
   ): void;
   semantics(surface: number, json: string): void;
   focus(surface: number, key: number): boolean;
@@ -59,12 +64,7 @@ export interface NativeUIOptions
   autoStart?: boolean;
 }
 
-export interface NativeUIRoot extends PortableUIRoot {
-  /** Straight RGBA in top-down rows. Returns a root-local Image source. */
-  createImage(pixels: Uint8Array, width: number, height: number): string;
-  /** Idempotent; the host retains any resources still used by submitted frames. */
-  releaseImage(id: string): void;
-}
+export interface NativeUIRoot extends PortableUIRoot {}
 
 export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   if (typeof __ludicNative === 'undefined' || __ludicNative.version !== 1)
@@ -72,15 +72,16 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   const bridge = __ludicNative;
   if (
     options.nativeText &&
-    ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
-      (method) => typeof method === 'function',
-    )
+    (bridge.textVersion !== 1 ||
+      ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
+        (method) => typeof method === 'function',
+      ))
   )
     throw new Error('Native text unavailable');
   const surface = bridge.createSurface(options.title ?? 'Ludic Canvas', options.width ?? 720, options.height ?? 640);
   let captured: number | undefined,
     disposed = false;
-  let root: UIRoot | undefined;
+  let root: PortableUIRoot | undefined;
   let updateMotion: (() => void) | undefined;
   const syncSemantics = nativeSemantics((json) => bridge.semantics(surface, json));
   const host: PlatformHost = {
@@ -94,6 +95,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
     ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
+        if (raw.type === 'timeline') {
+          root?.timelineEvent?.(raw as unknown as import('../motion/timeline.ts').TimelineEvent);
+          return true;
+        }
         if (raw.type === 'close') {
           root?.destroy();
           return true;
@@ -121,6 +126,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       };
     },
     syncSemantics,
+    ...(bridge.textCaret && {
+      syncTextCaret: (caret) =>
+        caret ? bridge.textCaret!(surface, caret.x, caret.y, caret.width, caret.height) : bridge.textCaret!(surface),
+    }),
     focus: (key) => bridge.focus(surface, key ?? 0),
     focusSurface: () => {
       bridge.focus(surface, 0);
@@ -179,7 +188,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
             (id, offset, contentHeight) => bridge.setScrollOffset!(surface, id, offset, contentHeight),
           )
         : undefined;
-    const portable = createPortableUI({
+    root = createPortableUI({
       ...options,
       retainFrame: bridge.retainsFrame === true,
       deferQuietPaint: () => bridge.deferQuietPaint?.() ?? false,
@@ -192,8 +201,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       images: provider,
       autoStart: options.autoStart ?? true,
     });
-    root = portable;
-    return Object.assign(portable, { createImage: provider.create, releaseImage: provider.release });
+    return root;
   } catch (error) {
     host.destroy();
     throw error;

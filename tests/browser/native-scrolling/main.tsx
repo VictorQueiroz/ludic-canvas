@@ -70,6 +70,7 @@ function App() {
     bump = () => setOutside((n) => n + 1);
     committed++;
   });
+  const light = params.get('light');
   const mode = kind === 'canvas' ? 'canvas' : kind === 'required' ? 'native' : 'auto';
   const rows = Array.from({ length: 200 }, (_, index) => (
     <View
@@ -106,6 +107,9 @@ function App() {
               : kind === 'offset-pulse'
                 ? { color: '#ffffff', spread: 4, offsetY: -60, pulse: 1 }
                 : undefined,
+        backdropBlur: kind === 'invalid-blur' ? Infinity : kind === 'blur' && index === 0 ? 4 : undefined,
+        innerGlow:
+          kind === 'pointer-light' && index === 0 ? { color: '#fff', sigma: 10, followPointer: true } : undefined,
         background: kind.startsWith('transition-')
           ? kind === 'transition-green'
             ? '#00ff00'
@@ -164,7 +168,18 @@ function App() {
     );
   }
   return (
-    <View style={{ flex: 1 }} onPointerDown={kind === 'gesture' ? () => {} : undefined}>
+    <View
+      style={{
+        flex: 1,
+        innerGlow:
+          light === 'pointer'
+            ? { color: '#ffffff', sigma: 12, followPointer: true }
+            : light === 'fixed'
+              ? { color: '#ffffff', sigma: 12, x: 100, y: 80 }
+              : undefined,
+      }}
+      onPointerDown={kind === 'gesture' ? () => {} : undefined}
+    >
       {kind === 'outside' ? (
         <View style={{ height: 24, flexShrink: 0 }}>
           <Text>{`Outside ${outside}`}</Text>
@@ -324,6 +339,8 @@ function App() {
                 <Line label="Overlay stroke" from={[0, -100]} to={[100, -100]} width={4} />
               </View>
             </View>
+          ) : kind === 'overlay-blur' ? (
+            <View style={{ position: 'absolute', left: 324, top: 20, width: 60, height: 72, backdropBlur: 6 }} />
           ) : kind === 'overlay-flare' ? (
             <View
               style={{

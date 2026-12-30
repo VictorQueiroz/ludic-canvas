@@ -9,7 +9,7 @@ struct Vertex {
   @location(2) @interpolate(flat) params: vec4f,
   @location(3) @interpolate(flat) shape: vec4f,
   @location(4) local: vec2f,
-  @location(5) @interpolate(flat) bottom: ${color},
+  @location(5) @interpolate(flat) extra: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: vec4f;
 @group(0) @binding(1) var linearSampler: sampler;
@@ -44,7 +44,7 @@ struct Vertex {
     pos = bounds.xy + local.x * bounds.zw + local.y * vec2f(-bounds.w, bounds.z);
   }
   let clip = pos / frame.xy * 2.0 - 1.0;
-  return Vertex(vec4f(clip.x,-clip.y,0.0,1.0),tex,${color}(color),params,shape,local,${color}(uv));
+  return Vertex(vec4f(clip.x,-clip.y,0.0,1.0),tex,${color}(color),params,shape,local,uv);
 }
 
 fn distanceToBox(p: vec2f, shape: vec4f) -> f32 {
@@ -80,7 +80,8 @@ fn surfaceCoverage(v: Vertex) -> f32 {
     p = vec2f(inside);
   }
   let coverage = saturate(0.5+inside);
-  if (stroke <= 0.0) { return coverage; }
+  if (stroke < 0.0) { return coverage * smoothstep(0.0,-stroke,inside); }
+  if (stroke == 0.0) { return coverage; }
   if (!any(closed)) { return 0.0; }
   let inset = select(select(p.y,p.x,closed.x),min(p.x,p.y),all(closed));
   return coverage * saturate(0.5+stroke-inset);
@@ -90,9 +91,28 @@ fn surfaceCoverage(v: Vertex) -> f32 {
   let p = v.params;
   let s = v.shape;
   let c = vec4f(v.color);
+  if (p.x >= 16384.0) {
+    var sum = vec4f(0.0);
+    var total = 0.0;
+    for (var y = -3; y <= 3; y++) {
+      for (var x = -3; x <= 3; x++) {
+        let q = vec2f(f32(x),f32(y)) * (2.0/3.0);
+        let weight = exp(-0.5 * dot(q,q));
+        let uv = (v.position.xy + q * v.extra.zw) / v.extra.xy;
+        sum += textureSampleLevel(image,linearSampler,uv,0) * weight;
+        total += weight;
+      }
+    }
+    return sum * (c.a * surfaceCoverage(v) / total);
+  }
+  if (p.x >= 8192.0) {
+    let offset = (v.local + v.uv - v.extra.xy) / v.extra.z;
+    let strength = mix(exp(-0.5 * dot(offset,offset)),1.0,v.extra.w);
+    return c * (strength * surfaceCoverage(v));
+  }
   if (p.x >= 4096.0) {
     let t = saturate(v.local.y / (2.0 * v.uv.y) + 0.5);
-    return mix(c, vec4f(v.bottom), t) * surfaceCoverage(v);
+    return mix(c, v.extra, t) * surfaceCoverage(v);
   }
   switch u32(p.x) {
     case 0u: { return c * saturate(0.5 - distanceToBox(v.local,s)); }

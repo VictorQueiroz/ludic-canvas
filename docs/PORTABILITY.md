@@ -302,6 +302,21 @@ text runs. A native integration must first validate the owning node, current
 measurement and paint slots, shape inputs, selection and release lifetime before
 reusing any handle; a stale or evicted handle must never reach the renderer.
 
+## Portable pixel sources
+
+Portable roots expose `createImage(pixels, width, height)` and
+`releaseImage(src)`. To enable uploads, implement both `create` and `release`
+on `PortableImages`. Creation throws for providers without the pair. Browser
+roots instead support `createLiveImage` for canvas sources.
+
+Copy the top-down straight RGBA bytes during `create`. Each pixel is four
+bytes, with no row padding. Return a fresh source string distinct from other
+assets and roots. Resolve it in `get` until release, even across ordinary
+asset invalidations. Include live storage in `bytes`. Advance `revision` on
+changes if provided. On release, stop returning the texture but keep already
+submitted frames valid. The root ignores repeated or unknown releases.
+Provider `dispose` must free remaining uploads when the root is destroyed.
+
 ## Optional native image hooks
 
 A host implementing `loadVector(surface, path, width, height, mask)` can serve
@@ -466,6 +481,45 @@ They do not qualify Metal output, AppKit presentation or GPU timings. The
 separate GUI host contract checks bridge negotiation and submission in a
 logged-in macOS session.
 
+### Inner lighting
+
+On WebGL 1, WebGL 2 and WebGPU, `innerGlow` tints the painted surface above
+its background but below the border, fill and children. Set `color`, positive
+`sigma` and either `x` and `y` in local points or `followPointer: true`.
+The latter tracks the root's primary pointer directly, without claiming input.
+The optional `floor` is a fraction of peak opacity (0–1); it also determines
+the light left after the pointer exits. Plain rounded boxes can feather the
+tint with `edgeFade` in points. Independent corners and flares use the surface
+mask without feathering.
+
+Automatic scrolling keeps regions containing pointer-following lights on
+the canvas. Explicit native scrolling rejects them. Renderers may implement
+`RenderContext.innerGlow` independently of the native surface protocol.
+The recording and native Skia adapters omit this decoration and keep the
+background, border and hit geometry. No draw command or ABI change is required.
+
+### Frosted backdrops
+
+Set `style={{ backdropBlur: 6, background: '#ffffff40' }}` to soften earlier
+pixels on the same canvas. The radius is in local points. A pane composites
+the blurred premultiplied pixels through its corner and flare mask, then
+paints its normal background and children. An opaque fill hides the effect.
+This does not blur the DOM, capture a shared engine context or replace the
+destination alpha as a CSS filter might.
+
+On root-owned WebGL and WebGPU canvases each pane splits the batch and copies
+its sampling area into one root-local scratch texture. The shader approximates
+a Gaussian with a fixed grid of 7 × 7 bilinear samples reaching two radii.
+Large radii can show discrete steps. The texture matches the backing canvas
+and is reused between frames; its budget is separate from the image cache.
+Above 64 MiB of scratch storage or the device texture-size limit the effect
+is omitted. Recording, native Skia and shared WebGL renderers also omit it
+without changing fill or border commands.
+
+Browser automatic scroll presentation falls back to canvas for a region
+containing a pane or sampled by a later pane, even when their layout boxes
+do not intersect. Explicit native scroll mode rejects these arrangements.
+
 ### Paint clipping
 
 The shared painter tests draw bounds against inherited clips. It checks
@@ -508,8 +562,25 @@ offset for each UTF-16 boundary. Atlas roots include trailing spaces; reuse resu
 for unchanged strings. A portable root can instead supply a `nativeText`
 provider with `shape`, `carets`, `range` and `release`, paired with a renderer
 that supports `textRun`. The native entry accepts `nativeText: true` only
-with the corresponding bridge hooks and a renderer supporting opcode 8.
-The bundled proof host keeps the atlas path. A host must retain submitted
+when the bridge advertises `textVersion: 1`, provides all four methods
+and has a renderer supporting opcode 8.
+Independently of shaping, a host can receive focused caret changes via
+`textCaret(surface, x, y, width, height)` in logical surface coordinates.
+A call with only the surface clears the caret. The macOS view converts
+custom caret rectangles to screen points for range queries; AppKit still
+owns text input and composition for the native editors.
+
+The macOS proof host defaults to the atlas path. Pass `nativeText: true`
+to `createNativeUI` to shape with Core Text and draw positioned glyphs
+through Skia instead. Use installed font names or leave the family empty
+for the system font. Font metrics and wrapping can differ from atlas
+text. The native path supports line limits, emphasis, shadow and selection;
+use plain text without uppercase transformation or rich markup for selection.
+A surrogate pair's internal caret shares its start. Selection rectangles
+span the two caret positions on each affected line, not disjoint visual runs
+inside a mixed-direction line.
+
+A host must retain submitted
 runs until the frames that reference them have finished. Replay a range only
 while its native runs remain live. Movable replay translates each run's origin
 in device pixels, leaving the host ID and draw scale intact.

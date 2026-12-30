@@ -1,19 +1,32 @@
 // The UI batcher: one uber-shader draws every 2D primitive the interface
 // needs — SDF rounded rects and borders, images with rounded clipping, MSDF
 // glyphs from four font atlases, soft glows, dashed capsule lines and
-// gradients — as quads in a single dynamic vertex buffer. A draw call is only
-// issued when the image texture or the clip rectangle changes.
+// gradients — as quads in a single dynamic vertex buffer. Image, clip and
+// light changes and backdrop sampling can split a batch.
 //
 // All coordinates are device pixels, origin top-left.
 
+import type { RenderContext } from '../platform/contracts.ts';
 import type { Treatments } from '../runtime/treatments.ts';
 import { vertexArrays, isWebGL2 } from './webgl.ts';
 import type { Font } from './font.ts';
-import { createProgram, fragmentPrecision, type GL, type Program, type Texture } from './gl.ts';
+import { backdropRegion } from './backdrop.ts';
+import { createTexture, createProgram, fragmentPrecision, type GL, type Program, type Texture } from './gl.ts';
 
 export type Rgba = readonly [number, number, number, number];
 
-const enum_ = { rect: 0, ring: 1, image: 2, glyph: 3, glow: 4, line: 5, gradient: 6, surface: 7 } as const;
+const enum_ = {
+  rect: 0,
+  ring: 1,
+  image: 2,
+  glyph: 3,
+  glow: 4,
+  line: 5,
+  gradient: 6,
+  surface: 7,
+  innerGlow: 8,
+  backdrop: 9,
+} as const;
 const FLOATS = 18; // pos2 uv2 color4 params4 shape4 local2
 const MAX_QUADS = 8192;
 // Root-owned CPU snapshots and GPU buffers are each bounded by this budget.
@@ -59,6 +72,7 @@ uniform sampler2D u_font1;
 uniform sampler2D u_font2;
 uniform sampler2D u_font3;
 uniform float u_time;
+uniform vec4 u_light;
 varying vec2 v_uv;
 varying vec4 v_color;
 varying vec4 v_params;
@@ -102,7 +116,8 @@ float surfaceCoverage() {
     p = vec2(inside);
   }
   float coverage = clamp(0.5 + inside,0.0,1.0);
-  if (stroke <= 0.0) return coverage;
+  if (stroke < 0.0) return coverage * smoothstep(0.0,-stroke,inside);
+  if (stroke == 0.0) return coverage;
   if (!xBorder && !yBorder) return 0.0;
   float inset = xBorder && yBorder ? min(p.x,p.y) : xBorder ? p.x : p.y;
   return coverage * clamp(0.5 + stroke - inset,0.0,1.0);
@@ -166,7 +181,26 @@ void main() {
     vec4 c = mix(v_color, vec4(v_params.yzw, 1.0) * v_shape.w, t);
     gl_FragColor = c * clamp(0.5 - d, 0.0, 1.0);
   } else {
-    gl_FragColor = v_color * surfaceCoverage();
+    float coverage = surfaceCoverage();
+    if (mode > 8.5) {
+      vec4 sum = vec4(0.0);
+      float total = 0.0;
+      for (int y = -3; y <= 3; y++) {
+        for (int x = -3; x <= 3; x++) {
+          vec2 q = vec2(float(x),float(y)) * (2.0/3.0);
+          float weight = exp(-0.5 * dot(q,q));
+          sum += texture2D(u_image,(gl_FragCoord.xy + q * u_light.zw) / u_light.xy) * weight;
+          total += weight;
+        }
+      }
+      gl_FragColor = sum * (v_color.a * coverage / total);
+      return;
+    }
+    if (mode > 7.5) {
+      vec2 offset = (v_local + v_uv - u_light.xy) / u_light.z;
+      coverage *= mix(exp(-0.5 * dot(offset,offset)),1.0,u_light.w);
+    }
+    gl_FragColor = v_color * coverage;
   }
 }`;
 
@@ -192,6 +226,7 @@ export class UiBatch {
   #batchIndex = 0;
   #quads = 0;
   #image: Texture | undefined;
+  #light?: Rgba;
   #fonts: Font[] = [];
   #clip: [number, number, number, number] | undefined;
   #viewport: [number, number] = [1, 1];
@@ -200,7 +235,11 @@ export class UiBatch {
   drawCalls = 0;
   submittedQuads = 0;
 
-  constructor(gl: GL) {
+  #snapshot?: Texture;
+  readonly backdrop?: RenderContext['backdrop'];
+
+  constructor(gl: GL, owned = false) {
+    if (owned) this.backdrop = this.#captureBackdrop;
     this.#gl = gl;
     this.#program = createProgram(gl, VERTEX, FRAGMENT(fragmentPrecision(gl)));
     this.#arrays = vertexArrays(gl);
@@ -249,6 +288,7 @@ export class UiBatch {
     this.#retained.clear();
     this.#oldest = this.#newest = undefined;
     this.#retainedBytes = 0;
+    if (this.#snapshot) this.#gl.deleteTexture(this.#snapshot.handle);
     this.#gl.deleteBuffer(this.#vbo);
     this.#gl.deleteBuffer(this.#ibo);
     this.#gl.deleteProgram(this.#program.handle);
@@ -271,6 +311,7 @@ export class UiBatch {
     this.#quads = 0;
     this.#batchIndex = 0;
     this.#image = undefined;
+    this.#light = undefined;
     this.#clip = undefined;
     this.drawCalls = 0;
     this.submittedQuads = 0;
@@ -317,6 +358,39 @@ export class UiBatch {
 
   // ── Primitives ─────────────────────────────────────────────────────────────
 
+  #captureBackdrop(x: number, y: number, w: number, h: number, shape: Treatments, sigma: number, opacity: number) {
+    const gl = this.#gl;
+    const [width, height] = this.#physical;
+    const sx = width / this.#viewport[0],
+      sy = height / this.#viewport[1];
+    const region = backdropRegion(width, height, sx, sy, x, y, w, h, sigma, shape);
+    if (!region) return;
+    this.flush();
+    if (this.#snapshot?.width !== width || this.#snapshot.height !== height) {
+      if (Math.max(width, height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return;
+      if (this.#snapshot) gl.deleteTexture(this.#snapshot.handle);
+      this.#snapshot = undefined;
+      this.#snapshot = createTexture(gl, { width, height, data: null }, { maxSize: Math.max(width, height) });
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.#snapshot.handle);
+    const bottom = height - region.y - region.h;
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, region.x, bottom, region.x, bottom, region.w, region.h);
+    this.#image = this.#snapshot;
+    this.#light = [width, height, sigma * sx, sigma * sy];
+    const color = [0, 0, 0, opacity] as const;
+    this.surface(x, y, w, h, color, color, shape, 0, enum_.backdrop);
+  }
+
+  innerGlow(x: number, y: number, w: number, h: number, color: Rgba, shape: Treatments, light: Rgba, edgeFade: number) {
+    if (color[3] <= 0) return;
+    // Keep ordinary quads compact. Only changing lights need another uniform.
+    if (this.#light && light.some((v, i) => v !== this.#light![i])) this.flush();
+    this.#ensure();
+    this.#light = light;
+    this.surface(x, y, w, h, color, color, shape, -edgeFade, enum_.innerGlow);
+  }
+
   // Reuse the existing attributes: UV holds the original half extents,
   // color interpolates vertically and local coordinates include flare padding.
   surface(
@@ -328,6 +402,7 @@ export class UiBatch {
     bottom: Rgba,
     { flags, radii, overhang }: Treatments,
     stroke: number,
+    mode: number = enum_.surface,
   ) {
     if (top[3] <= 0 && bottom[3] <= 0) return;
     const u = w / 2,
@@ -336,7 +411,7 @@ export class UiBatch {
     const hy = v + 1 + Math.max(overhang.top, overhang.bottom);
     const cx = x + u,
       cy = y + v;
-    const params = [enum_.surface, flags & 255, (flags >> 8) & 15, stroke];
+    const params = [mode, flags & 255, (flags >> 8) & 15, stroke];
     const strip = (start: number, end: number, a: Rgba, b: Rgba) => {
       this.#ensure();
       let o = this.#quads * 4 * FLOATS;
@@ -551,6 +626,8 @@ export class UiBatch {
     gl.useProgram(p.handle);
     gl.uniform2f(p.uniform.u_viewport!, this.#viewport[0], this.#viewport[1]);
     gl.uniform1f(p.uniform.u_time!, this.#time);
+    if (this.#light) gl.uniform4f(p.uniform.u_light!, ...this.#light);
+    this.#light = undefined;
     gl.uniform1i(p.uniform.u_image!, 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.#image?.handle ?? null);

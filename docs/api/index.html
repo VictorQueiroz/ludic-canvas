@@ -10,8 +10,8 @@
 <a href="#LiveImage">LiveImage</a>
 <a href="#FocusTarget">FocusTarget</a>
 <a href="#PortableFocus">PortableFocus</a>
-<a href="#PortableUIRoot">PortableUIRoot</a>
 <a href="#UIRoot">UIRoot</a>
+<a href="#PortableUIRoot">PortableUIRoot</a>
 <a href="#SurfacePoint">SurfacePoint</a>
 <a href="#ClientPoint">ClientPoint</a>
 <a href="#useUIRoot">useUIRoot</a>
@@ -333,14 +333,12 @@
 <span class="line"><span style="color:#D2A8FF">    focusedBeforePress</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> FocusTarget</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
-<section id="PortableUIRoot" class="api-entry">
-<h2>PortableUIRoot<a class="anchor" href="#PortableUIRoot" aria-label="Link to PortableUIRoot">#</a></h2>
-<p>Import from <code>ludic-canvas/core</code>.</p><figure class="code-block" data-language="typescript"><figcaption><span id="code-api-PortableUIRoot-caption" class="code-title">PortableUIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-PortableUIRoot" aria-label="Copy PortableUIRoot code" hidden>Copy</button></span></figcaption><pre id="code-api-PortableUIRoot" aria-labelledby="code-api-PortableUIRoot-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> PortableUIRoot</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> UIRoot</span><span style="color:#FF7B72"> &#x26;</span><span style="color:#FFA657"> PortableFocus</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
-</section>
 <section id="UIRoot" class="api-entry">
 <h2>UIRoot<a class="anchor" href="#UIRoot" aria-label="Link to UIRoot">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-api-UIRoot-caption" class="code-title">UIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-UIRoot" aria-label="Copy UIRoot code" hidden>Copy</button></span></figcaption><pre id="code-api-UIRoot" aria-labelledby="code-api-UIRoot-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A mounted React interface and its layout, input and GPU resources. */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> UIRoot</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">PortableFocus</span><span style="color:#E6EDF3">> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Return terminal events from the negotiated layer timeline clock. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    timelineEvent</span><span style="color:#FF7B72">?</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">event</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">'../motion/timeline.ts'</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">TimelineEvent</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Browser-only controls over selectable text in the current painted tree. */</span></span>
 <span class="line"><span style="color:#FF7B72">    readonly</span><span style="color:#FFA657"> selection</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#D2A8FF">        text</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
@@ -373,8 +371,12 @@
 <span class="line"><span style="color:#D2A8FF">    setTheme</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">theme</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">UITheme</span><span style="color:#E6EDF3">>)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Preload image identifiers. Rejects on unknown assets or failed requests. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    preloadImages</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">ids</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">[])</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Promise</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">void</span><span style="color:#E6EDF3">>;</span></span>
-<span class="line"><span style="color:#8B949E">    /** Host tree with computed boxes for development tools. */</span></span>
+<span class="line"><span style="color:#8B949E">    /** Invalidate cached assets, not uploaded pixel sources. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    invalidateImages</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">ids</span><span style="color:#FF7B72">?:</span><span style="color:#FF7B72"> readonly</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">[])</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Portable roots only. Upload top-down straight RGBA rows for Image. Throws without pixel support. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    createImage</span><span style="color:#FF7B72">?</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">pixels</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Uint8Array</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Retire a root-local pixel source. Unknown, released and destroyed sources are ignored. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    releaseImage</span><span style="color:#FF7B72">?</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">id</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /**</span></span>
 <span class="line"><span style="color:#8B949E">     * Show a canvas the application draws into (charts, diagrams, animated drawings). Browser roots only. Redraw</span></span>
 <span class="line"><span style="color:#8B949E">     * the canvas, then call update(); unlike URL images it never reloads, so it cannot flash between frames.</span></span>
@@ -408,6 +410,11 @@
 <span class="line"><span style="color:#8B949E">    /** Unwrapped text and UTF-16 caret positions. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    measureText</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">text</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">style</span><span style="color:#FF7B72">?:</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">'../runtime/text-metrics.ts'</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">TextMeasureStyle</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">'../runtime/text-metrics.ts'</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">TextMetrics</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="PortableUIRoot" class="api-entry">
+<h2>PortableUIRoot<a class="anchor" href="#PortableUIRoot" aria-label="Link to PortableUIRoot">#</a></h2>
+<p>Import from <code>ludic-canvas/core</code>.</p><figure class="code-block" data-language="typescript"><figcaption><span id="code-api-PortableUIRoot-caption" class="code-title">PortableUIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-PortableUIRoot" aria-label="Copy PortableUIRoot code" hidden>Copy</button></span></figcaption><pre id="code-api-PortableUIRoot" aria-labelledby="code-api-PortableUIRoot-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Portable hosts expose the upload methods even when the provider lacks pixel support. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> PortableUIRoot</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> UIRoot</span><span style="color:#FF7B72"> &#x26;</span><span style="color:#FFA657"> PortableFocus</span><span style="color:#FF7B72"> &#x26;</span><span style="color:#FFA657"> Required</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Pick</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">UIRoot</span><span style="color:#E6EDF3">, </span><span style="color:#A5D6FF">'createImage'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'releaseImage'</span><span style="color:#E6EDF3">>>;</span></span></code></pre></figure>
 </section>
 <section id="SurfacePoint" class="api-entry">
 <h2>SurfacePoint<a class="anchor" href="#SurfacePoint" aria-label="Link to SurfacePoint">#</a></h2>
@@ -1001,6 +1008,23 @@
 <span class="line"><span style="color:#8B949E">    /** Edge flares extend outside the layout box; horizontal ends take precedence. */</span></span>
 <span class="line"><span style="color:#FFA657">    edges</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Record</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#A5D6FF">'top'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'right'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottom'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'left'</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">EdgeTreatment</span><span style="color:#E6EDF3">>>;</span></span>
 <span class="line"><span style="color:#FFA657">    glow</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> GlowStyle</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Blur earlier canvas pixels under the background. Positive radius in local points.</span></span>
+<span class="line"><span style="color:#8B949E">     * Use a translucent fill. Unsupported renderers omit the blur. */</span></span>
+<span class="line"><span style="color:#FFA657">    backdropBlur</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Gaussian tint under the border. Center, sigma and plain-box edge fade are</span></span>
+<span class="line"><span style="color:#8B949E">     * local points. Without a tracked pointer only the floor remains. */</span></span>
+<span class="line"><span style="color:#FFA657">    innerGlow</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">        sigma</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        color</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        floor</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        edgeFade</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">    } </span><span style="color:#FF7B72">&#x26;</span><span style="color:#E6EDF3"> ({</span></span>
+<span class="line"><span style="color:#FFA657">        followPointer</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> true</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">    } </span><span style="color:#FF7B72">|</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">        followPointer</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> false</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        x</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        y</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">    });</span></span>
 <span class="line"><span style="color:#FFA657">    breathe</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>

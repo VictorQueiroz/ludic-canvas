@@ -179,6 +179,17 @@ export interface LayerAnimationEvent {
 export interface RenderContext {
   textRun?(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba): void;
   readonly recording?: Recording;
+  /** Gaussian tint. Light contains the local center, sigma in pixels and floor fraction. */
+  innerGlow?(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: Rgba,
+    shape: Treatments,
+    light: readonly [number, number, number, number],
+    edgeFade: number,
+  ): void;
   /** Optional shaped background/border. Stroke 0 fills, positive widths stroke inside. */
   surface?(
     x: number,
@@ -192,6 +203,8 @@ export interface RenderContext {
   ): void;
   /** Opt in only if begin's time drives procedural shaders, not the submission clock. */
   readonly shaderClock?: true;
+  /** Sample previously painted pixels through the surface mask, before its background. */
+  backdrop?(x: number, y: number, w: number, h: number, shape: Treatments, sigma: number, opacity: number): void;
   /** Submit once with this frame. Present only on a timeline-capable layer host. */
   timeline?(command: TimelineCommand): void;
   /** Set this submission's complete animated-value bindings, even on layer reuse. */
@@ -268,6 +281,7 @@ export type ClientPoint = { clientX: number; clientY: number };
 
 /** Host interaction implementation, isolated from layout and painting. */
 export interface InputDriver {
+  readonly pointerPosition?: readonly [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void;
   onActivity: () => void;
   destroy(): void;
