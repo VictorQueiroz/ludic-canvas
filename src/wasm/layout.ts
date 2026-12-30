@@ -23,6 +23,7 @@ interface LayoutExports {
   lcl_calculate(root: number, w: number, h: number): void;
   lcl_has_new_layout(n: number): number;
   lcl_padding_bottom(n: number): number;
+  lcl_margin_bottom?(n: number): number;
   lcl_read_layouts(handles: number, count: number, out: number): void;
   lcl_alloc(bytes: number): number;
   lcl_free(p: number): void;
@@ -142,6 +143,10 @@ export class YogaLayout {
   }
   paddingBottom(node: number) {
     return this.#x.lcl_padding_bottom(node);
+  }
+
+  marginBottom(node: number) {
+    return this.#x.lcl_margin_bottom?.(node);
   }
 
   /** Reads [left, top, width, height] for many nodes in one boundary crossing. */

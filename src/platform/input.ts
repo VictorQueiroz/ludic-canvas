@@ -1,4 +1,5 @@
 import type { FocusTarget } from './root-types.ts';
+import { keyboardRegion, scrollByKey } from './scroll-keys.ts';
 import { focusPath, scopeOf } from './focus.ts';
 import { layerBounds, projectLayers } from './layer-geometry.ts';
 import { HostNode } from '../runtime/nodes.ts';
@@ -20,7 +21,7 @@ const groups = new Set([
   'progressbar',
   'tooltip',
 ]);
-const group = (n: HostNode) => groups.has(n.props.role ?? '');
+const group = (n: HostNode) => groups.has(n.props.role ?? '') || keyboardRegion(n);
 const preferred = new Set(['textbox', 'combobox', 'option', 'treeitem', 'row', 'gridcell']);
 interface Request {
   id: string;
@@ -137,8 +138,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #canFocus(n: HostNode | undefined): n is HostNode {
     return (
       n !== undefined &&
-      control(n) &&
-      !group(n) &&
+      (keyboardRegion(n) || (control(n) && !group(n))) &&
       this.#nodes.get(n.semanticKey) === n &&
       this.#eligible(n) &&
       focusPath(n, false, this.#projected)
@@ -347,6 +347,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       }
       return;
     }
+    if (focused && focused === this.#focused && scrollByKey(focused, this.modal, e)) return;
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     if (focused && (e.key === 'Enter' || e.key === ' ')) {
       if (this.activateFocused()) e.preventDefault();
@@ -392,7 +393,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       key: n.semanticKey,
       parent: parent?.semanticKey,
       id: p.id,
-      role: editor ? 'textbox' : (p.role ?? (n.type === 'text' ? 'text' : 'button')),
+      role: editor ? 'textbox' : (p.role ?? (keyboardRegion(n) ? 'region' : n.type === 'text' ? 'text' : 'button')),
       label: labelOf(n),
       x: abs.x,
       y: abs.y,
@@ -546,7 +547,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     }
   }
   setEnabled(enabled: boolean) {
-    if (this.enabled === enabled) return;
+    if (this.enabled === enabled || (enabled && this.#destroyed)) return;
     this.enabled = enabled;
     if (!enabled) {
       this.#pending = undefined;
@@ -554,13 +555,14 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.cancelPointer();
       this.resetHover();
       this.#setFocus(undefined);
-      this.#host.syncSemantics([...this.#nodes.values()].map((n) => this.#semantic(n, true)));
+      if (!this.#destroyed) this.#host.syncSemantics([...this.#nodes.values()].map((n) => this.#semantic(n, true)));
     }
   }
   destroy() {
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.setEnabled(false);
+    this.tooltips.destroy();
     this.#unsubscribe();
     this.#host.syncSemantics([]);
     for (const n of this.#editors.values()) if (n.props.editor) n.props.editor.binding.current = null;

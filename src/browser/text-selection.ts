@@ -27,6 +27,7 @@ export class TextSelectionManager {
   readonly canvas: HTMLCanvasElement;
   readonly container: HTMLElement;
   readonly painter: Painter;
+  readonly trackTooltip: (x: number, y: number, press: boolean) => void;
   readonly accepts: (node: HostNode, x: number, y: number) => boolean;
   readonly activity: () => void;
   readonly #events = new AbortController();
@@ -73,6 +74,7 @@ export class TextSelectionManager {
     canvas: HTMLCanvasElement,
     container: HTMLElement,
     painter: Painter,
+    trackTooltip: (x: number, y: number, press: boolean) => void,
     accepts: (node: HostNode, x: number, y: number) => boolean,
     activity: () => void,
     lighting: LightingPointers,
@@ -84,6 +86,7 @@ export class TextSelectionManager {
     this.canvas = canvas;
     this.container = container;
     this.painter = painter;
+    this.trackTooltip = trackTooltip;
     this.accepts = accepts;
     this.activity = activity;
     this.#lighting = lighting;
@@ -462,6 +465,10 @@ export class TextSelectionManager {
       this.clear();
       return false;
     }
+    // A direct selection press skips ordinary control routing. Touch and
+    // native overlays already process their presses before taking capture.
+    if (event.target === this.canvas) this.trackTooltip(x, y, true);
+    if (!this.#enabled) return true;
     this.#hideHandles();
     this.#hideMenu();
     const time = performance.now();
@@ -500,6 +507,10 @@ export class TextSelectionManager {
       this.#lighting.update(this.canvas, event, [x, y]);
       this.#drag.x = x;
       this.#drag.y = y;
+      // Selection owns the gesture, including the final move from pointerUp.
+      // Track exits without dispatching control events or creating touch hover.
+      if (event.target === this.canvas && event.pointerType !== 'touch') this.trackTooltip(x, y, false);
+      if (this.#drag?.id !== event.pointerId) return true;
       this.#extend(x, y);
       event.preventDefault();
       this.activity();
@@ -943,6 +954,7 @@ export class TextSelectionManager {
     this.#menu = undefined;
   }
   destroy() {
+    this.#enabled = false;
     this.clear();
     this.#events.abort();
     this.#proxy.remove();

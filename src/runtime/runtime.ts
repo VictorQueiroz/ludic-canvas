@@ -39,6 +39,7 @@ export class UiRuntime {
   #revision = 0;
   readonly #values: AnimatedValueSystem;
   #layoutDirty = true;
+  #layoutVersion = 0;
   #treeDirty = true;
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
@@ -52,6 +53,7 @@ export class UiRuntime {
     return this.preferences.reducedMotion;
   }
 
+  #destroyed = false;
   #observer: FrameObserver | undefined;
   constructor(options: RuntimeDependencies) {
     this.#observer = options.observer;
@@ -67,6 +69,7 @@ export class UiRuntime {
       layout: options.layout,
       fonts: options.fonts,
       textScale: 1,
+      motionPreferences: this.preferences,
       epoch: 0,
       scheduler: options.scheduler,
       timelines: new TimelineRegistry(
@@ -185,6 +188,7 @@ export class UiRuntime {
   }
 
   destroy() {
+    this.#destroyed = true;
     this.#observer = undefined;
     this.#readback.clear();
     this.#nodes = [];
@@ -236,7 +240,7 @@ export class UiRuntime {
     batch: RenderContext,
     textures: ImageProvider,
     fonts: FontBook,
-    size: { width: number; height: number; dpr: number; cssWidth?: number; cssHeight?: number },
+    size: { width: number; height: number; dpr: number; layoutScale?: number; cssWidth?: number; cssHeight?: number },
     now: number,
     dt: number,
     profile = false,
@@ -246,9 +250,10 @@ export class UiRuntime {
     const startedAt = timed ? this.ctx.scheduler!.now() : 0;
     const { width, height, dpr } = size;
     if (this.#values.animating) this.#values.tick(now);
-    if (this.#scale !== dpr) {
-      this.#layout.setPointScale(dpr);
-      this.#scale = dpr;
+    const layoutScale = size.layoutScale ?? dpr;
+    if (this.#scale !== layoutScale) {
+      this.#layout.setPointScale(layoutScale);
+      this.#scale = layoutScale;
       this.#layoutDirty = true;
     }
     const cssW = size.cssWidth ?? width / dpr;
@@ -296,6 +301,7 @@ export class UiRuntime {
         const readAt = timed ? this.ctx.scheduler!.now() : 0;
         if (this.#treeDirty) this.#collect(root);
         this.#readback.update(this.#layout, this.#nodes, changed);
+        this.#layoutVersion++;
         // A failed calculation or read must be retried even at the same viewport size.
         this.#layoutDirty = false;
         if (timed) {
@@ -308,7 +314,7 @@ export class UiRuntime {
       const notifications: (() => void)[] = [];
       let followers: Map<AnimatedValue, HostNode> | undefined;
       for (const n of this.#scrollNodes) {
-        prepareScroll(n);
+        prepareScroll(n, this.#layoutVersion);
         const value = n.props.scrollValue;
         if (value === undefined) continue;
         if (!(value instanceof AnimatedValue) || !value.belongsTo(this.#values))
@@ -384,7 +390,14 @@ export class UiRuntime {
 
     const readAt = timed ? this.ctx.scheduler!.now() : 0;
     // Stretched canvas regions spring back (the rubber band, scroll.ts).
-    for (const n of this.#scrollNodes) if (n.overscrollY !== 0) stepOverscroll(n, now);
+    for (const n of this.#scrollNodes) {
+      if (paintFrame.reducedMotion) {
+        // Drop the whole gesture, including any momentum left at rest. Do
+        // not write to the logical scroll position or the native driver.
+        n.elastic = undefined;
+        n.overscrollY = 0;
+      } else if (n.overscrollY !== 0) stepOverscroll(n, now);
+    }
     this.#presentation?.capture(paintFrame, size);
     let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
@@ -412,6 +425,7 @@ export class UiRuntime {
         }))
       : undefined;
     this.input.afterPaint();
+    if (this.#destroyed) return;
     this.#presentation?.afterPaint();
     const afterPaintMs = observer ? this.ctx.scheduler!.now() - paintedAt : 0;
     for (const node of this.#scrollNodes) finishScrollFrame(node);

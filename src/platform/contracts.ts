@@ -58,12 +58,18 @@ export interface LayoutBackend {
   calculate(root: number, width: number, height: number): void;
   hasNewLayout(node: number): boolean;
   paddingBottom(node: number): number;
+  /** Yoga-resolved bottom margin, including percentages based on the available space before shrink-wrapping. */
+  marginBottom?(node: number): number | undefined;
   /** Optional bulk read: update out in place, fill moved with changed row indices and return their count. */
   readChangedLayouts?(nodes: Uint32Array, out: Float32Array, moved: Uint32Array): number;
   readLayouts(nodes: Uint32Array, out: Float32Array): void;
 }
 
 export interface RectRun {
+  /** Snap flat fills to device pixels within the batch bounds. */
+  pixelSnap?: boolean;
+  /** Local pixels to surface pixels at paint time, for axis-aligned snapping. */
+  snapTransform?: readonly [scaleX: number, scaleY: number, offsetX: number, offsetY: number];
   x: ArrayLike<number>;
   y: ArrayLike<number>;
   width: ArrayLike<number>;
@@ -271,6 +277,7 @@ export interface RenderContext {
     falloff?: number,
     pulse?: number,
     phase?: number,
+    linear?: boolean,
   ): void;
   line(x1: number, y1: number, x2: number, y2: number, width: number, color: Rgba, dash?: number, speed?: number): void;
 }
@@ -284,6 +291,7 @@ export interface InputDriver {
   readonly pointerPosition?: readonly [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void;
   onActivity: () => void;
+  readonly tooltips?: import('./tooltip.ts').TooltipStore;
   destroy(): void;
   setEnabled(enabled: boolean): void;
   afterPaint(): void;

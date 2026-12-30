@@ -89,3 +89,98 @@ test('shared WebGL 2 paints over engine state without stealing its VAO or unpack
     error: 0,
   });
 });
+
+for (const backend of ['webgl', 'webgl2'] as const) {
+  test(`${backend} instanced rectangles match indexed pixels and isolate shared attribute divisors`, async ({
+    page,
+  }) => {
+    const result = await page.evaluate(async (backend) => {
+      const { UiBatch } = await import('../../src/gfx/batch.ts');
+      const { rectsOneByOne } = await import('../../src/platform/commands.ts');
+      const { vertexArrays, isWebGL2 } = await import('../../src/gfx/webgl.ts');
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 96;
+      const gl = canvas.getContext(backend, { antialias: false }) as WebGLRenderingContext | null;
+      if (!gl) return null;
+      const arrays = vertexArrays(gl);
+      const core = isWebGL2(gl) ? gl : undefined;
+      const angle = core ? undefined : gl.getExtension('ANGLE_instanced_arrays');
+      if (!arrays || (!core && !angle)) return null;
+      const vao = arrays.create();
+      arrays.bind(vao);
+      const indices = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+      if (core) core.vertexAttribDivisor(1, 3);
+      else angle!.vertexAttribDivisorANGLE(1, 3);
+      const divisor = core?.VERTEX_ATTRIB_ARRAY_DIVISOR ?? angle!.VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE;
+      const batch = new UiBatch(gl);
+      const count = 256;
+      const run = {
+        count,
+        x: Float32Array.from({ length: count }, (_, i) => (i % 16) * 5 - 1.25),
+        y: Float32Array.from({ length: count }, (_, i) => Math.floor(i / 16) * 3 - 0.5),
+        width: new Float32Array(count).fill(6.5),
+        height: new Float32Array(count).fill(4.25),
+        colorIndex: Uint8Array.from({ length: count }, (_, i) => i % 2),
+        colors: [
+          [0.5, 0, 0, 0.5],
+          [0, 0.75, 0, 0.75],
+        ] as const,
+        scale: 2,
+        originX: 0,
+        originY: 0,
+        right: 80,
+        bottom: 48,
+        radius: 2.25,
+      };
+      function paint(fast: boolean) {
+        gl!.clear(gl!.COLOR_BUFFER_BIT);
+        batch.begin(160, 96, 0);
+        batch.setClip([5, 6, 150, 84]);
+        batch.rect(0, 0, 160, 96, [0, 0, 1, 1]);
+        if (fast) batch.rects(run);
+        else rectsOneByOne(batch, run);
+        batch.rect(50, 30, 40, 24, [1, 1, 1, 1], 4);
+        batch.end();
+        const pixels = new Uint8Array(160 * 96 * 4);
+        gl!.readPixels(0, 0, 160, 96, gl!.RGBA, gl!.UNSIGNED_BYTE, pixels);
+        return pixels;
+      }
+      const deltas = [];
+      for (const radius of [0, 2.25]) {
+        run.radius = radius;
+        const expected = paint(false);
+        const actual = paint(true);
+        deltas.push(actual.reduce((max, v, i) => Math.max(max, Math.abs(v - expected[i]!)), 0));
+      }
+      const pixels = paint(true);
+      batch.dispose();
+      return {
+        deltas,
+        calls: batch.drawCalls,
+        quads: batch.submittedQuads,
+        corners: pixels[3],
+        center: [...pixels.slice((160 * 48 + 70) * 4, (160 * 48 + 71) * 4)],
+        fill: pixels[(160 * 48 + 12) * 4 + 1],
+        vao: arrays.current() === vao,
+        element: gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING) === indices,
+        divisor: gl.getVertexAttrib(1, divisor),
+        error: gl.getError(),
+      };
+    }, backend);
+    test.skip(!result, 'WebGL instancing with vertex arrays unavailable');
+    expect(result).toMatchObject({
+      calls: 3,
+      quads: 258,
+      corners: 0,
+      center: [255, 255, 255, 255],
+      vao: true,
+      element: true,
+      divisor: 3,
+      error: 0,
+    });
+    expect(result!.fill).toBeGreaterThan(0);
+    expect(Math.max(...result!.deltas)).toBeLessThanOrEqual(1);
+  });
+}

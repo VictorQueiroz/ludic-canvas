@@ -265,6 +265,64 @@ test('hiding a mounted field preserves its element and follows native undo behav
   await expect(name).toHaveValue(nativeUndo);
 });
 
+test('editor hover refreshes ancestor tooltips without moving the pointer', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const hint = () => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot()?.text);
+  await field.hover();
+  await expect.poll(hint).toBe('Ada');
+  await page.evaluate(() => (window as any).editing.controls.first.reset('Updated'));
+  await expect.poll(hint).toBe('Updated');
+  await field.click();
+  await expect.poll(hint).toBeUndefined();
+});
+
+test('a touch press on an editor dismisses mouse hints through moves and repaint', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const hint = () => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot()?.text);
+  await field.hover();
+  await expect.poll(hint).toBe('Ada');
+  const box = (await field.boundingBox())!;
+  const touch = {
+    pointerType: 'touch',
+    pointerId: 7,
+    isPrimary: true,
+    button: 0,
+    buttons: 1,
+    clientX: box.x + 12,
+    clientY: box.y + 12,
+  };
+  await field.dispatchEvent('pointerdown', touch);
+  expect(await hint()).toBeUndefined();
+  await field.dispatchEvent('pointermove', { ...touch, clientX: box.x + 22 });
+  await page.evaluate(() => (window as any).editing.controls.first.reset('Updated'));
+  await expect(field).toHaveValue('Updated');
+  expect(await hint()).toBeUndefined();
+  await field.dispatchEvent('pointerup', { ...touch, buttons: 0 });
+  await page.mouse.move(2, 2);
+  await field.hover();
+  await expect.poll(hint).toBe('Updated');
+});
+
+test('a pressed tooltip stays dismissed across the editor and its painted container', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const hint = () => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot()?.text);
+  await field.hover();
+  await expect.poll(hint).toBe('Ada');
+  await field.click();
+  await expect.poll(hint).toBeUndefined();
+  const box = (await field.boundingBox())!;
+  const x = box.x + box.width / 2,
+    y = box.y + box.height + 24;
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })).toBe('CANVAS');
+  await page.mouse.move(x, y);
+  expect(await hint()).toBeUndefined();
+  await field.hover();
+  expect(await hint()).toBeUndefined();
+  await page.mouse.move(2, 2);
+  await page.mouse.move(x, y);
+  await expect.poll(hint).toBe('Ada');
+});
+
 test('small fields on touch surfaces keep their painted size with a focus-safe CSS font', async ({ page }) => {
   const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
   const fields = ['Player name', 'Notes'].map((name) =>
@@ -292,4 +350,48 @@ test('small fields on touch surfaces keep their painted size with a focus-safe C
     expect(box!.height).toBeCloseTo(restored!.height, 1);
     await page.evaluate(() => (window as any).editing.roots[0].setTextScale(0.75));
   }
+});
+
+test('the first frame of a modal scope change updates a stationary editor hint', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  await field.hover();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot()?.text))
+    .toBe('Ada');
+  // The compact dialog leaves the field uncovered. Sample the same turn
+  // that updates the mirror, before a second frame can conceal a stale hint.
+  const change = (open: boolean) =>
+    page.evaluate(
+      (open) =>
+        new Promise<string | null>((resolve) => {
+          const { roots, controls } = (window as any).editing;
+          const first = document.querySelector('#first')!;
+          const observer = new MutationObserver(() => {
+            if (Boolean(first.querySelector('[aria-modal="true"]')) !== open) return;
+            observer.disconnect();
+            resolve(roots[0].tooltips.getSnapshot()?.text ?? null);
+          });
+          observer.observe(first, { subtree: true, childList: true, attributes: true });
+          controls.first.scope(open);
+        }),
+      open,
+    );
+  expect(await change(true)).toBeNull();
+  expect(await change(false)).toBe('Ada');
+});
+
+test('a disabled editor retains its ancestor hint at the current painted scale', async ({ page }) => {
+  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const hint = () => page.evaluate(() => (window as any).editing.roots[0].tooltips.getSnapshot());
+  await field.hover();
+  await expect.poll(async () => (await hint())?.text).toBe('Ada');
+  const before = await hint();
+  await page.evaluate(() => {
+    const control = (window as any).editing.controls.first;
+    control.disable(true);
+    control.transform(0.75);
+  });
+  await expect(field).toBeDisabled();
+  await expect.poll(async () => (await hint())?.width).toBeCloseTo(before.width * 0.75);
+  expect((await hint()).text).toBe('Ada');
 });

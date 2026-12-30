@@ -1,3 +1,4 @@
+import { noTooltips } from './platform/tooltip.ts';
 import { measureText } from './runtime/text-metrics.ts';
 import type { PlatformMotion } from './runtime/types.ts';
 import { loadFontJson } from './gfx/font-loading.ts';
@@ -24,6 +25,7 @@ export type {
 } from './platform/root-types.ts';
 import { InputSystem } from './runtime/input.ts';
 import { selectionStyle } from './browser/selection-style.ts';
+import { backingLimit, managedBacking } from './browser/backing.ts';
 import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
@@ -55,6 +57,8 @@ export interface UIOptions {
    * scroll views do (natively scrolled regions get the browser's own). Default: on macOS and iOS.
    */
   elasticScroll?: boolean;
+  /** Opt in to clipped edge stretch on native tiles for cancelable wheel and touch pulls. Off by default. */
+  nativeElasticScroll?: boolean;
 
   /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */
   nativeScrollBudgetBytes?: number;
@@ -77,6 +81,8 @@ export interface UIOptions {
   manageCanvasSize?: boolean;
   /** Device-pixel ratio cap when managing canvas size. Default: 2. */
   maxDpr?: number;
+  /** Optional positive integer pixel limit on the longer managed canvas edge, bounded by the device. */
+  maxBackingDimension?: number;
   /** Clear before drawing. Omit for transparent overlay or shared-context rendering. */
   clearColor?: string;
   /** Existing overlay aligned with the canvas. Otherwise created inside its parent. */
@@ -129,6 +135,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   if (canvas[ownerKey]) throw new Error('This canvas already has a UI root');
   throwIfAborted(options.signal);
   positive(options.maxDpr ?? 2, 'maxDpr');
+  const managed = options.manageCanvasSize ?? !options.context;
+  const cap = options.maxBackingDimension;
+  if (cap !== undefined && (!Number.isSafeInteger(cap) || cap < 1))
+    throw new Error('maxBackingDimension must be a positive integer');
   positive(options.textScale ?? 1, 'textScale');
   positive(options.textureBudgetBytes ?? 64 * 1024 * 1024, 'textureBudgetBytes');
   positive(options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET, 'nativeScrollBudgetBytes');
@@ -185,6 +195,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   let ownedA11y: HTMLElement | undefined;
   let restoreParent = () => {};
   let gl: WebGLRenderingContext | undefined;
+  let limit: number | undefined;
+  const negotiate = () => {
+    if (managed && cap !== undefined) limit = backingLimit(cap, uploader!.maxSize(), gl);
+  };
   let destroyed = false,
     lost = false,
     generation = 0,
@@ -306,6 +320,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             }
             let next: UiBatch;
             try {
+              negotiate();
               next = new UiBatch(gl!, !options.context);
               next.setFonts(replacement);
             } catch (error) {
@@ -363,11 +378,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       report,
       limits,
     );
+    negotiate();
     if (gl) batch = new UiBatch(gl, !options.context);
     batch!.setFonts(fonts.all());
     const nativeScrolling =
       gl &&
       new NativeScrollManager(canvas, a11y, gl, {
+        edge: options.nativeElasticScroll ? () => !!runtime && !runtime.reducedMotion : undefined,
         mode: options.scrollMode ?? 'auto',
         budget: options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET,
         ownedContext: !options.context,
@@ -435,11 +452,17 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     const ensureAlive = () => {
       if (destroyed) throw new Error('UI has been destroyed');
     };
-    const managed = () => options.manageCanvasSize ?? !options.context;
-    const targetScale = () => Math.min(options.maxDpr ?? 2, window.devicePixelRatio || 1);
-    const pixels = (length: number, scale: number) => Math.max(1, Math.round(length * scale));
-    const ratio = (width: number, cssWidth: number) => (cssWidth > 0 ? width / cssWidth : 1);
+    const backing = ({ width, height }: DOMRect) =>
+      managed
+        ? managedBacking(width, height, Math.min(options.maxDpr ?? 2, window.devicePixelRatio || 1), limit)
+        : {
+            width: canvas.width,
+            height: canvas.height,
+            dpr: width > 0 ? canvas.width / width : 1,
+            layoutScale: undefined,
+          };
     const root: UIRoot = {
+      tooltips: ui.input.tooltips ?? noTooltips,
       selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {
@@ -450,16 +473,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         ensureAlive();
         const rect = canvas.getBoundingClientRect();
         keyboard.update(rect);
-        if (managed()) {
-          const scale = targetScale();
-          const width = pixels(rect.width, scale),
-            height = pixels(rect.height, scale);
+        const { width, height, dpr, layoutScale } = backing(rect);
+        if (managed) {
+          // Shrink before growing to avoid a temporary square allocation when rotating a narrow canvas.
+          if (canvas.height > height) canvas.height = height;
           if (canvas.width !== width) canvas.width = width;
           if (canvas.height !== height) canvas.height = height;
         }
-        const width = canvas.width,
-          height = canvas.height,
-          dpr = ratio(width, rect.width);
         const suspended =
           lost || Boolean(context?.isContextLost()) || rect.width <= 0 || rect.height <= 0 || width <= 0 || height <= 0;
         ui.input.setEnabled(!suspended);
@@ -515,7 +535,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           batch!,
           cache,
           fonts,
-          { width, height, dpr, cssWidth: rect.width, cssHeight: rect.height },
+          { width, height, dpr, layoutScale, cssWidth: rect.width, cssHeight: rect.height },
           now,
           dt,
           options.profile,
@@ -555,8 +575,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       destroy: cleanup,
       get deviceScale() {
         ensureAlive();
-        const { width } = canvas.getBoundingClientRect();
-        return ratio(managed() ? pixels(width, targetScale()) : canvas.width, width);
+        return backing(canvas.getBoundingClientRect()).dpr;
       },
       setTextScale(scale) {
         ensureAlive();

@@ -1,3 +1,4 @@
+export type { TooltipStore, HoveredTooltip } from './platform/tooltip.ts';
 export type { TextMetrics, TextMeasureStyle } from './runtime/text-metrics.ts';
 export { withAnimation } from './runtime/reconciler.ts';
 export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
@@ -15,11 +16,13 @@ export type {
   ScrollDiagnostics,
 } from './root.ts';
 export { useLiveImage, type LiveDraw } from './live-image.ts';
+export { createSystemTextMask, type SystemTextMaskOptions, type SystemTextMask } from './browser/system-text-mask.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export type { ReactCacheCounts } from './runtime/react-cache.ts';
 export type { FrameMetrics, FrameObserver, FrameRegion, ReactWork } from './runtime/observer.ts';
 export { profileRegion } from './runtime/react-profile.ts';
 export type { SurfacePoint, ClientPoint } from './platform/contracts.ts';
+export { rasterizeStrokeMask, type StrokeMask, type MaskStroke } from './stroke-mask.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
 export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';

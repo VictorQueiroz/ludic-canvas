@@ -91,3 +91,20 @@ test("the natively scrolled region is the browser's own scroller, contained", as
   expect(await viewport.evaluate((el) => getComputedStyle(el).overscrollBehaviorY)).toBe('contain');
   expect(await viewport.evaluate((el) => getComputedStyle(el).overflowY)).toBe('scroll');
 });
+
+test('canvas edge motion follows live browser motion preferences', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/tests/browser/elastic/');
+  await expect(page.locator('output')).toHaveText('ready');
+  await expect.poll(async () => (await state(page, 'canvas')).max).toBeGreaterThan(0);
+  expect(await wheel(page, 'canvas', -20)).toBe(true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(() => wheel(page, 'canvas', -20)).toBe(false);
+  await expect.poll(async () => (await state(page, 'canvas')).overscrollY).toBe(0);
+  expect(await wheel(page, 'canvas', 20)).toBe(true);
+  expect(await state(page, 'canvas')).toMatchObject({ scrollY: 20, overscrollY: 0 });
+  expect(await wheel(page, 'canvas', -30)).toBe(true);
+  expect(await state(page, 'canvas')).toMatchObject({ scrollY: 0, overscrollY: 0 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect.poll(() => wheel(page, 'canvas', -20)).toBe(true);
+});

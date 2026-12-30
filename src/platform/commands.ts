@@ -432,8 +432,8 @@ export class CommandRenderer implements RenderContext {
       weight,
     ]);
   }
-  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0) {
-    this.#write(DrawOp.Glow, [cx, cy, rx, ry, ...color, falloff, pulse, phase]);
+  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0, linear = false) {
+    this.#write(DrawOp.Glow, [cx, cy, rx, ry, ...color, falloff, pulse, phase, Number(linear)]);
   }
   line(x1: number, y1: number, x2: number, y2: number, width: number, color: Rgba, dash = 0, speed = 0) {
     this.#write(DrawOp.Line, [x1, y1, x2, y2, ...color, width, dash, speed]);
@@ -482,9 +482,20 @@ export class RecordingRenderer extends CommandRenderer {
 export function rectsOneByOne(context: Pick<RenderContext, 'rect'>, run: RectRun) {
   eachRect(run, context.rect.bind(context));
 }
-function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: number, c: Rgba, radius: number) => void) {
+export function eachRect(
+  run: RectRun,
+  draw: (x: number, y: number, w: number, h: number, c: Rgba, radius: number) => void,
+) {
   const { x, y, width, height, colorIndex, colors, count, originX, originY, scale, right, bottom, radius } = run;
   const cut = radius === 0;
+  const snap = cut && run.pixelSnap;
+  const m = run.snapTransform;
+  const sx = m?.[0] ?? 1,
+    sy = m?.[1] ?? 1;
+  const dx = m?.[2] ?? 0,
+    dy = m?.[3] ?? 0;
+  const horizontal = snap && snapAxis(originX, right, scale, sx, dx);
+  const vertical = snap && snapAxis(originY, bottom, scale, sy, dy);
   for (let i = 0; i < count; i++) {
     const c = colors[colorIndex[i]!];
     if (c === undefined) continue;
@@ -507,6 +518,29 @@ function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: numbe
     const t = cut ? Math.max(y[i]!, 0) : y[i]!;
     const r = cut ? Math.min(r0, right) : r0;
     const b = cut ? Math.min(b0, bottom) : b0;
+    if (horizontal && vertical) {
+      const left = horizontal.start(l),
+        top = vertical.start(t);
+      const w = horizontal.end(r, left) - left,
+        h = vertical.end(b, top) - top;
+      draw((left - dx) / sx, (top - dy) / sy, w / sx, h / sy, c, radius);
+      continue;
+    }
     draw(originX + l * scale, originY + t * scale, (r - l) * scale, (b - t) * scale, c, radius);
   }
+}
+
+// Round opposite edges on the surface so adjacent fills share an edge.
+// Keep the integer interior unless even one pixel cannot fit in the box.
+function snapAxis(origin: number, extent: number, scale: number, factor: number, offset: number) {
+  const base = origin * factor + offset;
+  const step = scale * factor;
+  const limit = base + extent * step;
+  const fits = Math.floor(limit) > Math.ceil(base);
+  const min = fits ? Math.ceil(base) : base;
+  const max = fits ? Math.floor(limit) : limit;
+  return {
+    start: (x: number) => Math.max(min, Math.min(Math.round(base + x * step), max - 1)),
+    end: (x: number, start: number) => Math.min(max, Math.max(start + 1, Math.round(base + x * step))),
+  };
 }

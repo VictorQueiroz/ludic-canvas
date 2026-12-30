@@ -6,6 +6,30 @@ source.getContext('2d')!.fillRect(0, 0, 4, 4);
 const opaque = source.toDataURL();
 
 Object.assign(window, {
+  renderHint(root: UIRoot, ancestor: boolean) {
+    const gestures: string[] = [];
+    Object.assign(window, { hintGestures: gestures });
+    root.render(
+      <View
+        tooltip={ancestor ? 'Container' : undefined}
+        style={{ width: 240, height: 60 }}
+        onPointerDown={() => gestures.push('down')}
+        onPointerMove={(event) => {
+          if (event.buttons) gestures.push('drag');
+        }}
+        onPointerUp={() => gestures.push('up')}
+      >
+        <Text
+          tooltip={ancestor ? undefined : 'Text'}
+          style={{ width: 220, fontSize: 20 }}
+          userSelect="text"
+          onLayout={() => Object.assign(window, { hintReady: true })}
+        >
+          Select this label
+        </Text>
+      </View>,
+    );
+  },
   renderTrack(root: UIRoot, passThrough: boolean) {
     const scroll = createScrollHandle();
     root.stop();
@@ -101,7 +125,7 @@ Object.assign(window, {
       (window as any).presses = ((window as any).presses ?? 0) + 1;
     };
     root.render(
-      <ScrollArea label="Labels" scrollMode={mode} style={{ height: 150, width: 300 }}>
+      <ScrollArea label="Labels" tooltip="Labels" scrollMode={mode} style={{ height: 150, width: 300 }}>
         <Button label="Selectable" onPress={press} style={{ height: 50, flexShrink: 0 }}>
           <Text userSelect="text" style={{ fontSize: 20 }}>
             Target

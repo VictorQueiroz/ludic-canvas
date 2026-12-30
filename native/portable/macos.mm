@@ -281,6 +281,14 @@ static NSString *role(NSString *value) {
     return @"Enter";
   case 49:
     return @" ";
+  case 115:
+    return @"Home";
+  case 116:
+    return @"PageUp";
+  case 119:
+    return @"End";
+  case 121:
+    return @"PageDown";
   case 123:
     return @"ArrowLeft";
   case 124:

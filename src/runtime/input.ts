@@ -7,11 +7,20 @@ import type { Painter } from './paint.ts';
 import { PointerRouter, inside, type HostPointerEvent, type HostWheelEvent } from '../platform/pointer.ts';
 import { EditorManager, type EditorElement } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
+import { keyboardRegion, scrollByKey } from '../platform/scroll-keys.ts';
 import { revealThroughScrollers } from './reveal.ts';
 import { labelOf } from './semantics.ts';
 import { TextSelectionManager } from '../browser/text-selection.ts';
 
-type ControlElement = HTMLButtonElement | EditorElement;
+type ControlElement = HTMLButtonElement | EditorElement | HTMLDivElement;
+function disabled(element: ControlElement) {
+  return 'disabled' in element ? element.disabled : !element.hasAttribute('tabindex');
+}
+
+function syncRegionFocus(group: HTMLDivElement, node: HostNode, enabled: boolean) {
+  if (!enabled && group === document.activeElement) group.blur();
+  attribute(group, 'tabindex', enabled ? String(node.props.tabIndex ?? 0) : undefined);
+}
 
 type Direction = 'up' | 'down' | 'left' | 'right';
 const pressable = (n: HostNode) => Boolean(n.props.onPress || n.props.focusable);
@@ -73,6 +82,7 @@ export class InputSystem extends PointerRouter {
       canvas,
       a11y,
       painter,
+      (x, y, press) => this.overlayTooltip(x, y, press),
       (node, x, y) => {
         const top = this.surfaceAt(x, y);
         // An eligible track paints above its descendants even though its
@@ -214,9 +224,33 @@ export class InputSystem extends PointerRouter {
       this.#nativePressed = { node, event: input };
       this.dispatchPointer(handler, node, input);
     };
+    const tracksHover = (target: EventTarget | null) =>
+      target instanceof Element &&
+      (target.hasAttribute('data-ludic-editor') ||
+        // A handle can be positioned inside the scrolling content it follows.
+        (this.#native?.containsTarget(target) && !target.hasAttribute('data-ludic-selection-handle')));
+    const overlay = (event: PointerEvent) =>
+      event.pointerType !== 'touch' && event.isPrimary && tracksHover(event.target);
+    // Selection menus and drag handles don't forward hover samples. Watch
+    // entry even from an editor or scroll mirror within the same container.
+    listen(a11y, 'pointerover', (event) => {
+      if (event.isPrimary && !tracksHover(event.target)) this.pointerLeave();
+    });
+    // Editors and painted content share a tooltip owner even across DOM boundaries.
+    const leave = (event: PointerEvent) => {
+      const next = event.relatedTarget;
+      if (next === canvas || (next instanceof Node && a11y.contains(next))) return;
+      this.pointerLeave();
+    };
+    listen(a11y, 'pointerleave', leave);
     // Native scroll viewports receive events instead of the canvas. Share text gestures
     // while preserving browser touch panning and the existing control mirrors.
     listen(a11y, 'pointerdown', (event) => {
+      // Touch on an editor or scroll mirror bypasses canvas press routing.
+      // Drop the stationary hover sample without stealing another pointer's capture.
+      if (event.pointerType === 'touch' && event.isPrimary) this.pointerLeave();
+      else if (overlay(event)) this.overlayTooltip(...this.#local(event), true);
+      if (!this.enabled) return;
       if (!this.#native?.containsTarget(event.target)) return;
       if (event.target instanceof Element && event.target.closest('input,textarea')) return;
       // Default control labels opt out in the selection policy. An explicit opt-in
@@ -236,7 +270,8 @@ export class InputSystem extends PointerRouter {
       if (event.target === this.#selectedTarget) event.preventDefault();
     });
     listen(a11y, 'pointermove', (event) => {
-      if (this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
+      if (overlay(event)) this.overlayTooltip(...this.#local(event));
+      if (this.enabled && this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
     });
     listen(a11y, 'pointerup', (event) => {
       if (this.#native?.containsTarget(event.target)) this.#selection.pointerUp(event);
@@ -246,7 +281,7 @@ export class InputSystem extends PointerRouter {
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
     window.addEventListener('pointercancel', (event) => nativePointer(event, 'onPointerCancel'), options);
-    listen(canvas, 'pointerleave', () => this.pointerLeave());
+    listen(canvas, 'pointerleave', leave);
     listen(canvas, 'wheel', (e) => this.wheel(this.#wheelEvent(e)), false);
     listen(canvas, 'keydown', (e) => this.#key(e));
     listen(a11y, 'keydown', (e) => this.#key(e));
@@ -259,6 +294,7 @@ export class InputSystem extends PointerRouter {
       false,
     );
     const loseFocus = () => {
+      this.#native?.resetEdges();
       this.#lighting.clear();
       this.#cancelNativePointer();
       this.cancelPointer();
@@ -289,7 +325,8 @@ export class InputSystem extends PointerRouter {
     this.#selection.destroy();
     this.#editors.destroy();
     this.cancelPointer();
-    this.setHovered(new Set());
+    this.resetHover();
+    this.tooltips.destroy();
     for (const button of this.#controls.values()) button.remove();
     this.#controls.clear();
     for (const group of this.#groups.values()) group.remove();
@@ -298,6 +335,7 @@ export class InputSystem extends PointerRouter {
     this.#live.remove();
   }
   setEnabled(enabled: boolean) {
+    if (this.#events.signal.aborted) return;
     this.#native?.setEnabled(enabled);
     if (enabled === this.enabled) return;
     if (!enabled) this.#cancelNativePointer();
@@ -308,9 +346,13 @@ export class InputSystem extends PointerRouter {
       this.cancelPointer();
       this.resetHover();
     }
+    if (this.#events.signal.aborted) return;
     if (!enabled) this.#editors.suspend();
-    for (const [node, button] of this.#controls)
-      button.disabled = !enabled || Boolean(node.props.disabled) || !inside(node, this.modal);
+    for (const [node, button] of this.#controls) {
+      const active = enabled && !node.props.disabled && inside(node, this.modal);
+      if ('disabled' in button) button.disabled = !active;
+      else syncRegionFocus(button, node, active);
+    }
   }
   afterPaint() {
     if (
@@ -320,9 +362,10 @@ export class InputSystem extends PointerRouter {
         this.#nativePressed.node.props.disabled)
     )
       this.#cancelNativePointer();
-    this.refreshPointer();
     this.#syncMirror();
-    this.#selection.sync(this.enabled, this.modal);
+    // Hit-test the new frame against its own modal scope, even when the mouse has not moved.
+    this.refreshPointer();
+    if (this.enabled) this.#selection.sync(this.enabled, this.modal);
   }
   isPointerOverUI(point: { clientX: number; clientY: number } | { x: number; y: number }): boolean {
     // Browser events also expose x/y as aliases for viewport coordinates.
@@ -335,7 +378,7 @@ export class InputSystem extends PointerRouter {
   }
   override hover(x: number, y: number) {
     super.hover(x, y);
-    this.#selection.hover(x, y);
+    if (this.enabled) this.#selection.hover(x, y);
   }
   #pointerEvent(e: PointerEvent): HostPointerEvent {
     const [x, y] = this.#local(e);
@@ -410,7 +453,7 @@ export class InputSystem extends PointerRouter {
   }
   #eligible() {
     return [...this.#controls].filter(
-      ([n, button]) => !button.disabled && !n.props.disabled && !n.unmounted && inside(n, this.modal),
+      ([n, button]) => !disabled(button) && !n.props.disabled && !n.unmounted && inside(n, this.modal),
     );
   }
   focus(id: string): boolean {
@@ -520,8 +563,29 @@ export class InputSystem extends PointerRouter {
       controls[(index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus({ preventScroll: true });
       return;
     }
+    if (
+      focused &&
+      this.#controls.get(focused) === document.activeElement &&
+      inside(focused, this.modal) &&
+      e.keyCode !== 229 &&
+      scrollByKey(focused, this.modal, e)
+    )
+      return;
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (this.#focused() && (e.key === 'Enter' || e.key === ' ')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      const current = this.#focused();
+      // A region uses its labelled div, not a button with native keyboard activation.
+      if (
+        current &&
+        current === focused &&
+        keyboardRegion(current) &&
+        !e.isComposing &&
+        e.keyCode !== 229 &&
+        this.activateFocused()
+      )
+        e.preventDefault();
+      if (current) return;
+    }
     for (let i = this.painter.hitList.length - 1; i >= 0; i--) {
       const n = this.painter.hitList[i]!;
       if (
@@ -547,6 +611,29 @@ export class InputSystem extends PointerRouter {
     // A region's visible part ends where the keyboard starts: a field under the keyboard is scrolled above it.
     const keyboard = node.props.editor ? (this.keyboardTop?.() ?? Infinity) : Infinity;
     revealThroughScrollers(node, keyboard);
+  }
+  #trackFocus(n: HostNode, element: HTMLElement) {
+    if (this.#controlNodes.has(element)) return;
+    if (element instanceof HTMLDivElement) {
+      // Assistive technology can activate the mirror without a keydown.
+      // Clicks from a nested control belong to that control alone.
+      element.addEventListener('click', (event) => {
+        if (event.target !== element || this.#controls.get(n) !== element || !keyboardRegion(n)) return;
+        if (this.enabled && !n.unmounted && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
+      });
+    }
+    element.addEventListener('focus', () => {
+      if (n.unmounted || !element.isConnected || this.#controls.get(n) !== element) return;
+      n.focused = true;
+      this.#reveal(n);
+      this.call(n.props.onFocus);
+    });
+    element.addEventListener('blur', () => {
+      if (this.#controls.get(n) !== element) return;
+      n.focused = false;
+      if (!n.unmounted) this.call(n.props.onBlur);
+    });
+    this.#controlNodes.set(element, n);
   }
   #syncMirror() {
     const focusedBefore = this.#focused(true);
@@ -586,6 +673,9 @@ export class InputSystem extends PointerRouter {
       liveGroups.add(n);
       let group = this.#groups.get(n);
       const native = this.#native?.host(n);
+      // Detaching a focused group need not dispatch blur in every engine.
+      const replacing = native ? group !== native : group?.dataset.ludicScrollHost;
+      if (group && focusedBefore === n && (replacing || !keyboardRegion(n))) group.blur();
       if (native && group !== native) {
         if (group) {
           for (const child of [...group.childNodes]) this.#native!.content(n)!.append(child);
@@ -596,7 +686,7 @@ export class InputSystem extends PointerRouter {
       } else if (!native && group?.dataset.ludicScrollHost) {
         const previousGroup = group;
         group = document.createElement('div');
-        const content = previousGroup.querySelector('[data-ludic-scroll] > div');
+        const content = previousGroup.querySelector('[data-ludic-scroll-content]');
         if (content) for (const child of [...content.childNodes]) group.append(child);
         previousGroup.replaceWith(group);
         this.#groups.set(n, group);
@@ -653,7 +743,18 @@ export class InputSystem extends PointerRouter {
     };
     for (const n of this.painter.hitList) {
       const group = this.#groups.get(n);
-      if (group && liveGroups.has(n)) place(n, group);
+      if (group && liveGroups.has(n)) {
+        place(n, group);
+        // Keep one semantic region around the children, not a second focus proxy.
+        if (keyboardRegion(n)) {
+          const old = this.#controls.get(n);
+          if (old && old !== group) old.remove();
+          this.#trackFocus(n, group);
+          syncRegionFocus(group, n, this.enabled && !n.props.disabled && inside(n, modal));
+          this.#controls.set(n, group);
+          live.add(n);
+        }
+      }
       if (semanticGroup(n)) continue;
       if (!pressable(n) || n.unmounted) continue;
       const label = n.props.label ?? labelOf(n);
@@ -677,18 +778,8 @@ export class InputSystem extends PointerRouter {
           if (event.detail && event.currentTarget === this.#selectedTarget) return;
           if (this.enabled && !n.unmounted && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
         });
-        button.addEventListener('focus', () => {
-          if (n.unmounted) return;
-          n.focused = true;
-          this.#reveal(n);
-          this.call(n.props.onFocus);
-        });
-        button.addEventListener('blur', () => {
-          n.focused = false;
-          if (!n.unmounted) this.call(n.props.onBlur);
-        });
+        this.#trackFocus(n, button);
         this.#controls.set(n, button);
-        this.#controlNodes.set(button, n);
         button.addEventListener('pointerenter', () => {
           if (!this.enabled || n.unmounted || !this.#native?.owns(n) || n.props.disabled) return;
           const hovered = new Set<HostNode>();
@@ -732,7 +823,8 @@ export class InputSystem extends PointerRouter {
     this.#editors.retain(liveEditors);
     for (const [node, button] of this.#controls)
       if (!live.has(node)) {
-        if (!node.props.editor || node.unmounted) button.remove();
+        if (button instanceof HTMLDivElement) syncRegionFocus(button, node, false);
+        else if (!node.props.editor || node.unmounted) button.remove();
         this.#controls.delete(node);
       }
     for (const [node, group] of this.#groups)
@@ -747,22 +839,31 @@ export class InputSystem extends PointerRouter {
       }
     if (!changedModal && focusedBefore && !focusedBefore.unmounted) {
       const button = this.#controls.get(focusedBefore);
-      if (button && !button.disabled && button.isConnected && document.activeElement !== button)
+      if (button && !disabled(button) && button.isConnected && document.activeElement !== button)
         button.focus({ preventScroll: true });
     }
     if (changedModal) {
+      // A modal can retire a native scroll host, then recreate it on close.
+      // Follow its node to the current mirror; never refocus a retired control.
+      const targets: HTMLElement[] = [];
+      for (const previous of restore) {
+        const node = this.#controlNodes.get(previous);
+        if (node) {
+          const current = this.#controls.get(node);
+          if (current?.isConnected && !node.unmounted && !disabled(current)) targets.push(current);
+        } else if (previous.isConnected && !('disabled' in previous && previous.disabled)) targets.push(previous);
+      }
       if (modal) {
         const eligible = this.#eligible();
         const target = returning
-          ? restore.find((element) => eligible.some(([, button]) => button === element))
+          ? targets.find((element) => eligible.some(([, button]) => button === element))
           : undefined;
         const first = eligible.find(([, button]) => button.tabIndex >= 0)?.[1];
         this.#pendingModalFocus = !target && !first;
         (target ?? first ?? this.#canvas).focus({ preventScroll: true });
       } else {
         this.#pendingModalFocus = false;
-        const target = restore.find((element) => element.isConnected && !('disabled' in element && element.disabled));
-        (target ?? this.#canvas).focus({ preventScroll: true });
+        (targets[0] ?? this.#canvas).focus({ preventScroll: true });
       }
     } else if (modal && (this.#pendingModalFocus || focusedBefore?.unmounted)) {
       const first = this.#eligible().find(([, button]) => button.tabIndex >= 0)?.[1];

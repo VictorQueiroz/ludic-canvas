@@ -684,7 +684,8 @@ export class Painter {
     if (
       inputEnabled &&
       pe === 'auto' &&
-      (node.props.onPress ||
+      (node.props.tooltip ||
+        node.props.onPress ||
         node.props.cursor !== undefined ||
         node.props.role === 'textbox' ||
         node.props.focusable ||
@@ -765,6 +766,7 @@ export class Painter {
           !glow.pulse || this.#decorationTime === undefined
             ? node.id
             : pulsePhase(node.id, f, this.#decorationTime, this.#scale),
+          glow.profile === 'linear',
         );
     }
 
@@ -1236,7 +1238,11 @@ export class Painter {
       const c = this.#color(color);
       return c[3] * opacity > 0 ? [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity] : undefined;
     });
+    const matrix = this.#layer?.matrix;
+    const pixelSnap = !!p.pixelSnap && (!matrix || (matrix[0] > 0 && matrix[3] > 0 && !matrix[1] && !matrix[2]));
     const run: RectRun = {
+      pixelSnap,
+      ...(pixelSnap && matrix ? { snapTransform: [matrix[0], matrix[3], matrix[4] * d, matrix[5] * d] as const } : {}),
       x: xs,
       y: ys,
       width,

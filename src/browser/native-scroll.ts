@@ -1,9 +1,11 @@
+import { nativeEdge } from './native-edge.ts';
 import { selectedBreakWidth } from '../runtime/selection-break.ts';
 import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
 import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
+import { attribute } from '../runtime/attributes.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
@@ -29,6 +31,7 @@ interface Entry {
   host: HTMLDivElement;
   viewport: HTMLDivElement;
   content: HTMLDivElement;
+  edge?: ReturnType<typeof nativeEdge>;
   tiles: Map<number, HTMLCanvasElement>;
   plan: NativeTilePlan;
   key: string;
@@ -95,7 +98,13 @@ export class NativeScrollManager implements ScrollPresentation {
   readonly canvas: HTMLCanvasElement;
   readonly container: HTMLElement;
   readonly gl: WebGLRenderingContext;
-  readonly options: { mode: ScrollMode; budget: number; ownedContext: boolean; clear: () => void };
+  readonly options: {
+    edge?: () => boolean;
+    mode: ScrollMode;
+    budget: number;
+    ownedContext: boolean;
+    clear: () => void;
+  };
   readonly active = new Set<HostNode>();
   readonly info: NativeScrollInfo = {
     regions: 0,
@@ -128,7 +137,7 @@ export class NativeScrollManager implements ScrollPresentation {
     canvas: HTMLCanvasElement,
     container: HTMLElement,
     gl: WebGLRenderingContext,
-    options: { mode: ScrollMode; budget: number; ownedContext: boolean; clear: () => void },
+    options: NativeScrollManager['options'],
   ) {
     this.canvas = canvas;
     this.container = container;
@@ -279,6 +288,7 @@ export class NativeScrollManager implements ScrollPresentation {
     const entry = this.#entries.get(node);
     if (!entry) return;
     node.scrollY = Math.max(0, Math.min(node.scrollY, Math.max(0, node.contentHeight - node.box.h)));
+    entry.edge?.dispose();
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
     this.#clearTiles(entry);
@@ -298,7 +308,18 @@ export class NativeScrollManager implements ScrollPresentation {
     // The scroll range is the content Ludic measured: contain paint so nothing inside (an invisible control
     // mirror placed from a stale box) can make the browser's range taller and push the region off native.
     content.style.cssText = 'position:relative;width:100%;pointer-events:none;contain:paint';
-    viewport.append(content);
+    content.dataset.ludicScrollContent = '';
+    let edge: Entry['edge'];
+    const enabled = this.options.edge;
+    if (enabled) {
+      // Clip transformed overflow without extending the scrollable area.
+      viewport.style.overscrollBehaviorY = 'none';
+      const clip = document.createElement('div');
+      clip.style.overflow = 'clip';
+      clip.append(content);
+      viewport.append(clip);
+      edge = nativeEdge(viewport, content, () => this.#enabled && !document.hidden && enabled());
+    } else viewport.append(content);
     host.append(viewport);
     this.container.append(host);
     const entry: Entry = {
@@ -306,6 +327,7 @@ export class NativeScrollManager implements ScrollPresentation {
       host,
       viewport,
       content,
+      edge,
       tiles: new Map(),
       plan,
       key: '',
@@ -323,6 +345,7 @@ export class NativeScrollManager implements ScrollPresentation {
       setExtent: (height, viewportHeight) => {
         // Only a real change touches the DOM: a write while iOS scrolls with momentum costs a style pass.
         if (entry.contentHeight === height && host.style.height === `${viewportHeight}px`) return;
+        edge?.reset();
         if (representable) fallbackOffset = viewport.scrollTop;
         entry.contentHeight = height;
         content.style.height = `${height}px`;
@@ -330,7 +353,9 @@ export class NativeScrollManager implements ScrollPresentation {
         representable = Math.abs(viewport.scrollHeight - Math.max(height, viewport.clientHeight)) <= 1;
       },
       getOffset: () => (representable ? viewport.scrollTop : fallbackOffset),
+      elasticOffset: edge?.current,
       setOffset: (offset) => {
+        edge?.reset();
         fallbackOffset = offset;
         if (representable) viewport.scrollTop = offset;
       },
@@ -409,6 +434,8 @@ export class NativeScrollManager implements ScrollPresentation {
       remaining -= plan.bytes;
       const existing = this.#entries.get(node);
       const entry = existing ?? this.#create(node, plan);
+      // The labelled host is the tab stop. Some engines also tab into overflow containers.
+      attribute(entry.viewport, 'tabindex', node.props.keyboardScroll ? '-1' : undefined);
       const a = node.abs;
       const hostCss = `position:absolute;left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px;overflow:hidden;pointer-events:auto;visibility:${this.#enabled ? 'visible' : 'hidden'};`;
       // Write only what changed: the browser owns the scroll (momentum, iOS bounce); a frame that rewrites
@@ -632,9 +659,13 @@ export class NativeScrollManager implements ScrollPresentation {
   afterPaint() {
     for (const entry of this.#retired.splice(0)) entry.host.remove();
   }
+  resetEdges() {
+    for (const entry of this.#entries.values()) entry.edge?.reset();
+  }
   setEnabled(enabled: boolean) {
     this.#enabled = enabled;
     for (const entry of this.#entries.values()) {
+      if (!enabled) entry.edge?.reset();
       entry.host.style.visibility = enabled ? 'visible' : 'hidden';
       entry.host.style.pointerEvents = enabled ? 'auto' : 'none';
     }

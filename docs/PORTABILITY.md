@@ -322,6 +322,55 @@ changes if provided. On release, stop returning the texture but keep already
 submitted frames valid. The root ignores repeated or unknown releases.
 Provider `dispose` must free remaining uploads when the root is destroyed.
 
+### Procedural stroke masks
+
+Use `rasterizeStrokeMask` for generated artwork, not SVG parsing. The
+function returns white, straight RGBA rows; set `Image` tint to choose a color.
+Choose device-pixel dimensions and reuse the uploaded source until the path or
+size changes. This example assumes a portable root with pixel support.
+
+```tsx
+import { Image, rasterizeStrokeMask } from 'ludic-canvas/core';
+
+const pixels = rasterizeStrokeMask(
+  {
+    width: 24,
+    height: 12,
+    strokes: [
+      {
+        curve: 'cubic',
+        points: [
+          [1, 10],
+          [5, 0],
+          [19, 0],
+          [23, 10],
+        ],
+        width: 2,
+      },
+    ],
+  },
+  48,
+  24,
+);
+const src = root.createImage(pixels, 48, 24);
+root.render(<Image src={src} style={{ width: 24, height: 12, tint: '#38bdf8' }} />);
+// Call root.releaseImage(src) after removing the image.
+```
+
+Paths have round caps and joins. Within one stroke overlapping segments
+share coverage; separate strokes composite over each other. Thin strokes
+attenuate alpha below one pixel. The logical box is centered and scaled
+uniformly (`contain` by default, or `cover`); only the output edges clip it.
+An optional `fadeEnd` in (0, 1] fades to transparent at that fraction of
+the output height.
+
+Keep output at or below 8192 pixels per axis and 4 million pixels total.
+The generator allows 65,536 input points, 131,072 flattened segments,
+and transformed coordinates and thickness up to 1,048,576 in magnitude.
+It rejects work above 32 million scanline, sample and stroke-composition
+visits, including the clipped bounding box of each stroke. Invalid input
+or an exceeded budget throws rather than returning a partial image.
+
 ## Optional native image hooks
 
 A host implementing `loadVector(surface, path, width, height, mask)` can serve

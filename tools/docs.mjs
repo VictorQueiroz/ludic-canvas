@@ -236,7 +236,8 @@ function tick(now: number) {
 requestAnimationFrame(tick);`,
       'tsx',
       'Game-loop recipe',
-    )}<p>A transparent overlay canvas is the simplest integration with any browser rendering engine: give the world and UI separate canvases in the same positioned container. With default scroll settings use <code>renderer: 'auto'</code> to try WebGL 2 before WebGL 1, or request <code>'webgl2'</code> or <code>'webgl1'</code> to require that version. Omit this option to keep WebGL 1 or use the version of a supplied context. The batcher uses core vertex arrays on WebGL 2 and detects <code>OES_vertex_array_object</code> on WebGL 1. Without it, the batcher rebinds attributes and resets instancing divisors when available. For shared rendering, pass a WebGL 1 or 2 <code>context</code> and call <code>frame()</code> after the game pass. Canvas dimensions remain engine-owned by default when a context is supplied.</p><p>The UI binds the default framebuffer and changes viewport, buffers, shaders, texture bindings, vertex attributes, blending and depth/cull/scissor state. It does not snapshot or restore the engine's GL state. Reset or invalidate your engine's state cache before its next draw. End transform feedback before the UI pass. The UI draws to the default framebuffer only. Use an overlay with non-WebGL renderers.</p><p>New React renders commit asynchronously. Re-render after game state changes; do not re-render solely to advance animations. Call <code>stop()</code> to pause automatic frames and <code>destroy()</code> when leaving a scene. Destroying is idempotent and allows the same canvas to be mounted again.</p>`,
+    )}<p>For a large HUD, set <code>maxBackingDimension: 2048</code> in <code>createUI</code> to limit the longer backing edge to 2048 pixels. The root first applies <code>maxDpr</code> (default 2), then scales both axes together to fit the requested cap and device limits. A 3200 × 800 CSS canvas becomes a 2048 × 512 buffer on a device that supports it. Layout and pointer coordinates stay in CSS pixels. Read <code>ui.deviceScale</code> for the next frame’s scale without resizing the canvas. The cap is optional, requires a positive integer and does not resize engine-owned buffers (<code>manageCanvasSize: false</code>).</p>
+    <p>A transparent overlay canvas is the simplest integration with any browser rendering engine: give the world and UI separate canvases in the same positioned container. With default scroll settings use <code>renderer: 'auto'</code> to try WebGL 2 before WebGL 1, or request <code>'webgl2'</code> or <code>'webgl1'</code> to require that version. Omit this option to keep WebGL 1 or use the version of a supplied context. The batcher uses core vertex arrays on WebGL 2 and detects <code>OES_vertex_array_object</code> on WebGL 1. Without it, the batcher rebinds attributes and resets instancing divisors when available. For shared rendering, pass a WebGL 1 or 2 <code>context</code> and call <code>frame()</code> after the game pass. Canvas dimensions remain engine-owned by default when a context is supplied.</p><p>The UI binds the default framebuffer and changes viewport, buffers, shaders, texture bindings, vertex attributes, blending and depth/cull/scissor state. It does not snapshot or restore the engine's GL state. Reset or invalidate your engine's state cache before its next draw. End transform feedback before the UI pass. The UI draws to the default framebuffer only. Use an overlay with non-WebGL renderers.</p><p>New React renders commit asynchronously. Re-render after game state changes; do not re-render solely to advance animations. Call <code>stop()</code> to pause automatic frames and <code>destroy()</code> when leaving a scene. Destroying is idempotent and allows the same canvas to be mounted again.</p>`,
   ],
   [
     'motion',
@@ -249,7 +250,35 @@ const midway = sample(timing(200, 'linear'), 0, 100, 100);
 const next = sample(spring(), midway.value, 150, 16, midway.velocity);`,
       'typescript',
       'Retarget a moving value',
-    )}<p>Use the returned <code>value</code> in the next frame. Stop sampling when <code>settled</code> is true. For sequences and parallel tracks, resolve the description with <code>resolveTimeline</code> and pass the result to <code>sampleTimeline</code>.</p>`,
+    )}<p>Use the returned <code>value</code> in the next frame. Stop sampling when <code>settled</code> is true. For sequences and parallel tracks, resolve the description with <code>resolveTimeline</code> and pass the result to <code>sampleTimeline</code>.</p>
+<h3>Continue a two-axis pan</h3>
+<p>Use <code>PanGlide</code> for an unbounded surface, not a scroll region with native inertia. Keep one mutable position object per surface. Use logical points for coordinates and deltas, and monotonic milliseconds from the same clock for all events and frames.</p>${code(
+      `import { PanGlide } from 'ludic-canvas/motion';
+
+const pan = new PanGlide();
+const position = { x: 0, y: 0 };
+
+function down(now: number) {
+  pan.start(now);
+}
+function drag(dx: number, dy: number, now: number) {
+  position.x += dx;
+  position.y += dy;
+  pan.track(dx, dy, now);
+}
+function up(now: number, reducedMotion: boolean) {
+  return pan.release(position, now, reducedMotion);
+}
+function frame(now: number, reducedMotion: boolean) {
+  const moving = pan.tick(position, now, reducedMotion);
+  // Draw at position even on the final frame.
+  return moving;
+}`,
+      'typescript',
+      'Gesture callbacks for an application-owned loop',
+    )}
+<p><code>release</code> and <code>tick</code> return whether another frame is needed. Pass the same position object to both. Replacing it, calling <code>stop()</code> on pointer cancellation or starting another gesture stops the old glide. Reduced motion defaults to false; pass your current preference at release and on each frame to stop without jumping.</p>
+<p>The tracker uses an 8 ms minimum sample interval, caps each axis at 3 points/ms and gives the new velocity 70% weight. It skips releases slower than 0.08 points/ms or more than 75 ms after the last sample. Remaining distance falls by a factor of <em>e</em> every 80 ms; each axis settles within half a point of its target.</p>`,
   ],
   [
     'webgpu',
@@ -387,9 +416,12 @@ const entries = [];
 for (const file of [
   'root',
   'platform/root-types',
+  'platform/tooltip',
   'platform/contracts',
   'context',
   'live-image',
+  'stroke-mask',
+  'browser/system-text-mask',
   'timeline',
   'browser/motion-compositor',
   'controls',

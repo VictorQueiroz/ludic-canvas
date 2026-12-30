@@ -1,3 +1,4 @@
+import { rectsOneByOne } from '../src/platform/commands.ts';
 import { TextBatch, TextBatchHandle, type NativeTextProvider } from '../src/core.ts';
 import { readFile } from 'node:fs/promises';
 import { createElement, createRef, useLayoutEffect, useState, StrictMode } from 'react';
@@ -403,6 +404,7 @@ describe('retained View placement', () => {
       <View layer style={{ width: 20, height: 20, translateX: 10, translateY: 10, overflow: 'hidden' }}>
         <View
           layer
+          tooltip="Details"
           label="Moving"
           focusable
           onPointerDown={down}
@@ -432,6 +434,17 @@ describe('retained View placement', () => {
     });
     expect(ui.isPointerOverUI({ x: 84, y: 28 })).toBe(true);
     expect(ui.isPointerOverUI({ x: 84, y: 60 })).toBe(false);
+    host.dispatch({
+      ...key(''),
+      type: 'pointermove',
+      x: 84,
+      y: 28,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: -1,
+      buttons: 0,
+    });
+    expect(ui.tooltips.getSnapshot()).toEqual({ text: 'Details', x: 50, y: 20, width: 40, height: 60 });
     scroll(18, 18);
     scroll(84, 60);
     expect(wheel).not.toHaveBeenCalled();
@@ -2197,7 +2210,167 @@ it('uses the host curve and duration scale for platform transitions', async () =
   expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
   ui.destroy();
 });
+it('a stationary tooltip listener can tear down the root before scroll presentation', async ({ onTestFinished }) => {
+  const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+  const owned = await services();
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => 0,
+    () => {},
+  );
+  const ui = createPortableUI({ ...owned, presentation });
+  onTestFinished(ui.destroy);
+  const paint = async (tooltip: string) => {
+    ui.render(<View tooltip={tooltip} style={{ width: 80, height: 40 }} />);
+    await settle();
+    ui.frame();
+  };
+  await paint('Before');
+  owned.host.dispatch({
+    ...key(''),
+    type: 'pointermove',
+    pointerId: 1,
+    pointerType: 'mouse',
+    button: -1,
+    buttons: 0,
+    x: 20,
+    y: 20,
+  });
+  expect(ui.tooltips.getSnapshot()?.text).toBe('Before');
+  const publish = vi.spyOn(presentation, 'afterPaint');
+  ui.tooltips.subscribe(() => {
+    if (ui.tooltips.getSnapshot()?.text === 'After') ui.destroy();
+  });
+  await paint('After');
+  expect(owned.host.destroyed).toBe(true);
+  expect(publish).not.toHaveBeenCalled();
+  expect(ui.tooltips.getSnapshot()).toBeUndefined();
+});
+
+it.for(['pointerup', 'pointercancel'] as const)(
+  'keeps tooltips silent through captured touch moves and paints until %s',
+  async (end, { onTestFinished }) => {
+    const { ui, host } = await fixture();
+    onTestFinished(ui.destroy);
+    const moves: number[] = [];
+    const draw = async (swap: boolean) => {
+      ui.render(
+        <View style={{ width: 160, height: 60, flexDirection: 'row' }}>
+          <View
+            tooltip="First"
+            onPointerMove={(e) => moves.push(e.pointerId)}
+            style={{ width: 80, height: 60, translateX: swap ? 80 : 0 }}
+          />
+          <View tooltip="Second" style={{ width: 80, height: 60, translateX: swap ? -80 : 0 }} />
+        </View>,
+      );
+      await settle();
+      ui.frame();
+    };
+    await draw(false);
+    const mouse = {
+      ...key(''),
+      type: 'pointermove',
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: -1,
+      buttons: 0,
+      x: 20,
+      y: 20,
+    } as const;
+    const touch = { ...mouse, pointerId: 2, pointerType: 'touch', button: 0, buttons: 1 };
+    host.dispatch(mouse);
+    expect(ui.tooltips.getSnapshot()?.text).toBe('First');
+    const snapshots: (string | undefined)[] = [];
+    onTestFinished(ui.tooltips.subscribe(() => snapshots.push(ui.tooltips.getSnapshot()?.text)));
+    host.dispatch({ ...touch, type: 'pointerdown' });
+    expect(host.hasPointerCapture(2)).toBe(true);
+    host.dispatch({ ...touch, x: 110 });
+    expect(moves.at(-1)).toBe(2);
+    ui.frame();
+    // A different pointer cannot take over the active touch route.
+    host.dispatch(mouse);
+    expect(moves.at(-1)).toBe(2);
+    await draw(true);
+    await draw(false);
+    expect(snapshots).toEqual([undefined]);
+    host.dispatch({ ...touch, type: end, x: 110, buttons: 0 });
+    ui.frame();
+    expect(ui.tooltips.getSnapshot()).toBeUndefined();
+    host.dispatch({ ...mouse, x: 110 });
+    expect(ui.tooltips.getSnapshot()?.text).toBe('Second');
+  },
+);
+
 describe('canvas scroll thumb', () => {
+  it.for(['top', 'bottom'] as const)(
+    'drops elastic stretch and stale momentum at the %s edge under reduced motion',
+    async (edge, { onTestFinished }) => {
+      const owned = await services();
+      const { host, renderer } = owned;
+      const ui = createPortableUI({ ...owned, retainFrame: true });
+      onTestFinished(ui.destroy);
+      const scroll = createScrollHandle();
+      const sign = edge === 'top' ? -1 : 1;
+      const offset = edge === 'top' ? 0 : 300;
+      ui.render(
+        <ScrollArea label="Rows" scrollHandle={scroll} style={{ width: 200, height: 100 }}>
+          <View style={{ height: 400, width: 200, flexShrink: 0, background: '#ddd' }} />
+        </ScrollArea>,
+      );
+      await settle();
+      scroll.scrollTo(offset);
+      ui.frame(0);
+      const position = () => {
+        const { commands } = renderer.frame;
+        for (let i = 0; i < commands.length; i += DRAW_COMMAND_STRIDE)
+          if (commands[i] === DrawOp.Rect && commands[i + 4] === 400) return commands[i + 2]!;
+        throw new Error('Missing scroll content');
+      };
+      const wheel = (timeStamp: number, deltaY = 40 * sign) => {
+        const preventDefault = vi.fn();
+        host.dispatch({
+          ...key(''),
+          type: 'wheel',
+          x: 20,
+          y: 20,
+          deltaX: 0,
+          deltaY,
+          deltaZ: 0,
+          deltaMode: 0,
+          elastic: true,
+          timeStamp,
+          preventDefault,
+        });
+        return preventDefault.mock.calls.length;
+      };
+      expect(wheel(1)).toBe(1);
+      ui.frame(1);
+      ui.frame(150);
+      ui.frame(160);
+      expect((position() + offset) * sign).toBeLessThan(0);
+      ui.setReducedMotion(true);
+      ui.frame(170);
+      expect(position()).toBeCloseTo(-offset);
+      expect(scroll.getSnapshot().offset).toBe(offset);
+      expect(wheel(171)).toBe(0);
+      expect(wheel(172, -15 * sign)).toBe(1);
+      ui.frame(172);
+      expect(scroll.getSnapshot().offset).toBe(offset - 15 * sign);
+      ui.setReducedMotion(false);
+      ui.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
+      expect(wheel(174)).toBe(1);
+      ui.frame(174);
+      expect(position()).toBeCloseTo(-offset);
+      expect(wheel(175)).toBe(0);
+      ui.setMotion(defaultPlatformMotion);
+      ui.frame(180);
+      expect(position()).toBeCloseTo(-offset);
+      expect(wheel(190)).toBe(1);
+      ui.frame(190);
+      expect((position() + offset) * sign).toBeLessThan(0);
+    },
+  );
   async function region(prevent = false, boxNone = false, retainFrame = false, passive = false) {
     const owned = await services();
     const { renderer, host } = owned;
@@ -2215,6 +2388,7 @@ describe('canvas scroll thumb', () => {
           style={{ width, height: 100 }}
         >
           <View
+            tooltip="Row"
             onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
             onPress={passive ? undefined : () => presses++}
             style={{ height, width: 200, flexShrink: 0 }}
@@ -2263,6 +2437,18 @@ describe('canvas scroll thumb', () => {
       presses: () => presses,
     };
   }
+  it('suppresses the underlying tooltip on the visible thumb and throughout capture', async ({ onTestFinished }) => {
+    const { pointer, ui } = await region();
+    onTestFinished(ui.destroy);
+    pointer('pointermove', 10, 100);
+    expect(ui.tooltips.getSnapshot()?.text).toBe('Row');
+    pointer('pointermove', 10);
+    expect(ui.tooltips.getSnapshot()).toBeUndefined();
+    pointer('pointerdown', 10);
+    pointer('pointermove', 40, 100);
+    ui.frame(1);
+    expect(ui.tooltips.getSnapshot()).toBeUndefined();
+  });
   it('drops a thumb grip when overflow disappears and does not resume it on regrowth', async ({ onTestFinished }) => {
     const { ui, host, resize, pointer, scroll } = await region();
     onTestFinished(ui.destroy);
@@ -2817,4 +3003,91 @@ it('retains a completed autoreversing transaction under reduced motion', async (
   ui.frame(250);
   expect(renderer.frame.commands[1]).toBe(50);
   ui.destroy();
+});
+
+test('pixel snapping keeps flat hairlines visible within the batch at fractional scale', async ({ onTestFinished }) => {
+  const ui = await batchFixture(1.5);
+  onTestFinished(ui.destroy);
+  const geometry = {
+    x: [1.25, 0, 99.875, 100],
+    y: [0, 1.25, 49.875, 0],
+    width: [0.125, 3.25, 1, 1],
+    height: [3.25, 0.125, 1, 1],
+    colorIndex: [0, 0, 0, 0],
+  };
+  const draw = (options: object) => ui.render(batch(['#ff0000'], { ...geometry, ...options }));
+  await draw({});
+  assert.deepEqual(rects(ui)[0], [16.875, 30, 0.1875, 4.875, 255, 1]);
+  await draw({ pixelSnap: true });
+  assert.deepEqual(rects(ui), [
+    [17, 30, 1, 5, 255, 1],
+    [15, 32, 5, 1, 255, 1],
+    [164, 104, 1, 1, 255, 1],
+  ]);
+  await draw({ pixelSnap: true, radius: 1 });
+  assert.deepEqual(rects(ui)[0], [16.875, 30, 0.1875, 4.875, 255, 1]);
+});
+
+test('snapped edge dividers prefer whole pixels inside fractional batch bounds', () => {
+  const spans = (size: number) => {
+    const boxes: number[][] = [];
+    rectsOneByOne(
+      {
+        rect(x, y, w, h) {
+          boxes.push([x, y, w, h]);
+        },
+      },
+      {
+        originX: 0.25,
+        originY: 0.75,
+        scale: 1,
+        right: size,
+        bottom: size,
+        radius: 0,
+        pixelSnap: true,
+        count: 2,
+        colors: [[1, 1, 1, 1]],
+        colorIndex: [0, 0],
+        x: [0, size - 0.1],
+        y: [0, size - 0.1],
+        width: [0.1, 0.1],
+        height: [0.1, 0.1],
+      },
+    );
+    return boxes;
+  };
+  assert.deepEqual(spans(100), [
+    [1, 1, 1, 1],
+    [99, 99, 1, 1],
+  ]);
+  assert.deepEqual(spans(0.5), [
+    [0.25, 0.75, 0.5, 0.5],
+    [0.25, 0.75, 0.5, 0.5],
+  ]);
+});
+
+test('snapped hairlines use accumulated placement on the surface, not the layer grid', async ({ onTestFinished }) => {
+  const owned = await services();
+  const renderer = new RecordingRenderer({ version: 2 });
+  const ui = createPortableUI({ ...owned, renderer, reducedMotion: true });
+  onTestFinished(() => ui.destroy());
+  ui.render(
+    <View layer style={{ width: 120, height: 80, translateX: 0.125, translateY: 0.25 }}>
+      {batch(['#fff'], {
+        layer: true,
+        pixelSnap: true,
+        style: { width: 80, height: 60, translateX: 0.125, translateY: 0.5 },
+        x: [1],
+        y: [1],
+        width: [0.1],
+        height: [0.1],
+      })}
+    </View>,
+  );
+  await settle();
+  ui.frame();
+  const data = renderer.frame.commands;
+  const at = 2 * DRAW_COMMAND_STRIDE;
+  expect(data[at]).toBe(DrawOp.Rect);
+  expect([...data.slice(at + 1, at + 5)]).toEqual([0.75, 1.25, 1, 1]);
 });

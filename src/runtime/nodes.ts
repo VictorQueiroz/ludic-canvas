@@ -44,6 +44,7 @@ export interface RuntimeContext {
   /** Changes that affect every node's paint without touching the tree (text scale). */
   epoch?: number;
   scheduler?: Scheduler;
+  motionPreferences?: { readonly reducedMotion: boolean };
   timelines?: TimelineRegistry;
   animatedValues?: import('./motion/values.ts').AnimatedValueSystem;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
@@ -286,6 +287,7 @@ export class HostNode {
   scrollRenderRange?: { start: number; end: number };
   scrollPublishedRange?: { start: number; end: number };
   contentHeight = 0;
+  scrollExtentVersion?: number;
   scrollSnapshot?: ScrollSnapshot;
   scrollEventQueued = false;
   mountedAt: number;
@@ -354,6 +356,7 @@ export class HostNode {
   textStyle(): TextStyle {
     const s = (this.props.style ?? {}) as TextStyleProp;
     const previous = this.#resolvedTextStyle;
+    const wrap = this.ctx.nativeText ? undefined : s.textWrap;
     const font = s.fontFamily ?? (this.ctx.nativeText ? '' : this.ctx.fonts.defaultName);
     const size = (s.fontSize ?? 16) * this.ctx.textScale;
     if (
@@ -366,6 +369,7 @@ export class HostNode {
       previous.align === (s.textAlign ?? 'left') &&
       previous.upper === (s.textTransform === 'uppercase') &&
       previous.rich === Boolean(this.props.rich) &&
+      previous.wrap === wrap &&
       previous.maxLines === s.maxLines &&
       previous.ellipsis === (s.textOverflow === 'ellipsis')
     )
@@ -379,6 +383,7 @@ export class HostNode {
       align: s.textAlign ?? 'left',
       upper: s.textTransform === 'uppercase',
       rich: Boolean(this.props.rich),
+      ...(wrap !== undefined ? { wrap } : {}),
       ...(s.maxLines !== undefined ? { maxLines: s.maxLines } : {}),
       ellipsis: s.textOverflow === 'ellipsis',
     });
@@ -614,6 +619,7 @@ function textStyleChanged(a: AnyProps, b: AnyProps) {
     sa.letterSpacing !== sb.letterSpacing ||
     sa.textTransform !== sb.textTransform ||
     sa.maxLines !== sb.maxLines ||
+    sa.textWrap !== sb.textWrap ||
     sa.textOverflow !== sb.textOverflow ||
     sa.textAlign !== sb.textAlign ||
     a.rich !== b.rich

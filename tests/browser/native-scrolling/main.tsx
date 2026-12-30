@@ -55,6 +55,7 @@ redraw();
 const STATIC_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNg+M+AghEEGBgAAP0GAf8w4XqVAAAAAElFTkSuQmCC';
 let committed = 0;
+const regionFocus: string[] = [];
 let snap = () => {};
 let sampleOffset = () => 0;
 const marker = <View style={{ height: 32, flexShrink: 0, background: '#ff0000' }} />;
@@ -78,6 +79,7 @@ function App() {
       id={`row-${index}`}
       label={`Row ${index}${selected === index ? ' selected' : ''}`}
       onPress={() => select(index)}
+      tooltip={kind === 'hover-button' && index === 0 ? 'Open' : undefined}
       onHover={kind === 'hover-button' && index === 0 ? (hovered) => hoverEvents.push(hovered) : undefined}
       pressStyle={{ opacity: 0.5 }}
       transition={
@@ -97,6 +99,7 @@ function App() {
                 : undefined
             : undefined,
         height: 40,
+        marginBottom: index === 199 && params.has('margin') ? '10%' : undefined,
         flexShrink: 0,
         opacity: kind === 'transition-hidden' ? 0 : 1,
         glow:
@@ -199,6 +202,10 @@ function App() {
       ) : (
         <ScrollArea
           label="Native rows"
+          onFocus={params.has('focus-log') ? () => regionFocus.push('focus') : undefined}
+          onBlur={params.has('focus-log') ? () => regionFocus.push('blur') : undefined}
+          keyboardScroll={params.has('keys') && kind !== 'key-off'}
+          onPress={kind === 'key-press' || params.has('press-region') ? () => select(0) : undefined}
           scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
@@ -404,6 +411,11 @@ function App() {
           />
         </View>
       ) : null}
+      {kind === 'key-modal' ? (
+        <View modal style={{ position: 'absolute', top: 0, left: 0, width: 200, height: 100 }}>
+          <View label="Close dialog" onPress={() => setKind('auto')} style={{ height: 40 }} />
+        </View>
+      ) : null}
       {kind === 'veil' ? (
         <View
           pointerEvents="box-none"
@@ -461,6 +473,7 @@ Object.assign(window, {
     pause: () => cancelAnimationFrame(raf),
     contextLoss: canvas.getContext('webgl')!.getExtension('WEBGL_lose_context'),
     destroy,
+    regionFocus,
     change: (kind: string) => change(kind),
     bump: () => bump(),
     redraw,

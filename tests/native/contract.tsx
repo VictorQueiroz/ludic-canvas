@@ -1,4 +1,5 @@
 import {
+  withAnimation,
   Font,
   FontBook,
   validateFontMetrics,
@@ -7,6 +8,7 @@ import {
   RecordingRenderer,
   type LayoutBackend,
 } from '../../src/core.ts';
+import { Edge, LengthProp, Unit } from '../../src/wasm/abi.ts';
 import metrics from '../../assets/default-font.json';
 import { App } from '../../examples/portable/App.tsx';
 
@@ -16,7 +18,20 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     checks++;
     if (!value) throw new Error(message);
   };
+  const layout = await createLayout();
+  const parent = layout.create(),
+    child = layout.create();
+  layout.setLength(child, LengthProp.Margin, Edge.Bottom, 10, Unit.Percent);
+  layout.insert(parent, child, 0);
+  layout.calculate(parent, 400, 200);
+  check(layout.marginBottom?.(child) === 40, 'Resolved percentage margin');
+  layout.remove(parent, child);
+  layout.free(child);
+  layout.free(parent);
+  layout.dispose();
+
   const roots = [];
+  const failures: unknown[] = [];
   for (let i = 0; i < 2; i++) {
     const fonts = new FontBook();
     fonts.add(
@@ -29,11 +44,22 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     );
     const host = createHeadlessHost({ width: 720, height: 640, scale: 2 }),
       renderer = new RecordingRenderer();
-    const ui = createPortableUI({ host, renderer, fonts, layout: await createLayout(), reducedMotion: true });
-    ui.render(<App />);
+    const ui = createPortableUI({
+      host,
+      renderer,
+      fonts,
+      layout: await createLayout(),
+      reducedMotion: true,
+      onError(error) {
+        failures.push(error);
+      },
+    });
+    // Commit each root synchronously before sampling its first frame. This
+    // exercises the same contract on hosts with different task schedulers.
+    withAnimation(0, () => ui.render(<App />));
+    if (failures.length) throw failures[0];
     roots.push({ ui, host, renderer });
   }
-  await new Promise((resolve) => setTimeout(resolve, 30));
   const [a, b] = roots;
   a!.ui.frame(0);
   b!.ui.frame(0);
@@ -64,5 +90,6 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
   b!.ui.frame(112);
   b!.ui.destroy();
   check(a!.host.destroyed && b!.host.destroyed && a!.renderer.destroyed && b!.renderer.destroyed, 'Teardown');
+  if (failures.length) throw failures[0];
   return { initial, resized, checks };
 }
