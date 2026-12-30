@@ -70,6 +70,9 @@
 <a href="#defaultPlatformMotion">defaultPlatformMotion</a>
 <a href="#Dim">Dim</a>
 <a href="#LayoutStyle">LayoutStyle</a>
+<a href="#CornerTreatment">CornerTreatment</a>
+<a href="#EdgeEnd">EdgeEnd</a>
+<a href="#EdgeTreatment">EdgeTreatment</a>
 <a href="#GlowStyle">GlowStyle</a>
 <a href="#VisualStyle">VisualStyle</a>
 <a href="#TextVisualStyle">TextVisualStyle</a>
@@ -182,6 +185,7 @@
 <span class="line"><span style="color:#FFA657">    textScale</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Defaults to the browser's prefers-reduced-motion setting. */</span></span>
 <span class="line"><span style="color:#FFA657">    reducedMotion</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Application timing preset. A false reducedMotion here still respects host reduction. */</span></span>
 <span class="line"><span style="color:#FFA657">    motion</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PlatformMotion</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Soft cache budget in bytes. Currently visible textures may exceed it. */</span></span>
 <span class="line"><span style="color:#FFA657">    textureBudgetBytes</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
@@ -325,7 +329,10 @@
 <span class="line"><span style="color:#8B949E">    /** Unmount React, cancel frames, remove listeners and free resources. Idempotent. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    destroy</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#D2A8FF">    setTextScale</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">scale</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Explicitly override the host and preset reduction flags. A zero animation scale still disables motion. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    setReducedMotion</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">enabled</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Replace this root's application motion preset. Effective on the next frame. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    setMotion</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">motion</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> PlatformMotion</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#D2A8FF">    setTheme</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">theme</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">UITheme</span><span style="color:#E6EDF3">>)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Preload image identifiers. Rejects on unknown assets or failed requests. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    preloadImages</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">ids</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">[])</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Promise</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">void</span><span style="color:#E6EDF3">>;</span></span>
@@ -898,6 +905,30 @@
 <span class="line"><span style="color:#FFA657">    columnGap</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
+<section id="CornerTreatment" class="api-entry">
+<h2>CornerTreatment<a class="anchor" href="#CornerTreatment" aria-label="Link to CornerTreatment">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-CornerTreatment-caption" class="code-title">CornerTreatment</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-CornerTreatment" aria-label="Copy CornerTreatment code" hidden>Copy</button></span></figcaption><pre id="code-api-CornerTreatment" aria-labelledby="code-api-CornerTreatment-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> CornerTreatment</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    shape</span><span style="color:#FF7B72">:</span><span style="color:#A5D6FF"> 'round'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'scoop'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    radius</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="EdgeEnd" class="api-entry">
+<h2>EdgeEnd<a class="anchor" href="#EdgeEnd" aria-label="Link to EdgeEnd">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-EdgeEnd-caption" class="code-title">EdgeEnd</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-EdgeEnd" aria-label="Copy EdgeEnd code" hidden>Copy</button></span></figcaption><pre id="code-api-EdgeEnd" aria-labelledby="code-api-EdgeEnd-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> EdgeEnd</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    shape</span><span style="color:#FF7B72">:</span><span style="color:#A5D6FF"> 'flare'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    radius</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="EdgeTreatment" class="api-entry">
+<h2>EdgeTreatment<a class="anchor" href="#EdgeTreatment" aria-label="Link to EdgeTreatment">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-EdgeTreatment-caption" class="code-title">EdgeTreatment</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-EdgeTreatment" aria-label="Copy EdgeTreatment code" hidden>Copy</button></span></figcaption><pre id="code-api-EdgeTreatment" aria-labelledby="code-api-EdgeTreatment-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> EdgeTreatment</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Left to right for horizontal edges, top to bottom for vertical edges. */</span></span>
+<span class="line"><span style="color:#FFA657">    start</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> EdgeEnd</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    end</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> EdgeEnd</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Omit this edge's straight stroke, retaining the arcs joining stroked sides. */</span></span>
+<span class="line"><span style="color:#FFA657">    border</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
 <section id="GlowStyle" class="api-entry">
 <h2>GlowStyle<a class="anchor" href="#GlowStyle" aria-label="Link to GlowStyle">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-api-GlowStyle-caption" class="code-title">GlowStyle</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-GlowStyle" aria-label="Copy GlowStyle code" hidden>Copy</button></span></figcaption><pre id="code-api-GlowStyle" aria-labelledby="code-api-GlowStyle-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> GlowStyle</span><span style="color:#E6EDF3"> {</span></span>
@@ -926,6 +957,10 @@
 <span class="line"><span style="color:#FFA657">    borderColor</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    borderWidth</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    borderRadius</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Independent background and border arcs. Omitted corners use borderRadius. */</span></span>
+<span class="line"><span style="color:#FFA657">    corners</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Record</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#A5D6FF">'topLeft'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'topRight'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottomLeft'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottomRight'</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">CornerTreatment</span><span style="color:#E6EDF3">>>;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Edge flares extend outside the layout box; horizontal ends take precedence. */</span></span>
+<span class="line"><span style="color:#FFA657">    edges</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Record</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#A5D6FF">'top'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'right'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottom'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'left'</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">EdgeTreatment</span><span style="color:#E6EDF3">>>;</span></span>
 <span class="line"><span style="color:#FFA657">    glow</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> GlowStyle</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    breathe</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
@@ -1171,6 +1206,8 @@
 <span class="line"><span style="color:#FFA657">    style</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ViewStyle</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Attach a root-local scroll store to a view with overflow: scroll. */</span></span>
 <span class="line"><span style="color:#FFA657">    scrollHandle</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ScrollHandle</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Mirror this region's clamped vertical offset in CSS pixels before paint. Use one value per region. */</span></span>
+<span class="line"><span style="color:#FFA657">    scrollValue</span><span style="color:#FF7B72">?:</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">'./motion/animated-value.ts'</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">AnimatedValue</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */</span></span>
 <span class="line"><span style="color:#FFA657">    scrollContent</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#FFA657">        height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>

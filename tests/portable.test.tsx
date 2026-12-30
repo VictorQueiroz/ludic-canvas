@@ -1,9 +1,11 @@
 import { TextBatch, TextBatchHandle, type NativeTextProvider } from '../src/core.ts';
 import { readFile } from 'node:fs/promises';
-import { createElement, createRef, useState, StrictMode } from 'react';
+import { createElement, createRef, useLayoutEffect, useState, StrictMode } from 'react';
 import assert from 'node:assert/strict';
 import { describe, expect, it, vi, test } from 'vitest';
 import {
+  defaultPlatformMotion,
+  type PlatformMotion,
   Button,
   VirtualList,
   createVirtualListHandle,
@@ -32,6 +34,7 @@ import {
   type TextInputHandle,
   type HostKeyEvent,
 } from '../src/core.ts';
+import { MotionPreferences } from '../src/runtime/motion-preferences.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 
 async function services() {
@@ -1212,6 +1215,30 @@ it('binds animation to transforms and opacity without rendering React per frame'
   expect(() => position.snapTo(5)).toThrow(/destroyed/);
 });
 
+it('settles an active binding on the next frame when motion scale becomes zero', async ({ onTestFinished }) => {
+  const { ui, renderer, host } = await fixture();
+  onTestFinished(() => ui.destroy());
+  vi.spyOn(host.scheduler, 'now').mockReturnValue(0);
+  let offset!: ReturnType<typeof useAnimatedValue>;
+  function Row() {
+    offset = useAnimatedValue(0);
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: offset }} />;
+  }
+  ui.render(<Row />);
+  await settle();
+  ui.frame(0);
+  const done = offset.animateTo(100, { type: 'timing', duration: 1000, curve: 'linear', reducedMotion: 'keep' });
+  ui.frame(250);
+  expect(renderer.frame.commands[1]).toBeCloseTo(25);
+  ui.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
+  ui.frame(251);
+  expect(renderer.frame.commands[1]).toBe(100);
+  await expect(done).resolves.toEqual({ value: 100, velocity: 0 });
+  ui.setMotion(defaultPlatformMotion);
+  ui.frame(300);
+  expect(offset.value).toBe(100);
+});
+
 it('takes the last bound sample as the starting point for a later transaction', async () => {
   const { ui, renderer } = await fixture();
   let bind!: (enabled: boolean) => void;
@@ -1471,6 +1498,191 @@ it('reports caret geometry and routes preedit separately from key presses until 
   ui.frame(1);
   expect(host.textCaret).toBeUndefined();
   ui.destroy();
+});
+
+describe('live motion preferences', () => {
+  it('preserves a host animation cutoff across preset and reduction overrides', () => {
+    const preferences = new MotionPreferences();
+    preferences.setHostMotion({ ...defaultPlatformMotion, animationScale: 0 });
+    preferences.override = false;
+    preferences.setMotion({ ...defaultPlatformMotion, animationScale: 2 });
+    expect(preferences.reducedMotion).toBe(true);
+    expect(preferences.motion?.animationScale).toBe(0);
+    preferences.setHostMotion(defaultPlatformMotion);
+    expect(preferences.reducedMotion).toBe(false);
+    expect(preferences.motion?.animationScale).toBe(2);
+  });
+
+  it('wakes a retained frame on host changes, cuts off keep transitions and resumes from that value', async ({
+    onTestFinished,
+  }) => {
+    const owned = await services();
+    let notify!: (value: PlatformMotion) => void;
+    const ui = createPortableUI({
+      ...owned,
+      retainFrame: true,
+      motion: defaultPlatformMotion,
+      host: {
+        ...owned.host,
+        subscribeMotion(listener) {
+          notify = listener;
+          return () => {};
+        },
+      },
+    });
+    onTestFinished(() => ui.destroy());
+    const target = async (translateX: number) => {
+      ui.render(
+        <View
+          transition={{ translateX: { duration: 100, reducedMotion: 'keep' } }}
+          style={{ width: 20, height: 20, background: '#fff', translateX }}
+        />,
+      );
+      await settle();
+      ui.frame(1);
+      return owned.renderer.frame.commands[1];
+    };
+    expect(await target(0)).toBe(0);
+    expect(ui.frame(1).drawCalls).toBe(0);
+    notify({ ...defaultPlatformMotion, reducedMotion: true });
+    expect(ui.frame(1).drawCalls).toBeGreaterThan(0);
+    expect(await target(50)).toBe(0);
+    notify({ ...defaultPlatformMotion, animationScale: 0 });
+    ui.frame(1);
+    expect(owned.renderer.frame.commands[1]).toBe(50);
+    notify(defaultPlatformMotion);
+    expect(await target(100)).toBe(50);
+    ui.frame(101);
+    expect(owned.renderer.frame.commands[1]).toBe(100);
+  });
+
+  it('drops settled keep endpoints at zero scale even when reduced motion was already on', async ({
+    onTestFinished,
+  }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, retainFrame: true, reducedMotion: true });
+    onTestFinished(() => ui.destroy());
+    const target = async (translateX: number) => {
+      ui.render(
+        <View
+          transition={{ translateX: { duration: 100, repeat: 1, autoreverse: true, reducedMotion: 'keep' } }}
+          style={{ width: 20, height: 20, background: '#fff', translateX }}
+        />,
+      );
+      await settle();
+      ui.frame(1);
+    };
+    await target(0);
+    await target(50);
+    ui.frame(201);
+    expect(owned.renderer.frame.commands[1]).toBe(0);
+    ui.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
+    ui.frame(202);
+    expect(owned.renderer.frame.commands[1]).toBe(50);
+  });
+
+  function Box({ x, ready }: { x: number; ready: () => void }) {
+    useLayoutEffect(ready, [ready]);
+    return <View transition={100} style={{ width: 20, height: 20, background: '#fff', translateX: x }} />;
+  }
+  const move = (ui: ReturnType<typeof createPortableUI>, x: number) =>
+    new Promise<void>((ready) => ui.render(<Box x={x} ready={ready} />));
+  it('scales new tweens per root and snaps active motion on the next frame', async () => {
+    const a = await fixture(),
+      b = await fixture();
+    const x = (root: typeof a, time: number) => {
+      root.ui.frame(time);
+      return root.renderer.frame.commands[1];
+    };
+    try {
+      const motion = { ...defaultPlatformMotion, animationScale: 2 };
+      a.ui.setMotion(motion);
+      motion.animationScale = 0;
+      await Promise.all([move(a.ui, 0), move(b.ui, 0)]);
+      for (const root of [a, b]) {
+        expect(x(root, 0)).toBe(0);
+      }
+      await Promise.all([move(a.ui, 100), move(b.ui, 100)]);
+      for (const root of [a, b]) expect(x(root, 1)).toBe(0);
+      expect(x(a, 101)).toBeCloseTo(87.5);
+      expect(x(b, 101)).toBe(100);
+      const calculate = vi.spyOn(a.layout, 'calculate');
+      a.ui.setMotion(motion);
+      expect(x(a, 102)).toBe(100);
+      a.ui.setMotion(defaultPlatformMotion);
+      expect(x(a, 103)).toBe(100);
+      expect(calculate).not.toHaveBeenCalled();
+    } finally {
+      a.ui.destroy();
+      b.ui.destroy();
+    }
+    expect(() => a.ui.setMotion(defaultPlatformMotion)).toThrow(/destroyed/);
+  });
+
+  it('keeps host and application reduction requests independent and unsubscribes on destroy', async () => {
+    const owned = await services();
+    const unsubscribe = vi.fn();
+    let notify!: (value: PlatformMotion) => void;
+    const reduce = { ...defaultPlatformMotion, reducedMotion: true };
+    const ui = createPortableUI({
+      ...owned,
+      host: {
+        ...owned.host,
+        subscribeMotion(listener) {
+          notify = listener;
+          listener(reduce);
+          return unsubscribe;
+        },
+      },
+    });
+    const x = async (target: number) => {
+      await move(ui, target);
+      ui.frame(1);
+      return owned.renderer.frame.commands[1];
+    };
+    try {
+      expect(await x(0)).toBe(0);
+      ui.setMotion(defaultPlatformMotion);
+      expect(await x(10)).toBe(10);
+      ui.setMotion(reduce);
+      notify(defaultPlatformMotion);
+      expect(await x(20)).toBe(20);
+      ui.setMotion(defaultPlatformMotion);
+      // Resume from the displayed endpoint, even for two commits at one timestamp.
+      expect(await x(30)).toBe(20);
+      expect(await x(40)).toBe(20);
+      notify(reduce);
+      expect(await x(50)).toBe(50);
+      ui.setReducedMotion(false);
+      expect(await x(60)).toBe(50);
+      expect(await x(70)).toBe(50);
+      notify({ ...reduce, animationScale: 0 });
+      expect(await x(80)).toBe(80);
+    } finally {
+      ui.destroy();
+      ui.destroy();
+    }
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('disposes the surface if its initial motion subscription fails', async () => {
+  const owned = await services();
+  const dispose = vi.spyOn(owned.renderer, 'dispose');
+  const destroy = vi.spyOn(owned.host, 'destroy');
+  expect(() =>
+    createPortableUI({
+      ...owned,
+      host: {
+        ...owned.host,
+        subscribeMotion() {
+          throw new Error('subscription failed');
+        },
+      },
+    }),
+  ).toThrow('subscription failed');
+  expect(dispose).toHaveBeenCalledTimes(1);
+  expect(destroy).toHaveBeenCalledTimes(1);
 });
 
 it('steps headless frames using an injected clock', () => {
@@ -2027,6 +2239,12 @@ it('retains a completed autoreversing transaction under reduced motion', async (
     ui.frame(now);
     expect(renderer.frame.commands[1]).toBe(0);
   }
+  ui.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
+  ui.frame(241);
+  expect(renderer.frame.commands[1]).toBe(100);
+  ui.setMotion(defaultPlatformMotion);
+  ui.frame(242);
+  expect(renderer.frame.commands[1]).toBe(100);
   move(50);
   await settle();
   ui.frame(250);

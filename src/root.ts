@@ -81,6 +81,7 @@ export interface UIOptions {
   textScale?: number;
   /** Defaults to the browser's prefers-reduced-motion setting. */
   reducedMotion?: boolean;
+  /** Application timing preset. A false reducedMotion here still respects host reduction. */
   motion?: PlatformMotion;
   /** Soft cache budget in bytes. Currently visible textures may exceed it. */
   textureBudgetBytes?: number;
@@ -409,11 +410,17 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     Object.assign(runtime.theme, options.theme);
     if (typeof options.textSelection === 'object') runtime.selectionColor = options.textSelection?.color;
     runtime.setTextScale(options.textScale ?? 1);
-    runtime.motion = options.motion;
-    runtime.reducedMotion =
-      options.reducedMotion ??
-      options.motion?.reducedMotion ??
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const preferences = runtime.preferences;
+    preferences.override = options.reducedMotion;
+    if (options.motion) preferences.setMotion(options.motion);
+    if (options.reducedMotion === undefined) {
+      const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const update = () => {
+        preferences.browserReduced = media.matches;
+      };
+      update();
+      media.addEventListener('change', update, { signal: lifetime.signal });
+    }
     const ui = runtime,
       cache = textures,
       context = gl;
@@ -541,7 +548,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       },
       setReducedMotion(enabled) {
         ensureAlive();
-        ui.reducedMotion = enabled;
+        preferences.override = enabled;
+      },
+      setMotion(motion) {
+        ensureAlive();
+        preferences.setMotion(motion);
       },
       setTheme(theme) {
         ensureAlive();

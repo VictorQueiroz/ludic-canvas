@@ -6,13 +6,14 @@
 //
 // All coordinates are device pixels, origin top-left.
 
+import type { Treatments } from '../runtime/treatments.ts';
 import { vertexArrays, isWebGL2 } from './webgl.ts';
 import type { Font } from './font.ts';
 import { createProgram, fragmentPrecision, type GL, type Program, type Texture } from './gl.ts';
 
 export type Rgba = readonly [number, number, number, number];
 
-const enum_ = { rect: 0, ring: 1, image: 2, glyph: 3, glow: 4, line: 5, gradient: 6 } as const;
+const enum_ = { rect: 0, ring: 1, image: 2, glyph: 3, glow: 4, line: 5, gradient: 6, surface: 7 } as const;
 const FLOATS = 18; // pos2 uv2 color4 params4 shape4 local2
 const MAX_QUADS = 8192;
 // Root-owned CPU snapshots and GPU buffers are each bounded by this budget.
@@ -68,6 +69,44 @@ float sdRoundRect(vec2 p, vec2 b, float r) {
   vec2 q = abs(p) - b + r;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
+// Mirror into the nearest corner. The low byte selects arcs; the next
+// nibble omits straight borders. Keep them split for mediump WebGL 1.
+float surfaceCoverage() {
+  bool right = v_local.x > 0.0;
+  bool bottom = v_local.y > 0.0;
+  vec2 radii = bottom ? v_shape.zw : v_shape.xy;
+  float r = right ? radii.y : radii.x;
+  float divisor = (bottom ? 16.0 : 1.0) * (right ? 4.0 : 1.0);
+  float kind = mod(floor((v_params.y + 0.5) / divisor), 4.0);
+  float edges = v_params.z + 0.5;
+  bool xBorder = mod(floor(edges / (right ? 2.0 : 8.0)), 2.0) < 1.0;
+  bool yBorder = mod(floor(edges / (bottom ? 4.0 : 1.0)), 2.0) < 1.0;
+  float stroke = v_params.w;
+  vec2 p = v_uv - abs(v_local);
+  float inside = min(p.x,p.y);
+  if (kind >= 2.0 && r > 0.0) {
+    if (kind == 3.0) {
+      p = p.yx;
+      bool swapBorder = xBorder;
+      xBorder = yBorder;
+      yBorder = swapBorder;
+    }
+    float arc = length(max(vec2(p.x+r,r-p.y),vec2(0.0))) - r;
+    inside = min(arc,p.x+r);
+    if (stroke <= 0.0 || yBorder) inside = min(inside,p.y);
+    // Either adjoining stroke owns the arc, but not the omitted straight edge.
+    if (p.y < r) p.y = min(p.y,arc);
+    p.x = arc;
+  } else if (r > 0.0 && max(p.x,p.y) < r) {
+    inside = kind == 0.0 ? r - length(vec2(r)-p) : min(inside,length(p)-r);
+    p = vec2(inside);
+  }
+  float coverage = clamp(0.5 + inside,0.0,1.0);
+  if (stroke <= 0.0) return coverage;
+  if (!xBorder && !yBorder) return 0.0;
+  float inset = xBorder && yBorder ? min(p.x,p.y) : xBorder ? p.x : p.y;
+  return coverage * clamp(0.5 + stroke - inset,0.0,1.0);
+}
 float median(float r, float g, float b) { return max(min(r, g), min(max(r, g), b)); }
 
 void main() {
@@ -111,11 +150,13 @@ void main() {
       a *= smoothstep(0.0, 1.0, t) * (1.0 - smoothstep(v_shape.z * 0.55 - 1.0, v_shape.z * 0.55, t));
     }
     gl_FragColor = v_color * a;
-  } else {                                // vertical gradient, rounded
+  } else if (mode < 6.5) {                // vertical gradient, rounded
     float d = sdRoundRect(v_local, v_shape.xy, v_shape.z);
     float t = clamp(v_local.y / (2.0 * v_shape.y) + 0.5, 0.0, 1.0);
     vec4 c = mix(v_color, vec4(v_params.yzw, 1.0) * v_shape.w, t);
     gl_FragColor = c * clamp(0.5 - d, 0.0, 1.0);
+  } else {
+    gl_FragColor = v_color * surfaceCoverage();
   }
 }`;
 
@@ -264,6 +305,45 @@ export class UiBatch {
   }
 
   // ── Primitives ─────────────────────────────────────────────────────────────
+
+  // Reuse the existing attributes: UV holds the original half extents,
+  // color interpolates vertically and local coordinates include flare padding.
+  surface(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    top: Rgba,
+    bottom: Rgba,
+    { flags, radii, overhang }: Treatments,
+    stroke: number,
+  ) {
+    if (top[3] <= 0 && bottom[3] <= 0) return;
+    const u = w / 2,
+      v = h / 2;
+    const hx = u + 1 + Math.max(overhang.left, overhang.right);
+    const hy = v + 1 + Math.max(overhang.top, overhang.bottom);
+    const cx = x + u,
+      cy = y + v;
+    const params = [enum_.surface, flags & 255, (flags >> 8) & 15, stroke];
+    const strip = (start: number, end: number, a: Rgba, b: Rgba) => {
+      this.#ensure();
+      let o = this.#quads * 4 * FLOATS;
+      o = this.#vertex(o, cx - hx, cy + start, u, v, a, params, radii, -hx, start);
+      o = this.#vertex(o, cx + hx, cy + start, u, v, a, params, radii, hx, start);
+      o = this.#vertex(o, cx - hx, cy + end, u, v, b, params, radii, -hx, end);
+      this.#vertex(o, cx + hx, cy + end, u, v, b, params, radii, hx, end);
+      this.#quads++;
+    };
+    // Clamp gradients outside the authored box without widening every vertex
+    // to carry a second RGBA endpoint. Solid fills and strokes keep one quad.
+    if (top === bottom) strip(-hy, hy, top, bottom);
+    else {
+      strip(-hy, -v, top, top);
+      strip(-v, v, top, bottom);
+      strip(v, hy, bottom, bottom);
+    }
+  }
 
   rect(x: number, y: number, w: number, h: number, color: Rgba, radius = 0) {
     if (color[3] <= 0) return;

@@ -81,6 +81,9 @@ export type {
   VisualStyle,
   TextVisualStyle,
   ImageVisualStyle,
+  CornerTreatment,
+  EdgeTreatment,
+  EdgeEnd,
   GlowStyle,
   ViewStyle,
   TextStyleProp,
@@ -128,3 +131,4 @@ export {
 } from './timeline.ts';
 
 export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';
+export type { Treatments } from './runtime/treatments.ts';

@@ -217,7 +217,7 @@ test('native VirtualList fills a bounded raster window and paints a distant jump
 test('unsupported arrangements preserve canvas scrolling and native surfaces survive mode changes', async ({
   page,
 }) => {
-  for (const kind of ['canvas', 'editor', 'nested', 'overlap', 'gesture', 'scale', 'unlabeled']) {
+  for (const kind of ['canvas', 'editor', 'nested', 'overlap', 'overlay-flare', 'gesture', 'scale', 'unlabeled']) {
     await page.goto(`/tests/browser/native-scrolling/?kind=${kind}`);
     await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
     await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
@@ -450,32 +450,53 @@ test('context loss suspends native surfaces and recovery preserves state and scr
   expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
 });
 
-test('native tiles refresh snapped bindings at a fixed frame time without another commit', async ({ page }) => {
-  await page.goto('/tests/browser/native-scrolling/?kind=bound-row');
-  await expect(page.locator('[data-ludic-scroll-tile="0"]')).toBeAttached();
-  const result = await page.evaluate(() => {
-    const c = (window as any).nativeScrolling;
-    c.pause();
-    const now = performance.now();
-    const sample = () => {
-      c.root.frame(now);
-      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile="0"]')!;
-      const dpr = tile.width / 320;
-      return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
-    };
-    const before = sample(),
-      committed = c.committed;
-    c.snap();
-    return {
-      before,
-      after: sample(),
-      idle: c.root.frame(now + 1).nativeScroll.copiedTiles,
-      commits: c.committed - committed,
-      errors: c.errors,
-    };
+for (const [kind, source, overwrite] of [
+  ['bound-row', 'snapped bindings', false],
+  ['follow-row', 'scroll-linked bindings', false],
+  ['follow-row', 'scroll-linked bindings overwritten by a subscriber', true],
+] as const) {
+  test(`native tiles refresh ${source} at a fixed frame time without another commit`, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind);
+    await expect(page.locator('[data-ludic-scroll-tile="0"]')).toBeAttached();
+    const result = await page.evaluate(
+      ({ kind, overwrite }) => {
+        const c = (window as any).nativeScrolling;
+        c.pause();
+        const now = performance.now();
+        const sample = () => {
+          c.root.frame(now);
+          const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile="0"]')!;
+          const dpr = tile.width / 320;
+          return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
+        };
+        const before = sample(),
+          committed = c.committed;
+        const unsubscribe = overwrite ? c.scroll.subscribe(() => c.snap()) : undefined;
+        if (kind === 'bound-row') c.snap();
+        else document.querySelector<HTMLElement>('[data-ludic-scroll]')!.scrollTop = 40;
+        const after = sample();
+        unsubscribe?.();
+        return {
+          before,
+          after,
+          offset: c.sampleOffset(),
+          idle: c.root.frame(now + 1).nativeScroll.copiedTiles,
+          commits: c.committed - committed,
+          errors: c.errors,
+        };
+      },
+      { kind, overwrite },
+    );
+    expect(result).toEqual({
+      before: [32, 48, 64, 255],
+      after: [24, 40, 56, 255],
+      offset: kind === 'bound-row' ? -40 : 40,
+      idle: 0,
+      commits: 0,
+      errors: [],
+    });
   });
-  expect(result).toEqual({ before: [32, 48, 64, 255], after: [24, 40, 56, 255], idle: 0, commits: 0, errors: [] });
-});
+}
 
 test('a hidden row stops invalidating tiles when its longer color transition ends', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=transition-green');
@@ -499,4 +520,33 @@ test('a hidden row stops invalidating tiles when its longer color transition end
       return root.frame(now + 300).nativeScroll.copiedTiles;
     }, start.now),
   ).toBe(0);
+});
+
+test('a live browser reduction request settles active tiles even with a custom preset', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/tests/browser/native-scrolling/?kind=transition-red&follow-motion');
+  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  const committed = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    c.root.setMotion({ duration: 100, curve: [0, 0, 1, 1], reducedMotion: false });
+    c.root.frame(1000);
+    const revision = c.committed;
+    c.change('transition-green');
+    return revision;
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(committed);
+  const color = () =>
+    page.evaluate(() => {
+      const c = (window as any).nativeScrolling;
+      c.root.frame(1001);
+      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile]')!;
+      const dpr = tile.width / 320;
+      return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
+    });
+  expect(await color()).toEqual([255, 0, 0, 255]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(color).toEqual([0, 255, 0, 255]);
+  await page.evaluate(() => (window as any).nativeScrolling.destroy());
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 });

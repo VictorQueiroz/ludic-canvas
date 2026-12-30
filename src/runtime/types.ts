@@ -75,6 +75,24 @@ export interface LayoutStyle {
   columnGap?: number;
 }
 
+export interface CornerTreatment {
+  shape: 'round' | 'scoop';
+  radius: number;
+}
+
+export interface EdgeEnd {
+  shape: 'flare';
+  radius: number;
+}
+
+export interface EdgeTreatment {
+  /** Left to right for horizontal edges, top to bottom for vertical edges. */
+  start?: EdgeEnd;
+  end?: EdgeEnd;
+  /** Omit this edge's straight stroke, retaining the arcs joining stroked sides. */
+  border?: boolean;
+}
+
 export interface GlowStyle {
   color: string;
   spread?: number; // px beyond the box
@@ -99,6 +117,10 @@ export interface VisualStyle<T = number | import('./motion/animated-value.ts').A
   borderColor?: string;
   borderWidth?: number;
   borderRadius?: number;
+  /** Independent background and border arcs. Omitted corners use borderRadius. */
+  corners?: Partial<Record<'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight', CornerTreatment>>;
+  /** Edge flares extend outside the layout box; horizontal ends take precedence. */
+  edges?: Partial<Record<'top' | 'right' | 'bottom' | 'left', EdgeTreatment>>;
   glow?: GlowStyle;
   breathe?: number; // 0..1 slow opacity oscillation
 }
@@ -311,6 +333,8 @@ export interface ViewProps extends CommonProps {
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
+  /** Mirror this region's clamped vertical offset in CSS pixels before paint. Use one value per region. */
+  scrollValue?: import('./motion/animated-value.ts').AnimatedValue;
   /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */
   scrollContent?: { height: number; origin: number };
   /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
