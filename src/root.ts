@@ -3,6 +3,7 @@ import { createElement, type ReactNode } from 'react';
 import { UIRootContext } from './context.ts';
 import { createAssetResolver, type AssetResolver, type ImageAssets } from './assets.ts';
 import { defaultAssets } from './defaults.ts';
+import { acquireWebGL, isWebGL2 } from './gfx/webgl.ts';
 import { UiBatch } from './gfx/batch.ts';
 import { Font, FontBook, validateFontMetrics, type AtlasJson, type FontDiagnostic } from './gfx/font.ts';
 import { createTexture, parseColor } from './gfx/gl.ts';
@@ -38,8 +39,10 @@ export interface UIOptions {
 
   /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */
   nativeScrollBudgetBytes?: number;
-  /** Existing WebGL 1 context. Draw UI last and restore engine state before its next pass. */
-  context?: WebGLRenderingContext;
+  /** WebGL 1 by default. 'auto' prefers WebGL 2, falling back to WebGL 1. A supplied context selects its version. */
+  renderer?: 'auto' | 'webgl1' | 'webgl2';
+  /** Existing WebGL 1 or WebGL 2 context. Draw UI last and restore engine state before its next pass. */
+  context?: WebGLRenderingContext | WebGL2RenderingContext;
   /** WebAssembly URL or bytes. Defaults to the bundled Yoga reactor. */
   layout?: string | ArrayBuffer | Uint8Array;
   /** First face is the default. Omit to use bundled Barlow Condensed. */
@@ -221,21 +224,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     }
   };
   try {
-    gl =
-      options.context ??
-      canvas.getContext('webgl', {
-        alpha: true,
-        antialias: false,
-        depth: false,
-        stencil: false,
-        premultipliedAlpha: true,
-      }) ??
-      undefined;
-    if (!gl) throw new Error('WebGL 1 is unavailable');
-    if (gl.canvas !== canvas) throw new Error('The context must belong to the supplied canvas');
-    // GLSL 1.00 and OES vertex arrays are a WebGL 1 contract.
-    if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)
-      throw new Error('Supply a WebGL 1 context');
+    gl = acquireWebGL(canvas, options.renderer, options.context);
     canvas.addEventListener(
       'webglcontextlost',
       (event) => {
@@ -394,6 +383,12 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           return info;
         }
         context.bindFramebuffer(context.FRAMEBUFFER, null);
+        if (options.context && isWebGL2(context)) {
+          context.disable(context.RASTERIZER_DISCARD);
+          context.drawBuffers([context.BACK]);
+          // A bound engine sampler overrides atlas filtering and mipmap completeness.
+          for (let unit = 0; unit <= fonts.all().length; unit++) context.bindSampler(unit, null);
+        }
         context.viewport(0, 0, width, height);
         context.disable(context.DEPTH_TEST);
         context.disable(context.CULL_FACE);

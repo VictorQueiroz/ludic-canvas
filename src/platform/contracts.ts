@@ -45,8 +45,27 @@ export interface ImageProvider {
   version?(id: string): number;
 }
 
+/** Copy complete command ranges from the preceding frame on this renderer. */
+export interface Recording {
+  /** Increases by one per frame and skips a number on submission failure. */
+  readonly frame: number;
+  /** Opaque boundary for the next command, valid within this frame only. */
+  readonly position: number;
+  /** Append [start, end) from the previous frame or return false without writing. */
+  replay(start: number, end: number): boolean;
+  /** Translate commands in device pixels, excluding clips matching the fixed parent. */
+  replayMoved(
+    start: number,
+    end: number,
+    dx: number,
+    dy: number,
+    fixed?: readonly [number, number, number, number],
+  ): boolean;
+}
+
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
+  readonly recording?: Recording;
   readonly drawCalls: number;
   readonly submittedQuads: number;
   begin(width: number, height: number, time: number, physicalWidth?: number, physicalHeight?: number): void;
