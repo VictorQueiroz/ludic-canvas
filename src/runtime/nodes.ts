@@ -24,7 +24,7 @@ import {
 import type { LayoutBackend as YogaLayout, Scheduler } from '../platform/contracts.ts';
 import type { FontBook, TextStyle } from '../gfx/font.ts';
 import { identitySlot, sameIdentity, type Identity } from './presence/identity.ts';
-import type { Phase, Pose } from './presence/motion.ts';
+import type { Phase, Pose, ShownColors } from './presence/motion.ts';
 import type { AnyProps, Dim, HostType, LayoutStyle, TextStyleProp } from './types.ts';
 import { detachScroll, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
 
@@ -71,17 +71,18 @@ export class HostNode {
   identity?: Identity;
   phase?: Phase;
   shown?: Pose;
-  /** A solid fill overridden by interaction or timeline, before inherited opacity. */
-  shownFill?: import('../motion/spec.ts').Color;
+  /** Sampled interaction and timeline colors, before inherited opacity. */
+  shownColors?: ShownColors;
   retainedTimeline?: ReturnType<TimelineRegistry['values']>;
   inMotion = false;
   get exiting() {
     return this.phase?.exit === true;
   }
-  get recoveringFill() {
+  recoveringColor(key: 'background' | 'borderColor') {
+    if (this.shownColors?.[key]) return true;
     // Only revived nodes skip mount timing. Keep empty wrappers off the tween lookup path.
     if (this.mountedAt !== -Infinity) return false;
-    const fill = this.tweens.get('background');
+    const fill = this.tweens.get(key);
     return !!(fill?.settleOnTarget && fill.spec);
   }
   retained = false;
@@ -97,7 +98,7 @@ export class HostNode {
     this.props.batch?.detach(this);
     const current = this.ctx.timelines?.remove(this);
     this.retainedTimeline = current;
-    this.shownFill = current?.background ?? this.shownFill;
+    if (current?.background) (this.shownColors ??= {}).background = current.background;
     if (current && this.shown) {
       this.shown.opacity = current.opacity ?? this.shown.opacity;
       this.shown.translateX = current.translateX ?? this.shown.translateX;
@@ -155,8 +156,8 @@ export class HostNode {
     // The old hover/press/focus clocks belong to controls which have left.
     // Keep model tweens; the first new sample identifies any remaining gap.
     for (const key of ['blend:hover', 'blend:press', 'blend:focus']) child.tweens.delete(key);
-    child.shownFill = old.shownFill;
-    if (recovery) child.phase.recovery = { owner: recovery, background: old.shownFill };
+    child.shownColors = old.shownColors;
+    if (recovery) child.phase.recovery = { owner: recovery, colors: old.shownColors };
     old.tweens = empty;
     old.shown = undefined;
     old.shownOrigin = undefined;

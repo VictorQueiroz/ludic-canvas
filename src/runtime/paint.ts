@@ -18,21 +18,9 @@ import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
 import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
 import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
-import { present } from './presence/motion.ts';
+import { present, transformChannels } from './presence/motion.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
-
-const transformChannels = [
-  'opacity',
-  'translateX',
-  'translateY',
-  'scale',
-  'scaleX',
-  'scaleY',
-  'rotate',
-  'anchorX',
-  'anchorY',
-] as const;
 
 const mixN = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
 import { defaultMotion } from '../motion/spec.ts';
@@ -372,47 +360,85 @@ export class Painter {
       return v;
     };
 
+    const transitions = transitionAnimates(node.props.transition);
+    const axis = (key: 'scaleX' | 'scaleY' | 'anchorX' | 'anchorY' | 'rotate', fallback: number) => {
+      if (!node.tweens.has(key)) {
+        // A transaction can introduce the axis after mount. Seed its implicit
+        // resting value without storing five extra channels on ordinary nodes.
+        if (node.transactions?.has(key)) node.tweens.set(key, settledTween([fallback], this.#f.now));
+        else if (!transitions && style[key] === undefined) return pick(key, fallback);
+      }
+      return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
+    };
+    // Only the exiting node drives a new pose. Descendants stay at the
+    // presentation they had when their owner was removed.
+    const frozen = node.retained && !node.exiting ? node.shown : undefined;
     const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
     const hosted = !node.retained && node.ctx.timelines?.holds(node);
-    let localOpacity = pick('opacity', baseOpacity!),
-      dx = pick('translateX', tx!),
-      dy = pick('translateY', ty!),
-      zoom = pick('scale', sc!);
-    // Only the exiting node drives a new pose. Descendants stay at the
-    // presentation they had when their owner was removed.
-    const frozen = node.retained && !node.exiting ? node.shown : undefined;
+    // Reuse the presentation object on the surface. Measurements and tile
+    // passes must never overwrite the last painted pose.
+    const pose = frozen ??
+      (this.#surface ? node.shown : undefined) ?? {
+        opacity: 1,
+        translateX: 0,
+        translateY: 0,
+        scale: 1,
+        scaleX: 1,
+        scaleY: 1,
+        rotate: 0,
+        anchorX: 0.5,
+        anchorY: 0.5,
+        hoverGlow: 0,
+      };
+    if (!frozen) {
+      pose.opacity = pick('opacity', baseOpacity!);
+      pose.translateX = pick('translateX', tx!);
+      pose.translateY = pick('translateY', ty!);
+      pose.scale = pick('scale', sc!);
+      pose.scaleX = axis('scaleX', 1);
+      pose.scaleY = axis('scaleY', 1);
+      pose.rotate = axis('rotate', 0);
+      pose.anchorX = axis('anchorX', 0.5);
+      pose.anchorY = axis('anchorY', 0.5);
+      pose.hoverGlow = !style.glow && hover?.glow ? node.hoverT : 0;
+    }
     if (!frozen && (node.props.enter || node.props.exit || node.phase)) {
-      const pose = { opacity: localOpacity, translateX: dx, translateY: dy, scale: zoom };
       const running = present(
         node,
         pose,
         this.#f.now,
         { scale: this.#scale, defaults: this.#defaults, reducedMotion: this.#f.reducedMotion },
         this.#surface,
+        this.#f.textColor,
       );
       if (node.exiting && !running) return;
-      ({ opacity: localOpacity, translateX: dx, translateY: dy, scale: zoom } = pose);
       if (running && this.#recording) this.#cache.markChanging();
     }
     const timeline = node.retained ? node.retainedTimeline : node.ctx.timelines?.values(node);
-    const override = node.exiting ? undefined : (frozen ?? timeline);
-    localOpacity = override?.opacity ?? localOpacity;
-    dx = override?.translateX ?? dx;
-    dy = override?.translateY ?? dy;
-    zoom = override?.scale ?? zoom;
+    if (timeline && !node.retained) {
+      pose.opacity = timeline.opacity ?? pose.opacity;
+      pose.translateX = timeline.translateX ?? pose.translateX;
+      pose.translateY = timeline.translateY ?? pose.translateY;
+      pose.scale = timeline.scale ?? pose.scale;
+    }
+    const {
+      opacity: localOpacity,
+      translateX: dx,
+      translateY: dy,
+      scale: zoom,
+      scaleX,
+      scaleY,
+      rotate: rotation,
+      anchorX,
+      anchorY,
+    } = pose;
     if (this.#surface) {
-      // A layout effect can supply an exit and unmount before another frame.
-      // Reuse the last painted local pose instead of reading unpainted props.
-      const shown = (node.shown ??= { opacity: localOpacity, translateX: dx, translateY: dy, scale: zoom });
-      shown.opacity = localOpacity;
-      shown.translateX = dx;
-      shown.translateY = dy;
-      shown.scale = zoom;
+      node.shown = pose;
       if (!node.retained) {
-        node.shownFill = timeline?.background;
+        node.shownColors = timeline?.background ? { background: timeline.background } : undefined;
         const origin = (node.shownOrigin ??= { x: px, y: py, now: this.#f.now });
         origin.now = this.#f.now;
         origin.x = px;
@@ -428,21 +454,8 @@ export class Painter {
       opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
     if (node.props.disabled) opacity *= 0.45;
     const localScale = Math.max(0, zoom);
-    const transitions = transitionAnimates(node.props.transition);
-    const axis = (key: 'scaleX' | 'scaleY' | 'anchorX' | 'anchorY' | 'rotate', fallback: number) => {
-      if (!node.tweens.has(key)) {
-        // A transaction can introduce the axis after mount. Seed its implicit
-        // resting value without storing five extra channels on ordinary nodes.
-        if (node.transactions?.has(key)) node.tweens.set(key, settledTween([fallback], this.#f.now));
-        else if (!transitions && style[key] === undefined) return pick(key, fallback);
-      }
-      return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
-    };
-    const sx = Math.max(0, axis('scaleX', 1)) * localScale;
-    const sy = Math.max(0, axis('scaleY', 1)) * localScale;
-    const rotation = axis('rotate', 0);
-    const anchorX = axis('anchorX', 0.5);
-    const anchorY = axis('anchorY', 0.5);
+    const sx = Math.max(0, scaleX) * localScale;
+    const sy = Math.max(0, scaleY) * localScale;
     let scale = parentScale * (sx === sy ? sx : Math.sqrt(sx * sy));
     const x = px + (node.box.x + dx) * parentScale;
     const y = py + (node.box.y + dy) * parentScale;
@@ -464,7 +477,10 @@ export class Painter {
     // For motion or affine transforms the host composites the local content as
     // one group: changing the header alone can then reuse its display list.
     const group = Boolean(
-      sx !== sy ||
+      scaleX !== 1 ||
+      scaleY !== 1 ||
+      anchorX !== 0.5 ||
+      anchorY !== 0.5 ||
       rotation !== 0 ||
       style.anchorX !== undefined ||
       style.anchorY !== undefined ||
@@ -600,24 +616,25 @@ export class Painter {
     const stateColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
       // Blend over the transitioning base, not into its model target. Otherwise
       // every state sample starts another transition and consumes pending specs.
-      if (key === 'background' && node.retained && node.shownFill) return node.shownFill;
+      const held = node.retained && node.shownColors?.[key];
+      if (held) return held;
       const model = this.#value(node, key, [...this.#color(base)], duration);
       let c = model;
       const h = hover?.[key];
       const p = key === 'background' || key === 'borderColor' ? press?.[key] : undefined;
       if (typeof h === 'string' && node.hoverT) c = mixN(c, this.#color(h), node.hoverT);
       if (typeof p === 'string' && node.pressT) c = mixN(c, this.#color(p), node.pressT);
-      if (this.#surface && !node.retained && key === 'background' && c !== model) node.shownFill = c as unknown as Rgba;
+      if (this.#surface && !node.retained && c !== model) (node.shownColors ??= {})[key] = c as unknown as Rgba;
       return c as unknown as Rgba;
     };
     const fade = (c: Rgba, a = opacity): Rgba => [c[0] * a, c[1] * a, c[2] * a, c[3] * a];
 
     // Glow sits behind everything else of this node.
-    const glow = style.glow ?? (node.hoverT > 0.01 ? hover?.glow : undefined);
+    const glow = style.glow ?? (pose.hoverGlow > 0.01 ? hover?.glow : undefined);
     if (glow) {
       const spread = (glow.spread ?? 24) * d * scale;
       const g = this.#color(glow.color);
-      const strength = style.glow ? 1 : node.hoverT;
+      const strength = style.glow ? 1 : pose.hoverGlow;
       const reach = spread / d;
       const glowY = ay + (Number.isFinite(glow.offsetY) ? glow.offsetY! * scale : 0);
       if (this.#overlaps(clip, ax - reach, glowY - reach, ax + w + reach, glowY + h + reach))
@@ -646,7 +663,7 @@ export class Painter {
       const bottom = fade(this.#color(style.background[1]));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, top, bottom, treatment, 0);
       else b.gradient(ax * d, ay * d, w * d, h * d, top, bottom, radius);
-    } else if (style.background || hover?.background || press?.background || node.recoveringFill || node.shownFill) {
+    } else if (style.background || hover?.background || press?.background || node.recoveringColor('background')) {
       const color = fade(timeline?.background ?? stateColor('background', style.background as string | undefined));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, 0);
       else b.rect(ax * d, ay * d, w * d, h * d, color, radius);
@@ -726,7 +743,10 @@ export class Painter {
       }
     }
     const bw = style.borderWidth ?? (style.borderColor ? 1 : 0);
-    if (bw > 0 && (style.borderColor || hover?.borderColor || press?.borderColor)) {
+    if (
+      bw > 0 &&
+      (style.borderColor || hover?.borderColor || press?.borderColor || node.recoveringColor('borderColor'))
+    ) {
       const color = fade(stateColor('borderColor', style.borderColor));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, bw * d * scale);
       else b.ring(ax * d, ay * d, w * d, h * d, color, radius, bw * d * scale);

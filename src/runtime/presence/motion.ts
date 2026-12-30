@@ -6,16 +6,28 @@ import type { Color } from '../../motion/spec.ts';
 import { parseColor } from '../../platform/color.ts';
 import { retarget, settledTween } from '../motion/channel.ts';
 
-export interface Pose {
-  opacity: number;
-  translateX: number;
-  translateY: number;
-  scale: number;
-}
+export const transformChannels = [
+  'opacity',
+  'translateX',
+  'translateY',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'rotate',
+  'anchorX',
+  'anchorY',
+] as const;
+const channels = [...transformChannels, 'hoverGlow'] as const;
+export type Pose = Record<(typeof channels)[number], number>;
+// Presence declarations keep their public shorthand; a revived presentation
+// can additionally bridge interrupted interaction transforms and their pivots.
+type Resume = Enter & Partial<Pose>;
+const colors = ['background', 'borderColor', 'color', 'tint'] as const;
+export type ShownColors = Partial<Record<(typeof colors)[number], Color>>;
 export interface Phase {
   exit: boolean;
-  recovery?: { owner: Enter; background?: Color };
-  resume?: Enter;
+  recovery?: { owner: Enter; colors?: ShownColors };
+  resume?: Resume;
   from: Pose;
   start?: number;
   origin?: { x: number; y: number };
@@ -30,7 +42,7 @@ function extent(node: HostNode, axis: 0 | 1) {
   return Math.abs(to[axis] - from[axis]) * unit + (width ?? 1.5);
 }
 
-function value(part: Enter, key: keyof Pose, node: HostNode) {
+function value(part: Resume, key: keyof Pose, node: HostNode) {
   if (part[key] !== undefined) return part[key];
   if (key === 'translateX')
     return part.edge === 'left' ? -extent(node, 0) : part.edge === 'right' ? extent(node, 0) : undefined;
@@ -39,13 +51,11 @@ function value(part: Enter, key: keyof Pose, node: HostNode) {
   return undefined;
 }
 
-const channels = ['opacity', 'translateX', 'translateY', 'scale'] as const;
-
-function recover(node: HostNode, phase: Phase, pose: Pose, now: number, context: SpecContext) {
-  const { owner, background } = phase.recovery!;
+function recover(node: HostNode, phase: Phase, pose: Pose, now: number, context: SpecContext, textColor: string) {
+  const { owner, colors: shown } = phase.recovery!;
   phase.recovery = undefined;
   const { duration, animation, reducedMotion } = owner;
-  const resume: Enter = { duration, animation, reducedMotion };
+  const resume: Resume = { duration, animation, reducedMotion };
   // Compare once against the replacement's first model sample. A suspended
   // tween resumes at the same value and must not be interpolated a second time.
   // Shifting a fractional clock origin can change low bits below the
@@ -54,24 +64,34 @@ function recover(node: HostNode, phase: Phase, pose: Pose, now: number, context:
     if (Math.fround(pose[key]) !== Math.fround(phase.from[key])) resume[key] = phase.from[key];
   phase.resume = resume;
 
-  // Neither an old interaction nor a cancelled timeline owns the new fill.
-  // Seed a new color channel with its last presentation, not the stale model.
-  const target = node.props.style?.background;
-  // A missing fill is transparent; a gradient is a different primitive.
-  if (background && !Array.isArray(target)) {
-    const spec = resolveSpec(animation ?? duration ?? 420, context);
-    const recovery = spec && { ...spec, delay: 0, reducedMotion };
-    const tween = retarget(settledTween([...background], now), parseColor(target), recovery, now, context.defaults);
+  // Interaction and timeline overrides are no longer owned. Return only
+  // their affected colors to the replacement model, before inherited opacity.
+  if (!shown) return;
+  const spec = resolveSpec(animation ?? duration ?? 420, context);
+  const timing = spec && { ...spec, delay: 0, reducedMotion };
+  for (const key of colors) {
+    const from = shown[key];
+    if (!from) continue;
+    const target = node.props.style?.[key] ?? (key === 'color' ? textColor : key === 'tint' ? '#ffffff' : undefined);
+    if (Array.isArray(target)) continue;
+    const tween = retarget(settledTween([...from], now), parseColor(target), timing, now, context.defaults);
     tween.settleOnTarget = true;
-    node.tweens.set('background', tween);
+    node.tweens.set(key, tween);
   }
 }
 
-export function present(node: HostNode, pose: Pose, now: number, context: SpecContext, store: boolean) {
+export function present(
+  node: HostNode,
+  pose: Pose,
+  now: number,
+  context: SpecContext,
+  store: boolean,
+  textColor: string,
+) {
   const phase = node.phase;
   const start = phase ? (phase.start ?? now) : node.mountedAt;
   if (phase && store) phase.start = start;
-  if (phase?.recovery) recover(node, phase, pose, now, context);
+  if (phase?.recovery) recover(node, phase, pose, now, context, textColor);
   let running = false;
   for (const key of channels) {
     // An exit starts with the painted pose, not the unmounted model. Only

@@ -13,6 +13,7 @@ import {
   createTimeline,
   type NodeHandle,
   TextInput,
+  Image,
   Line,
   Text,
   createScrollHandle,
@@ -310,7 +311,7 @@ function timelineRoot(hosted: boolean, scale: number) {
     fonts: new FontBook(),
     retainFrame: true,
   });
-  return { clock, renderer, root };
+  return { clock, renderer, root, host };
 }
 
 for (const hosted of [false, true])
@@ -1198,4 +1199,186 @@ test('a partially blended translucent fill is sampled before inherited opacity',
   expect(commands(await ui.render(scene), DrawOp.Rect)[0]!.slice(5, 9)).toEqual(before);
   expect(commands(ui.at(150), DrawOp.Rect)[0]![7]).toBeCloseTo(before[2]! / 2);
   expect(commands(ui.at(200), DrawOp.Rect)[0]![7]).toBe(0);
+});
+
+test('a revived child regains its in-flight asymmetric scale and pivot on an inline surface', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const scene = (hover: boolean) => (
+    <View key="outer" exit={{ opacity: 0, animation: timing }}>
+      <View
+        key="item"
+        onPress={() => {}}
+        style={{ width: 50, height: 20, background: '#fff' }}
+        hoverStyle={hover ? { scaleX: 4, anchorX: 0.25, anchorY: 1 } : undefined}
+      />
+    </View>
+  );
+  await ui.render(scene(true));
+  const move = (x: number) => ui.host.dispatch({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y: 10 });
+  move(10);
+  ui.at(0);
+  const rect = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Rect)[0]!;
+  expect([...rect(ui.at(500)).slice(1, 5)]).toEqual([-12.5, -20, 100, 40]);
+  await ui.render(null);
+  move(250);
+  const held = rect(ui.at(550));
+  expect(rect(await ui.render(scene(false)))).toEqual(held);
+  const half = rect(ui.at(600));
+  expect(half[3]).toBeCloseTo(50 * Math.sqrt(2.5));
+  expect(half[1]).toBeCloseTo((50 - half[3]!) * 0.375);
+  expect(half[2]).toBeCloseTo((20 - half[4]!) * 0.75);
+  await ui.render(null);
+  const again = rect(ui.at(650));
+  expect(again.slice(1, 5)).toEqual(half.slice(1, 5));
+  expect(rect(await ui.render(scene(false)))).toEqual(again);
+  expect([...rect(ui.at(750)).slice(1, 5)]).toEqual([0, 0, 50, 20]);
+});
+
+test('layer revival recovers pressed axes, rotation and both anchors into a new model', async ({ onTestFinished }) => {
+  const { root, clock, renderer, host } = timelineRoot(false, 1);
+  onTestFinished(root.destroy);
+  const layers = new LayerSnapshots();
+  const ref = createRef<NodeHandle>();
+  const show = async (visible: boolean, initial = false) => {
+    root.render(
+      visible ? (
+        <View
+          key="layer"
+          ref={ref}
+          layer
+          onPress={() => {}}
+          exit={{ opacity: 0, animation: timing }}
+          style={{
+            width: 80,
+            height: 60,
+            background: '#fff',
+            ...(!initial && { scaleX: 1.5, scaleY: 1.25, rotate: -0.5, anchorX: 1, anchorY: 0 }),
+          }}
+          pressStyle={initial ? { scaleX: 2, scaleY: 0.5, rotate: 0.75, anchorX: 0, anchorY: 1 } : undefined}
+        />
+      ) : null,
+    );
+    await vi.waitFor(() => expect(!!ref.current).toBe(visible), { interval: 2 });
+    root.frame();
+    layers.read(renderer.frame);
+  };
+  await show(true, true);
+  const id = ref.current!.id;
+  const pointer = { pointerId: 1, pointerType: 'mouse', x: 15, y: 10, button: 0 } as const;
+  host.dispatch({ type: 'pointerdown', ...pointer });
+  const sample = (ms: number) => {
+    clock.set(ms);
+    root.frame();
+    layers.read(renderer.frame);
+    return layers.layer(id);
+  };
+  sample(0);
+  const pressed = { scaleX: 2, scaleY: 0.5, rotation: 0.75, anchorX: 0, anchorY: 1 };
+  expect(sample(500)).toMatchObject(pressed);
+  await show(false);
+  host.dispatch({ type: 'pointerup', ...pointer, x: 250 });
+  expect(sample(550)).toMatchObject({ ...pressed, opacity: 0.5 });
+  await show(true);
+  expect(layers.layer(id)).toMatchObject({ ...pressed, opacity: 0.5 });
+  expect(sample(600)).toMatchObject({ scaleX: 1.75, scaleY: 0.875, rotation: 0.125, anchorX: 0.5, anchorY: 0.5 });
+  expect(sample(650)).toMatchObject({ scaleX: 1.5, scaleY: 1.25, rotation: -0.5, anchorX: 1, anchorY: 0 });
+});
+
+test('interrupted affine model transitions resume without being eased twice', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const card = (factor: number) => (
+    <View
+      key="item"
+      style={{ width: 50, height: 20, background: '#fff', scaleX: factor, scaleY: factor, anchorX: 0 }}
+      transition={timing}
+      exit={{ opacity: 0, animation: timing }}
+    />
+  );
+  await ui.render(card(1));
+  await ui.render(card(3));
+  const width = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Rect)[0]![3];
+  expect(width(ui.at(25))).toBe(75);
+  await ui.render(null);
+  expect(width(ui.at(75))).toBe(75);
+  expect(width(await ui.render(card(3)))).toBe(75);
+  expect(width(ui.at(100))).toBe(100);
+  expect(width(ui.at(150))).toBe(150);
+});
+
+test.for(['border', 'text', 'image'] as const)(
+  'revives sampled %s colors before easing off the retired interaction',
+  async (kind, { onTestFinished }) => {
+    const ui = createMotionHarness({ retainFrame: true, blankImages: true });
+    onTestFinished(ui.destroy);
+    const src = ui.root.createImage(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    const size = { width: 50, height: 40 };
+    const action = { onPress: () => {} };
+    const op = kind === 'border' ? DrawOp.Ring : kind === 'text' ? DrawOp.Glyph : DrawOp.Image;
+    const scene = (original: boolean) => (
+      <View key="parent" exit={{ opacity: 0, animation: timing }}>
+        {kind === 'border' ? (
+          <View
+            {...action}
+            style={{ ...size, borderColor: original ? '#f00' : undefined, borderWidth: 2 }}
+            hoverStyle={original ? { borderColor: '#00f' } : undefined}
+          />
+        ) : kind === 'text' ? (
+          <Text {...action} style={{ ...size, color: original ? '#f00' : '#0f0' }} hoverStyle={{ color: '#00f' }}>
+            A
+          </Text>
+        ) : (
+          <Image
+            {...action}
+            src={src}
+            style={{ ...size, tint: original ? '#f00' : '#0f0' }}
+            hoverStyle={{ tint: '#00f' }}
+          />
+        )}
+      </View>
+    );
+    const color = (frame: ReturnType<typeof ui.at>) => [...commands(frame, op)[0]!.slice(5, 9)];
+    await ui.render(scene(true));
+    const move = (x: number) => ui.host.dispatch({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y: 4 });
+    move(4);
+    ui.at(0);
+    expect(color(ui.at(500))).toEqual([0, 0, 1, 1]);
+    await ui.render(null);
+    move(250);
+    const held = color(ui.at(550));
+    expect(held).toEqual([0, 0, 0.5, 0.5]);
+    expect(color(await ui.render(scene(false)))).toEqual(held);
+    expect(color(ui.at(600))).toEqual(kind === 'border' ? [0, 0, 0.375, 0.375] : [0, 0.375, 0.375, 0.75]);
+    if (kind === 'border') expect(commands(ui.at(660), op)[0]?.[8] ?? 0).toBe(0);
+    else expect(color(ui.at(660))).toEqual([0, 1, 0, 1]);
+  },
+);
+
+test('a returning hover glow fades without reviving hover', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const tile = (
+    <View
+      key="a"
+      onPress={() => {}}
+      exit={{ opacity: 0, animation: timing }}
+      hoverStyle={{ glow: { color: '#00f' } }}
+      style={{ width: 60, height: 30 }}
+    />
+  );
+  const glow = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Glow)[0]?.[8] ?? 0;
+  await ui.render(tile);
+  const move = (x: number) => ui.host.dispatch({ type: 'pointermove', pointerType: 'mouse', pointerId: 1, x, y: 4 });
+  move(5);
+  ui.at(0);
+  expect(glow(ui.at(500))).toBe(1);
+  await ui.render(null);
+  move(200);
+  expect(glow(ui.at(550))).toBe(0.5);
+  expect(glow(await ui.render(tile))).toBe(0.5);
+  expect(glow(ui.at(600))).toBe(0.375);
+  expect(glow(ui.at(650))).toBe(0);
 });
