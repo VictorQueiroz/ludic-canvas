@@ -1,5 +1,6 @@
 import { activeDuration, sampleOnClock } from '../../motion/sample.ts';
 import { resolveSpec, type SpecContext } from '../motion/transition-spec.ts';
+import type { Origin } from './origin.ts';
 import type { HostNode } from '../nodes.ts';
 import type { Enter } from '../types.ts';
 import type { Color } from '../../motion/spec.ts';
@@ -30,7 +31,7 @@ export interface Phase {
   resume?: Resume;
   from: Pose;
   start?: number;
-  origin?: { x: number; y: number };
+  origin?: Origin;
 }
 
 function extent(node: HostNode, axis: 0 | 1) {

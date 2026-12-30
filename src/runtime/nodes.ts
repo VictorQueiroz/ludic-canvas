@@ -24,6 +24,7 @@ import {
 import type { LayoutBackend as YogaLayout, Scheduler } from '../platform/contracts.ts';
 import type { FontBook, TextStyle } from '../gfx/font.ts';
 import { identitySlot, sameIdentity, type Identity } from './presence/identity.ts';
+import type { Origin } from './presence/origin.ts';
 import type { Phase, Pose, ShownColors } from './presence/motion.ts';
 import type { AnyProps, Dim, HostType, LayoutStyle, TextStyleProp } from './types.ts';
 import { detachScroll, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
@@ -86,7 +87,7 @@ export class HostNode {
     return !!(fill?.settleOnTarget && fill.spec);
   }
   retained = false;
-  shownOrigin?: { x: number; y: number; now: number };
+  shownOrigin?: Origin;
   /** Retained nodes still paint but no longer own controls or application callbacks. */
   get unmounted() {
     return this.destroyed || this.retained;

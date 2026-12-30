@@ -1382,3 +1382,106 @@ test('a returning hover glow fades without reviving hover', async ({ onTestFinis
   expect(glow(ui.at(600))).toBe(0.375);
   expect(glow(ui.at(650))).toBe(0);
 });
+
+test.for([true, false])(
+  'an exit rebases its saved origin between inline and grouped parents (grouped first: %s)',
+  async (grouped, { onTestFinished }) => {
+    const { root, clock, renderer } = timelineRoot(false, 2);
+    onTestFinished(root.destroy);
+    const ref = createRef<NodeHandle>();
+    const scene = (show: boolean) => (
+      <View
+        style={{ width: 80, height: 50, translateX: 12, translateY: 20, anchorX: show === grouped ? 0.5 : undefined }}
+      >
+        {show && (
+          <View
+            ref={ref}
+            exit={{ opacity: 0, animation: timing }}
+            style={{ width: 16, height: 8, left: 3, top: 4, translateX: 2, translateY: -1, background: '#fff' }}
+          />
+        )}
+      </View>
+    );
+    root.render(scene(true));
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    root.frame();
+    const child = ref.current as HostNode;
+    expect(child.abs).toMatchObject({ x: 17, y: 23 });
+    root.render(scene(false));
+    await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
+    root.frame();
+    clock.set(50);
+    root.frame();
+    const rect = commands(renderer.frame, DrawOp.Rect)[0]!;
+    expect([...rect.slice(1, 3)]).toEqual(grouped ? [34, 46] : [10, 6]);
+    expect(rect[8]).toBeCloseTo(0.5);
+    expect(child.abs).toMatchObject({ x: 17, y: 23 });
+  },
+);
+
+test.for([false, true])(
+  'a rebased exit follows its common moving layer across two grouping changes (explicit middle layer: %s)',
+  async (layer, { onTestFinished }) => {
+    const { root, clock } = timelineRoot(false, 2);
+    onTestFinished(root.destroy);
+    const ref = createRef<NodeHandle>();
+    const outer = createRef<NodeHandle>();
+    const show = async (step: number) => {
+      root.render(
+        <View layer={step === 2}>
+          <View
+            ref={outer}
+            style={{
+              width: 200,
+              height: 150,
+              rotate: 0.37,
+              scaleX: 1.2,
+              scaleY: 0.85,
+              translateX: step * 17,
+              translateY: step * 13,
+            }}
+          >
+            <View
+              layer={layer}
+              style={{
+                width: 90,
+                height: 70,
+                left: 18,
+                top: 39,
+                translateX: 6,
+                scale: 1.5,
+                anchorX: step === 1 ? 0.5 : undefined,
+              }}
+            >
+              <View style={{ width: 55, height: 50, left: 14, top: 7 }}>
+                {step === 0 && (
+                  <View
+                    ref={ref}
+                    layer
+                    exit={{ opacity: 0, animation: timing }}
+                    style={{ width: 12, height: 9, left: 9, top: 10, background: '#fff' }}
+                  />
+                )}
+              </View>
+            </View>
+          </View>
+        </View>,
+      );
+      await vi.waitFor(() => expect((outer.current as HostNode | null)?.props.style?.translateX).toBe(step * 17), {
+        interval: 2,
+      });
+      root.frame();
+    };
+    await show(0);
+    const node = ref.current as HostNode;
+    const before = { ...node.abs };
+    for (const step of [1, 2, 3]) {
+      clock.set(20 * step);
+      await show(step);
+      expect(node.abs.x).toBeCloseTo(before.x + 17 * step);
+      expect(node.abs.y).toBeCloseTo(before.y + 13 * step);
+      expect(node.abs.w).toBeCloseTo(before.w);
+      expect(node.abs.h).toBeCloseTo(before.h);
+    }
+  },
+);

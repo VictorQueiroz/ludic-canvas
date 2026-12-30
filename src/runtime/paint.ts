@@ -6,6 +6,7 @@ import type { PlatformMotion } from './types.ts';
 // press blending) so React never re-renders for motion.
 
 import { intersect, layerBounds, layerTransform, unproject, type LayerTransform } from '../platform/layer-geometry.ts';
+import { rebase, type LayerSpace } from './presence/origin.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from '../platform/contracts.ts';
@@ -92,15 +93,13 @@ export class Painter {
   readonly #cache = new PaintCache();
   #recording = false;
   #layer:
-    | {
+    | (LayerSpace & {
         alpha: number;
         scale: number;
-        id: number;
-        matrix: LayerTransform;
         clip: Box | undefined;
         cull: Box | undefined;
         omitIfEmpty: boolean;
-      }
+      })
     | undefined;
   walked = 0;
   /** Used by input when the host has not overridden the submitted transforms. */
@@ -440,12 +439,14 @@ export class Painter {
       if (!node.retained) {
         node.shownColors = timeline?.background ? { background: timeline.background } : undefined;
         const origin = (node.shownOrigin ??= { x: px, y: py, now: this.#f.now });
+        origin.space = this.#layer;
         origin.now = this.#f.now;
         origin.x = px;
         origin.y = py;
       }
     }
     if (this.#surface && node.phase?.origin) {
+      rebase(node.phase.origin, this.#layer);
       px = node.phase.origin.x;
       py = node.phase.origin.y;
     }
@@ -541,6 +542,8 @@ export class Painter {
       if (!group && !node.ctx.hostPlacesLayers)
         bounds = clip && parent?.cull ? intersect(clip, parent.cull) : (clip ?? parent?.cull);
       this.#layer = {
+        parent,
+        units: scale,
         id: node.id,
         cull: bounds && { x: bounds.x - ax, y: bounds.y - ay, w: bounds.w, h: bounds.h },
         omitIfEmpty: !!bounds && !this.#overlaps(clip, ax, ay, ax + w, ay + h),
