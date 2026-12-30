@@ -29,7 +29,7 @@ export interface Origin {
   attachment?: { x: number; y: number; scale: number };
   space?: LayerSpace;
   line?: { w: number; h: number };
-  scroll?: { y: number; scale: number; layer: number | undefined };
+  scroll?: { y: number; scale: number; layer: number | undefined; anchorShift?: number };
 }
 
 // The layout origin is frozen, but surviving scroll regions continue to
@@ -40,8 +40,13 @@ function scrollDelta(node: HostNode, layer: number | undefined) {
   let delta = 0;
   for (let p = node.parent; p; p = p.parent) {
     const basis = p.shownOrigin?.scroll;
-    if (basis && basis.layer === layer && !p.retained && p.props.style?.overflow === 'scroll')
-      delta += (basis.y - p.paintedScrollY) * basis.scale;
+    if (basis && basis.layer === layer && !p.retained && p.props.style?.overflow === 'scroll') {
+      // Preserving a viewport anchor changes both row positions and scroll
+      // offsets. Removed rows no longer have a live layout to cancel that
+      // displacement, so carry only the user-driven portion of the delta.
+      const shift = (p.anchorShift ?? 0) - (basis.anchorShift ?? 0);
+      delta += (basis.y - p.paintedScrollY + shift) * basis.scale;
+    }
   }
   return delta;
 }

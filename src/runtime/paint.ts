@@ -23,6 +23,7 @@ import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
 import { drawProgressBar, drawProgressRing } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
 import { present, transformChannels } from './presence/motion.ts';
+import { evictedRow } from '../virtual/row-motion.ts';
 import { layoutOffset } from './presence/move.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
@@ -446,6 +447,7 @@ export class Painter {
       }
     }
     if (node.destroyed || (node.retained && !node.shown)) return;
+    if (node.exiting && evictedRow(node.props.exit)) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
     if (node.hidden || style.display === 'none') {
       if (this.#surface && node.shownOrigin) this.surface.suppress(node.shownOrigin, true);
@@ -1014,6 +1016,7 @@ export class Painter {
         style.overflow === 'scroll' ? node.paintedScrollY : undefined,
         scale,
         node.hitLayer,
+        node.anchorShift,
       );
     if (childClip !== clip) f.batch.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 

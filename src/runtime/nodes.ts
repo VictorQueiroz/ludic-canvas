@@ -348,6 +348,7 @@ export class HostNode {
     for (const [key, tween] of old.tweens) child.tweens.set(key, { ...tween });
     child.id = old.id;
     child.mountedAt = -Infinity;
+    if (old.shownOrigin?.scroll?.anchorShift) child.anchorShift = old.shownOrigin.scroll.anchorShift;
     child.layoutX = old.layoutX;
     child.layoutY = old.layoutY;
     child.phase = { exit: false, from: { ...old.shown }, moveAt: old.exiting ? old.phase?.moveAt : undefined };
@@ -473,6 +474,9 @@ export class HostNode {
     this.#focused = value;
     this.repaint();
   }
+  // Cumulative viewport-anchor correction, separate from user scrolling.
+  // Belongs to this viewport, not to its replaceable scroll controller.
+  declare anchorShift?: number;
   scrollInitialized = false;
   scrollY = 0;
   paintedScrollY = 0;
