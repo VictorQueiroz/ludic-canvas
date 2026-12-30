@@ -229,24 +229,33 @@ test('hidden portions of a clipped text box do not claim the pointer', async ({ 
   expect(await occupied(275)).toBe(false);
 });
 
-test('a long press cannot select a replacement string', async ({ page }) => {
-  await page.evaluate(() => (window as any).renderHits((window as any).selectionDemo.roots[0]));
-  await page.waitForFunction(() => (window as any).hitsReady);
-  const p = await point(page, 'one', 10, 120);
-  await page.locator('#one').evaluate((canvas, { x, y }) => {
-    canvas.dispatchEvent(
-      new PointerEvent('pointerdown', {
-        pointerId: 42,
-        pointerType: 'touch',
-        clientX: x,
-        clientY: y,
-        bubbles: true,
-        isPrimary: true,
-      }),
-    );
-    (window as any).renderHits((window as any).selectionDemo.roots[0], true);
-  }, p);
-  await page.waitForFunction(() => (window as any).appended);
-  await page.waitForTimeout(550);
-  expect(await selected(page)).toBe('');
-});
+for (const replace of [true, false]) {
+  test(
+    replace ? 'a long press cannot select a replacement string' : 'the end handle stays before a newline',
+    async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+      await page.evaluate(() => (window as any).renderHits((window as any).selectionDemo.roots[0]));
+      await page.waitForFunction(() => (window as any).hitsReady);
+      const p = await point(page, 'one', 65, 120);
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 19 }] });
+        if (replace) {
+          await page.evaluate(() => (window as any).renderHits((window as any).selectionDemo.roots[0], true));
+          await page.waitForFunction(() => (window as any).appended);
+          await page.waitForTimeout(550);
+          expect(await selected(page)).toBe('');
+        } else {
+          const handles = page.locator('[data-ludic-selection-handle]');
+          await expect(handles).toHaveCount(2);
+          expect(await selected(page)).toBe('next');
+          const tops = await handles.evaluateAll((handles) => handles.map((el) => (el as HTMLElement).style.top));
+          expect(tops[0]).toBe(tops[1]);
+        }
+      } finally {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      }
+    },
+  );
+}

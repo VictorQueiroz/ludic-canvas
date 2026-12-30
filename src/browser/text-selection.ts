@@ -204,6 +204,7 @@ export class TextSelectionManager {
     // Resolve overlaps front to back, independently of logical copy order.
     const visible = this.painter.visible;
     for (let i = visible.length - 1; i >= 0; i--) {
+      if (distance === 0) break;
       const run = this.#hits.get(visible[i]!);
       if (!run) continue;
       const { node, layout, scale } = run;
@@ -214,13 +215,14 @@ export class TextSelectionManager {
         const box = node.abs;
         if (x < box.x || y < box.y || x >= box.x + box.w || y >= box.y + box.h) continue;
       }
-      if (!nearest && !this.accepts(node, x, y)) continue;
       for (const line of layout.lines) {
         const left = node.abs.x + line.x * scale,
           top = node.abs.y + line.y * scale;
         const right = left + line.width * scale,
           bottom = top + line.height * scale;
         if (!nearest && (x < left || x > right || y < top || y > bottom)) continue;
+        // Foreground occlusion scans paint order. Only run it for a geometric hit.
+        if (!nearest && !this.accepts(node, x, y)) break;
         const dy = Math.max(top - y, 0, y - bottom),
           dx = Math.max(left - x, 0, x - right);
         const score = dy * dy * 1000 + dx * dx;
@@ -485,8 +487,15 @@ export class TextSelectionManager {
         this.#hideHandles();
         return;
       }
+      // At a shared caret boundary the trailing handle belongs to the previous line,
+      // including when a newline or discarded whitespace has no advance cell.
+      const other = i === 0 ? this.#focus : this.#anchor;
+      const trailing = other && this.#compare(position, other) > 0;
+      const cells = run.layout.cells;
       const cell =
-        run.layout.cells.find((c) => position.offset >= c.start && position.offset < c.end) ?? run.layout.cells.at(-1);
+        (trailing ? cells.findLast((c) => c.end <= position.offset) : cells.find((c) => c.start >= position.offset)) ??
+        cells.find((c) => c.end >= position.offset) ??
+        cells.at(-1);
       const line = run.layout.lines[cell?.line ?? 0]!;
       const x = run.node.abs.x + (cell ? (position.offset <= cell.start ? cell.x0 : cell.x1) : line.x) * run.scale;
       const y = run.node.abs.y + (line.y + line.height) * run.scale;
