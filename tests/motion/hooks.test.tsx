@@ -268,3 +268,62 @@ test('timeline transforms move a relative line and scale its endpoints about the
   expect(drawing[9]).toBe(2);
   ui.destroy();
 });
+
+test('overlapping channels continue at their interruption time but explicit starts still win', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  ui.render(<View ref={target} style={style} />);
+  await mounted(target);
+  const motion = createTimeline(
+    sequence([
+      animate(target, { translateX: 100, translateY: 100, opacity: 0.5, background: '#00ff00' }, linear),
+      animate(target, { translateX: 200, translateY: [80, 100], opacity: 1, background: '#0000ff' }, linear, {
+        at: -50,
+      }),
+    ]),
+  );
+  motion.seek(49);
+  expect(frame(0)[1]).toBe(49);
+  motion.seek(50);
+  const overlap = frame(1);
+  expect(overlap[1]).toBe(50);
+  expect(overlap[2]).toBe(80);
+  expect(overlap[8]).toBe(0.75);
+  expect(overlap[5]).toBe(0.375);
+  expect(overlap[6]).toBe(0.375);
+  motion.seek(100);
+  expect(frame(2)[1]).toBe(125);
+  ui.destroy();
+});
+
+test('implicit starts follow clock order rather than declaration order', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  ui.render(<View ref={target} style={style} />);
+  await mounted(target);
+  const h = createTimeline(
+    parallel([animate(target, { translateX: 200 }, linear, { at: 50 }), animate(target, { translateX: 100 }, linear)]),
+  );
+  h.seek(25);
+  expect(frame(0)[1]).toBe(25);
+  h.seek(100);
+  expect(frame(1)[1]).toBe(125);
+  ui.destroy();
+});
+
+test('a spring starting at the interrupted value updates the following placement', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  ui.render(<View ref={target} style={style} />);
+  await mounted(target);
+  const h = createTimeline(
+    sequence([
+      animate(target, { translateX: 100 }, linear),
+      animate(target, { translateX: 50 }, { type: 'spring' }, { at: -50 }),
+      animate(target, { translateX: 150 }, linear),
+    ]),
+  );
+  h.seek(100);
+  expect(frame(0)[1]).toBe(100);
+  ui.destroy();
+});

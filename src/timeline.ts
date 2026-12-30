@@ -7,7 +7,7 @@ import type { AnimationSpec, Color } from './motion/spec.ts';
 import { sample } from './motion/sample.ts';
 import { kindOf } from './motion/values.ts';
 import { resolveTimeline } from './motion/timeline.ts';
-import type { TimelineDescription, TimelinePosition, TimelineTrack } from './motion/timeline.ts';
+import type { TimelineDescription, TimelinePosition, TimelineTrack, ResolvedTrack } from './motion/timeline.ts';
 /** A node to animate: its handle or a ref to it. */
 export type TimelineTarget = NodeHandle | { readonly current: NodeHandle | null };
 
@@ -118,19 +118,42 @@ function nodeOf(target: TimelineTarget): HostNode {
   return handle;
 }
 
-// A keyframe can author its own endpoint; an odd autoreverse repeat returns to the start.
-function endpoint<V extends number | Color>(spec: AnimationSpec, from: V, to: V): V {
-  if (spec.type === 'keyframes' && spec.frames.some((frame) => kindOf(frame.value) !== kindOf(from)))
-    throw new Error('A timeline keyframe must have the same kind as its channel');
-  if (spec.repeat === 'forever' || (spec.speed ?? 1) <= 0) return to;
-  if (spec.type === 'keyframes' || spec.type === 'decay' || (spec.autoreverse && spec.repeat)) {
-    const { duration } = resolveTimeline({
-      type: 'step',
-      tracks: [{ layer: 0, property: typeof from === 'number' ? 'opacity' : 'background', spec, from, to }],
-    });
-    return Number.isFinite(duration) ? (sample(spec, from, to, duration).value as V) : to;
+// A later declaration can start earlier, and an interruption need not wait for a track's endpoint.
+// Only a spring's duration depends on its starting displacement. Recompute placements if it changes.
+function resolveStarts(description: TimelineDescription, implicit: Map<TimelineTrack, TimelineTrack['from']>) {
+  let resolved = resolveTimeline(description);
+  for (let pass = 0; pass <= implicit.size; pass++) {
+    const previous = new Map<string, ResolvedTrack>();
+    let springChanged = false;
+    for (const placed of [...resolved.tracks].sort((a, b) => a.start - b.start)) {
+      const { track, start } = placed;
+      const key = track.layer + ':' + track.property;
+      const prior = previous.get(key);
+      previous.set(key, placed);
+      const initial = implicit.get(track);
+      if (initial === undefined || !Number.isFinite(start)) continue;
+      const from = prior
+        ? sample(
+            prior.track.spec,
+            prior.track.from,
+            prior.track.to,
+            start >= prior.start + prior.duration ? prior.duration : start - prior.start,
+          ).value
+        : initial;
+      if (track.spec.type === 'spring' && track.from !== from) springChanged = true;
+      track.from = from;
+    }
+    if (!springChanged) return resolved.labels;
+    const next = resolveTimeline(description);
+    if (
+      next.tracks.every(
+        (track, i) => track.start === resolved.tracks[i]!.start && track.duration === resolved.tracks[i]!.duration,
+      )
+    )
+      return next.labels;
+    resolved = next;
   }
-  return to;
+  throw new Error('Timeline placement depends cyclically on spring duration; provide explicit starts');
 }
 
 interface NodeState {
@@ -169,25 +192,11 @@ function compile(item: TimelineItem): {
   description: TimelineDescription;
   registry: TimelineRegistry;
   targets: Set<number>;
+  labels: Set<string>;
 } {
   let registry: TimelineRegistry | undefined;
-  const states = new Map<number, NodeState>();
-  const state = (node: HostNode) => {
-    let current = states.get(node.id);
-    if (!current) {
-      current = resting(node);
-      const presented = node.ctx.timelines?.values(node.id);
-      if (presented) {
-        current.opacity = presented.opacity ?? current.opacity;
-        current.translateX = presented.translateX ?? current.translateX;
-        current.translateY = presented.translateY ?? current.translateY;
-        current.scale = presented.scale ?? current.scale;
-        current.background = presented.background ?? current.background;
-      }
-      states.set(node.id, current);
-    }
-    return current;
-  };
+  const targets = new Set<number>();
+  const implicit = new Map<TimelineTrack, TimelineTrack['from']>();
   const walk = (item: TimelineItem): TimelineDescription => {
     const placed = {
       ...(item.at !== undefined ? { at: position(item.at)! } : {}),
@@ -200,6 +209,16 @@ function compile(item: TimelineItem): {
         : { type: item.kind, children, ...placed };
     }
     const tracks: TimelineTrack[] = [];
+    const add = (channel: TimelineChannel<number | string>, track: TimelineTrack) => {
+      if (
+        track.spec.type === 'keyframes' &&
+        track.spec.frames.some((frame) => kindOf(frame.value) !== kindOf(track.from))
+      )
+        throw new Error('A timeline keyframe must have the same kind as its channel');
+      if (!Array.isArray(channel) && !(typeof channel === 'object' && 'from' in channel && channel.from !== undefined))
+        implicit.set(track, track.from);
+      tracks.push(track);
+    };
     for (const entry of item.targets) {
       const node = nodeOf(entry.target);
       if (!node.ctx.timelines || (registry && registry !== node.ctx.timelines))
@@ -207,21 +226,20 @@ function compile(item: TimelineItem): {
       registry = node.ctx.timelines;
       const spec = entry.spec ?? item.spec ?? platformSpec;
       const rest = resting(node);
-      const current = state(node);
+      targets.add(node.id);
+      const current = registry.values(node.id);
       const values = entry.values;
       if (values.opacity !== undefined) {
-        const [from, to] = ends(values.opacity, current.opacity, rest.opacity);
-        tracks.push({ layer: node.id, property: 'opacity', from, to, spec });
-        current.opacity = endpoint(spec, from, to);
+        const [from, to] = ends(values.opacity, current?.opacity ?? rest.opacity, rest.opacity);
+        add(values.opacity, { layer: node.id, property: 'opacity', from, to, spec });
       }
       const moves =
         registry.reducedMotion() && spec.reducedMotion !== 'keep' ? { type: 'timing' as const, duration: 0 } : spec;
       for (const channel of ['translateX', 'translateY', 'scale'] as const) {
         const value = values[channel];
         if (value === undefined) continue;
-        const [from, to] = ends(value, current[channel], rest[channel]);
-        tracks.push({ layer: node.id, property: channel === 'scale' ? 'scaleX' : channel, from, to, spec: moves });
-        current[channel] = endpoint(moves, from, to);
+        const [from, to] = ends(value, current?.[channel] ?? rest[channel], rest[channel]);
+        add(value, { layer: node.id, property: channel === 'scale' ? 'scaleX' : channel, from, to, spec: moves });
       }
       if (values.background !== undefined) {
         if (!rest.background) throw new Error('A timeline background needs a solid background color');
@@ -229,18 +247,20 @@ function compile(item: TimelineItem): {
         const [from, to] = ends(values.background as TimelineChannel<string | undefined>, undefined, undefined).map(
           color,
         );
-        const start = from ?? current.background;
-        const end = to ?? rest.background;
-        if (!start || !end) throw new Error('A timeline animates the background of a node without one');
-        tracks.push({ layer: node.id, property: 'background', from: start, to: end, spec });
-        current.background = endpoint(spec, start, end);
+        add(values.background, {
+          layer: node.id,
+          property: 'background',
+          from: from ?? current?.background ?? rest.background,
+          to: to ?? rest.background,
+          spec,
+        });
       }
     }
     return { type: 'step', tracks, ...placed };
   };
   const description = walk(item);
   if (!registry) throw new Error('A timeline needs at least one mounted node');
-  return { description, registry, targets: new Set(states.keys()) };
+  return { description, registry, targets, labels: new Set(resolveStarts(description, implicit).keys()) };
 }
 
 /** An imperative handle on a timeline, as Web Animations' `Animation`. */
@@ -294,9 +314,9 @@ class TimelineController implements TimelineHandle {
   /** Compiles and starts a timeline, paused at its start; replaces the one it had. */
   attach(item: TimelineItem) {
     this.detach();
-    const { description, registry, targets } = compile(item);
+    const { description, registry, targets, labels } = compile(item);
     // Validate references before acquiring any target, rather than silently dropping an invalid command.
-    this.#labels = new Set(resolveTimeline(description).labels.keys());
+    this.#labels = labels;
     this.#registry = registry;
     this.#direction = 1;
     this.#cancelled = false;
