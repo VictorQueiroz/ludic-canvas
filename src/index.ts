@@ -21,6 +21,7 @@ export type { ReactCacheCounts } from './runtime/react-cache.ts';
 export type { FrameMetrics, FrameObserver, FrameRegion, ReactWork } from './runtime/observer.ts';
 export { profileRegion } from './runtime/react-profile.ts';
 export type { SurfacePoint, ClientPoint } from './platform/contracts.ts';
+export { rasterizeStrokeMask, type StrokeMask, type MaskStroke } from './stroke-mask.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
 export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';
