@@ -376,7 +376,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#host.syncTextCaret?.(next);
   }
   afterPaint() {
-    const transforms = this.#host.presentedTransforms?.();
+    const transforms = this.#host.presentedTransforms?.() ?? this.painter.transforms;
     this.#projected = transforms ? projectLayers(this.painter.visible, transforms) : undefined;
     const modal = this.painter.visible.findLast((n) => this.#present(n) && Boolean(n.props.modal));
     const changed = modal !== this.modal;

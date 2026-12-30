@@ -87,6 +87,14 @@ export interface VisualStyle<T = number | import('./motion/animated-value.ts').A
   translateX?: T;
   translateY?: T;
   scale?: T;
+  /** Axis factors multiply scale. Inline renderers use their geometric mean. */
+  scaleX?: T;
+  scaleY?: T;
+  /** Clockwise radians on layer-capable renderers. */
+  rotate?: T;
+  /** Transform pivot in box fractions. Defaults to the center (0.5). */
+  anchorX?: number;
+  anchorY?: number;
   background?: string | [string, string]; // colour or vertical gradient
   borderColor?: string;
   borderWidth?: number;
