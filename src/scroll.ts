@@ -128,8 +128,207 @@ export function prepareScroll(node: HostNode) {
 
 /** @internal Commands/focus share one writer; gestures are read without echoing scrollTop. */
 export function setScrollPosition(node: HostNode, offset: number) {
+  node.elastic = undefined;
+  node.overscrollY = 0;
   node.scrollY = Math.max(0, Math.min(offset, Math.max(0, node.contentHeight - node.box.h)));
   node.scrollDriver?.setOffset(node.scrollY);
+}
+
+/**
+ * The rubber band of macOS and iOS scroll views, as WebKit's ScrollingEffectsController (macOS) and Chromium's
+ * macOS elastic overscroll draw it for a trackpad:
+ *
+ * - Fingers pulling past an end stretch the content with growing resistance (the hyperbolic damping AppKit
+ *   applies against the viewport's length), and it springs back once the input stops.
+ * - Momentum reaching an end bounces: its velocity drives the spring `(stretch + v·t·0.31)·e^(-t·20/1.6)`, and
+ *   the rest of that momentum is ignored (WebKit: "Ignore the rest of a momentum scroll, which would
+ *   otherwise fight the spring animation").
+ *
+ * Browsers know a wheel event's phase (fingers, momentum); JavaScript does not, and browsers coalesce events per
+ * frame, so single deltas jitter. What is visible instead: a stream (events less than 100 ms apart) that
+ * scrolled the content into an end is a flick arriving there, and bounces; the rest of that stream is ignored
+ * until it pauses or reverses, whatever its deltas do. A stream that starts at the end is a pull and stretches,
+ * until its deltas decay (the fingers lifted and momentum took over), which bounces it too. Either way the
+ * content is home within about half a second, never held out while a second of momentum runs down.
+ */
+export const RUBBER_BAND = {
+  /** Finger resistance: a stretch of `extent * (1 - 1 / (overscroll * coefficient / extent + 1))`. */
+  coefficient: 0.55,
+  /** The spring (kRubberbandStiffness, kRubberbandPeriod, kRubberbandAmplitude). */
+  stiffness: 20,
+  period: 1.6,
+  amplitude: 0.31,
+  /** Input pauses longer than this (the fingers lifted, momentum ended) start the spring-back. */
+  idleMs: 120,
+  /** Events closer than this are one stream (WebKit's scrollVelocityZeroingTimeout). */
+  streamGapMs: 100,
+  /** Velocity is the stream's deltas over this window (smoothing per-frame coalescing). */
+  velocityWindowMs: 60,
+  /** A pull whose deltas fall below this share of its strongest, three events running, has been let go. */
+  decay: 0.6,
+  /** The fastest arrival a bounce takes (px/s): a flick into an end never throws the content further. */
+  maxBounceSpeed: 12000,
+  /** Below this the stretch is gone (half a device pixel at 2x). */
+  restPx: 0.5,
+};
+
+/** The visible stretch for `overscroll` pixels of input past an end of a region `extent` pixels tall. */
+export function stretchFor(overscroll: number, extent: number) {
+  const e = Math.max(1, extent);
+  return Math.sign(overscroll) * (1 - 1 / ((Math.abs(overscroll) * RUBBER_BAND.coefficient) / e + 1)) * e;
+}
+/** The input that produced a stretch (stretchFor's inverse). */
+export function overscrollFor(stretch: number, extent: number) {
+  const e = Math.max(1, extent);
+  const s = Math.min(Math.abs(stretch), e * 0.999);
+  return (Math.sign(stretch) * e * (1 / (1 - s / e) - 1)) / RUBBER_BAND.coefficient;
+}
+/** The spring at `t` seconds from a stretch `from` moving at `velocity` px/s (outward when it shares its sign). */
+export function springAt(from: number, velocity: number, t: number) {
+  const { stiffness, period, amplitude } = RUBBER_BAND;
+  return (from + velocity * t * amplitude) * Math.exp((-t * stiffness) / period);
+}
+
+/** A region's wheel stream and rubber band (HostNode.elastic). */
+export interface ElasticState {
+  lastInput: number;
+  /** The current stream's recent events, [time, delta], for its velocity. */
+  recent: [number, number][];
+  /** px/s over the stream's last few events, 0 at its start. */
+  velocity: number;
+  /** The current stream scrolled the content (so reaching an end is an arrival, not a pull). */
+  moved: boolean;
+  /** A pull's strongest delta and how many events running have been below `decay` of it. */
+  peak: number;
+  fading: number;
+  /** The direction of a stream that bounced: its rest is ignored until it pauses or reverses. */
+  momentum: number;
+  /** The spring running: from a bounce (with velocity) or a release (from rest). */
+  spring?: { at: number; from: number; velocity: number };
+}
+
+function track(state: ElasticState, delta: number, now: number) {
+  if (now < state.lastInput || now - state.lastInput >= RUBBER_BAND.streamGapMs) {
+    state.recent = [];
+    state.moved = false;
+    state.momentum = 0;
+    state.peak = 0;
+    state.fading = 0;
+  }
+  state.lastInput = now;
+  state.recent.push([now, delta]);
+  while (
+    state.recent.length > 64 ||
+    (state.recent.length > 2 && now - state.recent[0]![0] > RUBBER_BAND.velocityWindowMs)
+  )
+    state.recent.shift();
+  const first = state.recent[0]!;
+  const span = now - first[0];
+  let sum = 0;
+  for (let i = 1; i < state.recent.length; i++) sum += state.recent[i]![1];
+  state.velocity = span >= 1 ? sum / (span / 1000) : 0;
+}
+
+/** Bounce from the current stretch with the stream's velocity, and let the rest of the stream go by. */
+function bounce(node: HostNode, state: ElasticState, now: number, direction: number) {
+  const speed = Math.sign(state.velocity) === direction ? Math.abs(state.velocity) : 0;
+  state.spring = {
+    at: now,
+    from: node.overscrollY,
+    velocity: direction * Math.min(speed, RUBBER_BAND.maxBounceSpeed),
+  };
+  state.momentum = direction;
+}
+
+/**
+ * @internal A wheel scroll of `delta` pixels on a canvas-scrolled region at `now` (ms). Elastic input (a
+ * trackpad on macOS or iOS) stretches or bounces past the ends and keeps the scroll inside the region;
+ * otherwise the offset clamps and an unmoved region lets the wheel go on (to an outer scroller or the page).
+ * Returns whether the region took it.
+ */
+export function wheelScroll(node: HostNode, delta: number, elastic: boolean, now: number): boolean {
+  const max = Math.max(0, node.contentHeight - node.box.h);
+  const extent = node.box.h;
+  if (!delta || !Number.isFinite(delta)) return false;
+  if (!elastic || node.scrollDriver || max === 0 || extent <= 0) {
+    const before = node.scrollY;
+    setScrollPosition(node, before + delta);
+    return node.scrollY !== before;
+  }
+  const state: ElasticState = (node.elastic ??= {
+    lastInput: -Infinity,
+    recent: [],
+    velocity: 0,
+    moved: false,
+    peak: 0,
+    fading: 0,
+    momentum: 0,
+  });
+  track(state, delta, now);
+  // The rest of a stream that bounced: ignored, whatever its deltas do, until it pauses or reverses.
+  if (state.momentum) {
+    if (Math.sign(delta) === state.momentum) return true;
+    state.momentum = 0;
+  }
+  let rest = delta;
+  if (node.overscrollY !== 0) {
+    const direction = Math.sign(node.overscrollY);
+    if (Math.sign(rest) === direction && !state.spring) {
+      // A pull: it stretches while the fingers drive it; once its deltas decay, the fingers have let go.
+      state.peak = Math.max(state.peak, Math.abs(rest));
+      state.fading = Math.abs(rest) < state.peak * RUBBER_BAND.decay ? state.fading + 1 : 0;
+      if (state.fading >= 3) {
+        bounce(node, state, now, direction);
+        return true;
+      }
+    }
+    // New input takes the content from wherever the spring had it; the input first moves the stretch, and
+    // only what crosses back scrolls the content.
+    state.spring = undefined;
+    const input = overscrollFor(node.overscrollY, extent) + rest;
+    if (Math.sign(input) === direction) {
+      node.overscrollY = stretchFor(input, extent);
+      return true;
+    }
+    node.overscrollY = 0;
+    rest = input;
+  }
+  state.spring = undefined;
+  const before = node.scrollY;
+  const target = before + rest;
+  node.scrollY = Math.max(0, Math.min(max, target));
+  if (node.scrollY !== before) state.moved = true;
+  if (target < 0 || target > max) {
+    const past = target < 0 ? target : target - max;
+    node.overscrollY = stretchFor(past, extent);
+    if (state.moved) bounce(node, state, now, Math.sign(past));
+    else {
+      state.peak = Math.abs(rest);
+      state.fading = 0;
+    }
+    return true;
+  }
+  return node.scrollY !== before || rest !== delta;
+}
+
+/** @internal Advance a stretched region's spring; true while it still moves (keep painting). */
+export function stepOverscroll(node: HostNode, now: number): boolean {
+  const state = node.elastic;
+  if (!state || node.overscrollY === 0) return false;
+  if (!state.spring) {
+    // Fingers still pulling: hold the stretch until the input pauses, then spring back from rest.
+    if (now - state.lastInput < RUBBER_BAND.idleMs) return true;
+    state.spring = { at: now, from: node.overscrollY, velocity: 0 };
+  }
+  const t = Math.max(0, now - state.spring.at) / 1000;
+  const stretch = springAt(state.spring.from, state.spring.velocity, t);
+  if (Math.abs(stretch) < RUBBER_BAND.restPx && (t > 0.05 || state.spring.velocity === 0)) {
+    node.overscrollY = 0;
+    state.spring = undefined;
+    return false;
+  }
+  node.overscrollY = stretch;
+  return true;
 }
 
 /** @internal Raster overscan belongs to the owning root, not application list state. */

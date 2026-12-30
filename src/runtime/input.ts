@@ -30,6 +30,12 @@ export class InputSystem extends PointerRouter {
   #pendingModalFocus = false;
   readonly #modalFocus = new Map<HostNode, HTMLElement>();
 
+  /**
+   * Trackpad scrolling past a canvas region's end stretches it and springs back (the macOS/iOS rubber band).
+   * The root sets it (createUI's elasticScroll, on by default where the system rubber-bands).
+   */
+  elasticWheel = rubberBandPlatform();
+
   constructor(
     canvas: HTMLCanvasElement,
     a11y: HTMLElement,
@@ -229,6 +235,8 @@ export class InputSystem extends PointerRouter {
       deltaY: e.deltaY,
       deltaZ: e.deltaZ,
       deltaMode,
+      elastic: this.elasticWheel && trackpadLike(e),
+      timeStamp: e.timeStamp,
       shiftKey: e.shiftKey,
       ctrlKey: e.ctrlKey,
       altKey: e.altKey,
@@ -475,6 +483,11 @@ export class InputSystem extends PointerRouter {
       attribute(group, 'aria-label', n.props.label ?? labelOf(n));
       attribute(group, 'aria-hidden', String(Boolean(modal && !inside(n, modal) && !inside(modal, n))));
       attribute(group, 'aria-modal', n.props.role === 'dialog' ? String(n === modal) : undefined);
+      attribute(
+        group,
+        'aria-multiselectable',
+        n.props.role === 'listbox' && n.props.multiSelectable ? 'true' : undefined,
+      );
       attribute(group, 'aria-orientation', n.props.orientation);
     }
     const dormant = new Set<HTMLElement>();
@@ -634,4 +647,22 @@ export class InputSystem extends PointerRouter {
       }
     }
   }
+}
+
+/** Whether the system's own scroll views rubber-band (macOS, iOS, iPadOS). */
+export function rubberBandPlatform() {
+  if (typeof navigator === 'undefined') return false;
+  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+}
+
+/**
+ * Whether a wheel event looks like a trackpad (pixel deltas that are not a mouse wheel's notches): mouse wheels
+ * report wheelDelta in multiples of 120, trackpads three times their pixel delta (Chromium, WebKit).
+ */
+export function trackpadLike(e: { deltaMode: number; deltaY: number; ctrlKey: boolean; wheelDeltaY?: number }) {
+  if (e.deltaMode !== 0 || e.ctrlKey) return false;
+  const legacy = e.wheelDeltaY;
+  if (legacy === undefined || legacy === 0) return true;
+  // Trackpads: |wheelDelta| = 3 × |delta|. Mouse wheels: notches of 120 with an unrelated pixel delta.
+  return Math.abs(Math.abs(legacy) - Math.abs(e.deltaY) * 3) <= 1 || legacy % 120 !== 0;
 }

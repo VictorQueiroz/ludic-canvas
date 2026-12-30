@@ -45,6 +45,31 @@ This avoids changing custom gesture ownership or editor lifetime.
 The browser host uses native overscroll locally without chaining to the page.
 Portable/native hosts retain their canvas/renderer scrolling path.
 
+On macOS and iOS a trackpad's rubber band applies to both presentations. Native
+regions are the browser's own scrollers (`overscroll-behavior-y: contain`), so
+they stretch and spring back exactly as a document's scroller does. Canvas regions
+draw it themselves (`scroll.ts` `RUBBER_BAND`), following WebKit's macOS
+ScrollingEffectsController. Browsers know a wheel event's phase and JavaScript
+does not, and browsers coalesce events per frame, so single deltas jitter; the
+rubber band reads streams instead (events less than 100 ms apart). A stream that
+scrolled the content into an end is a flick arriving there: it bounces, its
+velocity (the stream's deltas over the last 60 ms) driving the spring
+`(stretch + v·t·0.31)·e^(-t·20/1.6)`, and the rest of that stream is ignored until
+it pauses or reverses, however its deltas jitter, as WebKit ignores the rest of a
+momentum scroll. A stream that starts at an end is a pull: it stretches with
+growing resistance, `extent * (1 - 1 / (overscroll * 0.55 / extent + 1))`, while
+the fingers drive it, and once its deltas decay (below 60% of its strongest,
+three events running: the fingers lifted and momentum took over) it bounces the
+same way; a pull that just stops springs back after 120 ms. The content is home
+within about half a second, never held out while a second of momentum runs down.
+Between the ends every
+delta is applied as it arrives, which is the distance the browser itself scrolls
+(the momentum deltas JavaScript receives add up to it). The wheel stays inside the
+region, trackpads are told from mouse wheels by their legacy `wheelDelta` (three
+times the pixel delta; wheels report notches of 120), and a mouse wheel still
+clamps and passes the wheel on at an end. `createUI({ elasticScroll })` forces it
+on or off (default: on macOS and iOS). Ctrl + wheel, a trackpad pinch, is left to the browser's zoom and never scrolls a region.
+
 Set `scrollMode="canvas"` on a ScrollArea/VirtualList, or `scrollMode: 'canvas'`
 on createUI, to preserve canvas presentation. A region can override its root's
 default. `scrollMode="native"` requires a supported surface when it overflows;

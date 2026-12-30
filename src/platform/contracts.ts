@@ -34,6 +34,8 @@ export interface LayoutBackend {
   calculate(root: number, width: number, height: number): void;
   hasNewLayout(node: number): boolean;
   paddingBottom(node: number): number;
+  /** Optional bulk read: update out in place, fill moved with changed row indices and return their count. */
+  readChangedLayouts?(nodes: Uint32Array, out: Float32Array, moved: Uint32Array): number;
   readLayouts(nodes: Uint32Array, out: Float32Array): void;
 }
 

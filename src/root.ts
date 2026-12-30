@@ -30,6 +30,12 @@ export interface UIOptions {
   canvas: HTMLCanvasElement;
   /** Default scroll presentation. auto uses supported browser-native surfaces, otherwise canvas. */
   scrollMode?: ScrollMode;
+  /**
+   * Trackpad scrolling past the end of a canvas-scrolled region stretches it and springs back, as the system's
+   * scroll views do (natively scrolled regions get the browser's own). Default: on macOS and iOS.
+   */
+  elasticScroll?: boolean;
+
   /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */
   nativeScrollBudgetBytes?: number;
   /** Existing WebGL 1 context. Draw UI last and restore engine state before its next pass. */
@@ -321,7 +327,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       layout,
       fonts,
       onError: report,
-      input: (painter, commit) => new InputSystem(canvas, a11y, painter, commit, nativeScrolling),
+      input: (painter, commit) => {
+        const system = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
+        if (options.elasticScroll !== undefined) system.elasticWheel = options.elasticScroll;
+        return system;
+      },
       presentation: nativeScrolling,
       scheduler: {
         now: () => performance.now(),
