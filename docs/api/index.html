@@ -12,6 +12,11 @@
 <a href="#useUIRoot">useUIRoot</a>
 <a href="#LiveDraw">LiveDraw</a>
 <a href="#useLiveImage">useLiveImage</a>
+<a href="#MotionLayer">MotionLayer</a>
+<a href="#MotionScene">MotionScene</a>
+<a href="#MotionCompositorOptions">MotionCompositorOptions</a>
+<a href="#MotionCompositor">MotionCompositor</a>
+<a href="#createMotionCompositor">createMotionCompositor</a>
 <a href="#ButtonProps">ButtonProps</a>
 <a href="#Button">Button</a>
 <a href="#SwitchProps">SwitchProps</a>
@@ -282,6 +287,66 @@
 <span class="line"><span style="color:#8B949E"> * display's pixel ratio (at most `maxDpr`); the next frame shows the new pixels. Browser roots only.</span></span>
 <span class="line"><span style="color:#8B949E"> */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> useLiveImage</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">draw</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> LiveDraw</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">deps</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> DependencyList</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">maxDpr</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#FF7B72"> |</span><span style="color:#79C0FF"> undefined</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="MotionLayer" class="api-entry">
+<h2>MotionLayer<a class="anchor" href="#MotionLayer" aria-label="Link to MotionLayer">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-7bf61c8d0d2fd438-1-caption" class="code-title">MotionLayer</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-7bf61c8d0d2fd438-1" aria-label="Copy MotionLayer code" hidden>Copy</button></span></figcaption><pre id="code-7bf61c8d0d2fd438-1" aria-labelledby="code-7bf61c8d0d2fd438-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A rectangle, centered at (x,y) in scene coordinates. Rotation is in radians. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> MotionLayer</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    id</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    x</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    y</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    background</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    opacity</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    rotation</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    cornerRadius</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="MotionScene" class="api-entry">
+<h2>MotionScene<a class="anchor" href="#MotionScene" aria-label="Link to MotionScene">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-750eb0df967eeacd-1-caption" class="code-title">MotionScene</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-750eb0df967eeacd-1" aria-label="Copy MotionScene code" hidden>Copy</button></span></figcaption><pre id="code-750eb0df967eeacd-1" aria-labelledby="code-750eb0df967eeacd-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A retained display list in back-to-front order. Timeline tracks reference layer IDs. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> MotionScene</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    layers</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FFA657"> MotionLayer</span><span style="color:#E6EDF3">[];</span></span>
+<span class="line"><span style="color:#FFA657">    timeline</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> TimelineDescription</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    loop</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="MotionCompositorOptions" class="api-entry">
+<h2>MotionCompositorOptions<a class="anchor" href="#MotionCompositorOptions" aria-label="Link to MotionCompositorOptions">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-720d817c9f992fc9-1-caption" class="code-title">MotionCompositorOptions</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-720d817c9f992fc9-1" aria-label="Copy MotionCompositorOptions code" hidden>Copy</button></span></figcaption><pre id="code-720d817c9f992fc9-1" aria-labelledby="code-720d817c9f992fc9-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> MotionCompositorOptions</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Play automatically once ready (default true). */</span></span>
+<span class="line"><span style="color:#FFA657">    autoplay</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Freeze playback, including play(), while permitting explicit seeks. Defaults to the browser preference. */</span></span>
+<span class="line"><span style="color:#FFA657">    reducedMotion</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Reports errors after ownership has transferred; use a fresh canvas to restart. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    onError</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> (</span><span style="color:#FFA657">error</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Error</span><span style="color:#E6EDF3">) </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="MotionCompositor" class="api-entry">
+<h2>MotionCompositor<a class="anchor" href="#MotionCompositor" aria-label="Link to MotionCompositor">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-dcd3d873a1d8699d-1-caption" class="code-title">MotionCompositor</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-dcd3d873a1d8699d-1" aria-label="Copy MotionCompositor code" hidden>Copy</button></span></figcaption><pre id="code-dcd3d873a1d8699d-1" aria-labelledby="code-dcd3d873a1d8699d-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> MotionCompositor</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** True once a dedicated worker has taken ownership of the canvas. */</span></span>
+<span class="line"><span style="color:#FF7B72">    readonly</span><span style="color:#FFA657"> threaded</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#D2A8FF">    play</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#D2A8FF">    pause</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Seek in milliseconds. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    seek</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">time</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Fit the scene to a CSS size at the supplied pixel ratio (default 1). CSS layout remains caller-owned. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    resize</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">dpr</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Stop all frames and release the worker. A transferred canvas cannot be reused. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    destroy</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="createMotionCompositor" class="api-entry">
+<h2>createMotionCompositor<a class="anchor" href="#createMotionCompositor" aria-label="Link to createMotionCompositor">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-d1f1fe79f953d948-1-caption" class="code-title">createMotionCompositor</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-d1f1fe79f953d948-1" aria-label="Copy createMotionCompositor code" hidden>Copy</button></span></figcaption><pre id="code-d1f1fe79f953d948-1" aria-labelledby="code-d1f1fe79f953d948-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Present a scene on a dedicated canvas, independently of React and any UI root.</span></span>
+<span class="line"><span style="color:#8B949E"> * Falls back to local rendering if a drawing worker is unavailable.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> createMotionCompositor</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">canvas</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> HTMLCanvasElement</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">scene</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> MotionScene</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">options</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> MotionCompositorOptions</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> MotionCompositor</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="ButtonProps" class="api-entry">
 <h2>ButtonProps<a class="anchor" href="#ButtonProps" aria-label="Link to ButtonProps">#</a></h2>

@@ -59,3 +59,10 @@ export type {
   DialogProps,
   ScrollAreaProps,
 } from './controls.tsx';
+export {
+  createMotionCompositor,
+  type MotionScene,
+  type MotionLayer,
+  type MotionCompositor,
+  type MotionCompositorOptions,
+} from './browser/motion-compositor.ts';
