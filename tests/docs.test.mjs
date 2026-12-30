@@ -44,3 +44,20 @@ describe('documentation code blocks', () => {
     expect(() => renderer.code('sample', 'not-a-language')).toThrow('Unsupported documentation language');
   });
 });
+
+it('keeps copy and caption targets stable when unrelated examples are inserted', async () => {
+  const other = await createCodeRenderer();
+  try {
+    const source = 'const root = createUI(options);';
+    const original = renderer.code(source, 'typescript', 'Mount');
+    other.code('npm install ludic-canvas', 'bash');
+    const shifted = other.code(source, 'typescript', 'Mount');
+    const target = original.match(/aria-controls="([^"]+)"/)[1];
+    expect(shifted).toContain('aria-controls="' + target + '"');
+    expect(shifted).toContain('id="' + target + '-caption"');
+    expect(shifted).toContain('aria-labelledby="' + target + '-caption"');
+    expect(other.code(source, 'typescript', 'Mount')).not.toContain('id="' + target + '"');
+  } finally {
+    other.dispose();
+  }
+});
