@@ -416,7 +416,13 @@ export class TextSelectionManager {
     const touch = this.#touch;
     if (touch?.id === event.pointerId) {
       const rect = this.canvas.getBoundingClientRect();
-      if (!touch.node && Math.hypot(event.clientX - rect.left - touch.x, event.clientY - rect.top - touch.y) <= 8) {
+      // A completed long press on an overlay keeps its newly created range.
+      const tap = !touch.node || this.#longPress !== undefined;
+      if (
+        tap &&
+        this.#anchor &&
+        Math.hypot(event.clientX - rect.left - touch.x, event.clientY - rect.top - touch.y) <= 8
+      ) {
         this.clear();
         this.activity();
       } else this.cancel();

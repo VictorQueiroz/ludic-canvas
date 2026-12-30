@@ -330,34 +330,32 @@ test('a drag scans advance cells only on the winning line', async ({ page, isMob
   await page.mouse.up();
 });
 
-test('a blank tap dismisses touch handles but panning from blank space preserves them', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
-  const cdp = await page.context().newCDPSession(page);
-  const start = await textPoint(page, 'first'),
-    blank = await point(page, 'one', 505, 20);
-  const handles = page.locator('[data-ludic-selection-handle]');
-  try {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 19 }] });
-    await expect(handles).toHaveCount(2);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...blank, id: 20 }] });
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: blank.x, y: blank.y + 40, id: 20 }],
-    });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect(handles).toHaveCount(2);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...blank, id: 21 }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect(handles).toHaveCount(0);
-    expect(await selected(page)).toBe('');
-  } finally {
-    await cdp.detach();
-  }
-});
+for (const target of ['blank space', 'other text'])
+  test(`a tap on ${target} dismisses touch handles but panning preserves them`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+    const cdp = await page.context().newCDPSession(page);
+    const start = await textPoint(page, 'first'),
+      other = target === 'blank space' ? await point(page, 'one', 505, 20) : await textPoint(page, 'second');
+    const handles = page.locator('[data-ludic-selection-handle]');
+    try {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 19 }] });
+      await expect(handles).toHaveCount(2);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 20 }] });
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: other.x, y: other.y + 40, id: 20 }],
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(handles).toHaveCount(2);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 21 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(handles).toHaveCount(0);
+      expect(await selected(page)).toBe('');
+    } finally {
+      await cdp.detach();
+    }
+  });
 
 test('shift click extends a word selection by whole words in both directions', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Mouse gestures');
