@@ -1,7 +1,7 @@
 import { nativeSemantics } from './native-semantics.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { CommandRenderer } from './commands.ts';
-import type { PlatformEvent, PlatformHost } from './host.ts';
+import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
 import { createPortableUI, type PortableUIOptions, type PortableImages } from './root.ts';
 import type { TextureResource } from './contracts.ts';
@@ -77,28 +77,8 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
         }
         // A rejected controlled edit must restore the previous value even when the model did not change.
         if (raw.type === 'edit' || raw.type === 'focus' || raw.type === 'blur') syncSemantics.invalidate();
-        const event = {
-          defaultPrevented: false,
-          shiftKey: false,
-          ctrlKey: false,
-          altKey: false,
-          metaKey: false,
-          deltaX: 0,
-          deltaY: 0,
-          deltaZ: 0,
-          deltaMode: 0,
-          repeat: false,
-          pointerId: 1,
-          pointerType: 'mouse',
-          button: 0,
-          buttons: 0,
-          ...raw,
-          preventDefault() {
-            this.defaultPrevented = true;
-          },
-          stopPropagation() {},
-        };
-        callback(event as PlatformEvent);
+        const event = hostEvent(raw);
+        callback(event);
         return event.defaultPrevented;
       });
       return () => bridge.listen(surface, null);
