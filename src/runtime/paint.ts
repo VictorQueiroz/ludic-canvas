@@ -9,7 +9,7 @@ import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import { rememberPaint, reusablePaint } from './reusable-paint.ts';
-import { geometry, showThumb } from './scroll-thumb.ts';
+import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
@@ -72,6 +72,12 @@ export class Painter {
     this.#scale = motion ? animationScale(motion) : 1;
     this.#defaults = motionDefaults(motion);
   }
+  // Only indicators reached by the most recent paint can require a fade.
+  // Retain their live state so a later pointer hold can pause the timer.
+  readonly #indicators: ScrollThumb[] = [];
+  needsThumbPaint(now: number) {
+    return this.#indicators.some((thumb) => needsThumbPaint(thumb, now));
+  }
   readonly #cache = new PaintCache();
   #recording = false;
   #layer: { id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
@@ -88,6 +94,7 @@ export class Painter {
   paint(root: HostNode, frame: PaintFrame) {
     this.#configureMotion(frame);
     this.#f = frame;
+    this.#indicators.length = 0;
     this.imageBounds.clear();
     this.hitList = [];
     this.visible = [];
@@ -498,6 +505,7 @@ export class Painter {
     if (!native && !node.scrollDriver && style.overflow === 'scroll' && h > 0 && node.contentHeight > node.box.h + 1) {
       const shown = showThumb(node, f.now, this.#defaults, this.#scale);
       if (shown > 0) {
+        if (this.#recording) this.#indicators.push(node.thumb!);
         const { length, top, track, width, inset } = geometry(node);
         const left = ax + w - (track + width) / 2;
         const start = ay + top + inset;

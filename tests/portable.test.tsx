@@ -1872,6 +1872,32 @@ describe('canvas scroll thumb', () => {
     expect(presses()).toBe(1);
     ui.destroy();
   });
+  it.each([{ display: 'none' as const }, { opacity: 0 }])('retains a hidden scroll subtree: %o', async (style) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, retainFrame: true });
+    const draw = async (hidden: boolean) => {
+      ui.render(
+        <View style={hidden ? style : {}}>
+          <ScrollArea label="Rows" style={{ width: 200, height: 100 }}>
+            <View style={{ height: 400, flexShrink: 0 }} />
+          </ScrollArea>
+        </View>,
+      );
+      await settle();
+    };
+    try {
+      await draw(false);
+      ui.frame(0);
+      await draw(true);
+      ui.frame(100);
+      const begin = vi.spyOn(owned.renderer, 'begin');
+      ui.frame(600);
+      ui.frame(700);
+      expect(begin).not.toHaveBeenCalled();
+    } finally {
+      ui.destroy();
+    }
+  });
   it('retains a resting thumb but wakes for the fade even when maintenance is postponed', async ({
     onTestFinished,
   }) => {
