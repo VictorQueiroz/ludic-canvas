@@ -64,6 +64,64 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
   stopPropagation() {},
 });
 
+describe('clipped paint', () => {
+  it('keeps decorations touching a fractional scissor edge', async () => {
+    const { ui, renderer } = await fixture();
+    ui.render(
+      <View style={{ width: 100, height: 100, translateX: 10.75, overflow: 'hidden' }}>
+        <View style={{ width: 10, height: 20, translateX: -10, background: '#fff' }} />
+      </View>,
+    );
+    await settle();
+    ui.frame(0);
+    const { commands } = renderer.frame;
+    expect(commands[DRAW_COMMAND_STRIDE]).toBe(DrawOp.Rect);
+    expect(commands[DRAW_COMMAND_STRIDE + 1]).toBe(0.75);
+    ui.destroy();
+  });
+  it('bounds draw volume by the viewport rather than the number of mounted rows', async () => {
+    const { ui, renderer, host } = await fixture();
+    ui.render(
+      <ScrollArea label="Rows" style={{ width: 200, height: 100 }}>
+        {Array.from({ length: 100 }, (_, i) => (
+          <View key={i} style={{ height: 20, flexShrink: 0, background: '#fff' }}>
+            <Text style={{ fontSize: 12 }}>Row</Text>
+          </View>
+        ))}
+      </ScrollArea>,
+    );
+    await settle();
+    ui.frame(0);
+    expect(renderer.submittedQuads).toBeGreaterThanOrEqual(20);
+    expect(renderer.submittedQuads).toBeLessThan(30);
+    host.dispatch({ ...key(''), type: 'wheel', x: 30, y: 30, deltaX: 0, deltaY: 710, deltaZ: 0, deltaMode: 0 });
+    ui.frame(16);
+    expect(renderer.submittedQuads).toBeGreaterThanOrEqual(20);
+    expect(renderer.submittedQuads).toBeLessThan(30);
+    ui.destroy();
+  });
+
+  it('keeps overflowing children and glows but omits fully clipped paint', async () => {
+    const { ui, renderer } = await fixture();
+    ui.render(
+      <View style={{ width: 100, height: 100, overflow: 'hidden' }}>
+        <View style={{ position: 'absolute', top: 150, width: 20, height: 20, background: '#fff' }}>
+          <View style={{ position: 'absolute', top: -100, width: 10, height: 10, background: '#fff' }} />
+        </View>
+        <View style={{ position: 'absolute', top: 150, width: 20, height: 20, overflow: 'hidden' }}>
+          <View style={{ position: 'absolute', top: -100, width: 10, height: 10, background: '#fff' }} />
+        </View>
+        <View style={{ position: 'absolute', top: 110, width: 20, height: 20, glow: { color: '#fff', spread: 24 } }} />
+      </View>,
+    );
+    await settle();
+    ui.frame(0);
+    const ops = renderer.frame.commands.filter((_, i) => i % DRAW_COMMAND_STRIDE === 0);
+    expect([...ops].filter((op) => op === DrawOp.Rect)).toHaveLength(1);
+    expect([...ops]).toContain(DrawOp.Glow);
+    ui.destroy();
+  });
+});
 describe('portable UI contract', () => {
   it('fits logical image dimensions independently of raster storage on portable hosts', async () => {
     const owned = await services();
@@ -434,10 +492,12 @@ describe('live motion preferences', () => {
       for (const root of [a, b]) expect(x(root, 1)).toBe(0);
       expect(x(a, 101)).toBeCloseTo(87.5);
       expect(x(b, 101)).toBe(100);
+      const calculate = vi.spyOn(a.layout, 'calculate');
       a.ui.setMotion(motion);
       expect(x(a, 102)).toBe(100);
       a.ui.setMotion(defaultPlatformMotion);
       expect(x(a, 103)).toBe(100);
+      expect(calculate).not.toHaveBeenCalled();
     } finally {
       a.ui.destroy();
       b.ui.destroy();
@@ -508,4 +568,125 @@ it('disposes the surface if its initial motion subscription fails', async () => 
   ).toThrow('subscription failed');
   expect(dispose).toHaveBeenCalledTimes(1);
   expect(destroy).toHaveBeenCalledTimes(1);
+});
+
+describe('layout invalidation', () => {
+  it('reuses layout across equivalent renders and paint-only changes while updating hit geometry', async ({
+    onTestFinished,
+  }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    const calculate = vi.spyOn(owned.layout, 'calculate');
+    const full = vi.spyOn(owned.layout, 'readLayouts');
+    const moved = vi.spyOn(owned.layout, 'readChangedLayouts');
+    const onLayout = vi.fn();
+    async function paint(top: number, translateX: number, color: string, extra = false) {
+      ui.render(
+        <View style={{ width: 300, height: 120 }}>
+          <View
+            onLayout={onLayout}
+            label="Target"
+            onPress={() => {}}
+            style={{ position: 'absolute', top, width: 50, height: 30, translateX, background: color }}
+          />
+          {extra && <View style={{ width: 10, height: 10 }} />}
+        </View>,
+      );
+      await settle();
+      const profile = ui.frame().profile!;
+      await settle();
+      return profile;
+    }
+    expect((await paint(0, 0, '#111111')).layoutPasses).toBe(1);
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(true);
+    expect(await paint(0, 0, '#111111')).toMatchObject({ layoutPasses: 0, layoutMs: 0, readLayoutMs: 0 });
+    expect((await paint(0, 100, '#ff0000')).layoutPasses).toBe(0);
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(false);
+    expect(ui.isPointerOverUI({ x: 110, y: 10 })).toBe(true);
+    expect(calculate).toHaveBeenCalledTimes(1);
+    expect(full).toHaveBeenCalledTimes(1);
+    expect(moved).not.toHaveBeenCalled();
+    expect(onLayout).toHaveBeenCalledTimes(1);
+    expect((await paint(24, 100, '#ff0000')).layoutPasses).toBe(1);
+    expect(moved).toHaveLastReturnedWith(1);
+    expect(onLayout).toHaveBeenLastCalledWith({ x: 0, y: 24, width: 50, height: 30 });
+    expect((await paint(24, 100, '#ff0000', true)).mountedNodes).toBe(4);
+    expect((await paint(24, 100, '#ff0000')).mountedNodes).toBe(3);
+    expect(full).toHaveBeenCalledTimes(3);
+    expect(onLayout).toHaveBeenCalledTimes(2);
+  });
+
+  it('recollects regions that start or stop scrolling, and scrolls without measuring again', async ({
+    onTestFinished,
+  }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    const scroll = createScrollHandle();
+    const show = async (overflow: 'hidden' | 'scroll') => {
+      ui.render(
+        <View scrollHandle={scroll} style={{ width: 100, height: 100, overflow }}>
+          <View style={{ height: 300, flexShrink: 0 }}>
+            <View label="row" onPress={() => {}} style={{ position: 'absolute', top: 150, width: 90, height: 30 }} />
+          </View>
+        </View>,
+      );
+      await settle();
+      ui.frame();
+    };
+    await show('hidden');
+    expect(scroll.getSnapshot().connected).toBe(false);
+    await show('scroll');
+    expect(scroll.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 100, maxOffset: 200 });
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(true);
+    scroll.scrollTo(145);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+    expect(scroll.getSnapshot().offset).toBe(145);
+    expect(owned.host.semantics.find((n) => n.label === 'row')?.y).toBe(5);
+    await show('hidden');
+    expect(scroll.getSnapshot().connected).toBe(false);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+    await show('scroll');
+    expect(scroll.getSnapshot().connected).toBe(true);
+  });
+
+  it('remeasures text and responds independently to size, scale and readback failures', async ({ onTestFinished }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    async function label(text: string, fontSize: number) {
+      ui.render(<Text style={{ fontFamily: ['default'], fontSize }}>{text}</Text>);
+      await settle();
+      return ui.frame().profile?.layoutPasses;
+    }
+    expect(await label('A', 12)).toBe(1);
+    expect(await label('A', 12)).toBe(0);
+    expect(await label('AB', 12)).toBe(1);
+    expect(await label('AB', 18)).toBe(1);
+    ui.setTextScale(1.5);
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    owned.host.resize(400, 300, 2);
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    owned.host.resize(420, 300, 2);
+    vi.spyOn(owned.layout, 'readChangedLayouts').mockImplementationOnce(() => {
+      throw new Error('read failed');
+    });
+    expect(() => ui.frame()).toThrow('read failed');
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+  });
+
+  it('preserves per-frame calculations for layout hosts without a reuse contract', async ({ onTestFinished }) => {
+    const owned = await services();
+    Reflect.deleteProperty(owned.layout, 'canReuseLayout');
+    const calculate = vi.spyOn(owned.layout, 'calculate');
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    ui.render(<View />);
+    await settle();
+    ui.frame();
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    expect(calculate).toHaveBeenCalledTimes(2);
+  });
 });
