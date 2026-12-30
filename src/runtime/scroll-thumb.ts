@@ -52,11 +52,12 @@ export function showThumb(node: HostNode, now: number, defaults: MotionDefaults,
   return opacity;
 }
 
-export function holdThumb(node: HostNode | undefined, held: boolean, now?: number) {
+export function holdThumb(node: HostNode | undefined, held: boolean) {
   const thumb = node?.thumb;
   if (!thumb || held === (thumb.rested === undefined)) return;
-  // Preserve the frame clock origin even on a host without event timestamps.
+  // Event timestamps may use system uptime. Measure elapsed scheduler time
+  // relative to the last paint and keep the application frame clock origin.
   const sincePaint =
     thumb.sampledAt === undefined ? 0 : (node?.ctx.scheduler?.now() ?? thumb.sampledAt) - thumb.sampledAt;
-  thumb.rested = held ? undefined : Math.max(thumb.paintedAt, now ?? thumb.paintedAt + sincePaint);
+  thumb.rested = held ? undefined : Math.max(thumb.paintedAt, thumb.paintedAt + sincePaint);
 }

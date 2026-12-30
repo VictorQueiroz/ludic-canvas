@@ -66,15 +66,19 @@ describe('canvas scroll thumb', () => {
     const { ui, renderer, host } = await fixture();
     const scroll = createScrollHandle();
     let presses = 0;
-    ui.render(
-      <ScrollArea label="Rows" scrollHandle={scroll} style={{ width: 200, height: 100 }}>
-        <View
-          onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
-          onPress={() => presses++}
-          style={{ height: 400, width: 200, flexShrink: 0 }}
-        />
-      </ScrollArea>,
-    );
+    let clock = 0;
+    vi.spyOn(host.scheduler, 'now').mockImplementation(() => clock);
+    const resize = (width: number) =>
+      ui.render(
+        <ScrollArea label="Rows" scrollHandle={scroll} style={{ width, height: 100 }}>
+          <View
+            onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
+            onPress={() => presses++}
+            style={{ height: 400, width: 200, flexShrink: 0 }}
+          />
+        </ScrollArea>,
+      );
+    resize(200);
     await settle();
     ui.frame(0);
     const pointer = (
@@ -103,7 +107,17 @@ describe('canvas scroll thumb', () => {
         if (commands[at] === DrawOp.Rect && commands[at + 3] === 8) return commands[at + 8]!;
       return 0;
     };
-    return { ui, scroll, pointer, alpha, presses: () => presses };
+    return {
+      ui,
+      scroll,
+      pointer,
+      alpha,
+      resize,
+      setTime: (time: number) => {
+        clock = time;
+      },
+      presses: () => presses,
+    };
   }
   it('uses the painted outer track when nested scroll indicators overlap', async () => {
     const { ui, host } = await fixture();
@@ -147,12 +161,26 @@ describe('canvas scroll thumb', () => {
     ui.destroy();
   });
   it('starts idle time on release between distant application frames', async () => {
-    const { ui, pointer, alpha } = await region();
-    pointer('pointerdown', 10, 193, 'mouse', 0);
-    pointer('pointerup', 10, 10, 'mouse', 2000);
+    const { ui, pointer, alpha, setTime } = await region();
+    pointer('pointerdown', 10, 193, 'mouse', 8000000);
+    setTime(2000);
+    pointer('pointerup', 10, 10, 'mouse', 8002000);
     ui.frame(2100);
     expect(alpha()).toBeGreaterThan(0);
     ui.frame(3100);
+    expect(alpha()).toBe(0);
+    ui.destroy();
+  });
+  it('rechecks the stationary mouse after a released track moves', async () => {
+    const { ui, pointer, alpha, resize } = await region();
+    pointer('pointerdown', 10);
+    pointer('pointerup', 10);
+    ui.frame(1100);
+    expect(alpha()).toBeGreaterThan(0);
+    resize(150);
+    await settle();
+    ui.frame(1200);
+    ui.frame(2400);
     expect(alpha()).toBe(0);
     ui.destroy();
   });
