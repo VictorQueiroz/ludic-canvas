@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type DependencyList } from 'react';
+import { useInsertionEffect, useLayoutEffect, useMemo, useRef, type DependencyList } from 'react';
 import { parseColor } from './platform/color.ts';
 import { HostNode } from './runtime/nodes.ts';
 import type { TimelineControl, TimelineRegistry } from './runtime/timelines.ts';
@@ -313,13 +313,12 @@ class TimelineController implements TimelineHandle {
 
   /** Compiles and starts a timeline, paused at its start; replaces the one it had. */
   attach(item: TimelineItem) {
-    this.detach();
+    if (this.#cancelled) return;
     const { description, registry, targets, labels } = compile(item);
     // Validate references before acquiring any target, rather than silently dropping an invalid command.
     this.#labels = labels;
     this.#registry = registry;
     this.#direction = 1;
-    this.#cancelled = false;
     if (this.#settled) this.#finished = this.#promise();
     this.#id = registry.create(description, targets, (phase) => {
       if (phase === 'finished') {
@@ -335,18 +334,30 @@ class TimelineController implements TimelineHandle {
     try {
       for (const control of this.#queue.splice(0)) this.#send(control);
     } catch (error) {
-      this.detach();
+      this.dispose();
       throw error;
     }
   }
 
+  // Strict effect replay and hidden subtrees detach layout effects without disposing the handle.
   detach() {
-    if (this.#id !== undefined) this.#registry!.command(this.#id, { type: 'cancel' });
+    if (this.#id === undefined) return;
+    this.#registry!.command(this.#id, { type: 'cancel' });
+    this.#cancelled = false;
+  }
+
+  dispose() {
+    this.detach();
+    this.#cancelled = true;
+    this.#queue = [];
+    this.#settle(false);
+    this.onFinished = undefined;
   }
 
   #send(control: TimelineControl) {
     if (this.#cancelled) return;
     if (this.#id === undefined) {
+      if (this.#settled && control.type !== 'cancel') this.#finished = this.#promise();
       this.#queue.push(control);
       return;
     }
@@ -411,6 +422,8 @@ export function useTimeline(
   // React runs child layout effects first. Give the replacement its own queue before
   // commit, so cleanup of the previous timeline cannot cancel the new commands.
   const controller = useMemo(() => new TimelineController(), deps);
+  // Insertion cleanup only runs for removal/replacement, not layout-effect replay.
+  useInsertionEffect(() => () => controller.dispose(), [controller]);
   const previous = useRef(options.active);
   useLayoutEffect(() => {
     controller.onFinished = options.onFinished;
