@@ -168,6 +168,10 @@ export interface Interactive {
   /** Restrict this root's keyboard and focus navigation to the topmost modal subtree. */
   modal?: boolean;
   focusable?: boolean;
+  /** Portable hosts: take focus once on the first eligible paint. */
+  autoFocus?: boolean;
+  /** Portable hosts: remember the last focused descendant for focusWithin. */
+  focusScope?: boolean;
   role?:
     | 'textbox'
     | 'button'
@@ -180,7 +184,20 @@ export interface Interactive {
     | 'dialog'
     | 'region'
     | 'listbox'
-    | 'option';
+    | 'option'
+    | 'combobox'
+    | 'menu'
+    | 'menubar'
+    | 'menuitem'
+    | 'tree'
+    | 'treeitem'
+    | 'grid'
+    | 'row'
+    | 'columnheader'
+    | 'gridcell'
+    | 'presentation'
+    | 'progressbar'
+    | 'tooltip';
   /** Controls remain programmatically focusable with -1. Default: 0. */
   tabIndex?: 0 | -1;
   orientation?: 'horizontal' | 'vertical';

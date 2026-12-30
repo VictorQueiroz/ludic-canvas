@@ -10,6 +10,9 @@ export { createPortableUI } from './platform/root.ts';
 export type { PortableUIOptions, PortableImages } from './platform/root.ts';
 export type {
   UIRoot,
+  PortableUIRoot,
+  PortableFocus,
+  FocusTarget,
   UITheme,
   FrameInfo,
   FontSource,

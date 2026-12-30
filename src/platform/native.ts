@@ -8,7 +8,7 @@ import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
 import type { NativeTextProvider } from './contracts.ts';
 import { createPortableUI, type PortableUIOptions } from './root.ts';
 import { nativeImages, type ImageBridge, type NativeAssets } from './native-images.ts';
-import type { UIRoot } from './root-types.ts';
+import type { PortableUIRoot, UIRoot } from './root-types.ts';
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
@@ -59,7 +59,7 @@ export interface NativeUIOptions
   autoStart?: boolean;
 }
 
-export interface NativeUIRoot extends UIRoot {
+export interface NativeUIRoot extends PortableUIRoot {
   /** Straight RGBA in top-down rows. Returns a root-local Image source. */
   createImage(pixels: Uint8Array, width: number, height: number): string;
   /** Idempotent; the host retains any resources still used by submitted frames. */
@@ -179,7 +179,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
             (id, offset, contentHeight) => bridge.setScrollOffset!(surface, id, offset, contentHeight),
           )
         : undefined;
-    root = createPortableUI({
+    const portable = createPortableUI({
       ...options,
       retainFrame: bridge.retainsFrame === true,
       deferQuietPaint: () => bridge.deferQuietPaint?.() ?? false,
@@ -192,7 +192,8 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       images: provider,
       autoStart: options.autoStart ?? true,
     });
-    return Object.assign(root, { createImage: provider.create, releaseImage: provider.release });
+    root = portable;
+    return Object.assign(portable, { createImage: provider.create, releaseImage: provider.release });
   } catch (error) {
     host.destroy();
     throw error;

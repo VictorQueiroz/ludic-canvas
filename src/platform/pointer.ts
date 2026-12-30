@@ -331,8 +331,10 @@ export class PointerRouter {
         this.#drag.node.scrollY = this.#drag.scroll - dy / (this.#drag.node.abs.h / this.#drag.node.box.h || 1);
     } else this.hover(x, y);
   }
+  protected beforePress() {}
   pointerDown(e: HostPointerEvent) {
     if (!this.enabled || e.isPrimary === false || e.button !== 0 || this.#pointerId !== undefined) return;
+    this.beforePress();
     this.#readPresentation();
     this.surface.focusSurface();
     this.onActivity();

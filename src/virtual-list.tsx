@@ -367,12 +367,12 @@ export function VirtualList<T>({
     const stop = observeScrollFrames(handle.scroll, () => {
       if (!store.pending) return;
       const index = committed.current.metadata.indexOf(store.pending.key);
-      complete(
-        store,
-        index !== undefined &&
-          committed.current.metadata.isEnabled(index) &&
-          root.focus(`${prefix}-${store.pending.key}`),
-      );
+      const target = `${prefix}-${store.pending.key}`;
+      const available = index !== undefined && committed.current.metadata.isEnabled(index);
+      const focused = available && root.focus(target);
+      // This promise settles now, so the root must not retry a failed row request later.
+      if (available && !focused) root.cancelFocus?.(target);
+      complete(store, focused);
     });
     return () => {
       stop();

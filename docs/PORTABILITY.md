@@ -453,6 +453,32 @@ without changing layout, keyboard traversal, image requests or transition
 sampling. A clipped parent is not in itself proof that its children are
 invisible: an overflowing child may reach back into the viewport.
 
+### Portable focus requests
+
+`createPortableUI` and `createNativeUI` return a `PortableUIRoot`. Call
+`focus(id)` or `focusWithin(id)` after scheduling a render. A true result means
+the host accepted focus immediately. If the control is missing, a false result
+can mean a request is waiting for up to three paints. Replace it with a newer
+request or use `cancelFocus(id)` to drop just that request. A primary press,
+a host blur or suspension also stops waiting. A failed virtual-row focus
+promise does not leave a retry behind.
+
+Mark a container with `focusScope` to remember its last focused descendant.
+Otherwise `focusWithin` prefers an eligible text field or collection item in
+the tab order, then another tab stop. `autoFocus` applies once on the first
+eligible paint. A waiting request that resolves then takes precedence. A scroll
+area may reveal an offscreen control, but a fixed clip cannot receive focus on
+behalf of an unreachable control. Hosts receive logical roles through
+`syncSemantics`; a `presentation` backdrop can respond to its hotkey without
+being a tab stop or an announced control.
+
+`focused()` captures the control and its ancestor IDs. In a press handler use
+`focusedBeforePress()` to capture the focus from before the primary press.
+A snapshot exposes `id`, `none`, `within(id)` and `restore()`. Restoration targets
+the same mounted control, not a new control that reuses its name. These focus
+extensions apply to portable hosts, not browser-managed DOM focus. Headless
+tests exercise routing and semantic records, not assistive technology.
+
 ## Text runs and batches
 
 Use `ui.measureText(text, style)` for unwrapped width, height and a caret

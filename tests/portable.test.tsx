@@ -595,7 +595,7 @@ it('reports the painted offset before automatic focus reveals the next frame', a
     <Dialog label="Dialog" open onOpenChange={() => {}}>
       <ScrollArea label="items" style={{ height: 120 }}>
         <View style={{ height: 500, flexShrink: 0 }} />
-        <Button label="Last" onPress={() => {}} />
+        <Button style={{ height: 40, flexShrink: 0 }} label="Last" onPress={() => {}} />
       </ScrollArea>
     </Dialog>,
   );
@@ -603,7 +603,7 @@ it('reports the painted offset before automatic focus reveals the next frame', a
   ui.frame(0);
   ui.frame(16);
   expect(offsets[0]).toBe(0);
-  expect(offsets[1]).toBeGreaterThan(0);
+  expect(offsets[1]).toBe(420);
   ui.destroy();
 });
 
