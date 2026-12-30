@@ -6,7 +6,7 @@ import type { PlatformMotion } from './types.ts';
 // press blending) so React never re-renders for motion.
 
 import { intersect, layerBounds, layerTransform, unproject, type LayerTransform } from '../platform/layer-geometry.ts';
-import { rebase, type LayerSpace } from './presence/origin.ts';
+import { rebase, type LayerSpace, type Origin } from './presence/origin.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from '../platform/contracts.ts';
@@ -341,12 +341,68 @@ export class Painter {
       this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
     } finally {
       if (parent !== this.#layer) {
-        const omit = this.#layer?.omitIfEmpty;
+        const top = this.#layer;
         this.#layer = parent;
-        this.#f.batch.closeLayer!(omit);
+        // An exiting subtree can have an affine correction outside its own layer.
+        for (let layer: LayerSpace | undefined = top; layer && layer !== parent; layer = layer.parent)
+          this.#f.batch.closeLayer!(layer === top ? top.omitIfEmpty : true);
       }
     }
     if (this.#recording) this.#cache.leave(node);
+  }
+
+  #bridge(node: HostNode, saved: Origin, clip: Box | undefined) {
+    const { batch, dpr } = this.#f;
+    const steps = saved.correction?.steps;
+    if (!steps || !batch.openLayer || !batch.closeLayer) return false;
+    const ids = (saved.wrappers ??= []);
+    const missing = steps.length - ids.length;
+    if (missing > 0 && (node.ctx.nextNodeId ?? 0) + missing > 0xffffff) return false;
+    for (const [i, step] of steps.entries()) {
+      const parent = this.#layer;
+      const mask = parent && clip ? layerBounds(parent.matrix, clip) : clip;
+      const props = {
+        x: i ? 0 : saved.x * dpr,
+        y: i ? 0 : saved.y * dpr,
+        w: node.box.w * saved.scale * dpr,
+        h: node.box.h * saved.scale * dpr,
+        anchorX: 0,
+        anchorY: 0,
+        opacity: 1,
+        translateX: 0,
+        translateY: 0,
+        ...step,
+        cornerRadius: 0,
+        clip: false,
+      };
+      // Measurements need stable local spaces but must not consume real ids.
+      let id = ids[i];
+      if (id === undefined) {
+        if (batch === measureLayers) id = -(node.id * 2 + i);
+        else {
+          id = (node.ctx.nextNodeId ?? 0) + 1;
+          node.ctx.nextNodeId = id;
+          ids.push(id);
+        }
+      }
+      batch.openLayer(id, props);
+      this.#layer = {
+        id,
+        group: true,
+        parent,
+        units: saved.scale,
+        props,
+        dpr,
+        cull: undefined,
+        omitIfEmpty: true,
+        matrix: layerTransform(props, dpr, parent?.matrix),
+        clip: parent?.clip ? (mask ? intersect(parent.clip, mask) : parent.clip) : mask,
+        alpha: parent?.alpha ?? 1,
+        scale: parent?.scale ?? 1,
+      };
+      clip = undefined;
+    }
+    return true;
   }
 
   #draw(
@@ -477,6 +533,7 @@ export class Painter {
           basis.w = w;
           basis.h = h;
         }
+        if (origin.correction) origin.correction = undefined;
         origin.scale = parentScale;
         origin.space = this.#layer;
         origin.now = this.#f.now;
@@ -488,8 +545,13 @@ export class Painter {
       const saved = this.#surface ? node.phase.origin : { ...node.phase.origin };
       rebase(node, saved, this.#layer, this.#tile);
       parentScale = saved.scale;
-      px = saved.x;
-      py = saved.y;
+      if (saved.correction && this.#bridge(node, saved, clip)) {
+        px = py = 0;
+        clip = undefined;
+      } else {
+        px = saved.x;
+        py = saved.y;
+      }
     }
     let opacity = localOpacity * parentOpacity;
     if (style.breathe && this.#decorationTime !== undefined)
@@ -584,6 +646,7 @@ export class Painter {
         bounds = clip && parent?.cull ? intersect(clip, parent.cull) : (clip ?? parent?.cull);
       this.#layer = {
         parent,
+        group,
         units: scale,
         props,
         dpr: d,

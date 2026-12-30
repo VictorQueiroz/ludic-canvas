@@ -1,3 +1,4 @@
+import { compose, correction, identity, type Correction } from './affine.ts';
 import type { HostNode } from '../nodes.ts';
 import type { LayerProperties } from '../../platform/contracts.ts';
 import { layerTransform, relativeBounds, type LayerTransform } from '../../platform/layer-geometry.ts';
@@ -6,6 +7,7 @@ import { layerTransform, relativeBounds, type LayerTransform } from '../../platf
  * scale baked into its display list, excluding the compositor transform. */
 export interface LayerSpace {
   id: number;
+  group: boolean;
   matrix: LayerTransform;
   parent?: LayerSpace;
   units: number;
@@ -19,6 +21,8 @@ export interface Origin {
   now: number;
   scale: number;
   suppressed?: boolean;
+  correction?: Correction;
+  wrappers?: number[];
   space?: LayerSpace;
   line?: { w: number; h: number };
   scroll?: { y: number; scale: number; layer: number | undefined };
@@ -45,26 +49,34 @@ function scrollDelta(node: HostNode, layer: number | undefined) {
 export function rebase(node: HostNode, origin: Origin, space: LayerSpace | undefined, tile?: { x: number; y: number }) {
   let previous = origin.space;
   let current = space;
-  if (previous?.id !== current?.id) {
+  if (previous?.id !== current?.id || previous?.group !== current?.group) {
     // Promotions can occur both above and below a surviving layer in one
     // commit, so matching by layer depth can skip the moving ancestor.
     const ancestors = new Map<number, LayerSpace>();
     for (let old = previous; old; old = old.parent) ancestors.set(old.id, old);
-    while (current && !ancestors.has(current.id)) current = current.parent;
+    // A placement-only record can survive under the same id after
+    // the grouped transform disappears. It is not the same space.
+    while (current && ancestors.get(current.id)?.group !== current.group) current = current.parent;
     previous = current && ancestors.get(current.id);
   }
   if (previous !== origin.space || current !== space || previous?.units !== current?.units || (!current && tile)) {
     // Compose only the departing branch. Its submitted world matrices may
     // predate delegated samples captured independently at withdrawal.
     let local = { x: origin.x, y: origin.y, w: 0, h: 0 };
-    let scale = origin.scale;
+    let uniform = 1;
+    let departed = origin.correction?.axes ?? identity;
+    let entered = identity;
     for (let old = origin.space; old && old !== previous; old = old.parent) {
       local.y += scrollDelta(node, old.id);
-      local = relativeBounds(undefined, layerTransform(old.props, old.dpr), local);
-      scale *= Math.sqrt(old.props.scaleX * old.props.scaleY);
+      const matrix = layerTransform(old.props, old.dpr);
+      local = relativeBounds(undefined, matrix, local);
+      departed = compose(matrix, departed);
+      uniform *= Math.sqrt(old.props.scaleX * old.props.scaleY);
     }
-    for (let added = space; added && added !== current; added = added.parent)
-      scale /= Math.sqrt(added.props.scaleX * added.props.scaleY);
+    for (let added = space; added && added !== current; added = added.parent) {
+      entered = compose(layerTransform(added.props, added.dpr), entered);
+      uniform /= Math.sqrt(added.props.scaleX * added.props.scaleY);
+    }
     local.y += scrollDelta(node, previous?.id);
     if (!current && tile) {
       local.x -= tile.x;
@@ -79,8 +91,10 @@ export function rebase(node: HostNode, origin: Origin, space: LayerSpace | undef
     });
     // A collapsed host layer has no inverse. Keep the last valid space
     // until it can be projected again rather than caching NaN coordinates.
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(scale * ratio)) return;
-    origin.scale = scale * ratio;
+    const scale = origin.scale * uniform * ratio;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(scale)) return;
+    if (previous !== origin.space || current !== space) origin.correction = correction(departed, entered, uniform);
+    origin.scale = scale;
     origin.x = x;
     origin.y = y;
   } else origin.y += scrollDelta(node, previous?.id);

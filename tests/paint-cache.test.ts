@@ -1179,3 +1179,139 @@ it('keeps a retiring viewport frozen while surviving outer scroll and elastic of
   paint(50);
   expect(child.abs.y).toBe(50);
 });
+
+it.for([false, true])(
+  'keeps exiting layout offsets under a dropped anisotropic group (placement retained: %s)',
+  (layer) => {
+    const { root, add, paint, frame, painter } = surface(false, 2);
+    const parent = add(root, { layer, style: { scaleX: 2, scaleY: 0.5 } }, { x: 100, y: 100, w: 100, h: 100 });
+    const child = add(
+      parent,
+      { style: { background: '#fff' }, exit: { opacity: 0, duration: 100 } },
+      { x: 20, y: 20, w: 20, h: 20 },
+    );
+    paint(0);
+    const expected = { x: 90, y: 135, w: 40, h: 10 };
+    expect(child.abs).toEqual(expected);
+    child.beginExit();
+    parent.update({ layer });
+    painter.measure(root, frame);
+    expect(child.abs).toEqual(expected);
+    paint(0);
+    expect(child.abs).toEqual(expected);
+    const serial = root.ctx.nextNodeId;
+    paint(50);
+    expect(child.abs).toEqual(expected);
+    expect(root.ctx.nextNodeId).toBe(serial);
+  },
+);
+
+// Read all four corners from the submitted layers, not just the axis-aligned
+// hit footprint: losing a reflection, rotation or shear can preserve bounds.
+function projectedRects(data: Float32Array) {
+  const stack: Float32Array[] = [];
+  const result: number[] = [];
+  for (let i = 0; i < data.length; i += stride) {
+    const op = data[i];
+    if (op === DrawOp.LayerOpen) stack.push(data.subarray(i, i + stride));
+    if (op === DrawOp.LayerClose) stack.pop();
+    if (op !== DrawOp.Rect) continue;
+    for (const u of [0, 1])
+      for (const v of [0, 1]) {
+        let x = data[i + 1]! + u * data[i + 3]!,
+          y = data[i + 2]! + v * data[i + 4]!;
+        for (let j = stack.length - 1; j >= 0; j--) {
+          const l = stack[j]!,
+            ax = l[4]! * l[6]!,
+            ay = l[5]! * l[7]!;
+          const dx = (x - ax) * l[11]!,
+            dy = (y - ay) * l[12]!,
+            cos = Math.cos(l[13]!),
+            sin = Math.sin(l[13]!);
+          x = l[2]! + ax + l[9]! + cos * dx - sin * dy;
+          y = l[3]! + ay + l[10]! + sin * dx + cos * dy;
+        }
+        result.push(x, y);
+      }
+  }
+  expect(stack).toHaveLength(0);
+  return result;
+}
+
+it('bridges shear across moving layer boundaries for the complete fading subtree', () => {
+  const { root, add, paint, batch, frame } = surface(false, 2);
+  frame.dpr = 2;
+  const outer = add(
+    root,
+    { style: { scaleX: 1.7, scaleY: 0.8, rotate: 0.63, anchorX: 0.2 } },
+    { x: 15, y: 25, w: 170, h: 120 },
+  );
+  const inner = add(
+    outer,
+    { style: { scaleX: 0.6, scaleY: 1.3, rotate: -0.41, anchorY: 0.8 } },
+    { x: 18, y: 7, w: 80, h: 90 },
+  );
+  const child = add(
+    inner,
+    { style: { background: '#fff' }, exit: { opacity: 0, duration: 100 } },
+    { x: 8, y: 12, w: 60, h: 50 },
+  );
+  add(child, { style: { background: '#fff', rotate: 0.4, scaleX: 0.75 } }, { x: 9, y: 7, w: 20, h: 10 });
+  const decoder = new RetainedLayerDecoder();
+  const sample = (time: number) => {
+    paint(time);
+    return projectedRects(decoder.decode(batch.frame).commands);
+  };
+  const expected = sample(0);
+  expect(expected).toHaveLength(16);
+  child.beginExit();
+  outer.update({});
+  inner.update({});
+  const verify = (time: number) => {
+    const actual = sample(time);
+    expect(actual).toHaveLength(expected.length);
+    for (let i = 0; i < actual.length; i++) expect(actual[i]).toBeCloseTo(expected[i]!, 3);
+  };
+  verify(0);
+  verify(10);
+  inner.update({ style: { scaleX: 1.7, scaleY: 0.6, rotate: -0.7 } });
+  verify(25);
+  inner.update({});
+  verify(50);
+  expect(sample(110)).toEqual([]);
+});
+
+it('scrolled exits keep their former axes for local slides and release their wrapper with the content', () => {
+  const { root, add, paint, batch } = surface(false, 2);
+  const scroll = add(root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 250, h: 200 });
+  const parent = add(
+    scroll,
+    { style: { scaleX: 2, rotate: Math.PI / 2, anchorX: 0, anchorY: 0 } },
+    { x: 100, y: 20, w: 80, h: 80 },
+  );
+  const child = add(
+    parent,
+    {
+      style: { background: '#fff' },
+      exit: { translateX: 20, opacity: 0, animation: { type: 'timing', duration: 100, curve: 'linear' } },
+    },
+    { x: 10, y: 15, w: 20, h: 10 },
+  );
+  const decoder = new RetainedLayerDecoder();
+  paint(0);
+  const before = projectedRects(decoder.decode(batch.frame).commands);
+  expect(before).toHaveLength(8);
+  child.beginExit();
+  parent.update({});
+  paint(0);
+  decoder.decode(batch.frame);
+  scroll.scrollY = 15;
+  paint(50);
+  const half = projectedRects(decoder.decode(batch.frame).commands);
+  expect(half).toHaveLength(8);
+  // Local +10 on X becomes +20 on Y, then the viewport moves up 15.
+  half.forEach((v, i) => expect(v).toBeCloseTo(before[i]! + (i % 2 ? 5 : 0), 4));
+  paint(100);
+  const stream = decoder.decode(batch.frame).commands;
+  for (let i = 0; i < stream.length; i += stride) expect(stream[i]).not.toBe(DrawOp.LayerOpen);
+});
