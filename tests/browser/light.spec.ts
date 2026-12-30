@@ -60,13 +60,28 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
 }
 
 function sampleLight(page: Page) {
-  return async (x: number, y: number) => {
-    await page.evaluate(() => (window as any).paintLight());
-    const { pixels, width, channels } = decodeScreenshot(
-      await page.screenshot({ clip: { x: 0, y: 0, width: 340, height: 160 }, scale: 'css' }),
+  // A clipped screenshot can move the OS pointer out of a headed browser
+  // and interrupt capture. Read the actual fragment in the same paint task.
+  return (x: number, y: number) =>
+    page.evaluate(
+      ({ x, y }) => {
+        (window as any).paintLight();
+        const canvas = document.querySelector('canvas')!;
+        const gl = canvas.getContext('webgl')!;
+        const pixel = new Uint8Array(4);
+        gl.readPixels(
+          Math.floor((x * canvas.width) / canvas.clientWidth),
+          canvas.height - 1 - Math.floor((y * canvas.height) / canvas.clientHeight),
+          1,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          pixel,
+        );
+        return pixel[0]!;
+      },
+      { x, y },
     );
-    return pixels[(y * width + x) * channels]!;
-  };
 }
 
 test('pointer lighting follows native fields without routing their gestures to the canvas', async ({ page }, info) => {
@@ -181,6 +196,38 @@ test('touch selection handles carry a paint-only sample until release or cancell
       expect(await light(x, 87)).toBeCloseTo(26, -1);
     }
     expect(await page.evaluate(() => (window as any).canvasMoves())).toBe(moves);
+  } finally {
+    await cdp.detach();
+  }
+});
+test('active touches across canvas and native fields take precedence over mouse hover until release', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'chromium', 'Trusted touch injection uses Chromium CDP');
+  await page.goto('/tests/browser/light/?backend=webgl1&editors');
+  await expect(page.locator('output')).toHaveText('webgl1');
+  const light = sampleLight(page);
+  const cdp = await page.context().newCDPSession(page);
+  const moves = () => page.evaluate(() => (window as any).canvasMoves());
+  try {
+    for (const [mouseX, mouseY, x, y, finish] of [
+      [326, 40, 303, 90, 'touchCancel'],
+      [326, 90, 303, 40, 'touchEnd'],
+      [303, 40, 326, 90, 'touchCancel'],
+      [303, 90, 303, 40, 'touchCancel'],
+    ] as const) {
+      await page.mouse.move(mouseX, mouseY);
+      expect(await light(mouseX, mouseY)).toBeGreaterThan(246);
+      const before = await moves();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 17 }] });
+      expect(await light(x, y), 'active touch at ' + x + ',' + y).toBeGreaterThan(246);
+      expect(await light(mouseX, mouseY)).toBeLessThan(40);
+      expect(await moves()).toBe(before);
+      await page.mouse.move(mouseX, mouseY + 6);
+      expect(await light(x, y), 'hover during capture').toBeGreaterThan(246);
+      await cdp.send('Input.dispatchTouchEvent', { type: finish, touchPoints: [] });
+      expect(await light(mouseX, mouseY + 6), 'resume hover').toBeGreaterThan(246);
+    }
   } finally {
     await cdp.detach();
   }
