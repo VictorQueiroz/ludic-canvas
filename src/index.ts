@@ -16,6 +16,7 @@ export type {
   ScrollDiagnostics,
 } from './root.ts';
 export { useLiveImage, type LiveDraw } from './live-image.ts';
+export { createSystemTextMask, type SystemTextMaskOptions, type SystemTextMask } from './browser/system-text-mask.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export type { ReactCacheCounts } from './runtime/react-cache.ts';
 export type { FrameMetrics, FrameObserver, FrameRegion, ReactWork } from './runtime/observer.ts';

@@ -373,6 +373,7 @@ for (const file of [
   'platform/contracts',
   'context',
   'live-image',
+  'browser/system-text-mask',
   'timeline',
   'browser/motion-compositor',
   'controls',
