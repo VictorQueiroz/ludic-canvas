@@ -58,3 +58,36 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
     });
   }
 }
+
+test('pointer lighting follows native fields without routing their gestures to the canvas', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
+  await page.goto('/tests/browser/light/?backend=webgl1&editors');
+  await expect(page.locator('output')).toHaveText('webgl1');
+  const light = async (x: number, y: number) => {
+    await page.evaluate(() => (window as any).paintLight());
+    const { pixels, width, channels } = decodeScreenshot(
+      await page.screenshot({ clip: { x: 0, y: 0, width: 340, height: 160 }, scale: 'css' }),
+    );
+    return pixels[(y * width + x) * channels]!;
+  };
+  for (const [label, y] of [
+    ['Name', 40],
+    ['Notes', 90],
+  ] as const) {
+    const field = page.getByRole('textbox', { name: label });
+    await expect(field).toBeVisible();
+    await page.mouse.move(290, y);
+    await page.mouse.move(313, y);
+    expect(await light(313, y)).toBeGreaterThan(246);
+    expect(await light(290, y)).toBeLessThan(90);
+    await page.mouse.click(313, y);
+    await expect(field).toBeFocused();
+    await field.press('ControlOrMeta+a');
+    expect(
+      await field.evaluate((el: HTMLInputElement | HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]),
+    ).toEqual([0, 3]);
+  }
+  expect(await page.evaluate(() => (window as any).canvasMoves())).toBe(0);
+  await page.mouse.move(390, 90);
+  expect(await light(313, 90)).toBeCloseTo(26, -1);
+});

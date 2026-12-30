@@ -24,6 +24,9 @@ export class InputSystem extends PointerRouter {
   readonly #events = new AbortController();
   readonly #controls = new Map<HostNode, ControlElement>();
   readonly #editors: EditorManager;
+  override get pointerPosition() {
+    return super.pointerPosition ?? this.#editors.pointerPosition;
+  }
   readonly #groups = new Map<HostNode, HTMLDivElement>();
   readonly #controlNodes = new WeakMap<HTMLElement, HostNode>();
   readonly #native?: NativeScrollManager;
@@ -120,6 +123,7 @@ export class InputSystem extends PointerRouter {
         if (!node.destroyed) this.call(focused ? node.props.onFocus : node.props.onBlur);
       },
       () => this.onActivity(),
+      (event) => this.#local(event),
     );
     this.#live = document.createElement('div');
     this.#live.style.cssText =
