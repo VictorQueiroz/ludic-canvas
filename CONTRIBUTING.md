@@ -220,5 +220,8 @@ coordinates are in device pixels; colors are premultiplied.
 This fixture uses explicit left/top and width/height (points or percentages).
 Unspecified dimensions fill the parent. Glyphs advance by 0.6 em; no pixels
 are rasterized. Missing images fail unless `blankImages: true` is requested.
+With that option, `root.createImage` registers a source in the harness's
+read-only `pictures` map. Check dimensions, byte counts and resource identity
+in submitted frames. Releasing removes that source; destroying clears the map.
 Use the Yoga tests for flex layout and measurement, and browser or host tests
 for actual font rendering and compositing. These helpers are not package exports.

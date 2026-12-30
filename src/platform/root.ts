@@ -7,6 +7,7 @@ import { UiRuntime } from '../runtime/runtime.ts';
 import type { ImageProvider, LayoutBackend, RenderContext } from './contracts.ts';
 import type { PlatformHost } from './host.ts';
 import { PlatformInput } from './input.ts';
+import { checkPixels } from './pixels.ts';
 import type { UITheme, PortableUIRoot } from './root-types.ts';
 
 export interface PortableImages extends ImageProvider {
@@ -17,6 +18,11 @@ export interface PortableImages extends ImageProvider {
   tick(): void;
   preload(ids: readonly string[]): Promise<void>;
   invalidate(ids?: readonly string[]): void;
+  /** Pair with release. Copy RGBA synchronously and return a unique source for get(). */
+  create?(pixels: Uint8Array, width: number, height: number): string;
+  /** Stop resolving the source; preserve resources referenced by submitted frames. */
+  release?(id: string): void;
+  /** Free all provider resources, including outstanding pixel sources. */
   dispose(): void;
 }
 
@@ -101,7 +107,14 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
   const alive = () => {
     if (destroyed) throw new Error('UI has been destroyed');
   };
+  const uploads = new Set<string>();
   const retaining = options.retainFrame === true && !!renderer.recording;
+  const invalidateImageFrames = () => {
+    if (retaining) {
+      runtime.ctx.invalidate();
+      runtime.repaintAll();
+    }
+  };
   let painted:
     | {
         at: number;
@@ -239,6 +252,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      uploads.clear();
       try {
         try {
           unsubscribeMotion?.();
@@ -285,6 +299,21 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       Object.assign(runtime.theme, theme);
       if (retaining) runtime.ctx.invalidate();
     },
+    createImage(pixels, width, height) {
+      alive();
+      if (!images.create || !images.release) throw new Error('Host does not support pixel images');
+      checkPixels(pixels, width, height);
+      const id = images.create(pixels, width, height);
+      alive();
+      uploads.add(id);
+      invalidateImageFrames();
+      return id;
+    },
+    releaseImage(id) {
+      if (!uploads.delete(id)) return;
+      invalidateImageFrames();
+      images.release!(id);
+    },
     preloadImages(ids) {
       alive();
       const ready = images.preload(ids);
@@ -296,10 +325,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
     },
     invalidateImages(ids) {
       alive();
-      if (retaining) {
-        runtime.ctx.invalidate();
-        runtime.repaintAll();
-      }
+      invalidateImageFrames();
       images.invalidate(ids);
     },
     focus: (id) => !destroyed && runtime.input.focus(id),
