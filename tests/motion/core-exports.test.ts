@@ -8,6 +8,7 @@ test('portable and native entry points share the motion implementation', () => {
     expect(entry.AnimatedValue).toBe(motion.AnimatedValue);
     expect(entry.AnimationInterrupted).toBe(motion.AnimationInterrupted);
     expect(entry.spring).toBe(motion.spring);
+    expect(entry.PanGlide).toBe(motion.PanGlide);
     const spec: core.TimingSpec = entry.timing(100, 'linear');
     const result: native.Sample<number> = entry.sample(spec, 0, 1, 50);
     expect(result.value).toBe(0.5);
