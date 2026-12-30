@@ -350,9 +350,17 @@ test('a drag scans advance cells only on the winning line', async ({ page, isMob
   await page.mouse.up();
 });
 
+// Install before navigation so the fixture never mixes native and controlled timers.
+const touchTest = test.extend({
+  page: async ({ page, browserName }, use) => {
+    if (browserName === 'chromium') await page.clock.install();
+    await use(page);
+  },
+});
+
 for (const target of ['blank space', 'other text'])
-  test(`a tap on ${target} dismisses touch handles but panning preserves them`, async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  touchTest(`a tap on ${target} dismisses touch handles but panning preserves them`, async ({ page, browserName }) => {
+    touchTest.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
     const cdp = await page.context().newCDPSession(page);
     const start = await textPoint(page, 'first'),
       other = target === 'blank space' ? await point(page, 'one', 505, 20) : await textPoint(page, 'second');
@@ -361,15 +369,27 @@ for (const target of ['blank space', 'other text'])
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 19 }] });
       await expect(handles).toHaveCount(2);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(await selected(page)).toBe('Alpha');
+
+      // Keep the initial long press real. Slow CDP acknowledgements must not stretch
+      // the subsequent short gestures beyond the 500 ms long-press threshold.
+      await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 5000)));
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 20 }] });
+      await page.clock.runFor(40);
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
         touchPoints: [{ x: other.x, y: other.y + 40, id: 20 }],
       });
+      await page.clock.runFor(40);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect(handles).toHaveCount(2);
+      expect(await selected(page)).toBe('Alpha');
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 21 }] });
+      await page.clock.runFor(40);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // A stale long-press timer must not restore selection after release.
+      await page.clock.runFor(600);
+      await page.clock.resume();
       await expect(handles).toHaveCount(0);
       expect(await selected(page)).toBe('');
     } finally {
