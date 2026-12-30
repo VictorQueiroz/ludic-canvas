@@ -179,6 +179,17 @@ export interface LayerAnimationEvent {
 export interface RenderContext {
   textRun?(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba): void;
   readonly recording?: Recording;
+  /** Gaussian tint. Light contains the local center, sigma in pixels and floor fraction. */
+  innerGlow?(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: Rgba,
+    shape: Treatments,
+    light: readonly [number, number, number, number],
+    edgeFade: number,
+  ): void;
   /** Optional shaped background/border. Stroke 0 fills, positive widths stroke inside. */
   surface?(
     x: number,
@@ -266,6 +277,7 @@ export type ClientPoint = { clientX: number; clientY: number };
 
 /** Host interaction implementation, isolated from layout and painting. */
 export interface InputDriver {
+  readonly pointerPosition?: readonly [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void;
   onActivity: () => void;
   destroy(): void;

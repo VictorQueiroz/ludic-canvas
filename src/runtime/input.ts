@@ -1,3 +1,4 @@
+import { LightingPointers } from './lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 // Per-root pointer capture, keyboard routing, modal focus and DOM semantics.
 import { attribute } from './attributes.ts';
@@ -24,6 +25,10 @@ export class InputSystem extends PointerRouter {
   readonly #events = new AbortController();
   readonly #controls = new Map<HostNode, ControlElement>();
   readonly #editors: EditorManager;
+  readonly #lighting = new LightingPointers();
+  override get pointerPosition() {
+    return this.#lighting.position;
+  }
   readonly #groups = new Map<HostNode, HTMLDivElement>();
   readonly #controlNodes = new WeakMap<HTMLElement, HostNode>();
   readonly #native?: NativeScrollManager;
@@ -113,6 +118,7 @@ export class InputSystem extends PointerRouter {
         return true;
       },
       () => this.onActivity(),
+      this.#lighting,
       selection,
     );
     this.#editors = new EditorManager(
@@ -124,6 +130,8 @@ export class InputSystem extends PointerRouter {
         if (!node.destroyed) this.call(focused ? node.props.onFocus : node.props.onBlur);
       },
       () => this.onActivity(),
+      this.#lighting,
+      (event) => this.#local(event),
     );
     this.#live = document.createElement('div');
     this.#live.style.cssText =
@@ -149,24 +157,35 @@ export class InputSystem extends PointerRouter {
         { ...options, ...(passive === undefined ? {} : { passive }) },
       );
     };
+    const sample = (e: PointerEvent) => {
+      const event = this.#pointerEvent(e);
+      if (this.enabled) this.#lighting.update(canvas, e, [event.x, event.y]);
+      return event;
+    };
     listen(canvas, 'pointermove', (e) => {
       if (!this.#selection.pointerMove(e)) {
-        this.pointerMove(this.#pointerEvent(e));
+        this.pointerMove(sample(e));
       }
     });
     listen(canvas, 'pointerdown', (e) => {
-      if (!this.#selection.pointerDown(e, () => this.pointerCancel(this.#pointerEvent(e))))
-        this.pointerDown(this.#pointerEvent(e));
+      if (!this.#selection.pointerDown(e, () => this.pointerCancel(this.#pointerEvent(e)))) this.pointerDown(sample(e));
     });
     listen(canvas, 'pointerup', (e) => {
-      if (!this.#selection.pointerUp(e)) this.pointerUp(this.#pointerEvent(e));
+      const event = sample(e);
+      if (!this.#selection.pointerUp(e)) this.pointerUp(event);
+      else if (e.pointerType === 'mouse') this.resumeHoverAt(event.x, event.y);
     });
     listen(canvas, 'pointercancel', (e) => {
-      this.#selection.cancel();
+      this.#lighting.release(canvas, e);
+      this.#selection.cancelPointer(e.pointerId);
       this.pointerCancel(this.#pointerEvent(e));
     });
+    // The paint sample belongs to this surface even when hover continues
+    // across a native overlay. Release it independently of pointer routing.
+    listen(canvas, 'pointerleave', (e) => this.#lighting.release(canvas, e));
     listen(canvas, 'lostpointercapture', (e) => {
-      this.#selection.cancel();
+      this.#lighting.release(canvas, e);
+      this.#selection.cancelPointer(e.pointerId);
       this.pointerCancel(this.#pointerEvent(e));
     });
     const nativePointer = (event: PointerEvent, handler: 'onPointerDown' | 'onPointerUp' | 'onPointerCancel') => {
@@ -212,7 +231,7 @@ export class InputSystem extends PointerRouter {
     listen(a11y, 'pointerup', (event) => {
       if (this.#native?.containsTarget(event.target)) this.#selection.pointerUp(event);
     });
-    listen(a11y, 'pointercancel', () => this.#selection.cancel());
+    listen(a11y, 'pointercancel', (e) => this.#selection.cancelPointer(e.pointerId));
     listen(a11y, 'pointerup', (event) => nativePointer(event, 'onPointerUp'));
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
@@ -230,6 +249,7 @@ export class InputSystem extends PointerRouter {
       false,
     );
     const loseFocus = () => {
+      this.#lighting.clear();
       this.#cancelNativePointer();
       this.cancelPointer();
       // There may be no press to cancel, just a stationary mouse holding a track.
@@ -254,6 +274,7 @@ export class InputSystem extends PointerRouter {
   destroy() {
     this.#cancelNativePointer();
     this.enabled = false;
+    this.#lighting.clear();
     this.#events.abort();
     this.#selection.destroy();
     this.#editors.destroy();
@@ -273,6 +294,7 @@ export class InputSystem extends PointerRouter {
     this.#selection.setEnabled(enabled);
     this.enabled = enabled;
     if (!enabled) {
+      this.#lighting.clear();
       this.cancelPointer();
       this.resetHover();
     }

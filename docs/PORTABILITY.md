@@ -481,6 +481,23 @@ They do not qualify Metal output, AppKit presentation or GPU timings. The
 separate GUI host contract checks bridge negotiation and submission in a
 logged-in macOS session.
 
+### Inner lighting
+
+On WebGL 1, WebGL 2 and WebGPU, `innerGlow` tints the painted surface above
+its background but below the border, fill and children. Set `color`, positive
+`sigma` and either `x` and `y` in local points or `followPointer: true`.
+The latter tracks the root's primary pointer directly, without claiming input.
+The optional `floor` is a fraction of peak opacity (0–1); it also determines
+the light left after the pointer exits. Plain rounded boxes can feather the
+tint with `edgeFade` in points. Independent corners and flares use the surface
+mask without feathering.
+
+Automatic scrolling keeps regions containing pointer-following lights on
+the canvas. Explicit native scrolling rejects them. Renderers may implement
+`RenderContext.innerGlow` independently of the native surface protocol.
+The recording and native Skia adapters omit this decoration and keep the
+background, border and hit geometry. No draw command or ABI change is required.
+
 ### Paint clipping
 
 The shared painter tests draw bounds against inherited clips. It checks

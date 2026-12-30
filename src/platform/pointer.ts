@@ -118,6 +118,9 @@ export class PointerRouter {
   readonly #lastLocal = new Map<HostNode, { localX: number; localY: number; scaleX: number }>();
   #drag: { node: HostNode; startX: number; startY: number; scroll: number; moved: boolean } | undefined;
   #pointer: [number, number] | undefined;
+  get pointerPosition() {
+    return this.#pointer;
+  }
   onPointer: (nx: number, ny: number) => void = () => {};
   onActivity: () => void = () => {};
   constructor(painter: Painter, surface: PointerSurface) {
@@ -150,6 +153,10 @@ export class PointerRouter {
     for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)
       if (node.hitLayer === node.id && !unproject(this.#transforms[node.id], 0, 0)) return true;
     return false;
+  }
+  /** Resume ordinary hover after a different gesture owner releases the mouse. */
+  protected resumeHoverAt(x: number, y: number) {
+    if (this.enabled && this.#pointerId === undefined) this.#pointer = [x, y];
   }
   protected refreshPointer() {
     this.#readPresentation();

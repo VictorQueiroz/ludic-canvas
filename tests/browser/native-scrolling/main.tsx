@@ -70,6 +70,7 @@ function App() {
     bump = () => setOutside((n) => n + 1);
     committed++;
   });
+  const light = params.get('light');
   const mode = kind === 'canvas' ? 'canvas' : kind === 'required' ? 'native' : 'auto';
   const rows = Array.from({ length: 200 }, (_, index) => (
     <View
@@ -164,7 +165,18 @@ function App() {
     );
   }
   return (
-    <View style={{ flex: 1 }} onPointerDown={kind === 'gesture' ? () => {} : undefined}>
+    <View
+      style={{
+        flex: 1,
+        innerGlow:
+          light === 'pointer'
+            ? { color: '#ffffff', sigma: 12, followPointer: true }
+            : light === 'fixed'
+              ? { color: '#ffffff', sigma: 12, x: 100, y: 80 }
+              : undefined,
+      }}
+      onPointerDown={kind === 'gesture' ? () => {} : undefined}
+    >
       {kind === 'outside' ? (
         <View style={{ height: 24, flexShrink: 0 }}>
           <Text>{`Outside ${outside}`}</Text>
