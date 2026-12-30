@@ -92,12 +92,13 @@ function Sheet({ tiles, ready }: { tiles: Tile[]; ready: () => void }) {
 
 // Share a single drawing buffer across the entire reference. Only nearby blocks
 // keep pixels; no frame loop or WebGL context per example or paragraph.
-export async function installReader() {
+export async function installReader(signal: AbortSignal) {
   const host = document.createElement('div');
   host.inert = true;
   host.className = 'reader-press';
   const canvas = document.createElement('canvas');
-  host.append(canvas);
+  const mirror = document.createElement('div');
+  host.append(canvas, mirror);
   document.body.append(host);
   let stopped = false;
   let ui: Awaited<ReturnType<typeof createUI>> | undefined;
@@ -112,26 +113,51 @@ export async function installReader() {
     delete element.dataset.ink;
     pending.delete(element);
   };
-  const resize = new ResizeObserver((entries) => {
-    for (const { target } of entries) {
-      const el = target as HTMLElement;
-      if (!active.has(el)) continue;
-      reset(el);
-      pending.add(el);
-    }
+  function invalidate(el: HTMLElement) {
+    if (!active.has(el)) return;
+    reset(el);
+    pending.add(el);
     schedule();
+  }
+  const resize = new ResizeObserver((entries) => {
+    for (const entry of entries) invalidate(entry.target as HTMLElement);
   });
+  const changes = new Map<HTMLElement, MutationObserver>();
+  function observe(el: HTMLElement) {
+    active.add(el);
+    resize.observe(el);
+    const observer = new MutationObserver((records) => {
+      // Ignore only our snapshot insertions/removals, not textContent replacements.
+      if (
+        records.some(
+          (r) =>
+            r.type === 'characterData' ||
+            [...r.addedNodes, ...r.removedNodes].some(
+              (node) => !(node instanceof HTMLCanvasElement && node.classList.contains('reader-ink')),
+            ),
+        )
+      )
+        invalidate(el);
+    });
+    observer.observe(el, { characterData: true, childList: true, subtree: true });
+    changes.set(el, observer);
+  }
+  function forget(el: HTMLElement) {
+    changes.get(el)?.disconnect();
+    changes.delete(el);
+    resize.unobserve(el);
+    active.delete(el);
+    reset(el);
+  }
   const viewport = new IntersectionObserver(
     (entries) => {
+      if (stopped) return;
       for (const entry of entries) {
         const el = entry.target as HTMLElement;
         if (entry.isIntersecting) {
-          active.add(el);
-          resize.observe(el);
+          if (!active.has(el)) observe(el);
         } else {
-          resize.unobserve(el);
-          active.delete(el);
-          reset(el);
+          forget(el);
         }
       }
     },
@@ -139,10 +165,11 @@ export async function installReader() {
   );
   function stop() {
     stopped = true;
+    signal.removeEventListener('abort', dispose);
     viewport.disconnect();
     resize.disconnect();
     cancelAnimationFrame(request);
-    for (const el of active) reset(el);
+    for (const el of active) forget(el);
     active.clear();
     host.remove();
   }
@@ -217,16 +244,19 @@ export async function installReader() {
       );
     });
   }
+  signal.addEventListener('abort', dispose, { once: true });
   try {
     ui = await createUI({
       canvas,
+      signal,
+      accessibilityContainer: mirror,
       fonts,
       autoStart: false,
       scrollMode: 'canvas',
       onError: () => queueMicrotask(dispose),
     });
     await Promise.all([document.fonts.load('16px Reader'), document.fonts.load('14px ReaderMono')]);
-    if (stopped) return dispose;
+    if (stopped) return;
     for (const el of document.querySelectorAll<HTMLElement>(candidates)) {
       if (
         !el.querySelector('canvas,button,input,select,svg,img,ul,ol,p,pre') &&
@@ -234,7 +264,7 @@ export async function installReader() {
       )
         viewport.observe(el);
     }
-    return dispose;
+    return;
   } catch (error) {
     dispose();
     throw error;

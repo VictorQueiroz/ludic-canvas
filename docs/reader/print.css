@@ -29,15 +29,13 @@
   [data-ink] {
     position: relative;
   }
-  [data-ink]:not(:focus-within, :has(a:hover), a:hover),
-  [data-ink]:not(:focus-within, :has(a:hover), a:hover) * {
+  [data-ink]:has(> .reader-ink):not(:focus-within, :has(a:hover), a:hover),
+  [data-ink]:has(> .reader-ink):not(:focus-within, :has(a:hover), a:hover) * {
     -webkit-text-fill-color: transparent;
   }
-  [data-ink]:not(:focus-within, :has(a:hover), a:hover) > .reader-ink {
+  [data-ink]:has(> .reader-ink):not(:focus-within, :has(a:hover), a:hover) > .reader-ink {
     display: block;
   }
-}
-@media screen and (forced-colors: none) {
   [data-ink]::selection,
   [data-ink] *::selection {
     background: #91d8ff55;

@@ -1,3 +1,4 @@
+import { startReader } from './reader/lifetime.ts';
 // Static documentation enhancements. Highlighted code remains readable without JS.
 const feedback = document.createElement('p');
 feedback.className = 'visually-hidden';
@@ -44,18 +45,4 @@ for (const toc of document.querySelectorAll<HTMLDetailsElement>('.page-toc')) {
   });
 }
 
-export {};
-
-if (!new URLSearchParams(location.search).has('embed')) {
-  void import('./reader/ink.tsx')
-    .then(async ({ installReader }) => {
-      const dispose = await installReader();
-      window.addEventListener('pagehide', (event) => {
-        if (!event.persisted) dispose();
-      });
-      import.meta.hot?.dispose(dispose);
-    })
-    .catch(() => {
-      /* The semantic document is the fallback on unsupported devices. */
-    });
-}
+startReader();

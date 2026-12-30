@@ -43,3 +43,22 @@ test('documentation remains readable without a GPU', async ({ page }) => {
   await expect(page.locator('main h1 canvas')).toHaveCount(0);
   await expect(page.locator('main h1')).not.toHaveCSS('-webkit-text-fill-color', 'rgba(0, 0, 0, 0)');
 });
+
+test('changing text at the same dimensions repaints rather than hiding the new label', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Exercise a painted heading');
+  await page.goto(site + '/guide/');
+  const heading = page.locator('main h1');
+  await expect(heading.locator('canvas')).toBeAttached();
+  await heading.evaluate((el) => {
+    el.style.height = el.getBoundingClientRect().height + 'px';
+    el.textContent = 'Updated heading';
+  });
+  await expect(heading.locator('canvas')).toBeAttached();
+  await heading.evaluate((el) => {
+    el.firstChild!.textContent = 'Uncovered ✓';
+  });
+  await expect(heading).not.toHaveAttribute('data-ink', '');
+});
