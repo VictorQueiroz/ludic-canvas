@@ -77,6 +77,31 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
 });
 
 describe('retained View placement', () => {
+  it('promotes and blends hover and press axes, rotation and pivots', async () => {
+    const owned = await services();
+    const renderer = new RecordingRenderer({ version: 2 });
+    const ui = createPortableUI({ ...owned, renderer, reducedMotion: true });
+    ui.render(
+      <View
+        style={{ width: 80, height: 80, background: '#fff' }}
+        hoverStyle={{ scaleX: 2, rotate: 0.25, anchorX: 0.25 }}
+        pressStyle={{ scaleY: 3, rotate: 0.5, anchorY: 0.75 }}
+        onPress={() => {}}
+      />,
+    );
+    await settle();
+    ui.frame();
+    expect(renderer.frame.commands[0]).toBe(DrawOp.LayerOpen);
+    const pointer = { ...key(''), x: 40, y: 40, pointerId: 1, pointerType: 'mouse', button: 0 } as const;
+    owned.host.dispatch({ ...pointer, type: 'pointermove', buttons: 0 });
+    ui.frame();
+    expect(Array.from(renderer.frame.commands.slice(6, 14))).toEqual([0.25, 0.5, 1, 0, 0, 2, 1, 0.25]);
+    owned.host.dispatch({ ...pointer, type: 'pointerdown', buttons: 1 });
+    ui.frame();
+    expect(Array.from(renderer.frame.commands.slice(6, 14))).toEqual([0.25, 0.75, 1, 0, 0, 2, 3, 0.5]);
+    ui.destroy();
+  });
+
   it('promotes bound transforms and resamples axis bindings through the retained paint cache', async () => {
     const owned = await services();
     const renderer = new RecordingRenderer({ version: 2 });

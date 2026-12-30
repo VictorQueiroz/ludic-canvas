@@ -285,7 +285,7 @@ export class Painter {
     const duration = node.props.transition ?? 0;
     const hover = node.props.hoverStyle;
     const press = node.props.pressStyle;
-    const pick = (key: 'opacity' | 'translateX' | 'translateY' | 'scale', base: number) => {
+    const pick = (key: (typeof transformChannels)[number], base: number) => {
       let v = base;
       const h = hover?.[key];
       const p = press?.[key];
@@ -310,9 +310,9 @@ export class Painter {
         // A transaction can introduce the axis after mount. Seed its implicit
         // resting value without storing five extra channels on ordinary nodes.
         if (node.transactions?.has(key)) node.tweens.set(key, settledTween([fallback], this.#f.now));
-        else if (!transitions && style[key] === undefined) return fallback;
+        else if (!transitions && style[key] === undefined) return pick(key, fallback);
       }
-      return this.#value(node, key, [style[key] ?? fallback], duration)[0]!;
+      return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
     };
     const sx = Math.max(0, axis('scaleX', 1)) * localScale;
     const sy = Math.max(0, axis('scaleY', 1)) * localScale;
@@ -336,11 +336,7 @@ export class Painter {
     const parentClip = parent && clip ? layerBounds(parent.matrix, clip) : clip;
     node.clip = parent?.clip ? (parentClip ? intersect(parent.clip, parentClip) : parent.clip) : parentClip;
     const moves = (state: Partial<ViewStyle> | undefined) =>
-      state &&
-      (state.scale !== undefined ||
-        state.opacity !== undefined ||
-        state.translateX !== undefined ||
-        state.translateY !== undefined);
+      state && transformChannels.some((key) => state[key] !== undefined);
     const alpha = opacity * (parent?.alpha ?? 1);
     const worldScale = scale * (parent?.scale ?? 1);
     node.layerMatrix = undefined;
