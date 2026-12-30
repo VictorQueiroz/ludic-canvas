@@ -523,8 +523,25 @@ offset for each UTF-16 boundary. Atlas roots include trailing spaces; reuse resu
 for unchanged strings. A portable root can instead supply a `nativeText`
 provider with `shape`, `carets`, `range` and `release`, paired with a renderer
 that supports `textRun`. The native entry accepts `nativeText: true` only
-with the corresponding bridge hooks and a renderer supporting opcode 8.
-The bundled proof host keeps the atlas path. A host must retain submitted
+when the bridge advertises `textVersion: 1`, provides all four methods
+and has a renderer supporting opcode 8.
+Independently of shaping, a host can receive focused caret changes via
+`textCaret(surface, x, y, width, height)` in logical surface coordinates.
+A call with only the surface clears the caret. The macOS view converts
+custom caret rectangles to screen points for range queries; AppKit still
+owns text input and composition for the native editors.
+
+The macOS proof host defaults to the atlas path. Pass `nativeText: true`
+to `createNativeUI` to shape with Core Text and draw positioned glyphs
+through Skia instead. Use installed font names or leave the family empty
+for the system font. Font metrics and wrapping can differ from atlas
+text. The native path supports line limits, emphasis, shadow and selection;
+use plain text without uppercase transformation or rich markup for selection.
+A surrogate pair's internal caret shares its start. Selection rectangles
+span the two caret positions on each affected line, not disjoint visual runs
+inside a mixed-direction line.
+
+A host must retain submitted
 runs until the frames that reference them have finished. Replay a range only
 while its native runs remain live. Movable replay translates each run's origin
 in device pixels, leaving the host ID and draw scale intact.

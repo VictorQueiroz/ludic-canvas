@@ -1,8 +1,16 @@
 #include "include/core/SkPixmap.h"
 #include "include/core/SkSurface.h"
 #include "renderer.hpp"
+#ifdef __APPLE__
+#include "include/core/SkString.h"
+#include "include/core/SkTypeface.h"
+#include "shaped-run.hpp"
+#endif
+#include <cmath>
 #include <iostream>
+#include <limits>
 #include <numbers>
+#include <source_location>
 #include <stdexcept>
 
 int main() {
@@ -26,9 +34,9 @@ int main() {
         throw std::runtime_error("No pixels");
       return pixels.getColor(x, y);
     };
-    auto check = [](bool ok) {
+    auto check = [](bool ok, std::source_location where = std::source_location::current()) {
       if (!ok)
-        throw std::runtime_error("Skia command pixel mismatch");
+        throw std::runtime_error("Renderer assertion failed at line " + std::to_string(where.line()));
     };
     for (int op = 0; op <= 6; ++op) {
       surface->getCanvas()->clear(SK_ColorTRANSPARENT);
@@ -237,6 +245,335 @@ int main() {
       check(SkColorGetR(pixel(14, 5)) > 200 && !pixel(4, 5));
       check(canvas->getSaveCount() == saves);
     }
+    // Draw a real shaped run on the macOS host, with both paints. An independent
+    // sample below also exercises command ownership on other raster test builds.
+#ifdef __APPLE__
+    // A system-only cascade cannot satisfy both orders for the same text.
+    // Inspect the glyph IDs and faces retained for Skia, not just the advances.
+    auto checkCascade = [](const char *first, const char *second) {
+      lc::TextRequest mixed;
+      mixed.text = "🙂A";
+      mixed.width = 200;
+      mixed.families = {"AppleColorEmoji", "LudicMissingFont", first, second};
+      const auto run = lc::shapeText(mixed);
+      const auto &spans = dynamic_cast<const lc::ShapedRun &>(*run).glyphs;
+      if (spans.size() != 2 || spans.front().font.unicharToGlyph('A'))
+        throw std::runtime_error("Expected separate emoji and Latin runs");
+      auto verify = [](const lc::Glyphs &span, SkUnichar character, const char *expected) {
+        SkString name;
+        auto glyph = span.font.unicharToGlyph(character);
+        if (!span.font.getTypeface()->getPostScriptName(&name) || !name.equals(expected) || !glyph ||
+            span.ids.size() != 1 || span.ids.front() != glyph)
+          throw std::runtime_error(std::string("Expected glyph from ") + expected + ", got " + name.c_str());
+      };
+      verify(spans.front(), 0x1F642, "AppleColorEmoji");
+      verify(spans.back(), 'A', first);
+    };
+    checkCascade("Menlo-Regular", "Monaco");
+    checkCascade("Monaco", "Menlo-Regular");
+
+    // Letter spacing must not restore pair kerning. Inspect the actual
+    // retained glyph positions as well as layout and selection metrics.
+    lc::TextRequest pair;
+    pair.text = "AV";
+    pair.families = {"TimesNewRomanPSMT"};
+    pair.size = 64;
+    pair.width = 400;
+    pair.selection = true;
+    const auto kerned = lc::shapeText(pair);
+    pair.kerning = false;
+    const auto plain = lc::shapeText(pair);
+    if (plain->width <= kerned->width + 0.1f)
+      throw std::runtime_error("Expected a kerned AV pair");
+    auto secondGlyphX = [](const lc::RunPtr &run) {
+      return dynamic_cast<const lc::ShapedRun &>(*run).glyphs.back().positions.back().x();
+    };
+    for (double gap : {4., -2.}) {
+      pair.tracking = gap / pair.size;
+      pair.kerning = true;
+      const auto spaced = lc::shapeText(pair);
+      pair.kerning = false;
+      const auto unkerned = lc::shapeText(pair);
+      if (std::abs(unkerned->width - plain->width - 2 * gap) > 0.01 ||
+          std::abs(spaced->width - kerned->width - 2 * gap) > 0.01 ||
+          std::abs(unkerned->carets().at(1) - plain->carets().at(1) - gap) > 0.01 ||
+          std::abs(secondGlyphX(unkerned) - secondGlyphX(plain) - gap) > 0.01)
+        throw std::runtime_error("Letter spacing changed pair kerning");
+    }
+    pair.tracking = 4 / pair.size;
+    pair.width = (plain->width + kerned->width) / 2 + 8;
+    check(lc::shapeText(pair)->height == 2 * pair.size);
+    pair.kerning = true;
+    check(lc::shapeText(pair)->height == pair.size);
+
+    pair.text = "🙂A";
+    pair.kerning = false;
+    pair.width = 400;
+    const auto trackedEmoji = lc::shapeText(pair);
+    pair.tracking = 0;
+    const auto plainEmoji = lc::shapeText(pair);
+    check(trackedEmoji->carets()[0] == trackedEmoji->carets()[1]);
+    check(std::abs(trackedEmoji->width - plainEmoji->width - 8) < 0.01);
+    check(std::abs(trackedEmoji->carets()[2] - plainEmoji->carets()[2] - 4) < 0.01);
+
+    // Splitting a grapheme between rich text runs must not split its
+    // spacing. Core Text may compose the mark or emit a separate glyph.
+    auto positions = [](const lc::RunPtr &run) {
+      std::vector<float> result;
+      for (const auto &span : dynamic_cast<const lc::ShapedRun &>(*run).glyphs)
+        for (const auto &point : span.positions)
+          result.push_back(point.x());
+      return result;
+    };
+    lc::TextRequest rich;
+    rich.families = pair.families;
+    rich.size = 32;
+    rich.width = 400;
+    rich.rich = true;
+    rich.text = "xa**\u0301**b";
+    const auto before = lc::shapeText(rich);
+    const auto untrackedPositions = positions(before);
+    check(untrackedPositions.size() >= 3);
+    for (double gap : {3., -1.}) {
+      rich.tracking = gap / rich.size;
+      const auto after = lc::shapeText(rich);
+      const auto tracked = positions(after);
+      check(tracked.size() == untrackedPositions.size());
+      if (std::abs(after->width - before->width - 3 * gap) >= 0.01)
+        throw std::runtime_error("Expected three clusters: gap=" + std::to_string(gap) +
+                                 ", width change=" + std::to_string(after->width - before->width));
+      for (size_t i = 0; i < tracked.size(); ++i) {
+        const auto cluster = !i ? 0 : i + 1 == tracked.size() ? 2 : 1;
+        if (std::abs(tracked[i] - untrackedPositions[i] - cluster * gap) > 0.01)
+          throw std::runtime_error("Tracking split a composed character");
+      }
+    }
+
+    // A marker wider than the box must not erase fitting glyphs. Exercise
+    // fallback on a later line too: its indices refer to the full string.
+    for (double gap : {0., 2.}) {
+      lc::TextRequest narrow;
+      narrow.families = pair.families;
+      narrow.size = 32;
+      narrow.tracking = gap / narrow.size;
+      narrow.width = 400;
+      narrow.text = "i";
+      const auto fitting = lc::shapeText(narrow);
+      const auto glyphs = [](const lc::RunPtr &run) {
+        std::vector<SkGlyphID> ids;
+        for (const auto &span : dynamic_cast<const lc::ShapedRun &>(*run).glyphs)
+          ids.insert(ids.end(), span.ids.begin(), span.ids.end());
+        return ids;
+      };
+      narrow.text = "…";
+      check(lc::shapeText(narrow)->width > fitting->width + 1);
+      narrow.width = fitting->width + 1;
+      narrow.ellipsis = true;
+      for (unsigned lines : {1u, 2u}) {
+        narrow.maxLines = lines;
+        narrow.text = lines == 1 ? "iii" : "\niii";
+        const auto clipped = lc::shapeText(narrow);
+        if (std::abs(clipped->width - fitting->width) > 0.01 || positions(clipped) != positions(fitting) ||
+            glyphs(clipped) != glyphs(fitting))
+          throw std::runtime_error("Oversized ellipsis erased fitting text");
+      }
+    }
+
+    lc::TextRequest words;
+    words.families = {"Menlo-Regular"};
+    words.size = 24;
+    words.width = 400;
+    words.text = "a";
+    const auto cell = lc::shapeText(words)->width;
+    words.text = "a bbbbb";
+    words.tracking = -0.4 * cell / words.size;
+    words.width = 4.5 * cell;
+    const auto compact = lc::shapeText(words);
+    check(compact->height == words.size && std::abs(compact->width - 4.2 * cell) < 0.01);
+    words.maxLines = 1;
+    words.ellipsis = true;
+    check(positions(lc::shapeText(words)) == positions(compact));
+    words.maxLines = 0;
+    words.width = 4.1 * cell;
+    check(lc::shapeText(words)->height == 2 * words.size);
+
+    // The breaker must not drop the remainder of a nearly cancelled
+    // monospace prefix just because the untracked width is enormous.
+    words.text = std::string(10000, 'i');
+    words.tracking = (-cell + 0.01) / words.size;
+    words.width = 10.005;
+    words.maxLines = 1;
+    words.ellipsis = false;
+    check(positions(lc::shapeText(words)).size() == 1000);
+
+    // Use this host's actual advances. Negative tracking makes the tail
+    // contract enough that the whole line fits but its wide prefix does not.
+    lc::TextRequest mixed;
+    mixed.families = pair.families;
+    mixed.size = 32;
+    mixed.kerning = false;
+    mixed.width = 1000;
+    mixed.text = "W";
+    const auto wide = lc::shapeText(mixed)->width;
+    mixed.text = "i";
+    const auto narrow = lc::shapeText(mixed)->width;
+    mixed.tracking = -(narrow + (wide - narrow) / 8) / mixed.size;
+    mixed.text = "WWWW";
+    const auto peak = lc::shapeText(mixed)->width;
+    mixed.text += std::string(14, 'i');
+    const auto complete = lc::shapeText(mixed);
+    mixed.width = complete->width + 1;
+    check(peak > mixed.width);
+    mixed.maxLines = 1;
+    mixed.ellipsis = true;
+    check(positions(lc::shapeText(mixed)) == positions(complete));
+
+    // A very narrow suffix makes clusters inside the last word cheap,
+    // but wrapping still has to choose an earlier legal word boundary.
+    mixed.ellipsis = false;
+    mixed.tracking = 0;
+    mixed.width = 10000;
+    mixed.text = " ";
+    const auto space = lc::shapeText(mixed)->width;
+    mixed.tracking = (-wide + (wide - space) / 7) / mixed.size;
+    mixed.text = "i ";
+    for (int i = 0; i < 8; ++i)
+      mixed.text += "WWWWWWWWWW ";
+    const auto fittingWords = lc::shapeText(mixed);
+    mixed.width = fittingWords->width + 0.5;
+    for (int i = 8; i < 100; ++i)
+      mixed.text += "WWWWWWWWWW ";
+    mixed.text += std::string(200, 'i') + std::string(2000, 'W');
+    check(positions(lc::shapeText(mixed)) == positions(fittingWords));
+
+    lc::TextRequest request;
+    request.text = "A🙂 ";
+    request.width = std::numeric_limits<double>::infinity();
+    request.size = 12;
+    request.selection = true;
+    const auto metrics = lc::shapeText(request);
+    check(metrics->carets().size() == 5 && metrics->width > 0 && metrics->height == 12);
+    check(metrics->carets()[1] == metrics->carets()[2]);
+    check(metrics->range(0, 1).at(0)[2] > 0 && metrics->range(1, 1).at(0)[2] == 0);
+    request.text = std::string("A\0B", 3);
+    check(lc::shapeText(request)->carets().size() == 4);
+    request.text = "Hello\r\nworld";
+    const auto breaks = lc::shapeText(request);
+    check(breaks->height == 24 && breaks->carets().size() == 13);
+    request.text = "A\n";
+    const auto trailing = lc::shapeText(request);
+    check(trailing->height == 24 && trailing->range(2, 2).at(0)[1] == 12);
+    request.text = "";
+    check(lc::shapeText(request)->carets().size() == 1);
+    // Empty rows have no CTLine, but selection geometry still shares
+    // the aligned origin of an ordinary line of zero advance.
+    for (const auto &align : {"left", "center", "right"}) {
+      auto aligned = request;
+      aligned.align = align;
+      aligned.width = 100;
+      const float origin = aligned.align == "left" ? 0 : aligned.align == "center" ? 50 : 100;
+      check(lc::shapeText(aligned)->carets() == std::vector<float>{origin});
+      aligned.text = "\nA\n\r\n";
+      aligned.tracking = 0.125;
+      const auto rows = lc::shapeText(aligned);
+      check(rows->lines.size() == 4 && rows->carets().size() == 6);
+      for (uint32_t offset : {0u, 3u, 4u, 5u}) {
+        check(rows->carets()[offset] == origin);
+        check(rows->range(offset, offset).at(0)[0] == origin);
+      }
+      check(rows->range(5, 5).at(0)[1] == 36);
+      const auto inkOrigin = (100 - rows->width) * (origin / 100);
+      check(std::abs(rows->carets()[1] - inkOrigin) < 0.01);
+      aligned.width = std::numeric_limits<double>::infinity();
+      aligned.text = "\n";
+      check(lc::shapeText(aligned)->carets() == std::vector<float>({0, 0}));
+    }
+    // The zero-width space has its own grapheme identity even though
+    // it advances by zero points. The next caret follows the painted B.
+    for (const auto &alignment : {"left", "center", "right"}) {
+      auto coincident = request;
+      coincident.text = "A\u200BB";
+      coincident.align = alignment;
+      coincident.width = 160;
+      coincident.kerning = false;
+      const auto base = lc::shapeText(coincident);
+      const auto beforeTracking = base->carets();
+      check(beforeTracking.size() == 4);
+      for (double gap : {-1., 3.}) {
+        coincident.tracking = gap / coincident.size;
+        const auto spaced = lc::shapeText(coincident);
+        const auto afterTracking = spaced->carets();
+        const auto shift = coincident.align == "left" ? 0 : coincident.align == "center" ? -1.5 : -3;
+        for (size_t i = 0; i < 4; ++i)
+          check(std::abs(afterTracking.at(i) - beforeTracking[i] - (i + shift) * gap) < 0.01);
+        check(std::abs(spaced->range(2, 2).at(0)[0] - afterTracking[2]) < 0.01);
+        check(std::abs(spaced->range(1, 2).at(0)[2] - std::abs(gap)) < 0.01);
+        check(std::abs(positions(spaced).back() - positions(base).back() - (2 + shift) * gap) < 0.01);
+      }
+    }
+    auto directional = request;
+    directional.width = 160;
+    directional.text = "\u05D0\u05D1";
+    const auto rtlBase = lc::shapeText(directional)->carets();
+    directional.tracking = 2 / directional.size;
+    const auto rtlTracked = lc::shapeText(directional)->carets();
+    for (size_t i = 0; i <= 2; ++i)
+      check(std::abs(rtlTracked.at(i) - rtlBase.at(i) - (2 - i) * 2.) < 0.01);
+    directional.text = "A\u05D0\u05D1B";
+    const auto splitTracked = lc::shapeText(directional)->carets();
+    directional.tracking = 0;
+    const auto splitBase = lc::shapeText(directional)->carets();
+    check(std::abs(splitTracked.at(2) - splitBase.at(2) - 4) < 0.01);
+    directional.text = "a\u0301\U0001F642";
+    directional.tracking = 2 / directional.size;
+    const auto composed = lc::shapeText(directional)->carets();
+    check(composed.size() == 5 && composed[0] == composed[1] && composed[2] == composed[3]);
+
+    request.text = "A**B**";
+    request.selection = false;
+    request.rich = true;
+    const auto run = lc::shapeText(request);
+    lc::TextStore store;
+    const auto textId = store.add(run);
+    std::vector<float> text;
+    append(text, {8, float(textId), 2, 3, 1, 1, 0, 0, 1, 0, 1, 0, 1});
+    list.submit(1, text, {}, images, store.runs());
+    canvas->clear(SK_ColorTRANSPARENT);
+    renderer.draw(canvas, list, 0);
+    bool red = false, green = false;
+    for (int y = 0; y < 32; y++)
+      for (int x = 0; x < 32; x++) {
+        const auto c = pixel(x, y);
+        red |= SkColorGetR(c) > 150 && SkColorGetA(c) > 100;
+        green |= SkColorGetG(c) > 150 && SkColorGetA(c) > 100;
+      }
+    check(red && green);
+#endif
+    struct Markers : lc::TextRun {
+      void paint(SkCanvas &target, const SkPaint &normal, const SkPaint &emphasis) const override {
+        target.drawRect(SkRect::MakeXYWH(0, 0, 2, 2), normal);
+        target.drawRect(SkRect::MakeXYWH(3, 0, 2, 2), emphasis);
+      }
+    };
+    lc::TextStore registrations;
+    auto handle = registrations.add(std::make_shared<Markers>());
+    std::vector<float> labels;
+    append(labels, {9, 7, 2, 2, 16, 16, 0, 0, 1, 0, 0, 1, 1});
+    append(labels, {8, float(handle), 1, 2, 2, 0.5f, 0, 0, 0.5f, 0, 1, 0, 1});
+    append(labels, {11});
+    list.submit(2, labels, {}, images, registrations.runs());
+    registrations.clear();
+    labels.resize(24);
+    labels[0] = 10;
+    labels[2] = 10;
+    list.submit(2, labels, {}, images, registrations.runs());
+    canvas->clear(SK_ColorTRANSPARENT);
+    renderer.draw(canvas, list, 0);
+    check(SkColorGetR(pixel(12, 5)) > 200 && SkColorGetA(pixel(12, 5)) >= 127 &&
+          SkColorGetA(pixel(12, 5)) <= 129);
+    check(SkColorGetG(pixel(18, 5)) > 200 && !pixel(3, 5));
+    check(canvas->getSaveCount() == saves);
+    std::cout << "Skia text: retained placement, scaling and both colors passed.\n";
     std::cout << "Skia retained layers: transforms, clip, opacity and texture replay passed.\n";
     std::cout << "Skia raster: all eight drawing operations passed pixel checks.\n";
     std::cout << "Skia error recovery: rejected frame restores canvas state.\n";

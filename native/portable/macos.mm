@@ -9,6 +9,7 @@
 #include "include/gpu/ganesh/mtl/GrMtlBackendSurface.h"
 #include "include/gpu/ganesh/mtl/GrMtlDirectContext.h"
 #include "renderer.hpp"
+#include "text-bindings.hpp"
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
@@ -150,6 +151,15 @@ static NSString *role(NSString *value) {
 }
 - (BOOL)isFlipped {
   return YES;
+}
+// AppKit expects screen points. The view is flipped, so conversion handles
+// the top-left logical origin without applying the display scale a second time.
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
+  if (actual)
+    *actual = NSMakeRange(self.caretRect ? range.location : NSNotFound, 0);
+  if (!self.caretRect || !self.window)
+    return NSZeroRect;
+  return [self.window convertRectToScreen:[self convertRect:self.caretRect.rectValue toView:nil]];
 }
 - (BOOL)acceptsFirstResponder {
   return YES;
@@ -598,6 +608,8 @@ static NSString *role(NSString *value) {
   listener.reset();
   [self sync:@[]];
   displayList.clear();
+  textRuns.clear();
+  self.caretRect = nil;
   images.clear();
   if (context) {
     context->flushAndSubmit();
@@ -735,6 +747,7 @@ int main(int argc, const char **argv) {
         bridge.setProperty(rt, "version", 1);
         bridge.setProperty(rt, "surfaceVersion", 1);
         bridge.setProperty(rt, "drawVersion", 2);
+        bridge.setProperty(rt, "textVersion", 1);
         uint32_t nextSurface = 0;
         auto view = [&](const jsi::Value &id) -> LCView * {
           auto v = surfaces[@(id.asNumber())];
@@ -742,6 +755,25 @@ int main(int argc, const char **argv) {
             throw std::runtime_error("Surface destroyed or unknown");
           return v;
         };
+        bindText(engine, [view](const jsi::Value &id) -> TextStore & { return view(id)->textRuns; });
+        engine.bind("textCaret", 1, [&](auto &, const auto &, const auto *args, size_t count) {
+          LCView *v = view(args[0]);
+          if (count == 1) {
+            v.caretRect = nil;
+          } else if (count == 5) {
+            const double x = args[1].asNumber(), y = args[2].asNumber();
+            const double width = args[3].asNumber(), height = args[4].asNumber();
+            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) ||
+                !std::isfinite(height) || width < 0 || height < 0)
+              throw std::runtime_error("Invalid text caret rectangle");
+            v.caretRect = [NSValue valueWithRect:NSMakeRect(x, y, width, height)];
+          } else {
+            throw std::runtime_error("Expected a surface and optional text caret rectangle");
+          }
+          if (v.window.firstResponder == v)
+            [v.inputContext invalidateCharacterCoordinates];
+          return jsi::Value::undefined();
+        });
         engine.bind("readAsset", 1, [&](auto &rt, const auto &, const auto *args, size_t) {
           const auto bytes = readFile(assetPath(assets, args[0].asString(rt).utf8(rt)));
           if (bytes.size() > 32 * 1024 * 1024)
@@ -876,7 +908,7 @@ int main(int argc, const char **argv) {
             const double time = args[5].asNumber();
             if (!std::isfinite(width) || !std::isfinite(height) || !std::isfinite(time))
               throw std::runtime_error("Invalid drawing dimensions or time");
-            v->displayList.submit(static_cast<int>(version), commands, ids, v->images);
+            v->displayList.submit(static_cast<int>(version), commands, ids, v->images, v->textRuns.runs());
             v->logicalWidth = width;
             v->logicalHeight = height;
             v->frameTime = time;

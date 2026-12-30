@@ -1,4 +1,5 @@
 #pragma once
+#include "text.hpp"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +23,7 @@ template <class Image> class DisplayList {
     int version = 1;
     std::vector<float> commands;
     std::vector<Image> images;
+    RunTable text;
     std::unordered_map<uint32_t, Range> layers;
   };
   Frame current_;
@@ -57,10 +59,11 @@ public:
   int version() const { return current_.version; }
   const auto &commands() const { return current_.commands; }
   const auto &images() const { return current_.images; }
+  const auto &text() const { return current_.text; }
   void clear() { current_ = Frame{}; }
 
   void submit(int version, const std::vector<float> &data, const std::vector<uint32_t> &resources,
-              const std::unordered_map<uint32_t, Image> &images) {
+              const std::unordered_map<uint32_t, Image> &images, const RunTable &runs = {}) {
     // A refused frame must never become a base for a later reference.
     Frame previous = std::move(current_);
     clear();
@@ -79,7 +82,7 @@ public:
           throw std::runtime_error("Non-finite drawing command");
       const float op = record[0];
       const bool layer = op == 9 || op == 10 || op == 11;
-      if (!(op >= 0 && op <= 7 && std::floor(op) == op) && !(layer && version == 2))
+      if (!(op >= 0 && op <= 8 && std::floor(op) == op) && !(layer && version == 2))
         throw std::runtime_error("Unsupported drawing command");
       if (version == 2 && op <= 2)
         checkSurface(record);
@@ -99,6 +102,17 @@ public:
           throw std::runtime_error("No matching layer open");
         next.layers.at(stack.back()).end = at + stride;
         stack.pop_back();
+      } else if (op == 8) {
+        const auto id = record[1];
+        if (id < 1 || id > 0xffffff || std::floor(id) != id || record[4] <= 0)
+          throw std::runtime_error("Invalid native text command");
+        const auto &table = retained ? previous.text : runs;
+        const auto entry = table.find(static_cast<uint32_t>(id));
+        if (entry == table.end() || !entry->second)
+          throw std::runtime_error("Unknown native text run in frame");
+        const auto [slot, inserted] = next.text.emplace(entry->first, entry->second);
+        if (!inserted && slot->second != entry->second)
+          throw std::runtime_error("Conflicting native text handles");
       } else if (op == 3 || op == 4) {
         const auto slot = record[13];
         if (slot < 0 || std::floor(slot) != slot ||
