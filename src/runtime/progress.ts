@@ -1,5 +1,6 @@
 import type { RenderContext, Rgba } from '../platform/contracts.ts';
-import type { Box } from './nodes.ts';
+import { barSpec, barPulseSpec, ringSpec, openEffect, canLoop, identity } from './motion/decorations.ts';
+import type { Box, HostNode } from './nodes.ts';
 import type { ViewProps } from './types.ts';
 
 export function indeterminate({ progressRing, progressBar }: ViewProps) {
@@ -16,6 +17,8 @@ function dim(color: Rgba, amount: number): Rgba {
 /** Geometry uses device pixels. An absent clock freezes the indeterminate phase. */
 export function drawProgressBar(
   batch: RenderContext,
+  node: HostNode,
+  scale: number,
   box: Box,
   color: Rgba,
   value: number | undefined,
@@ -25,6 +28,27 @@ export function drawProgressBar(
   const { x, y, w, h } = box;
   if (value !== undefined) {
     if (value > 0) batch.rect(x, y, w * value, h, color);
+  } else if (canLoop(batch, node) && time !== undefined) {
+    if (reduced) {
+      openEffect(batch, node, 'pulse', String(scale), () => ({
+        property: 'opacity',
+        target: 0.25,
+        spec: barPulseSpec(time, scale),
+      }));
+      batch.rect(x, y, w, h, color);
+    } else {
+      const bit = w / 50;
+      openEffect(
+        batch,
+        node,
+        'sweep',
+        scale + ':' + bit,
+        () => ({ property: 'transform', target: identity, spec: barSpec(bit, time, scale) }),
+        { x, y, w: bit, h },
+      );
+      batch.rect(0, 0, bit, h, color);
+    }
+    batch.closeLayer!();
   } else if (reduced) {
     const pulse = time === undefined ? 0.5 : 0.5 - 0.25 * Math.cos(cycle(time, 2000) * turn);
     batch.rect(x, y, w, h, dim(color, pulse));
@@ -48,6 +72,8 @@ export function drawProgressRing(
   width: number,
   value: number | undefined,
   time: number | undefined,
+  node?: HostNode,
+  scale = 1,
   offsetX = 0,
   offsetY = 0,
 ) {
@@ -55,7 +81,7 @@ export function drawProgressRing(
     stroke = Math.min(width, size / 2);
   if (!Number.isFinite(stroke) || stroke <= 0) return;
   const radius = (size - stroke) / 2;
-  const cx = box.x + box.w / 2,
+  let cx = box.x + box.w / 2,
     cy = box.y + box.h / 2;
   if (![cx, cy, size, Math.abs(cx) + size / 2, Math.abs(cy) + size / 2].every((v) => Number.isFinite(Math.fround(v))))
     return;
@@ -72,7 +98,20 @@ export function drawProgressRing(
   }
   const top = -Math.PI / 2;
   arc(top, 1, track ?? dim(color, 0.25));
-  if (value === undefined) arc(top + turn * cycle(time ?? 0, 900), 0.75, color);
+  if (value === undefined && time !== undefined && node && batch.arc && canLoop(batch, node)) {
+    openEffect(
+      batch,
+      node,
+      'arc',
+      String(scale),
+      () => ({ property: 'rotation', target: turn, spec: ringSpec(time, scale) }),
+      box,
+    );
+    cx = box.w / 2;
+    cy = box.h / 2;
+    arc(top, 0.75, color);
+    batch.closeLayer!();
+  } else if (value === undefined) arc(top + turn * cycle(time ?? 0, 900), 0.75, color);
   else arc(top, value, color);
 }
 

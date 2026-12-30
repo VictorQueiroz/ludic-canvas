@@ -7,6 +7,7 @@ export interface LayerRange {
 }
 interface Layer extends LayerRange {
   reuse: boolean;
+  loop?: string;
 }
 interface Source {
   data: Float32Array;
@@ -28,7 +29,14 @@ export class LayerCache {
     checkId(id);
     if (this.#layers.has(id)) throw new Error('Duplicate layer id');
     this.#stack.push(id);
-    this.#layers.set(id, { open: at, close: -1, reuse: false });
+    this.#layers.set(id, { open: at, close: -1, reuse: false, loop: this.#previous?.layers.get(id)?.loop });
+  }
+  // Replay inherits the signature; dropping a layer or rejecting a frame clears it.
+  startLoop(id: number, signature: string) {
+    const layer = this.#layers.get(id)!;
+    if (layer.loop === signature) return false;
+    layer.loop = signature;
+    return true;
   }
   close(data: Float32Array, resources: readonly TextureResource[], at: number, omitIfEmpty = false) {
     const id = this.#stack.pop();

@@ -18,6 +18,7 @@ import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import { canLoop, openEffect, breatheSpec, glowSpec, dashSpec } from './motion/decorations.ts';
 import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
 import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
@@ -104,6 +105,7 @@ export class Painter {
   #armed = false;
   readonly #cache = new PaintCache(this.surface);
   #recording = false;
+  #breathing?: HostNode;
   #layer:
     | (LayerSpace & {
         alpha: number;
@@ -346,11 +348,16 @@ export class Painter {
     const armed = this.#armed;
     this.#armed = armed || !!node.props.exit;
     if (this.#surface && (this.#armed || node.phase || node.shownLayout)) this.surface.stage(node, this.#armed);
+    const breathing = this.#breathing;
     const parent = this.#layer;
     try {
       this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
     } finally {
       this.#armed = armed;
+      if (this.#breathing !== breathing) {
+        this.#breathing = breathing;
+        this.#f.batch.closeLayer!();
+      }
       if (parent !== this.#layer) {
         const top = this.#layer;
         this.#layer = parent;
@@ -567,7 +574,7 @@ export class Painter {
       }
     }
     let opacity = localOpacity * parentOpacity;
-    if (style.breathe && this.#decorationTime !== undefined)
+    if (style.breathe && this.#decorationTime !== undefined && !canLoop(this.#f.batch, node))
       opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
     if (node.retainedDisabled ?? node.props.disabled) opacity *= 0.45;
     const localScale = Math.max(0, zoom);
@@ -693,6 +700,16 @@ export class Painter {
     this.#measured?.push(node);
     if (node.retained) inputEnabled = false;
     else this.visible.push(node);
+    const time = this.#decorationTime;
+    const amplitude = style.breathe;
+    if (amplitude && time !== undefined && canLoop(f.batch, node)) {
+      openEffect(f.batch, node, 'breathe', this.#scale + ':' + amplitude, () => ({
+        property: 'opacity',
+        target: 1,
+        spec: breatheSpec(amplitude, node.id, time, this.#scale),
+      }));
+      this.#breathing = node;
+    }
     const pe = node.props.pointerEvents ?? 'auto';
     if (
       inputEnabled &&
@@ -767,7 +784,17 @@ export class Painter {
       const strength = style.glow ? 1 : pose.hoverGlow;
       const reach = spread / d;
       const glowY = ay + (Number.isFinite(glow.offsetY) ? glow.offsetY! * scale : 0);
-      if (this.#overlaps(clip, ax - reach, glowY - reach, ax + w + reach, glowY + h + reach))
+      if (this.#overlaps(clip, ax - reach, glowY - reach, ax + w + reach, glowY + h + reach)) {
+        const time = this.#decorationTime;
+        const loop = canLoop(f.batch, node) && time !== undefined && glow.pulse;
+        if (loop) {
+          openEffect(f.batch, node, 'glow', String(this.#scale), () => ({
+            property: 'glowPulse',
+            target: 2 * Math.PI,
+            spec: glowSpec(node.id, time, this.#scale),
+          }));
+          f.batch.patch!('glowPulse', glow.pulse);
+        }
         f.batch.glow(
           (ax + w / 2) * d,
           (glowY + h / 2) * d,
@@ -775,12 +802,14 @@ export class Painter {
           (h / 2) * d + spread,
           fade(g, opacity * strength),
           glow.falloff ?? 3,
-          this.#decorationTime === undefined ? 0 : (glow.pulse ?? 0),
-          !glow.pulse || this.#decorationTime === undefined
+          loop || this.#decorationTime === undefined ? 0 : (glow.pulse ?? 0),
+          loop || !glow.pulse || this.#decorationTime === undefined
             ? node.id
             : pulsePhase(node.id, f, this.#decorationTime, this.#scale),
           glow.profile === 'linear',
         );
+        if (loop) f.batch.closeLayer!();
+      }
     }
 
     const sigma = (style.backdropBlur ?? 0) * d * scale;
@@ -845,7 +874,6 @@ export class Painter {
       if (b !== emptyRenderer && w > 0 && h > 0) {
         const box = { x: ax * d, y: ay * d, w: w * d, h: h * d };
         const time = this.#loopTime;
-        if (this.#recording && time !== undefined && indeterminate(node.props)) this.#cache.markChanging();
         if (progressRing) {
           const width =
             progressRing.width === undefined ? Math.max(1.5 * scale, Math.min(w, h) / 8) : progressRing.width * scale;
@@ -857,6 +885,8 @@ export class Painter {
             width * d,
             ringValue,
             time,
+            node,
+            this.#scale,
             // Quantize fallback spans on the surface grid, not the layer's local grid.
             (this.#layer?.matrix[4] ?? 0) * d,
             (this.#layer?.matrix[5] ?? 0) * d,
@@ -865,12 +895,21 @@ export class Painter {
         if (progressBar)
           drawProgressBar(
             b,
+            node,
+            this.#scale,
             box,
             fade(this.#color(progressBar.color ?? f.emphasisColor)),
             barValue,
             time,
             f.reducedMotion,
           );
+        if (
+          this.#recording &&
+          time !== undefined &&
+          indeterminate(node.props) &&
+          (!canLoop(b, node) || (progressRing && ringValue === undefined && !b.arc))
+        )
+          this.#cache.markChanging();
       }
     }
     const bw = style.borderWidth ?? (style.borderColor ? 1 : 0);
@@ -1333,6 +1372,18 @@ export class Painter {
     px += ((parentScale - scale) * (from[0]! + to[0]!)) / 2;
     py += ((parentScale - scale) * (from[1]! + to[1]!)) / 2;
     const c = this.#color(p.color ?? f.emphasisColor);
+    const dash = (p.dash ?? 0) * d * scale;
+    const speed = (p.speed ?? 0) * d;
+    const time = this.#decorationTime;
+    const loop = canLoop(f.batch, node) && time !== undefined && dash > 0 && speed;
+    if (loop) {
+      openEffect(f.batch, node, 'dash', this.#scale + ':' + dash + ':' + speed, () => ({
+        property: 'dashOffset',
+        target: Math.sign(speed) * dash,
+        spec: dashSpec(dash, speed, time, this.#scale),
+      }));
+      f.batch.patch!('dashOffset');
+    }
     f.batch.line(
       (px + from[0]! * scale) * d,
       (py + from[1]! * scale) * d,
@@ -1340,10 +1391,9 @@ export class Painter {
       (py + to[1]! * scale) * d,
       (p.width ?? 1.5) * d * scale,
       [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity],
-      (p.dash ?? 0) * d * scale,
-      this.#decorationTime === undefined || !(p.dash && p.dash > 0)
-        ? 0
-        : ((p.speed ?? 0) * d) / (f.batch.shaderClock ? 1 : this.#scale),
+      dash,
+      loop || time === undefined || !(dash > 0) ? 0 : speed / (f.batch.shaderClock ? 1 : this.#scale),
     );
+    if (loop) f.batch.closeLayer!();
   }
 }

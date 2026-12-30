@@ -1,5 +1,6 @@
 import type { Recording, TextureResource } from '../platform/contracts.ts';
 import type { Box, HostNode } from './nodes.ts';
+import { canLoop } from './motion/decorations.ts';
 import { movingDecoration } from './motion/effects.ts';
 import type { PaintFrame } from './paint.ts';
 
@@ -72,7 +73,7 @@ function changing(node: HostNode, frame: PaintFrame) {
   return (
     node.type === 'rects' || // Column buffers can change without a React commit.
     !!node.props.editor ||
-    movingDecoration(node, frame) ||
+    (movingDecoration(node, frame) && !canLoop(frame.batch, node)) ||
     node.hoverT !== Number(node.hovered && !node.props.disabled) ||
     node.pressT !== Number(node.pressed && !node.props.disabled) ||
     node.focusT !== Number(node.focused)

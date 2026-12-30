@@ -74,6 +74,7 @@ export class HostNode {
   id: number;
   // Delayed host events belong to this mount, even when it revives a layer id.
   readonly semanticKey: number;
+  loopLayers?: Map<string, number>;
   identity?: Identity;
   phase?: Phase;
   shown?: Pose;

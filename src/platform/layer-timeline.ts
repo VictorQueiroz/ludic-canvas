@@ -4,8 +4,8 @@ import type { LayerValuePlayer } from './layer-values.ts';
 import { Timelines, resolveTimeline, type TimelineCommand } from '../motion/timeline.ts';
 import type { Color, Transform } from '../motion/spec.ts';
 import { kindOf, toVector } from '../motion/values.ts';
-import type { DrawFrame } from './commands.ts';
-import { DRAW_COMMAND_STRIDE as stride, DrawOp } from './draw-ops.ts';
+import { patchCodes, type DrawFrame } from './commands.ts';
+import { DRAW_COMMAND_STRIDE as stride, DrawOp, patchCode } from './draw-ops.ts';
 import { checkId } from './layer-cache.ts';
 import { RetainedLayerDecoder } from './layer-decoder.ts';
 import { copyTimelineCommand } from './timeline-command.ts';
@@ -117,7 +117,7 @@ export class LayerTimelinePlayer {
     this.#clock.sample(now);
     const commands = this.#model.commands.slice();
     this.#animations.sample(now);
-    applyPatches(commands, this.#patches, this.#animations, this.#presented);
+    applyPatches(commands, this.#patches, this.#animations, this.#presented, now);
     if (this.#clock.size || this.#values || this.#animations.size) {
       for (const at of this.#layers) {
         const layer = commands[at + 1]!;
@@ -133,6 +133,14 @@ export class LayerTimelinePlayer {
           // The layer's own solid background precedes child content, after any glow or clip.
           let rect = at + stride;
           while (commands[rect] === DrawOp.Glow || commands[rect] === DrawOp.Clip) rect += stride;
+          // Only cross the dedicated glow layer, never a child view's own content.
+          if (
+            commands[rect] === DrawOp.LayerOpen &&
+            commands[rect + stride] === DrawOp.Glow &&
+            patchCode(commands, rect + stride) === patchCodes.glowPulse &&
+            commands[rect + 2 * stride] === DrawOp.LayerClose
+          )
+            rect += 3 * stride;
           if (
             commands[rect] === DrawOp.Rect &&
             commands[rect + 1] === 0 &&

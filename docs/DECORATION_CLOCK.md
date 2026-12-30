@@ -18,3 +18,31 @@ A renderer using `begin` time **only** for these shaders may set
 take this path so time alone does not change vertex data. Other renderers
 keep the original timestamp, including recording and host timeline clocks.
 The painter adjusts the dash speed and pulse phase in their commands.
+
+## Retained host loops
+
+A host implementing draw version 2 and motion version 1 may also advertise
+`effectsVersion: 1`. With a command renderer, request
+`{ version: 2, motion: true, decorations: true }` only for a compatible player.
+Each active effect opens a dedicated layer. Its repeating keyframes start
+with a negative delay matching the absolute clock. A geometry-only repaint
+does not restart them. Dropping the layer ends the repeat. The two opacity
+waves use cubic approximations; ring rotation, bar movement and shader angles
+use linear intervals. Ring rotation also requires native arcs (`arcVersion: 1`
+or `arcs: true`). Without them the painter updates the device-aligned spans.
+
+A breathing subtree stays on the painter clock when opacity can cross the
+input visibility threshold. That includes uncertain opacity during timeline
+playback or a keyed return. The visibility check is bounded; large trees
+also fall back. An exiting branch cannot receive input. Its decorative
+layers follow the retained content until the branch leaves the display list.
+
+`LayerTimelinePlayer` resolves these changes at presentation time. In addition
+to ordinary transforms and opacity, tag 11 on a glow means multiply its
+premultiplied color by `1 + model * sin(glowPulse)` (radians); tag 12 on a
+line means advance its dashes by `dashOffset` signed device pixels. The
+model records disable automatic shader animation for these tags. Feed every
+accepted submission into the same player before presenting samples, even
+when skipping intermediate displays. Do not advertise this capability
+for a renderer that only decodes layers or cannot run the repeats. This
+path is tested with the portable player, not a device compositor.

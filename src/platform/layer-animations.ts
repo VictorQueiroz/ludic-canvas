@@ -25,6 +25,8 @@ const scalar = new Set<LayerProperty>([
   'cornerRadius',
   'moveX',
   'moveY',
+  'glowPulse',
+  'dashOffset',
   'fill',
   'progressBar',
   'progressRing',

@@ -15,6 +15,8 @@ const compatible: Record<ContentPatch, readonly number[]> = {
   fill: [DrawOp.Rect],
   progressBar: [DrawOp.Rect],
   progressRing: [DrawOp.Line],
+  glowPulse: [DrawOp.Glow],
+  dashOffset: [DrawOp.Line],
   tint: [DrawOp.Image],
   mix: [DrawOp.Image],
   color: [DrawOp.Glyph, DrawOp.Line],
@@ -51,6 +53,7 @@ export function applyPatches(
   patches: readonly Patch[],
   animations: LayerAnimations,
   presented: (layer: number, property: 'cornerRadius') => number | undefined,
+  now: number,
 ) {
   for (const { layer, at, kind } of patches) {
     const op = commands[at]!;
@@ -78,6 +81,14 @@ export function applyPatches(
         }
         if (!fraction || step >= count) commands.fill(0, at + 5, at + 9);
       }
+    } else if (kind === 'glowPulse') {
+      const angle = Number(animations.presented(layer, kind) ?? 0);
+      const pulse = 1 + model * Math.sin(angle);
+      for (let i = 5; i <= 8; i++) commands[at + i] = commands[at + i]! * pulse;
+    } else if (kind === 'dashOffset') {
+      // Line records encode speed, not displacement. Preserve the ordinary
+      // shader contract at the presentation time, including reverse motion.
+      commands[at + 11] = now === 0 ? 0 : (Number(animations.presented(layer, kind) ?? 0) * 1000) / now;
     } else if (kind !== 'focusRing' && kind !== 'radius') {
       const color = animations.presented(layer, kind === 'mix' ? 'tint' : kind) as Color | undefined;
       if (color) commands.set(color, at + 5);

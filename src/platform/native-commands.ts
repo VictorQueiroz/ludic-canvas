@@ -7,6 +7,7 @@ export interface DrawBridge {
   drawVersion?: number;
   surfaceVersion?: number;
   motionVersion?: number;
+  effectsVersion?: number;
   timelineVersion?: number;
   arcVersion?: number;
   animatedValues?(surface: number, commands: AnimatedValueCommand[]): void;
@@ -43,6 +44,7 @@ export function nativeCommands(bridge: DrawBridge, surface: number) {
       surfaceTreatments: version === 2 && bridge.surfaceVersion === 1,
       version,
       motion,
+      decorations: motion && bridge.effectsVersion === 1,
       timelines: motion && bridge.timelineVersion === 1,
       arcs: version === 2 && bridge.arcVersion === 1,
       ...(motion && typeof bridge.animatedValues === 'function'
