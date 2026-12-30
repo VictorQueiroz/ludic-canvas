@@ -1,4 +1,4 @@
-import { settledTween } from './channel.ts';
+import { sampleTween, settledTween, type Tween } from './channel.ts';
 import type { HostNode } from '../nodes.ts';
 import type { LayerSpace } from '../presence/origin.ts';
 import type { TimelineRegistry } from '../timelines.ts';
@@ -13,7 +13,11 @@ import {
 import type { ViewStyle } from '../types.ts';
 
 type Link = Extract<AnimatedValueBinding, { layer: number }>;
-type Sample = { link: Link; key: 'opacity' | 'translateX' | 'translateY' | 'scale' | 'scaleX' | 'scaleY' | 'rotate' };
+type Sample = {
+  link: Link;
+  factorClock?: { uniform: Tween; from: number };
+  key: 'opacity' | 'translateX' | 'translateY' | 'scale' | 'scaleX' | 'scaleY' | 'rotate';
+};
 
 function restorePose(pose: NonNullable<HostNode['shown']>, links: Sample[], samples: ReadonlyMap<number, number>) {
   // A bound axis can override (rather than multiply) a bound uniform
@@ -26,10 +30,10 @@ function restorePose(pose: NonNullable<HostNode['shown']>, links: Sample[], samp
     if (value === undefined) continue;
     if (key === 'scale') pose.scale = value;
     if (link.channel === 'scaleX') {
-      x = value * link.factor;
+      x = Math.max(0, value * link.factor);
       axes = true;
     } else if (link.channel === 'scaleY') {
-      y = value * link.factor;
+      y = Math.max(0, value * link.factor);
       axes = true;
     } else pose[key] = value;
   }
@@ -56,7 +60,13 @@ export class HostedValues extends AnimatedValueSystem {
     for (let space: LayerSpace | undefined = node.shownOrigin?.space; space; space = space.parent) {
       for (const { link } of this.#accepted.get(space.id) ?? []) {
         const value = samples.get(link.handle);
-        if (value !== undefined) space.props = { ...space.props, [link.channel]: value * link.factor };
+        if (value !== undefined) {
+          const product = value * link.factor;
+          space.props = {
+            ...space.props,
+            [link.channel]: link.channel === 'scaleX' || link.channel === 'scaleY' ? Math.max(0, product) : product,
+          };
+        }
       }
     }
   }
@@ -168,7 +178,9 @@ export class HostedValues extends AnimatedValueSystem {
 
   bind(
     batch: RenderContext,
-    layer: number,
+    node: HostNode,
+    now: number,
+    defaults: Parameters<typeof sampleTween>[2],
     style: ViewStyle,
     length: number,
     alpha: number,
@@ -177,6 +189,7 @@ export class HostedValues extends AnimatedValueSystem {
     timeline: ReturnType<TimelineRegistry['values']>,
     controlled?: ReadonlySet<string>,
   ) {
+    const layer = node.id;
     const links: Sample[] = [];
     this.#staged.set(layer, links);
     const channel = (
@@ -184,12 +197,13 @@ export class HostedValues extends AnimatedValueSystem {
       key: Extract<AnimatedValueBinding, { layer: number }>['channel'],
       factor: number,
       property: Sample['key'] = key === 'rotation' ? 'rotate' : key,
+      factorClock?: Sample['factorClock'],
     ) => {
       if (!(source instanceof AnimatedNode)) return;
       this.#require(source);
       if (controlled?.has(property)) return;
       const link = { layer, channel: key, handle: source.handle, factor };
-      links.push({ link, key: property });
+      links.push({ link, key: property, factorClock });
       batch.bind!(link);
     };
     // A timeline may still run locally (unsupported track or capability).
@@ -200,13 +214,22 @@ export class HostedValues extends AnimatedValueSystem {
     channel(style.rotate, 'rotation', 1);
     for (const key of ['scaleX', 'scaleY'] as const) {
       const axis = style[key];
-      if (axis instanceof AnimatedNode)
-        channel(
-          axis,
-          key,
-          timeline?.scale ?? (style.scale instanceof AnimatedNode && !controlled?.has('scale') ? 1 : scale),
-        );
-      else if (timeline?.scale === undefined) channel(style.scale, key, Math.max(0, axes[key]), 'scale');
+      if (axis instanceof AnimatedNode) {
+        let factor = timeline?.scale ?? (style.scale instanceof AnimatedNode && !controlled?.has('scale') ? 1 : scale);
+        const uniform = node.tweens.get('scale');
+        let clock: Sample['factorClock'];
+        if (uniform?.spec && timeline?.scale === undefined && !controlled?.has('scale')) {
+          // When a uniform binding becomes numeric, an independently bound
+          // axis starts at its own accepted multiplier, not the old uniform
+          // value. Follow the same clock without restarting it each paint.
+          const prior = this.#accepted.get(layer)?.find((sample) => sample.key === key);
+          if (prior) {
+            clock = prior.factorClock?.uniform === uniform ? prior.factorClock : { uniform, from: prior.link.factor };
+            factor = sampleTween({ ...uniform, from: [clock.from] }, now, defaults).value[0]!;
+          }
+        }
+        channel(axis, key, Math.max(0, factor), key, clock);
+      } else if (timeline?.scale === undefined) channel(style.scale, key, Math.max(0, axes[key]), 'scale');
     }
   }
 }
