@@ -341,16 +341,22 @@ it('follows a host-visible layer even when the base model is transparent', async
   expect(frame(250)).toBeGreaterThan(200);
 });
 
-it('stops momentum when focus moves to an already visible child', async () => {
+it.each(['pointer-up', 'coast'])('stops momentum when focus moves to a visible child during %s', async (when) => {
+  let focused = false;
   const { ui, event, frame } = await fixture({
+    onPointerUp() {
+      if (when === 'pointer-up') focused = ui.focus('item');
+    },
     children: (
       <View id="item" label="Item" focusable style={{ position: 'absolute', top: 60, width: 100, height: 30 }} />
     ),
   });
   event('pointerdown', 0, 90);
   event('pointermove', 20, 50);
+  expect(frame(20)).toBe(40);
   event('pointerup', 20, 50);
   expect(frame(20)).toBe(40);
-  expect(ui.focus('item')).toBe(true);
+  if (when === 'coast') focused = ui.focus('item');
+  expect(focused).toBe(true);
   expect(frame(800)).toBe(40);
 });

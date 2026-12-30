@@ -179,6 +179,7 @@ function App() {
               ? { color: '#ffffff', sigma: 12, x: 100, y: 80 }
               : undefined,
       }}
+      onPointerUp={params.has('focus-on-release') ? () => root.focus('row-4') : undefined}
       onPointerDown={kind === 'gesture' ? () => {} : undefined}
     >
       {kind === 'outside' ? (

@@ -1,6 +1,5 @@
 import type { FocusTarget } from './root-types.ts';
 import { focusPath, scopeOf } from './focus.ts';
-import { interruptScrollPath } from '../scroll.ts';
 import { layerBounds, projectLayers } from './layer-geometry.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -172,7 +171,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#syncTextCaret();
   }
   #reveal(node: HostNode) {
-    if (focusPath(node, true, this.#projected) && !node.props.modal) interruptScrollPath(node.parent);
+    if (focusPath(node, true, this.#projected)) this.interruptFocus(node);
   }
   #find({ id, within }: Request) {
     if (!within) return this.#controls().find((n) => n.props.id === id);

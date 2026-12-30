@@ -470,6 +470,19 @@ export class PointerRouter {
     } else this.hover(x, y);
   }
   protected beforePress() {}
+  protected interruptFocus(node: HostNode) {
+    const drag = this.#drag;
+    if (node.props.modal || (!drag?.velocity && !node.ctx.touchGlide)) return;
+    for (let p = node.parent; p; p = p.parent) {
+      if (p.props.style?.overflow === 'scroll') {
+        // A pointer-up handler can reveal a control before the coast exists.
+        // Discard only its launch velocity, preserving capture and drag geometry.
+        if (drag?.moved && inside(drag.node, p)) delete drag.velocity;
+        node.ctx.touchGlide?.interrupt(p);
+      }
+      if (p.props.modal) break;
+    }
+  }
   #stopGlide() {
     if (this.#glideRoot) this.#glideRoot.touchGlide = undefined;
   }
