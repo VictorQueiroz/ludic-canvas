@@ -5,6 +5,7 @@ import type { MotionDefaults } from '../motion/spec.ts';
 export interface ScrollThumb {
   offset: number;
   paintedAt: number;
+  sampledAt?: number;
   rested?: number;
   visible: boolean;
 }
@@ -31,6 +32,7 @@ export function geometry(node: HostNode) {
 export function showThumb(node: HostNode, now: number, defaults: MotionDefaults, scale: number) {
   const state = (node.thumb ??= { offset: node.scrollY, paintedAt: now, rested: now, visible: true });
   state.paintedAt = now;
+  state.sampledAt = node.ctx.scheduler?.now();
   if (node.scrollY !== state.offset) {
     state.offset = node.scrollY;
     if (state.rested !== undefined) state.rested = now;
@@ -50,8 +52,11 @@ export function showThumb(node: HostNode, now: number, defaults: MotionDefaults,
   return opacity;
 }
 
-export function holdThumb(node: HostNode | undefined, held: boolean) {
+export function holdThumb(node: HostNode | undefined, held: boolean, now?: number) {
   const thumb = node?.thumb;
   if (!thumb || held === (thumb.rested === undefined)) return;
-  thumb.rested = held ? undefined : thumb.paintedAt;
+  // Preserve the frame clock origin even on a host without event timestamps.
+  const sincePaint =
+    thumb.sampledAt === undefined ? 0 : (node?.ctx.scheduler?.now() ?? thumb.sampledAt) - thumb.sampledAt;
+  thumb.rested = held ? undefined : Math.max(thumb.paintedAt, now ?? thumb.paintedAt + sincePaint);
 }

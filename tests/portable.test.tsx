@@ -62,19 +62,40 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
 });
 
 describe('canvas scroll thumb', () => {
-  async function region() {
+  async function region(prevent = false) {
     const { ui, renderer, host } = await fixture();
     const scroll = createScrollHandle();
     let presses = 0;
     ui.render(
       <ScrollArea label="Rows" scrollHandle={scroll} style={{ width: 200, height: 100 }}>
-        <View onPress={() => presses++} style={{ height: 400, width: 200, flexShrink: 0 }} />
+        <View
+          onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
+          onPress={() => presses++}
+          style={{ height: 400, width: 200, flexShrink: 0 }}
+        />
       </ScrollArea>,
     );
     await settle();
     ui.frame(0);
-    const pointer = (type: 'pointermove' | 'pointerdown' | 'pointerup', y: number, x = 193, pointerType = 'mouse') => {
-      host.dispatch({ ...key(''), type, pointerId: 1, isPrimary: true, pointerType, button: 0, buttons: 1, x, y });
+    const pointer = (
+      type: 'pointermove' | 'pointerdown' | 'pointerup' | 'pointercancel',
+      y: number,
+      x = 193,
+      pointerType = 'mouse',
+      timeStamp?: number,
+    ) => {
+      host.dispatch({
+        ...key(''),
+        type,
+        timeStamp,
+        pointerId: 1,
+        isPrimary: true,
+        pointerType,
+        button: 0,
+        buttons: 1,
+        x,
+        y,
+      });
     };
     const alpha = () => {
       const { commands } = renderer.frame;
@@ -84,6 +105,57 @@ describe('canvas scroll thumb', () => {
     };
     return { ui, scroll, pointer, alpha, presses: () => presses };
   }
+  it('uses the painted outer track when nested scroll indicators overlap', async () => {
+    const { ui, host } = await fixture();
+    const outer = createScrollHandle(),
+      inner = createScrollHandle();
+    ui.render(
+      <ScrollArea label="Outer" scrollHandle={outer} style={{ width: 200, height: 100 }}>
+        <View style={{ height: 400, flexShrink: 0 }}>
+          <ScrollArea label="Inner" scrollHandle={inner} style={{ width: 200, height: 100 }}>
+            <View style={{ height: 400, flexShrink: 0 }} />
+          </ScrollArea>
+        </View>
+      </ScrollArea>,
+    );
+    await settle();
+    ui.frame(0);
+    for (const type of ['pointerdown', 'pointerup'] as const)
+      host.dispatch({
+        ...key(''),
+        type,
+        pointerId: 1,
+        isPrimary: true,
+        pointerType: 'mouse',
+        button: 0,
+        buttons: 1,
+        x: 193,
+        y: 62.5,
+      });
+    ui.frame(16);
+    expect(outer.getSnapshot().offset).toBeCloseTo(200);
+    expect(inner.getSnapshot().offset).toBe(0);
+    ui.destroy();
+  });
+  it.each(['pointerup', 'pointercancel'] as const)('releases touch hover on %s without a thumb drag', async (type) => {
+    const { ui, pointer, alpha } = await region(true);
+    pointer('pointerdown', 10, 50, 'touch');
+    pointer('pointermove', 10, 193, 'touch');
+    pointer(type, 10, 193, 'touch');
+    ui.frame(1200);
+    expect(alpha()).toBe(0);
+    ui.destroy();
+  });
+  it('starts idle time on release between distant application frames', async () => {
+    const { ui, pointer, alpha } = await region();
+    pointer('pointerdown', 10, 193, 'mouse', 0);
+    pointer('pointerup', 10, 10, 'mouse', 2000);
+    ui.frame(2100);
+    expect(alpha()).toBeGreaterThan(0);
+    ui.frame(3100);
+    expect(alpha()).toBe(0);
+    ui.destroy();
+  });
   it('fades after rest and restores opacity on a new offset', async () => {
     const { ui, scroll, alpha } = await region();
     const full = alpha();

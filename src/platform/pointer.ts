@@ -68,15 +68,19 @@ export class PointerRouter {
   #thumb?: { node: HostNode; grip: number };
   #held?: HostNode;
   #track(x: number, y: number) {
+    // Each scroll indicator paints after its children, so the last matching
+    // ancestor on this hit path covers any inner indicators.
+    let top: HostNode | undefined;
     for (let n = this.surfaceAt(x, y); n; n = n.parent) {
       if (!n.thumb?.visible || n.scrollDriver || n.props.disabled || !this.contains(n, x, y)) continue;
       const { travel, extent, track } = geometry(n);
-      if (travel > 0 && extent > 0 && x >= n.abs.x + n.abs.w - track) return n;
+      if (travel > 0 && extent > 0 && x >= n.abs.x + n.abs.w - track) top = n;
     }
+    return top;
   }
-  #hold(next?: HostNode) {
+  #hold(next?: HostNode, now?: number) {
     if (next === this.#held) return;
-    holdThumb(this.#held, false);
+    holdThumb(this.#held, false, now);
     this.#held = next;
     holdThumb(next, true);
   }
@@ -111,8 +115,8 @@ export class PointerRouter {
   pointerLeave() {
     if (this.#pointerId === undefined) this.resetHover();
   }
-  protected resetHover() {
-    this.#hold();
+  protected resetHover(now?: number) {
+    this.#hold(undefined, now);
     this.#pointer = undefined;
     this.setHovered(new Set());
   }
@@ -168,8 +172,8 @@ export class PointerRouter {
       return matches && !n.props.disabled ? n : undefined;
     }
   }
-  hover(x: number, y: number) {
-    if (!this.#thumb) this.#hold(this.#track(x, y));
+  hover(x: number, y: number, now?: number) {
+    if (!this.#thumb) this.#hold(this.#track(x, y), now);
     const top = this.hit(x, y, (n) => pointerTarget(n) || Boolean(n.props.onHover));
     const path = new Set<HostNode>();
     for (let n = top; n && inside(n, this.modal); n = n.parent) if (pointerTarget(n) || n.props.onHover) path.add(n);
@@ -272,7 +276,7 @@ export class PointerRouter {
       }
       if (this.#drag.moved)
         this.#drag.node.scrollY = this.#drag.scroll - dy / (this.#drag.node.abs.h / this.#drag.node.box.h || 1);
-    } else this.hover(x, y);
+    } else this.hover(x, y, e.timeStamp);
   }
   pointerDown(e: HostPointerEvent) {
     if (!this.enabled || e.isPrimary === false || e.button !== 0 || this.#pointerId !== undefined) return;
@@ -281,7 +285,7 @@ export class PointerRouter {
     const [x, y] = [e.x, e.y];
     this.#pointer = [x, y];
     this.#lastEvent = e;
-    this.hover(x, y);
+    this.hover(x, y, e.timeStamp);
     if (this.#held) {
       const node = this.#held;
       const { top, length } = geometry(node);
@@ -311,7 +315,7 @@ export class PointerRouter {
     if (e.pointerId !== this.#pointerId || e.button !== 0) return;
     if (this.#thumb) {
       this.#moveThumb(e.y);
-      this.cancelPointer(undefined, false);
+      this.cancelPointer(e, false);
       if (e.pointerType === 'mouse') this.hover(e.x, e.y);
       else this.resetHover();
       return;
@@ -321,13 +325,10 @@ export class PointerRouter {
       dragged = this.#drag?.moved;
     this.#sample(e);
     const prevented = this.dispatchPointer('onPointerUp', this.#capture, e);
-    this.cancelPointer(undefined, false);
+    this.cancelPointer(e, false);
     if (!prevented && !dragged && pressed && !pressed.destroyed && this.hit(x, y, pointerTarget) === pressed)
       this.call(pressed.props.onPress);
-    if (e.pointerType !== 'mouse') {
-      this.#pointer = undefined;
-      this.setHovered(new Set());
-    }
+    if (e.pointerType !== 'mouse') this.resetHover(e.timeStamp);
   }
   #sample(e: HostPointerEvent) {
     this.#tracker.addPosition(e.timeStamp ?? this.surface.scheduler?.now() ?? 0, e.x, e.y);
@@ -335,9 +336,9 @@ export class PointerRouter {
   cancelPointer(event = this.#lastEvent, dispatch = true) {
     if (this.#thumb) {
       this.#thumb = undefined;
-      this.resetHover();
+      this.resetHover(event?.timeStamp);
       dispatch = false;
-    }
+    } else if (event && event.pointerType !== 'mouse') this.resetHover(event.timeStamp);
     if (dispatch && event) this.dispatchPointer('onPointerCancel', this.#capture, event);
     if (this.#pressed) this.#pressed.pressed = false;
     const id = this.#pointerId;
