@@ -47,11 +47,11 @@ or browser-default qualification.
 
 ## Compatibility and failure behavior
 
-| ABI | Required mask | Result |
-| --- | --- | --- |
-| 1 | 0 or 1 (probe) | Explicit root, native or wasm32 |
-| 1 | any other bit | Unsupported, no root |
-| Other | any | Unsupported, no root |
+| ABI   | Required mask  | Result                          |
+| ----- | -------------- | ------------------------------- |
+| 1     | 0 or 1 (probe) | Explicit root, native or wasm32 |
+| 1     | any other bit  | Unsupported, no root            |
+| Other | any            | Unsupported, no root            |
 
 The adapter returns undefined on unsupported initialization so the caller
 can keep using TypeScript. After opening, never retry a submission on a
