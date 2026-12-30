@@ -3,6 +3,9 @@ import { createElement, createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   Button,
+  VirtualList,
+  createVirtualListHandle,
+  type VirtualItemState,
   Dialog,
   ScrollArea,
   TextInput,
@@ -638,5 +641,94 @@ describe('layout invalidation', () => {
     ui.frame();
     expect(ui.frame().profile?.layoutPasses).toBe(1);
     expect(calculate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('virtual row focus feedback', () => {
+  async function list() {
+    const { ui, host } = await fixture();
+    const handle = createVirtualListHandle();
+    const rows = new Map<string | number, VirtualItemState>();
+    const styles = new Map<string | number, VirtualItemState>();
+    async function show(items: readonly (string | number)[] | null, height = 80) {
+      rows.clear();
+      styles.clear();
+      ui.render(
+        <View>
+          <View id="outside" focusable label="Outside" style={{ width: 100, height: 20 }} />
+          {items && (
+            <VirtualList
+              label="Rows"
+              handle={handle}
+              items={items}
+              getItemLabel={(item) => typeof item + item}
+              getItemKey={(item) => item}
+              selectedKey={1}
+              itemHeight={20}
+              style={{ width: 100, height }}
+              rowStyle={(item, _, state) => {
+                styles.set(item, state);
+                return {};
+              }}
+              renderItem={(item, _, state) => {
+                rows.set(item, state);
+                return null;
+              }}
+            />
+          )}
+        </View>,
+      );
+      await settle();
+      ui.frame();
+      await settle();
+      ui.frame();
+    }
+    return { ui, host, handle, rows, styles, show };
+  }
+
+  it('reports actual focus separately from the tab stop and selection in both callbacks', async () => {
+    const { ui, handle, rows, styles, show } = await list();
+    try {
+      await show([1, '1']);
+      expect(rows.get(1)).toMatchObject({ active: true, selected: true, focused: false });
+      const pending = handle.focusKey('1');
+      ui.frame();
+      expect(await pending).toBe(true);
+      await settle();
+      expect(rows.get('1')).toMatchObject({ active: true, selected: false, focused: true });
+      expect(rows.get(1)).toMatchObject({ active: false, selected: true, focused: false });
+      expect(styles).toEqual(rows);
+      expect(ui.focus('outside')).toBe(true);
+      await settle();
+      expect(rows.get('1')).toMatchObject({ active: true, selected: false, focused: false });
+      expect(styles).toEqual(rows);
+    } finally {
+      ui.destroy();
+    }
+  });
+
+  it('does not restore stale focus after emptying, unmounting or collapsing a list', async () => {
+    const { ui, host, handle, rows, show } = await list();
+    try {
+      const scenarios = [
+        { items: [], height: 80 },
+        { items: null, height: 80 },
+        { items: [1], height: 0 },
+      ];
+      for (const { items, height } of scenarios) {
+        await show([1]);
+        const pending = handle.focusIndex(0);
+        ui.frame();
+        expect(await pending).toBe(true);
+        await settle();
+        expect(rows.get(1)?.focused).toBe(true);
+        await show(items, height);
+        await show([1]);
+        expect(host.focused).toBeUndefined();
+        expect(rows.get(1)).toMatchObject({ active: true, focused: false });
+      }
+    } finally {
+      ui.destroy();
+    }
   });
 });
