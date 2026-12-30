@@ -12,10 +12,18 @@ import type { GpuBatch } from './gfx/webgpu/batch.ts';
 import { TextureStore, type TextureUploader, webGLTextures } from './gfx/textures.ts';
 import { UiRuntime } from './runtime/runtime.ts';
 import type { UIRoot, UITheme, FrameInfo, FontSource } from './platform/root-types.ts';
-export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImage } from './platform/root-types.ts';
+export type {
+  UIRoot,
+  UITheme,
+  FrameInfo,
+  FontSource,
+  NativeScrollInfo,
+  LiveImage,
+  ScrollDiagnostics,
+} from './platform/root-types.ts';
 import { InputSystem } from './runtime/input.ts';
 import { YogaLayout } from './wasm/layout.ts';
-import { NativeScrollManager } from './browser/native-scroll.ts';
+import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
 import type { ScrollMode } from './scroll.ts';
 import { defaultResourceLimits, fetchBytes, throwIfAborted, type ResourceLimits } from './resources.ts';
@@ -506,6 +514,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         ensureAlive();
         cache.invalidate(ids);
       },
+      scrollDiagnostics() {
+        ensureAlive();
+        return nativeScrolling?.diagnostics() ?? webGPUScrollDiagnostics(ui.paintedNodes);
+      },
       createLiveImage(source) {
         ensureAlive();
         const id = `ludic-live:${++liveImages}`;
@@ -515,9 +527,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           id,
           update() {
             if (disposed || destroyed) return;
+            // The canvas repaints every frame; native scroll tiles watch the image's version.
             cache.touchLive(id);
-            // Native scroll tiles cache painted content by revision: repaint them too.
-            ui.ctx.invalidate();
           },
           dispose() {
             if (disposed) return;

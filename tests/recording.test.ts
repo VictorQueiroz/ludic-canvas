@@ -131,3 +131,44 @@ it('moves text-run origins without shifting the host ID, style, or remapped imag
   expect(renderer.frame.resources).toEqual([]);
   renderer.dispose();
 });
+
+it('replays only emitted batch rectangles after growth and remaps neighboring textures', () => {
+  const r = new RecordingRenderer();
+  const count = 300;
+  const ones = new Uint8Array(count).fill(1);
+  const indices = new Uint8Array(count);
+  indices[1] = 1; // Missing color.
+  r.begin(400, 10, 0);
+  r.image(a, 0, 0, 1, 1, uv, white);
+  const start = r.recording.position;
+  r.rects({
+    x: Array.from({ length: count }, (_, i) => i),
+    y: ones,
+    width: ones,
+    height: ones,
+    colors: [white],
+    colorIndex: indices,
+    count,
+    originX: 5,
+    originY: 6,
+    scale: 1,
+    right: count - 1, // Cull the last rectangle.
+    bottom: 10,
+    radius: 0,
+  });
+  expect(r.recording.position).toBe(start + (count - 2) * stride);
+  r.image(b, 0, 0, 1, 1, uv, white);
+  const end = r.recording.position;
+  r.end();
+  r.begin(400, 10, 1);
+  expect(r.recording.replayMoved(start, end, 2, -1)).toBe(true);
+  r.end();
+  expect(r.frame.resources).toEqual([b]);
+  expect(r.submittedQuads).toBe(count - 1);
+  expect(r.frame.commands.length).toBe(end - start);
+  expect([...r.frame.commands.slice(1, 5)]).toEqual([7, 6, 1, 1]);
+  expect(r.frame.commands[stride + 1]).toBe(9);
+  expect(r.frame.commands[(count - 3) * stride + 1]).toBe(count + 5);
+  expect(r.frame.commands[(count - 2) * stride + 13]).toBe(0);
+  r.dispose();
+});

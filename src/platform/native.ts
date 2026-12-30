@@ -18,6 +18,9 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   scrollOffset?(surface: number, id: number): number | undefined;
   /** `contentHeight`, when given, is the region's extent now, ahead of its next published geometry. */
   setScrollOffset?(surface: number, id: number, offset: number, contentHeight?: number): void;
+  /** Only hosts preserving the presented surface may opt in. */
+  retainsFrame?: boolean;
+  deferQuietPaint?(): boolean;
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
@@ -156,6 +159,8 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
         : undefined;
     root = createPortableUI({
       ...options,
+      retainFrame: bridge.retainsFrame === true,
+      deferQuietPaint: () => bridge.deferQuietPaint?.() ?? false,
       ...(presentation ? { presentation } : {}),
       host,
       layout,
