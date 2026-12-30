@@ -1,0 +1,75 @@
+// Timing curves: the eased progress and its slope at a progress 0..1.
+import type { Curve, MotionDefaults } from './spec.ts';
+
+export interface Easing {
+  /** Eased progress. */
+  at(progress: number): number;
+  /** d(eased progress) / d(progress). */
+  slope(progress: number): number;
+}
+
+/** Cubic ease-out, 1 − (1 − t)³: a numeric `transition`'s curve. */
+export const easeOut: Easing = {
+  at: (t) => 1 - Math.pow(1 - t, 3),
+  slope: (t) => 3 * (1 - t) * (1 - t),
+};
+
+export const linear: Easing = { at: (t) => t, slope: () => 1 };
+
+const axis = (a: number, b: number, t: number) => ((1 - 3 * b + 3 * a) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
+const axisSlope = (a: number, b: number, t: number) =>
+  3 * (1 - 3 * b + 3 * a) * t * t + 2 * (3 * b - 6 * a) * t + 3 * a;
+
+/** A CSS cubic-bezier(x1, y1, x2, y2). */
+export function cubicBezier([x1, y1, x2, y2]: readonly [number, number, number, number]): Easing {
+  // The curve's parameter for an x: Newton's method, then bisection where it stalls.
+  const solve = (x: number) => {
+    let t = x;
+    for (let step = 0; step < 8; step++) {
+      const error = axis(x1, x2, t) - x;
+      if (Math.abs(error) < 1e-6) return t;
+      const d = axisSlope(x1, x2, t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= error / d;
+    }
+    let low = 0;
+    let high = 1;
+    t = x;
+    while (high - low > 1e-6) {
+      if (axis(x1, x2, t) < x) low = t;
+      else high = t;
+      t = (low + high) / 2;
+    }
+    return t;
+  };
+  return {
+    at: (x) => (x <= 0 ? 0 : x >= 1 ? 1 : axis(y1, y2, solve(x))),
+    slope: (x) => {
+      const t = solve(Math.min(1, Math.max(0, x)));
+      const dx = axisSlope(x1, x2, t);
+      return Math.abs(dx) < 1e-9 ? 0 : axisSlope(y1, y2, t) / dx;
+    },
+  };
+}
+
+/** CSS steps(count, jump-end) or steps(count, jump-start). */
+export function steps(count: number, jump: 'start' | 'end' = 'end'): Easing {
+  const n = Math.max(1, Math.floor(count));
+  return {
+    at: (t) => {
+      if (t >= 1) return 1;
+      if (t <= 0) return jump === 'start' ? 1 / n : 0;
+      return Math.min(1, (Math.floor(t * n) + (jump === 'start' ? 1 : 0)) / n);
+    },
+    slope: () => 0,
+  };
+}
+
+/** The easing for a curve; `undefined` is the cubic ease-out. */
+export function easing(curve: Curve | undefined, defaults: MotionDefaults, fallback: Easing = easeOut): Easing {
+  if (curve === undefined) return fallback;
+  if (curve === 'linear') return linear;
+  if (curve === 'platform') return cubicBezier(defaults.curve);
+  if ('cubicBezier' in curve) return cubicBezier(curve.cubicBezier);
+  return steps(curve.steps, curve.jump);
+}
