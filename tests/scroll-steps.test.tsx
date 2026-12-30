@@ -637,7 +637,7 @@ it('keeps a nested discrete wheel step if the outer placement query then fails',
   expect(frame(600)).toBe(420);
 });
 
-it.each(['edit', 'composition', 'compositionend', 'ArrowLeft', 'PageDown', 'draft'])(
+it.each(['edit', 'composition', 'compositionend', 'ArrowLeft', 'PageDown', 'draft', 'native navigation'])(
   'yields a pending line step to portable editor %s without consuming navigation',
   async (action) => {
     const onValueChange = vi.fn();
@@ -652,6 +652,15 @@ it.each(['edit', 'composition', 'compositionend', 'ArrowLeft', 'PageDown', 'draf
     expect(wheel(2, 1)).toBe(true);
     const offset = frame(20);
     expect(offset).toBeGreaterThan(0);
+    if (action === 'native navigation') {
+      host.dispatch({ type: 'editorNavigation', key: id + 1 });
+      const later = frame(35);
+      expect(later).toBeGreaterThan(offset);
+      expect(host.dispatch({ type: 'editorNavigation', key: id })).toBe(false);
+      expect(frame(1000)).toBe(later);
+      expect(onValueChange).not.toHaveBeenCalled();
+      return;
+    }
     if (action === 'composition') host.dispatch({ type: 'composition', text: 'a', start: 0, length: 1 });
     else if (action === 'compositionend') host.dispatch({ type: 'compositionend', key: id, value: 'a' });
     else if (action === 'edit' || action === 'draft')

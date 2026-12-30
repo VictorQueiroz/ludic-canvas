@@ -60,6 +60,11 @@ destination immediately. A press in the region, precise scrolling or a handle
 command interrupts the seek. Commands and focus reveal remain immediate.
 Keep supplying frames while scrolling; no independent timer is started.
 
+Editing, composition and caret movement also interrupt a pending destination.
+When a native editor handles navigation without forwarding a keydown, send
+`{ type: 'editorNavigation', key }` with the focused editor's semantic key.
+The host keeps the command; the notification neither edits text nor sets an offset.
+
 A synchronous listener can queue another command on any mounted region of the
 same root. The runtime settles it before painting, even without a React commit.
 Commands on other roots wait for their own frame. Avoid feedback loops: each

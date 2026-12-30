@@ -63,6 +63,11 @@ int main() {
     [view focusKey:1];
     NSTextField *field = (NSTextField *)view.editors[@1];
     check(field.currentEditor != nil, "text field acquired native focus");
+    [view.events removeAllObjects];
+    check(![view control:field textView:(NSTextView *)field.currentEditor doCommandBySelector:@selector(moveLeft:)],
+          "caret movement remains owned by the field editor");
+    check([view.events.lastObject[@"type"] isEqual:@"editorNavigation"] &&
+          [view.events.lastObject[@"key"] isEqual:@1], "field command interrupts its own scroll route");
     [(NSTextView *)field.currentEditor setSelectedRange:NSMakeRange(2, 4)];
     [view.events removeAllObjects];
     [view sync:@[editor(@"password", @"controlled value")]];
@@ -80,6 +85,19 @@ int main() {
     check([field.stringValue isEqual:@"new"], "replacement uses latest controlled value");
     check(NSEqualRanges([(NSTextView *)field.currentEditor selectedRange], NSMakeRange(2, 1)),
           "replacement clamps selection to controlled value");
+
+    NSMutableDictionary *multiline = [editor(@"text", @"first\nsecond") mutableCopy];
+    multiline[@"editor"] = @{@"multiline": @YES, @"value": @"first\nsecond"};
+    [view sync:@[multiline]];
+    [view focusKey:1];
+    NSTextView *area = (NSTextView *)((NSScrollView *)view.editors[@1]).documentView;
+    [view.events removeAllObjects];
+    check(![view textView:area doCommandBySelector:@selector(moveToEndOfDocumentAndModifySelection:)],
+          "text area retains native selection extension");
+    check([view.events.lastObject[@"type"] isEqual:@"editorNavigation"] &&
+          [view.events.lastObject[@"key"] isEqual:@1], "text area reports the focused editor without an edit");
+    [view textView:area doCommandBySelector:@selector(insertNewline:)];
+    check(view.events.count == 1, "ordinary text commands are not caret notifications");
 
     // Start secure too: cover the inverse transition independently of the first.
     [view sync:@[]];

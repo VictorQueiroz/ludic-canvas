@@ -374,7 +374,20 @@ static NSString *role(NSString *value) {
     @"composing" : @(text.hasMarkedText)
   }];
 }
+- (void)notifyEditorNavigation:(SEL)selector identifier:(NSString *)identifier {
+  // AppKit resolves keyboard bindings to commands, including modified and
+  // selection-extending moves. Observe ownership without replaying a key or
+  // consuming the command, even if the portable listener handles the event.
+  NSInteger key = identifier.integerValue;
+  if (self.syncing || !key || key != self.focusedKey)
+    return;
+  NSString *name = NSStringFromSelector(selector);
+  if ([name hasPrefix:@"move"] || [name hasPrefix:@"pageUp"] || [name hasPrefix:@"pageDown"] ||
+      [name hasPrefix:@"scroll"] || [name hasPrefix:@"select"])
+    [self emit:@{@"type" : @"editorNavigation", @"key" : @(key)}];
+}
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)text doCommandBySelector:(SEL)selector {
+  [self notifyEditorNavigation:selector identifier:control.identifier];
   if (text.hasMarkedText)
     return NO;
   if (selector == @selector(insertTab:) || selector == @selector(insertBacktab:) ||
@@ -383,6 +396,7 @@ static NSString *role(NSString *value) {
   return NO;
 }
 - (BOOL)textView:(NSTextView *)text doCommandBySelector:(SEL)selector {
+  [self notifyEditorNavigation:selector identifier:text.identifier];
   if (text.hasMarkedText)
     return NO;
   if (selector == @selector(insertTab:) || selector == @selector(insertBacktab:) ||

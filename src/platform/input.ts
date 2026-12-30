@@ -120,6 +120,11 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       case 'keydown':
         this.#key(e);
         break;
+      case 'editorNavigation': {
+        const node = this.#editors.get(e.key);
+        if (node === this.#focused && this.#eligible(node)) interruptScrollPath(node);
+        break;
+      }
       case 'edit':
       case 'compositionend':
         this.#edit(e);
