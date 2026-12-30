@@ -446,7 +446,8 @@ export interface TextBatchProps extends CommonProps {
  * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.
  */
 export interface RectBatchProps extends CommonProps {
-  /** Round flat rectangle edges to device pixels and keep hairlines at least one pixel wide where the box allows. Rounded corners ignore this option. */
+  /** Snap flat fills to device pixels at paint time, keeping hairlines visible inside the batch.
+   * Rounded corners, rotation and reflected layers skip snapping. Subsequent compositor transforms move the painted result. */
   pixelSnap?: boolean;
   style?: ViewStyle;
   x: ArrayLike<number>;

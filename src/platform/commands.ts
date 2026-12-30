@@ -486,19 +486,13 @@ function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: numbe
   const { x, y, width, height, colorIndex, colors, count, originX, originY, scale, right, bottom, radius } = run;
   const cut = radius === 0;
   const snap = cut && run.pixelSnap;
-  let minX = originX,
-    minY = originY;
-  let maxX = originX + right * scale,
-    maxY = originY + bottom * scale;
-  // Prefer the integer interior, unless it cannot fit a single pixel.
-  if (snap && Math.floor(maxX) > Math.ceil(minX)) {
-    minX = Math.ceil(minX);
-    maxX = Math.floor(maxX);
-  }
-  if (snap && Math.floor(maxY) > Math.ceil(minY)) {
-    minY = Math.ceil(minY);
-    maxY = Math.floor(maxY);
-  }
+  const m = run.snapTransform;
+  const sx = m?.[0] ?? 1,
+    sy = m?.[1] ?? 1;
+  const dx = m?.[2] ?? 0,
+    dy = m?.[3] ?? 0;
+  const horizontal = snap && snapAxis(originX, right, scale, sx, dx);
+  const vertical = snap && snapAxis(originY, bottom, scale, sy, dy);
   for (let i = 0; i < count; i++) {
     const c = colors[colorIndex[i]!];
     if (c === undefined) continue;
@@ -521,16 +515,29 @@ function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: numbe
     const t = cut ? Math.max(y[i]!, 0) : y[i]!;
     const r = cut ? Math.min(r0, right) : r0;
     const b = cut ? Math.min(b0, bottom) : b0;
-    if (snap) {
-      // Round both edges independently so adjacent fills share an edge. At the
-      // far boundary grow collapsed hairlines inward, never beyond the box.
-      const left = Math.max(minX, Math.min(Math.round(originX + l * scale), maxX - 1));
-      const top = Math.max(minY, Math.min(Math.round(originY + t * scale), maxY - 1));
-      const endX = Math.min(maxX, Math.max(left + 1, Math.round(originX + r * scale)));
-      const endY = Math.min(maxY, Math.max(top + 1, Math.round(originY + b * scale)));
-      draw(left, top, endX - left, endY - top, c, radius);
+    if (horizontal && vertical) {
+      const left = horizontal.start(l),
+        top = vertical.start(t);
+      const w = horizontal.end(r, left) - left,
+        h = vertical.end(b, top) - top;
+      draw((left - dx) / sx, (top - dy) / sy, w / sx, h / sy, c, radius);
       continue;
     }
     draw(originX + l * scale, originY + t * scale, (r - l) * scale, (b - t) * scale, c, radius);
   }
+}
+
+// Round opposite edges on the surface so adjacent fills share an edge.
+// Keep the integer interior unless even one pixel cannot fit in the box.
+function snapAxis(origin: number, extent: number, scale: number, factor: number, offset: number) {
+  const base = origin * factor + offset;
+  const step = scale * factor;
+  const limit = base + extent * step;
+  const fits = Math.floor(limit) > Math.ceil(base);
+  const min = fits ? Math.ceil(base) : base;
+  const max = fits ? Math.floor(limit) : limit;
+  return {
+    start: (x: number) => Math.max(min, Math.min(Math.round(base + x * step), max - 1)),
+    end: (x: number, start: number) => Math.min(max, Math.max(start + 1, Math.round(base + x * step))),
+  };
 }

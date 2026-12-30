@@ -2997,3 +2997,29 @@ test('snapped edge dividers prefer whole pixels inside fractional batch bounds',
     [0.25, 0.75, 0.5, 0.5],
   ]);
 });
+
+test('snapped hairlines use accumulated placement on the surface, not the layer grid', async ({ onTestFinished }) => {
+  const owned = await services();
+  const renderer = new RecordingRenderer({ version: 2 });
+  const ui = createPortableUI({ ...owned, renderer, reducedMotion: true });
+  onTestFinished(() => ui.destroy());
+  ui.render(
+    <View layer style={{ width: 120, height: 80, translateX: 0.125, translateY: 0.25 }}>
+      {batch(['#fff'], {
+        layer: true,
+        pixelSnap: true,
+        style: { width: 80, height: 60, translateX: 0.125, translateY: 0.5 },
+        x: [1],
+        y: [1],
+        width: [0.1],
+        height: [0.1],
+      })}
+    </View>,
+  );
+  await settle();
+  ui.frame();
+  const data = renderer.frame.commands;
+  const at = 2 * DRAW_COMMAND_STRIDE;
+  expect(data[at]).toBe(DrawOp.Rect);
+  expect([...data.slice(at + 1, at + 5)]).toEqual([0.75, 1.25, 1, 1]);
+});

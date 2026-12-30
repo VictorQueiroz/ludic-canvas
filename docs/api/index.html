@@ -1405,7 +1405,8 @@
 <span class="line"><span style="color:#8B949E"> * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.</span></span>
 <span class="line"><span style="color:#8B949E"> */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> RectBatchProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> CommonProps</span><span style="color:#E6EDF3"> {</span></span>
-<span class="line"><span style="color:#8B949E">    /** Round flat rectangle edges to device pixels and keep hairlines at least one pixel wide where the box allows. Rounded corners ignore this option. */</span></span>
+<span class="line"><span style="color:#8B949E">    /** Snap flat fills to device pixels at paint time, keeping hairlines visible inside the batch.</span></span>
+<span class="line"><span style="color:#8B949E">     * Rounded corners, rotation and reflected layers skip snapping. Subsequent compositor transforms move the painted result. */</span></span>
 <span class="line"><span style="color:#FFA657">    pixelSnap</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    style</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ViewStyle</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    x</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ArrayLike</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
