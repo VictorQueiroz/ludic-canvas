@@ -197,8 +197,7 @@ Measure measureLine(CTLineRef line, const std::vector<size_t> &clusters) {
 }
 
 void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
-                  const std::vector<size_t> &clusters, double spacing, CFIndex start) {
-  ClusterOrder order(spacing ? clusters.at(start) : 0);
+                  const std::vector<size_t> &clusters, double spacing, ClusterOrder &order) {
   const auto runs = CTLineGetGlyphRuns(line);
   for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
     auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
@@ -383,31 +382,27 @@ RunPtr shapeText(const TextRequest &request) {
         float x = 0;
         if (bounded && request.align != "left")
           x = (request.width - width) * (request.align == "center" ? 0.5 : 1);
+        ClusterOrder order(spacing ? map.at(fromTail ? 0 : start) : 0);
         if (line)
           appendGlyphs(*result, line.get(), x, result->height + (height + ascent - descent) / 2, map,
-                       spacing, fromTail ? 0 : start);
+                       spacing, order);
         if (request.selection) {
           TextLine metrics{static_cast<uint32_t>(start), result->height, height, {}};
           metrics.positions.reserve(count + 1);
           for (CFIndex index = start; index <= end; ++index) {
-            // The offset in the middle of a surrogate pair belongs to its start.
+            // A surrogate pair has one caret. With tracking, the whole
+            // composed character shares its leading insertion position.
             if (index > start && index < stop &&
-                CFStringIsSurrogateLowCharacter([text.string characterAtIndex:index]))
+                ((spacing && clusters[index] == clusters[index - 1]) ||
+                 CFStringIsSurrogateLowCharacter([text.string characterAtIndex:index]))) {
               metrics.positions.push_back(metrics.positions.back());
-            else
-              metrics.positions.push_back(
-                  x + (line ? CTLineGetOffsetForStringIndex(line.get(), std::min(index, stop), nullptr) : 0));
-          }
-          if (spacing && line) {
-            // Offset caret stops in visual order, retaining shared UTF-16
-            // positions within a composed character or a hard line break.
-            std::vector<float> stops;
-            for (auto i = start; i < stop; ++i)
-              if (clusters[i + 1] != clusters[i])
-                stops.push_back(std::min(metrics.positions[i - start], metrics.positions[i + 1 - start]));
-            std::sort(stops.begin(), stops.end());
-            for (auto &position : metrics.positions)
-              position += spacing * (std::lower_bound(stops.begin(), stops.end(), position) - stops.begin());
+              continue;
+            }
+            const auto at = std::min(index, stop);
+            CGFloat secondary = 0;
+            const auto primary = line ? CTLineGetOffsetForStringIndex(line.get(), at, &secondary) : 0;
+            const auto slot = spacing && line ? order.caret(clusters.at(at), primary, secondary) : 0;
+            metrics.positions.push_back(x + primary + spacing * slot);
           }
           result->lines.push_back(std::move(metrics));
         }

@@ -10,7 +10,13 @@ namespace lc {
 // partially covered by a run. Adjacent style and fallback runs share it.
 class ClusterOrder {
   size_t origin_, next_ = 0;
-  std::vector<size_t> slots_;
+  struct Slot {
+    size_t number = 0;
+    bool rtl = false;
+    size_t leading() const { return number - 1 + rtl; }
+    size_t trailing() const { return number - rtl; }
+  };
+  std::vector<Slot> slots_;
 
 public:
   explicit ClusterOrder(size_t origin) : origin_(origin) {}
@@ -25,15 +31,32 @@ public:
       slots_.resize(last + 1);
     for (size_t i = 0; i <= last - first; ++i) {
       auto &slot = slots_[rtl ? last - i : first + i];
-      if (!slot)
-        slot = ++next_;
+      if (!slot.number)
+        slot = {++next_, rtl};
     }
   }
   size_t offset(size_t cluster) const {
     const auto slot = slots_.at(cluster - origin_);
-    if (!slot)
+    if (!slot.number)
       throw std::out_of_range("Missing text cluster");
-    return slot - 1;
+    return slot.number - 1;
+  }
+
+  // Map the insertion point before a logical grapheme to its visual
+  // edge. At a bidi boundary Core Text can offer two different edges:
+  // preserve its primary choice. Coincident offsets alone cannot tell
+  // two adjacent zero-advance graphemes apart, so prefer the next edge.
+  size_t caret(size_t cluster, double primary, double secondary) const {
+    const auto i = cluster - origin_;
+    const auto *before = i && i <= slots_.size() && slots_[i - 1].number ? &slots_[i - 1] : nullptr;
+    const auto *after = i < slots_.size() && slots_[i].number ? &slots_[i] : nullptr;
+    if (primary == secondary)
+      return after ? after->leading() : before ? before->trailing() : 0;
+    // A split caret at the start/end of a line has its other edge at
+    // the paragraph boundary, outside the embedded directional run.
+    const auto left = before ? before->trailing() : after && after->rtl ? 0 : next_;
+    const auto right = after ? after->leading() : before && before->rtl ? next_ : 0;
+    return primary < secondary ? std::min(left, right) : std::max(left, right);
   }
   size_t marker() { return next_++; }
 };

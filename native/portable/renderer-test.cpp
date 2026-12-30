@@ -403,6 +403,47 @@ int main() {
       aligned.text = "\n";
       check(lc::shapeText(aligned)->carets() == std::vector<float>({0, 0}));
     }
+    // The zero-width space has its own grapheme identity even though
+    // it advances by zero points. The next caret follows the painted B.
+    for (const auto &alignment : {"left", "center", "right"}) {
+      auto coincident = request;
+      coincident.text = "A\u200BB";
+      coincident.align = alignment;
+      coincident.width = 160;
+      coincident.kerning = false;
+      const auto base = lc::shapeText(coincident);
+      const auto beforeTracking = base->carets();
+      check(beforeTracking.size() == 4);
+      for (double gap : {-1., 3.}) {
+        coincident.tracking = gap / coincident.size;
+        const auto spaced = lc::shapeText(coincident);
+        const auto afterTracking = spaced->carets();
+        const auto shift = coincident.align == "left" ? 0 : coincident.align == "center" ? -1.5 : -3;
+        for (size_t i = 0; i < 4; ++i)
+          check(std::abs(afterTracking.at(i) - beforeTracking[i] - (i + shift) * gap) < 0.01);
+        check(std::abs(spaced->range(2, 2).at(0)[0] - afterTracking[2]) < 0.01);
+        check(std::abs(spaced->range(1, 2).at(0)[2] - std::abs(gap)) < 0.01);
+        check(std::abs(positions(spaced).back() - positions(base).back() - (2 + shift) * gap) < 0.01);
+      }
+    }
+    auto directional = request;
+    directional.width = 160;
+    directional.text = "\u05D0\u05D1";
+    const auto rtlBase = lc::shapeText(directional)->carets();
+    directional.tracking = 2 / directional.size;
+    const auto rtlTracked = lc::shapeText(directional)->carets();
+    for (size_t i = 0; i <= 2; ++i)
+      check(std::abs(rtlTracked.at(i) - rtlBase.at(i) - (2 - i) * 2.) < 0.01);
+    directional.text = "A\u05D0\u05D1B";
+    const auto splitTracked = lc::shapeText(directional)->carets();
+    directional.tracking = 0;
+    const auto splitBase = lc::shapeText(directional)->carets();
+    check(std::abs(splitTracked.at(2) - splitBase.at(2) - 4) < 0.01);
+    directional.text = "a\u0301\U0001F642";
+    directional.tracking = 2 / directional.size;
+    const auto composed = lc::shapeText(directional)->carets();
+    check(composed.size() == 5 && composed[0] == composed[1] && composed[2] == composed[3]);
+
     request.text = "A**B**";
     request.selection = false;
     request.rich = true;

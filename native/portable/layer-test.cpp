@@ -45,7 +45,39 @@ static void checkTracking() {
       check(forward.offset(id) == id - leading);
       check(reverse.offset(id) == 2 - (id - leading));
     }
+    // Distinct zero-width characters can have identical native offsets.
+    // Visual slots still move in opposite directions for RTL and LTR.
+    for (size_t i = 0; i <= 3; ++i) {
+      check(forward.caret(leading + i, 10, 10) == i);
+      check(reverse.caret(leading + i, 10, 10) == 3 - i);
+    }
     check(forward.marker() == 3 && reverse.marker() == 3);
+  }
+
+  // A | RTL RTL | B: primary and secondary carets can sit on either
+  // side of an embedded run. Preserve the native choice at both ends.
+  {
+    const std::vector<size_t> ids = {5, 6, 7, 8};
+    lc::ClusterOrder mixed(5);
+    mixed.visit(ids, 0, 1, false);
+    mixed.visit(ids, 1, 2, true);
+    mixed.visit(ids, 3, 1, false);
+    for (auto boundary : {6u, 8u}) {
+      check(mixed.caret(boundary, 12, 35) == 1);
+      check(mixed.caret(boundary, 35, 12) == 3);
+    }
+    check(mixed.caret(7, 24, 24) == 2);
+    check(mixed.caret(6, 12, 12) == 3);
+    check(mixed.caret(8, 12, 12) == 3);
+
+    lc::ClusterOrder trailingRTL(5);
+    trailingRTL.visit(ids, 0, 1, false);
+    trailingRTL.visit(ids, 1, 2, true);
+    check(trailingRTL.caret(8, 35, 12) == 3 && trailingRTL.caret(8, 12, 35) == 1);
+    lc::ClusterOrder trailingLTR(5);
+    trailingLTR.visit(ids, 1, 2, false);
+    trailingLTR.visit(ids, 0, 1, true);
+    check(trailingLTR.caret(8, 0, 22) == 0 && trailingLTR.caret(8, 22, 0) == 2);
   }
 
   // The native word breaker cannot expose intermediate characters of the
