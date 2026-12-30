@@ -76,3 +76,13 @@ test('a reversed channel holds the presentation endpoint without changing the mo
   assert.deepEqual(tween.to, [100]);
   assert.deepEqual(retarget(tween, [300], spec, 400, defaultMotion).from, [0]);
 });
+
+test('a fractional speed restarts the channel on its absolute repeat boundary', () => {
+  const start = 141.7;
+  const spec = timing(1000, 'linear', { speed: 2.7, repeat: 1 });
+  const tween = retarget(settledTween([0], 0), [100], spec, start, defaultMotion);
+  const boundary = start + 1000 / 2.7;
+  assert.ok(sampleTween(tween, boundary - 0.001, defaultMotion).value[0]! > 99);
+  assert.deepEqual(sampleTween(tween, boundary, defaultMotion).value, [0]);
+  assert.equal(sampleTween(tween, start + 2000 / 2.7, defaultMotion).running, false);
+});

@@ -32,7 +32,9 @@ export interface ChannelSample {
 /** The channel at `now`. A tween that settles forgets its spec, so later reads are free. */
 export function sampleTween(tween: Tween, now: number, defaults: MotionDefaults): ChannelSample {
   if (!tween.spec) return { value: tween.from, velocity: tween.from.map(() => 0), running: false };
-  const sample = sampleVector(tween.spec, tween.from, tween.to, Math.max(0, now - tween.start), tween.velocity, {
+  // Subtracting the origin here can round exact step and repeat boundaries down.
+  const sample = sampleVector(tween.spec, tween.from, tween.to, Math.max(tween.start, now), tween.velocity, {
+    start: tween.start,
     defaults,
   });
   if (!sample.settled) return { value: sample.value, velocity: sample.velocity, running: true };
