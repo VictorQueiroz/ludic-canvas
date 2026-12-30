@@ -23,6 +23,9 @@ export {
 export type { DrawFrame } from './platform/commands.ts';
 export { Font, FontBook, validateFontMetrics } from './gfx/font.ts';
 export type { FrameProfile } from './runtime/profile.ts';
+export type { ReactCacheCounts } from './runtime/react-cache.ts';
+export type { FrameMetrics, FrameObserver, FrameRegion, ReactWork } from './runtime/observer.ts';
+export { profileRegion } from './runtime/react-profile.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
 export { VirtualList, createVirtualListHandle } from './virtual-list.tsx';

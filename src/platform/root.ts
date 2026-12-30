@@ -26,6 +26,7 @@ export interface PortableUIOptions {
   reducedMotion?: boolean;
   autoStart?: boolean;
   profile?: boolean;
+  observer?: import('../runtime/observer.ts').FrameObserver;
   onError?: (error: unknown) => void;
 }
 
@@ -54,6 +55,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       scheduler: host.scheduler,
       input: (painter, commit) => new PlatformInput(painter, host, commit),
       onError: options.onError,
+      ...(options.observer ? { observer: options.observer } : {}),
     });
   } catch (error) {
     try {
@@ -191,6 +193,10 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     navigate: (direction) => !destroyed && runtime.input.navigate(direction),
     activateFocused: () => !destroyed && runtime.input.activateFocused(),
     isPointerOverUI: (point) => !destroyed && runtime.input.isPointerOverUI(point),
+    inspectReactCaches() {
+      alive();
+      return runtime.inspectReactCaches();
+    },
     inspect: () => runtime.dump(),
   };
   if (options.autoStart) {

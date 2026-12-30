@@ -1,3 +1,4 @@
+import { cacheInventory } from './react-cache.ts';
 // A React 19 custom renderer: React components → host nodes backed by Yoga,
 // painted by WebGL. Mutation mode, no hydration, no portals to the DOM.
 
@@ -142,6 +143,7 @@ const reconciler = Reconciler(hostConfig as unknown as Parameters<typeof Reconci
 
 export interface UiRoot {
   readonly root: HostNode;
+  inspectReactCaches(): ReturnType<typeof cacheInventory>;
   render(element: ReactNode): void;
   flushSync(callback: () => void): void;
   destroy(): void;
@@ -174,6 +176,7 @@ export function createUiRoot(ctx: RuntimeContext): UiRoot {
   );
   return {
     root,
+    inspectReactCaches: () => cacheInventory(fiberRoot),
     flushSync(callback) {
       reconciler.flushSyncFromReconciler(callback);
     },

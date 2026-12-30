@@ -1,6 +1,8 @@
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
-import type { ReactNode } from 'react';
+import type { FrameObserver, ReactWork } from './observer.ts';
+import { ReactTrace } from './react-profile.ts';
+import { createElement, Profiler, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 import type {
   RenderContext,
   ImageProvider,
@@ -31,7 +33,10 @@ export class UiRuntime {
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
   reducedMotion = false;
 
+  readonly #observer: FrameObserver | undefined;
   constructor(options: RuntimeDependencies) {
+    this.#observer = options.observer;
+    this.#profilesReact = options.observer?.react ?? false;
     this.#layout = options.layout;
     this.#presentation = options.presentation;
     this.ctx = {
@@ -55,6 +60,10 @@ export class UiRuntime {
   }
 
   /** Development aid: the host tree with computed boxes. */
+  inspectReactCaches() {
+    return this.#root.inspectReactCaches();
+  }
+
   dump(): unknown {
     const walk = (n: HostNode): unknown => ({
       t: n.type,
@@ -65,8 +74,43 @@ export class UiRuntime {
     return walk(this.#root.root);
   }
 
+  #updates = 0;
+  readonly #profilesReact: boolean;
+  /** React's profiler answered: mounting always calls it, unless React was built without it. */
+  #reactMeasured = false;
+  #reactMs = 0;
+  #commits = 0;
   render(element: ReactNode) {
-    this.#root.render(element);
+    if (!this.#profilesReact) return this.#root.render(element);
+    this.#root.render(
+      createElement(
+        ReactTrace.Provider,
+        { value: this.#recordRender },
+        createElement(Profiler, { id: 'interface', onRender: this.#recordRoot }, element),
+      ),
+    );
+  }
+
+  #renders: Parameters<ProfilerOnRenderCallback>[] = [];
+  #recordRender: ProfilerOnRenderCallback = (...sample) => {
+    this.#reactMeasured = true;
+    this.#renders.push(sample);
+  };
+  #recordRoot: ProfilerOnRenderCallback = (...sample) => {
+    this.#reactMeasured = true;
+    this.#reactMs += sample[2];
+    this.#commits++;
+    this.#renders.push(sample);
+  };
+
+  /** What React did since the last call, or nothing when it is not measured. */
+  #takeReact(): { react?: ReactWork } {
+    if (!this.#reactMeasured) return {};
+    const react = { ms: this.#reactMs, commits: this.#commits, renders: this.#renders };
+    this.#renders = [];
+    this.#reactMs = 0;
+    this.#commits = 0;
+    return { react };
   }
 
   destroy() {
@@ -107,7 +151,9 @@ export class UiRuntime {
     dt: number,
     profile = false,
   ): FrameProfile | undefined {
-    const startedAt = profile ? this.ctx.scheduler!.now() : 0;
+    const observer = this.#observer;
+    const timed = profile || !!observer;
+    const startedAt = timed ? this.ctx.scheduler!.now() : 0;
     const { width, height, dpr } = size;
     if (this.#scale !== dpr) {
       this.#scale = dpr;
@@ -139,9 +185,9 @@ export class UiRuntime {
     // including when the application calls frame() immediately after scrollTo().
     for (let pass = 0; pass < 3; pass++) {
       layoutPasses++;
-      const layoutAt = profile ? this.ctx.scheduler!.now() : 0;
+      const layoutAt = timed ? this.ctx.scheduler!.now() : 0;
       this.#layout.calculate(root.yoga, cssW, cssH);
-      const readAt = profile ? this.ctx.scheduler!.now() : 0;
+      const readAt = timed ? this.ctx.scheduler!.now() : 0;
       nodes = [];
       const collect = (n: HostNode) => {
         nodes.push(n);
@@ -149,7 +195,7 @@ export class UiRuntime {
       };
       collect(root);
       this.#readback.update(this.#layout, nodes, changed);
-      const commitAt = profile ? this.ctx.scheduler!.now() : 0;
+      const commitAt = timed ? this.ctx.scheduler!.now() : 0;
       const notifications: (() => void)[] = [];
       for (const n of nodes) prepareScroll(n);
       if (this.#presentation)
@@ -168,7 +214,7 @@ export class UiRuntime {
         this.#root.flushSync(() => {
           for (const notify of notifications) notify();
         });
-      if (profile) {
+      if (timed) {
         layoutMs += readAt - layoutAt;
         readLayoutMs += commitAt - readAt;
         scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
@@ -190,19 +236,23 @@ export class UiRuntime {
       });
     }
 
-    const readAt = profile ? this.ctx.scheduler!.now() : 0;
+    const readAt = timed ? this.ctx.scheduler!.now() : 0;
     // Stretched canvas regions spring back (the rubber band, scroll.ts).
     for (const n of nodes) if (n.overscrollY !== 0) stepOverscroll(n, now);
     this.#presentation?.capture(paintFrame, size);
+    let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, now / 1000, width, height);
+    const paintStart = observer ? this.ctx.scheduler!.now() : 0;
     try {
       this.#painter.paint(root, { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active });
     } finally {
+      if (observer) paintEnd = this.ctx.scheduler!.now();
       batch.end();
     }
-    const paintedAt = profile ? this.ctx.scheduler!.now() : 0;
+    const paintedAt = timed ? this.ctx.scheduler!.now() : 0;
     this.input.afterPaint();
     this.#presentation?.afterPaint();
+    const afterPaintMs = observer ? this.ctx.scheduler!.now() - paintedAt : 0;
     for (const node of nodes) finishScrollFrame(node);
 
     // Live region: the newest announced text.
@@ -217,9 +267,9 @@ export class UiRuntime {
         break;
       }
     }
-    if (profile) {
+    if (timed) {
       const endedAt = this.ctx.scheduler!.now();
-      return {
+      const measurements = {
         layoutMs,
         readLayoutMs,
         scrollCommitMs,
@@ -231,6 +281,30 @@ export class UiRuntime {
         paintedNodes: this.#painter.visible.length,
         submittedQuads: batch.submittedQuads + (this.#presentation?.info.submittedQuads ?? 0),
       };
+      if (observer) {
+        try {
+          observer.frame({
+            ...measurements,
+            update: ++this.#updates,
+            regions: nodes
+              .filter((n) => n.props.style?.overflow === 'scroll')
+              .map(({ id, props, scrollY }) => ({
+                id,
+                handle: props.scrollHandle,
+                label: props.label,
+                offset: scrollY,
+              })),
+            painterMs: paintEnd - paintStart,
+            batchEndMs: paintedAt - paintEnd,
+            afterPaintMs,
+            ...this.#takeReact(),
+          });
+        } catch (error) {
+          if (this.ctx.onError) this.ctx.onError(error);
+          else console.error(error);
+        }
+      }
+      return profile ? measurements : undefined;
     }
   }
 }

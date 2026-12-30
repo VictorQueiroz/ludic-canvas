@@ -40,7 +40,7 @@ declare const cancelAnimationFrame: (id: number) => void;
 /** Experimental macOS proof host. See docs/PORTABILITY.md for supported capabilities. */
 export interface NativeUIOptions extends Pick<
   PortableUIOptions,
-  'theme' | 'textScale' | 'reducedMotion' | 'profile' | 'onError'
+  'theme' | 'textScale' | 'reducedMotion' | 'profile' | 'observer' | 'onError'
 > {
   title?: string;
   width?: number;

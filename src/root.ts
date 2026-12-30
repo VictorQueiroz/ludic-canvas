@@ -42,6 +42,7 @@ export interface UIOptions {
   autoStart?: boolean;
   /** Collect runtime stage timings and counts. Default: false. Adds measurement overhead. */
   profile?: boolean;
+  observer?: import('./runtime/observer.ts').FrameObserver;
   /** Resize backing canvas to CSS dimensions. Defaults to false for a supplied context. */
   manageCanvasSize?: boolean;
   /** Device-pixel ratio cap when managing canvas size. Default: 2. */
@@ -319,6 +320,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       layout,
       fonts,
       onError: report,
+      ...(options.observer ? { observer: options.observer } : {}),
       input: (painter, commit) => {
         const system = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
         if (options.elasticScroll !== undefined) system.elasticWheel = options.elasticScroll;
@@ -502,6 +504,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       },
       isPointerOverUI(point) {
         return !destroyed && ui.input.isPointerOverUI(point);
+      },
+      inspectReactCaches() {
+        ensureAlive();
+        return ui.inspectReactCaches();
       },
       inspect() {
         ensureAlive();

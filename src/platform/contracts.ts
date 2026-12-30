@@ -119,6 +119,7 @@ export interface Scheduler {
 }
 
 export interface RuntimeDependencies {
+  observer?: import('../runtime/observer.ts').FrameObserver;
   layout: LayoutBackend;
   fonts: FontBook;
   input: InputFactory;

@@ -98,4 +98,6 @@ export interface UIRoot {
    */
   isPointerOverUI(point: SurfacePoint | ClientPoint): boolean;
   inspect(): unknown;
+  /** Count memo cache slots by component and tree, without inspecting object properties. */
+  inspectReactCaches(): readonly import('../runtime/react-cache.ts').ReactCacheCounts[];
 }

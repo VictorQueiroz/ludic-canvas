@@ -320,3 +320,41 @@ describe('portable UI contract', () => {
     ui.destroy();
   });
 });
+
+it('reports per-root frame regions independently of public profiles and isolates observer failures', async () => {
+  const owned = await services();
+  const frames: import('../src/core.ts').FrameMetrics[] = [];
+  const onError = vi.fn();
+  const ui = createPortableUI({
+    ...owned,
+    onError,
+    observer: {
+      react: true,
+      frame(metrics) {
+        frames.push(metrics);
+        if (metrics.update === 1) throw new Error('observer failed');
+      },
+    },
+  });
+  const handle = createScrollHandle();
+  ui.render(
+    <ScrollArea scrollHandle={handle} label="items" style={{ height: 120 }}>
+      <View style={{ height: 900, flexShrink: 0 }} />
+    </ScrollArea>,
+  );
+  await settle();
+  expect(ui.frame().profile).toBeUndefined();
+  expect(onError).toHaveBeenCalledOnce();
+  handle.scrollTo(25);
+  ui.frame();
+  expect(frames.map((frame) => frame.update)).toEqual([1, 2]);
+  expect(frames[0]!.regions[0]?.offset).toBe(0);
+  expect(frames[1]!.regions[0]).toMatchObject({ label: 'items', offset: 25, id: frames[0]!.regions[0]?.id });
+  expect(frames[1]!.regions[0]?.handle).toBe(handle);
+  expect(frames[1]!.painterMs).toBeGreaterThanOrEqual(0);
+  expect(frames[1]!.batchEndMs).toBeGreaterThanOrEqual(0);
+  expect(frames[1]!.afterPaintMs).toBeGreaterThanOrEqual(0);
+  expect(Array.isArray(ui.inspectReactCaches())).toBe(true);
+  ui.destroy();
+  expect(frames).toHaveLength(2);
+});
