@@ -34,9 +34,9 @@ export {
   DRAW_COMMAND_STRIDE,
   DRAW_COMMAND_VERSION,
 } from './platform/commands.ts';
-export { LayerValuePlayer } from './platform/layer-values.ts';
-export { LayerTimelinePlayer } from './platform/layer-timeline.ts';
 export { RetainedLayerDecoder } from './platform/layer-decoder.ts';
+export { LayerTimelinePlayer } from './platform/layer-timeline.ts';
+export { LayerValuePlayer } from './platform/layer-values.ts';
 export type { DrawFrame, CommandRendererOptions } from './platform/commands.ts';
 export { Font, FontBook, validateFontMetrics } from './gfx/font.ts';
 export type { FrameProfile } from './runtime/profile.ts';
