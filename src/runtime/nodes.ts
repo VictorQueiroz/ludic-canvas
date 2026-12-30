@@ -69,6 +69,8 @@ export class TextInstance {
 
 export class HostNode {
   id: number;
+  // Delayed host events belong to this mount, even when it revives a layer id.
+  readonly semanticKey: number;
   identity?: Identity;
   phase?: Phase;
   shown?: Pose;
@@ -123,6 +125,9 @@ export class HostNode {
       this.exiting
     )
       return false;
+    // A pruned branch can retain old descendant samples for replay. Only
+    // the last surface traversal determines whether they could be visible.
+    for (let n: HostNode | undefined = this; n; n = n.parent) if (n.shownOrigin?.suppressed) return false;
     const parent = this.parent;
     this.ctx.layout.remove(parent.yoga, this.yoga);
     this.#retire();
@@ -318,6 +323,7 @@ export class HostNode {
 
   constructor(type: HostType, props: AnyProps, ctx: RuntimeContext) {
     this.id = ctx.nextNodeId = (ctx.nextNodeId ?? 0) + 1;
+    this.semanticKey = this.id;
     this.type = type;
     this.ctx = ctx;
     this.mountedAt = ctx.scheduler?.now() ?? performance.now();

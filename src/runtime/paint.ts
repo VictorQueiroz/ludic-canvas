@@ -56,6 +56,14 @@ export interface PaintFrame {
   nativeScrolling?: ReadonlySet<HostNode>;
 }
 
+const measureLayers: RenderContext = {
+  ...emptyRenderer,
+  openLayer() {},
+  closeLayer() {
+    return false;
+  },
+};
+
 export class Painter {
   /** Interactive nodes in paint order, for hit-testing (last = topmost). */
   /** Image quads that actually drew, after loading and object-fit. */
@@ -121,11 +129,11 @@ export class Painter {
     this.hitList = [];
     this.visible = [];
     this.walked = 0;
-    this.#surface = frame.batch !== emptyRenderer;
+    this.#surface = frame.batch !== emptyRenderer && frame.batch !== measureLayers;
     if (root.ctx.exits?.size) {
       this.#cache.invalidate();
       this.#recording = false;
-      if (frame.batch !== emptyRenderer) for (const exit of root.ctx.exits) exit.inMotion = false;
+      if (this.#surface) for (const exit of root.ctx.exits) exit.inMotion = false;
     } else this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
     if (this.#recording) this.#cache.finish();
@@ -135,7 +143,8 @@ export class Painter {
   }
 
   measure(root: HostNode, frame: PaintFrame) {
-    this.paint(root, { ...frame, batch: emptyRenderer, nativeScrolling: undefined });
+    const batch = frame.batch.openLayer && frame.batch.closeLayer ? measureLayers : emptyRenderer;
+    this.paint(root, { ...frame, batch, nativeScrolling: undefined });
   }
 
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
@@ -149,7 +158,17 @@ export class Painter {
     this.visible = [];
     const clip = { x: 0, y: 0, w: node.box.w, h: height };
     frame.batch.setClip([0, 0, node.box.w * frame.dpr, height * frame.dpr]);
-    for (const child of node.paintOrder()) this.#node(child, 0, -offset, node.paintedOpacity, clip, 1, false);
+    // The top-level native viewport is unscaled. Its tiles paint in content
+    // coordinates, unlike measurement and the surface's retained origins.
+    this.#tile = {
+      x: node.abs.x,
+      y: node.abs.y + (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY + offset,
+    };
+    try {
+      for (const child of node.paintOrder()) this.#node(child, 0, -offset, node.paintedOpacity, clip, 1, false);
+    } finally {
+      this.#tile = undefined;
+    }
   }
 
   // ── Animation ──────────────────────────────────────────────────────────────
@@ -283,6 +302,7 @@ export class Painter {
     );
   }
 
+  #tile?: { x: number; y: number };
   #surface = false;
   #node(
     node: HostNode,
@@ -337,9 +357,12 @@ export class Painter {
       const elapsed = phase.start - node.shownOrigin.now;
       for (const tween of node.tweens.values()) if (tween.spec) tween.start += elapsed;
     }
-    if (node.hidden || node.destroyed || (node.retained && !node.shown)) return;
+    if (node.destroyed || (node.retained && !node.shown)) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
-    if (style.display === 'none') return;
+    if (node.hidden || style.display === 'none') {
+      if (this.#surface && node.shownOrigin) node.shownOrigin.suppressed = true;
+      return;
+    }
     const candidate = node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
     const saved = candidate ? reusablePaint(node, this.#f) : undefined;
     if (!saved) {
@@ -438,17 +461,26 @@ export class Painter {
       node.shown = pose;
       if (!node.retained) {
         node.shownColors = timeline?.background ? { background: timeline.background } : undefined;
-        const origin = (node.shownOrigin ??= { x: px, y: py, now: this.#f.now });
+        const origin = (node.shownOrigin ??= { x: px, y: py, now: this.#f.now, scale: parentScale });
+        if (node.type === 'line' && node.props.relative && node.parent) {
+          const { w, h } = node.parent.box;
+          const basis = (origin.line ??= { w, h });
+          basis.w = w;
+          basis.h = h;
+        }
+        origin.scale = parentScale;
         origin.space = this.#layer;
         origin.now = this.#f.now;
         origin.x = px;
         origin.y = py;
       }
     }
-    if (this.#surface && node.phase?.origin) {
-      rebase(node.phase.origin, this.#layer);
-      px = node.phase.origin.x;
-      py = node.phase.origin.y;
+    if (node.phase?.origin) {
+      const saved = this.#surface ? node.phase.origin : { ...node.phase.origin };
+      rebase(saved, this.#layer, this.#tile);
+      parentScale = saved.scale;
+      px = saved.x;
+      py = saved.y;
     }
     let opacity = localOpacity * parentOpacity;
     if (style.breathe && this.#decorationTime !== undefined)
@@ -544,6 +576,8 @@ export class Painter {
       this.#layer = {
         parent,
         units: scale,
+        props,
+        dpr: d,
         id: node.id,
         cull: bounds && { x: bounds.x - ax, y: bounds.y - ay, w: bounds.w, h: bounds.h },
         omitIfEmpty: !!bounds && !this.#overlaps(clip, ax, ay, ax + w, ay + h),
@@ -552,6 +586,7 @@ export class Painter {
         alpha: group && !hosted ? alpha : (parent?.alpha ?? 1),
         scale: worldScale / scale,
       };
+      if (this.#surface && hosted) node.ctx.timelines?.trackLayer(node, this.#layer);
       if (group) opacity = 1;
       ax = ay = 0;
       clip = undefined;
@@ -564,7 +599,9 @@ export class Painter {
     node.paintedScale = worldScale;
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
-    if (!hosted && (alpha <= 0.003 || scale <= 0)) return;
+    const suppressed = !hosted && (alpha <= 0.003 || scale <= 0);
+    if (this.#surface && !node.retained && node.shownOrigin) node.shownOrigin.suppressed = suppressed;
+    if (suppressed) return;
     if (node.retained) inputEnabled = false;
     else this.visible.push(node);
     const pe = node.props.pointerEvents ?? 'auto';
@@ -801,7 +838,7 @@ export class Painter {
         px + dx * parentScale,
         py + dy * parentScale,
         opacity,
-        node.parent?.box,
+        node.phase?.origin?.line ?? node.parent?.box,
         parentScale,
         localScale,
       );
@@ -1148,7 +1185,7 @@ export class Painter {
     px: number,
     py: number,
     opacity: number,
-    parent: Box | undefined,
+    parent: Pick<Box, 'w' | 'h'> | undefined,
     parentScale: number,
     localScale: number,
   ) {
@@ -1164,12 +1201,13 @@ export class Painter {
     const scale = parentScale * localScale;
     // Native scrolling measures with the empty renderer before deciding
     // which tiles to refresh. Keep its bounds on the exact same pose.
-    if (f.batch === emptyRenderer && !this.#surface) {
+    if ((f.batch === emptyRenderer || f.batch === measureLayers) && !this.#surface) {
       const bounds = (node.strokeBounds ??= { x: 0, y: 0, w: 0, h: 0 });
       bounds.w = (Math.abs(to[0]! - from[0]!) + (p.width ?? 1.5)) * scale;
       bounds.h = (Math.abs(to[1]! - from[1]!) + (p.width ?? 1.5)) * scale;
       bounds.x = px + ((from[0]! + to[0]!) * parentScale - bounds.w) / 2;
       bounds.y = py + ((from[1]! + to[1]!) * parentScale - bounds.h) / 2;
+      if (this.#layer) node.strokeBounds = layerBounds(this.#layer.matrix, bounds);
     }
     px += ((parentScale - scale) * (from[0]! + to[0]!)) / 2;
     py += ((parentScale - scale) * (from[1]! + to[1]!)) / 2;

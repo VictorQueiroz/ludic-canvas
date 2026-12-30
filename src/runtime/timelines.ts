@@ -1,5 +1,6 @@
 import type { RenderContext } from '../platform/contracts.ts';
 import type { PlatformMotion } from './types.ts';
+import type { LayerSpace } from './presence/origin.ts';
 import type { HostNode } from './nodes.ts';
 import { Timelines, type TimelineCommand, type TimelineDescription, type TimelineEvent } from '../motion/timeline.ts';
 import type { Color } from '../motion/spec.ts';
@@ -104,6 +105,10 @@ export class TimelineRegistry {
     }
     live.listener('cancelled');
   }
+  #layers = new WeakMap<HostNode, LayerSpace>();
+  trackLayer(node: HostNode, space: LayerSpace) {
+    if (this.holds(node)) this.#layers.set(node, space);
+  }
   // Insertion-effect cleanup can cancel a timeline before host removal.
   // Also snapshot siblings: withdrawing one target cancels the entire group.
   // Only removals before the next frame may consume the last presentation.
@@ -117,7 +122,24 @@ export class TimelineRegistry {
       if (now !== this.#withdrawnAt) this.#store.sample(now);
       this.#withdrawnAt = now;
     }
-    for (const target of live.targets) if (!snapshots.has(target)) snapshots.set(target, this.#values(target));
+    for (const target of live.targets) {
+      if (snapshots.has(target)) continue;
+      const sample = this.#values(target);
+      snapshots.set(target, sample);
+      const layer = this.#layers.get(target);
+      if (!sample || !layer) continue;
+      this.#layers.delete(target);
+      // Descendant exits can be committed before or after their ancestor's
+      // clock is withdrawn. Both retain this same submitted coordinate space.
+      const { props, dpr } = layer;
+      layer.props = {
+        ...props,
+        translateX: sample.translateX === undefined ? props.translateX : sample.translateX * dpr,
+        translateY: sample.translateY === undefined ? props.translateY : sample.translateY * dpr,
+        scaleX: sample.scale ?? props.scaleX,
+        scaleY: sample.scale ?? props.scaleY,
+      };
+    }
   }
   remove(node: HostNode) {
     const ids = this.#targets.get(node);
@@ -149,6 +171,7 @@ export class TimelineRegistry {
         if (this.#targets.has(parent)) continue;
         const p = parent.props;
         if (
+          parent.phase ||
           p.disabled ||
           (p.style?.opacity ?? 1) !== 1 ||
           (p.style?.scale ?? 1) !== 1 ||
@@ -175,6 +198,7 @@ export class TimelineRegistry {
         return;
       }
       this.#host = false;
+      this.#layers = new WeakMap();
       fallback = true;
       for (const timeline of this.#submitted.keys())
         this.#retire.push({ type: 'cancel', timeline, sequence: ++this.#sequence });

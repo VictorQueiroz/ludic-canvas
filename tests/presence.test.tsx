@@ -1485,3 +1485,178 @@ test.for([false, true])(
     }
   },
 );
+
+test.for([true, false])(
+  'an exiting child keeps its delegated ancestor sample (cancel first: %s)',
+  async (cancelFirst, { onTestFinished }) => {
+    const { root, clock, renderer } = timelineRoot(true, 2);
+    onTestFinished(root.destroy);
+    const parent = createRef<NodeHandle>(),
+      child = createRef<NodeHandle>();
+    const scene = (show: boolean) => (
+      <View ref={parent} style={{ width: 100, height: 80, translateX: show ? 0 : 40 }}>
+        {show && (
+          <View
+            ref={child}
+            exit={{ opacity: 0, animation: timing }}
+            style={{ width: 20, height: 10, background: '#fff' }}
+          />
+        )}
+      </View>
+    );
+    root.render(scene(true));
+    await vi.waitFor(() => expect(child.current).not.toBeNull(), { interval: 2 });
+    root.frame();
+    const action = createTimeline(animate(parent, { translateX: [0, 80] }, timing));
+    action.play();
+    root.frame();
+    expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['create', 'play']);
+    clock.set(50);
+    if (cancelFirst) action.cancel();
+    root.render(scene(false));
+    await vi.waitFor(() => expect(child.current).toBeNull(), { interval: 2 });
+    if (!cancelFirst) action.cancel();
+    clock.set(75);
+    root.frame();
+    expect(commands(renderer.frame, DrawOp.Rect)[0]![1]).toBeCloseTo(80);
+    clock.set(125);
+    root.frame();
+    const rect = commands(renderer.frame, DrawOp.Rect)[0]!;
+    expect([rect[1], rect[8]]).toEqual([80, 0.5]);
+  },
+);
+
+test('a relative line freezes its painted basis for exit geometry and edge distance', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const scene = (show: boolean) => (
+    <View style={{ left: 10, top: 20, width: show ? 100 : 200, height: show ? 40 : 80 }}>
+      {show && <Line relative from={[0, 0]} to={[1, 1]} width={4} exit={{ edge: 'right', animation: timing }} />}
+    </View>
+  );
+  const line = (frame: ReturnType<typeof ui.at>) => [...commands(frame, DrawOp.Line)[0]!.slice(1, 5)];
+  expect(line(await ui.render(scene(true)))).toEqual([10, 20, 110, 60]);
+  expect(line(await ui.render(scene(false)))).toEqual([10, 20, 110, 60]);
+  expect(line(ui.at(50))).toEqual([62, 20, 162, 60]);
+});
+
+test('does not delegate absolute layer units below an inline recovering parent', async ({ onTestFinished }) => {
+  const { root, clock, renderer } = timelineRoot(true, 1);
+  onTestFinished(root.destroy);
+  const child = createRef<NodeHandle>();
+  const scene = (exits: boolean) => (
+    <View key="parent" style={{ width: 120, height: 80 }} exit={exits ? { scale: 0, animation: timing } : undefined}>
+      <View ref={child} style={{ width: 40, height: 40, background: '#fff' }} />
+    </View>
+  );
+  root.render(scene(true));
+  await vi.waitFor(() => expect(child.current).not.toBeNull(), { interval: 2 });
+  root.frame();
+  root.render(null);
+  await vi.waitFor(() => expect(child.current).toBeNull(), { interval: 2 });
+  root.frame();
+  clock.set(50);
+  root.frame();
+  root.render(scene(false));
+  await vi.waitFor(() => expect(child.current).not.toBeNull(), { interval: 2 });
+  createTimeline(animate(child, { translateX: [0, 80] }, timing)).play();
+  root.frame();
+  expect(renderer.frame.timelines).toBeUndefined();
+  clock.set(100);
+  root.frame();
+  expect((child.current as HostNode).abs.x).toBeCloseTo(45);
+});
+
+test('nested departing layers project independent withdrawal samples in their original pivot spaces', async ({
+  onTestFinished,
+}) => {
+  const { root, clock, renderer } = timelineRoot(true, 2);
+  onTestFinished(root.destroy);
+  const outer = createRef<NodeHandle>(),
+    inner = createRef<NodeHandle>(),
+    child = createRef<NodeHandle>();
+  const scene = (show: boolean) => (
+    <View ref={outer} style={{ width: 100, height: 80, scale: show ? 1 : 1.5, translateX: show ? 0 : 40 }}>
+      <View ref={inner} style={{ left: 20, top: 20, width: 40, height: 30, translateY: show ? 0 : 10 }}>
+        {show && (
+          <View
+            ref={child}
+            exit={{ opacity: 0, animation: timing }}
+            style={{ width: 12, height: 8, left: 4, top: 2, background: '#fff' }}
+          />
+        )}
+      </View>
+    </View>
+  );
+  root.render(scene(true));
+  await vi.waitFor(() => expect(child.current).not.toBeNull(), { interval: 2 });
+  root.frame();
+  const a = createTimeline(animate(outer, { translateX: [0, 80], scale: [1, 2] }, timing));
+  const b = createTimeline(animate(inner, { translateY: [0, 40] }, timing));
+  a.play();
+  b.play();
+  root.frame();
+  expect(renderer.frame.timelines?.length).toBe(4);
+  clock.set(25);
+  b.cancel();
+  clock.set(50);
+  a.cancel();
+  root.render(scene(false));
+  await vi.waitFor(() => expect(child.current).toBeNull(), { interval: 2 });
+  clock.set(75);
+  root.frame();
+  expect([...commands(renderer.frame, DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([102, 56, 36, 24]);
+});
+
+test.for(['opacity', 'scale', 'display'] as const)(
+  'a child hidden by parent %s cannot reappear from a stale snapshot',
+  async (key, { onTestFinished }) => {
+    const ui = createMotionHarness({ retainFrame: true });
+    onTestFinished(ui.destroy);
+    const scene = (hidden: boolean, show: boolean) => (
+      <View
+        style={{
+          width: 140,
+          height: 60,
+          ...(hidden ? (key === 'display' ? { display: 'none' as const } : { [key]: 0 }) : {}),
+        }}
+      >
+        <View>{show && item()}</View>
+      </View>
+    );
+    expect(commands(await ui.render(scene(false, true)), DrawOp.Rect)).toHaveLength(1);
+    expect(commands(await ui.render(scene(true, true)), DrawOp.Rect)).toHaveLength(0);
+    expect(commands(await ui.render(scene(false, false)), DrawOp.Rect)).toHaveLength(0);
+    expect(commands(ui.at(50), DrawOp.Rect)).toHaveLength(0);
+  },
+);
+
+test('an inline exit keeps its painted parent scale together with its saved origin', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const scene = (show: boolean) => (
+    <View style={{ width: 100, height: 80, scale: show ? 1 : 2 }}>
+      {show && item('box', { style: { left: 10, top: 12, width: 20, height: 12, background: '#fff' } })}
+    </View>
+  );
+  await ui.render(scene(true));
+  await ui.render(scene(false));
+  expect([...commands(ui.at(50), DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([10, 12, 20, 12]);
+});
+
+test('a delegated ancestor can reveal children from a collapsed model scale', async ({ onTestFinished }) => {
+  const { root, renderer } = timelineRoot(true, 1);
+  onTestFinished(root.destroy);
+  const parent = createRef<NodeHandle>();
+  root.render(
+    <View ref={parent} style={{ width: 100, height: 80, scale: 0 }}>
+      {item()}
+    </View>,
+  );
+  await vi.waitFor(() => expect(parent.current).not.toBeNull(), { interval: 2 });
+  root.frame();
+  createTimeline(animate(parent, { scale: [0, 1] }, timing)).play();
+  root.frame();
+  expect(renderer.frame.timelines?.length).toBe(2);
+  expect(commands(renderer.frame, DrawOp.Rect)).toHaveLength(1);
+});

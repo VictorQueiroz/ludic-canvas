@@ -39,7 +39,7 @@ function extent(node: HostNode, axis: 0 | 1) {
   const { from, to, relative, width } = node.props;
   if (node.type !== 'line' || !from || !to) return node.box[dimension];
   // An absolute line has no Yoga size. Slide by its painted span, including caps.
-  const unit = relative && node.parent ? node.parent.box[dimension] : 1;
+  const unit = relative && node.parent ? (node.phase?.origin?.line ?? node.parent.box)[dimension] : 1;
   return Math.abs(to[axis] - from[axis]) * unit + (width ?? 1.5);
 }
 

@@ -316,7 +316,7 @@ player.resize(320, 180, devicePixelRatio);
   [
     'presence',
     'Entering and leaving',
-    `<p>Spread a transition on the element you conditionally render. Keep its parent mounted. On removal, the siblings reflow immediately. The departing subtree still paints but no longer receives input, focus or accessibility actions.</p>${code(
+    `<p>Spread a transition on the element you conditionally render. Keep its parent mounted. On removal, the siblings reflow immediately. The departing subtree still paints but no longer receives input, focus or accessibility actions.</p><p>React still runs cleanup on removal. Keep resources needed by the exit in a surviving parent. For example, call <code>useLiveImage</code> in that parent and pass its <code>src</code> to the departing Image. A hook inside the departing subtree releases its texture before the exit can draw it.</p>${code(
       `import { View, combine, fade, slide } from 'ludic-canvas';
 
 const reveal = combine(

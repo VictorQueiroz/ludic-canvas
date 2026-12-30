@@ -1056,3 +1056,43 @@ it('aligns portable arc scanlines to the final device grid through nested fracti
     expect(count).toBeGreaterThan(0);
   }
 });
+
+it('measures outgoing scroll content in surface coordinates and reprojects it per tile without moving the exit', () => {
+  const { root, add, frame, batch, paint, painter } = surface(false);
+  const viewport = add(root, { style: { overflow: 'scroll' } }, { x: 40, y: 70, w: 180, h: 130 });
+  viewport.scrollY = 35;
+  const parent = add(viewport, { style: { translateX: 15, translateY: 120 } });
+  const child = add(
+    parent,
+    {
+      style: { background: '#fff' },
+      exit: { opacity: 0, animation: { type: 'timing', curve: 'linear', duration: 100 } },
+    },
+    { x: 5, y: 7, w: 20, h: 12 },
+  );
+  paint(0);
+  expect(child.abs).toMatchObject({ x: 60, y: 162 });
+  child.beginExit();
+  parent.update({ style: { translateX: 1, translateY: 10 } });
+  paint(0);
+  viewport.scrollY = 45;
+  frame.now = 50;
+  painter.measure(root, frame);
+  const measured = { ...child.abs };
+  const raster = new Painter();
+  function tile(offset: number) {
+    batch.begin(180, 128, 0);
+    raster.paintScrollContent(viewport, frame, offset, 128);
+    batch.end();
+    const { commands } = batch.frame;
+    for (let at = 0; at < commands.length; at += stride)
+      if (commands[at] === DrawOp.Rect) return [commands[at + 1], commands[at + 2], commands[at + 8]];
+  }
+  const first = tile(90);
+  const second = tile(110);
+  paint(50);
+  expect(child.abs).toMatchObject({ x: 60, y: 162 });
+  expect(measured).toEqual(child.abs);
+  expect(first).toEqual([20, 47, 0.5]);
+  expect(second).toEqual([20, 27, 0.5]);
+});
