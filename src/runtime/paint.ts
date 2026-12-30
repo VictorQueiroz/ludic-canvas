@@ -12,6 +12,7 @@ import { rememberPaint, reusablePaint } from './reusable-paint.ts';
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import type { AnimatedNode } from './motion/animated-value.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
@@ -115,7 +116,22 @@ export class Painter {
   // ── Animation ──────────────────────────────────────────────────────────────
 
   /** Returns the displayed value for a channel, starting a tween when the target changes. */
-  #value(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition): number[] {
+  #value(node: HostNode, key: AnimatableProperty, target: (number | AnimatedNode)[], transition: Transition): number[] {
+    if (!target.every((value) => typeof value === 'number')) {
+      const bound = target[0];
+      const system = node.ctx.animatedValues;
+      if (target.length !== 1 || typeof bound !== 'object' || !system || !bound.belongsTo(system))
+        throw new Error('Expected a live animated value from this root');
+      // The binding owns this change, including any pending transaction. Keep
+      // its last sample as the origin of a future switch to a numeric style.
+      node.transactions?.delete(key);
+      const previous = node.tweens.get(key);
+      const value = bound.value;
+      if (previous && !previous.spec && previous.from[0] === value && previous.to[0] === value) return previous.from;
+      const sample = settledTween([value], this.#f.now);
+      node.tweens.set(key, sample);
+      return sample.from;
+    }
     // Eligible cells have no transitions. The walk clears this hint before
     // sampling a changed node, so its next transition can retarget normally.
     if (node.reusablePaint) return target;
@@ -451,6 +467,7 @@ export class Painter {
         childClip,
         saved === true ? undefined : saved,
       );
+    else if (node.type === 'texts') this.#texts(node, style, ax, ay, scale, opacity);
     else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor, clip);
     else if (node.type === 'line')
@@ -487,6 +504,31 @@ export class Painter {
     }
   }
 
+  /** TextBatch: its rectangles, then its texts, each on whole device pixels as layout would put a node. */
+  #texts(node: HostNode, style: TextStyleProp, x: number, y: number, scale: number, opacity: number) {
+    const { batch } = this.#f;
+    const provider = node.ctx.nativeText;
+    node.props.batch?.attach(node);
+    const content = node.props.batch?.content;
+    if (!content || !provider || !batch.textRun) return;
+    const d = this.#f.dpr;
+    const snap = (value: number) => Math.round(value * d) * scale;
+    const fade = (color: string): Rgba => {
+      const c = this.#color(color);
+      return [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity];
+    };
+    for (const { x: left, y: top, width, height, color } of content.rects) {
+      const w = snap(left + width) - snap(left);
+      batch.rect(x * d + snap(left), y * d + snap(top), Math.max(1, w), snap(top + height) - snap(top), fade(color));
+    }
+    const runs = node.batchRuns!.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
+    for (const { x: left, y: top, height, text, color } of content.texts) {
+      const run = runs.get(text)!;
+      const c = fade(color);
+      batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale * d, c, c);
+    }
+  }
+
   #text(
     node: HostNode,
     style: TextStyleProp,
@@ -501,6 +543,38 @@ export class Painter {
     const f = this.#f;
     const d = f.dpr;
     const ts = node.textStyle();
+    if (node.ctx.nativeText) {
+      if (!f.batch.textRun) return;
+      const run = node.nativeShape(node.box.w, 1)!;
+      const fade = (color: Rgba): Rgba => [
+        color[0] * opacity,
+        color[1] * opacity,
+        color[2] * opacity,
+        color[3] * opacity,
+      ];
+      const selection = node.props.nativeSelection;
+      if (selection) {
+        const caret = selection.start === selection.end;
+        const color = fade(this.#color(caret ? selection.caretColor : selection.color));
+        for (const [rx, ry, rw, rh] of node.ctx.nativeText.range(run.id, selection.start, selection.end)) {
+          f.batch.rect(
+            (x + rx * scale) * d,
+            (y + ry * scale) * d,
+            caret ? Math.max(1, d) : rw * scale * d,
+            rh * scale * d,
+            color,
+          );
+        }
+      }
+      if (style.shadow) {
+        const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
+        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, ts.size * scale * 0.04)) * d, scale * d, shadow, shadow);
+      }
+      const color = fade(hoverColor('color', style.color ?? f.textColor));
+      const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
+      f.batch.textRun(run.id, x * d, y * d, scale * d, color, emphasis);
+      return;
+    }
     const shaped = cached ?? f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>

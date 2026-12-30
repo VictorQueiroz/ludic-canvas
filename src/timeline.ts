@@ -167,11 +167,13 @@ interface NodeState {
 
 function resting(node: HostNode): NodeState {
   const style: ViewStyle = node.props.style ?? {};
+  const sampleStyle = (value: ViewStyle['opacity'], fallback: number) =>
+    typeof value === 'number' ? value : (value?.value ?? fallback);
   return {
-    opacity: style.opacity ?? 1,
-    translateX: style.translateX ?? 0,
-    translateY: style.translateY ?? 0,
-    scale: style.scale ?? 1,
+    opacity: sampleStyle(style.opacity, 1),
+    translateX: sampleStyle(style.translateX, 0),
+    translateY: sampleStyle(style.translateY, 0),
+    scale: sampleStyle(style.scale, 1),
     background: typeof style.background === 'string' ? parseColor(style.background) : undefined,
   };
 }

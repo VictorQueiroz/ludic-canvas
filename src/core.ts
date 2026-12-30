@@ -1,3 +1,7 @@
+export type { TextMetrics, TextMeasureStyle } from './runtime/text-metrics.ts';
+export { TextBatch } from './primitives.ts';
+export type { TextBatchProps } from './runtime/types.ts';
+export { TextBatchHandle, type BatchText, type BatchRect, type TextBatchContent } from './runtime/text-batch.ts';
 export { withAnimation } from './runtime/reconciler.ts';
 export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
@@ -16,6 +20,8 @@ export type {
   ScrollDiagnostics,
 } from './platform/root-types.ts';
 export type {
+  NativeTextProvider,
+  NativeTextRun,
   LayerProperties,
   LayoutBackend,
   RenderContext,
@@ -39,9 +45,14 @@ export {
 } from './platform/commands.ts';
 export type { LayerTransform, PresentedTransforms } from './platform/layer-geometry.ts';
 export { RetainedLayerDecoder } from './platform/layer-decoder.ts';
+export { LayerTimelinePlayer } from './platform/layer-timeline.ts';
+export { LayerValuePlayer } from './platform/layer-values.ts';
 export type { DrawFrame, CommandRendererOptions } from './platform/commands.ts';
 export { Font, FontBook, validateFontMetrics } from './gfx/font.ts';
 export type { FrameProfile } from './runtime/profile.ts';
+export type { ReactCacheCounts } from './runtime/react-cache.ts';
+export type { FrameMetrics, FrameObserver, FrameRegion, ReactWork } from './runtime/observer.ts';
+export { profileRegion } from './runtime/react-profile.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
 export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';
@@ -64,6 +75,7 @@ export type {
   Interactive,
   UIPointerEvent,
   UIWheelEvent,
+  WheelPhase,
   UIKeyEvent,
   UICompositionEvent,
   TextCaretPlace,
@@ -82,7 +94,7 @@ export type {
 export { createAssetResolver } from './assets.ts';
 export type { ImageAsset, ImageAssets, AssetResolver } from './assets.ts';
 export type { AtlasJson, FontFamily, FontDiagnostic } from './gfx/font.ts';
-export { useKeyboardInset, useUIRoot } from './context.ts';
+export { useAnimatedValue, useKeyboardInset, useUIRoot } from './context.ts';
 export { TextInput, TextArea } from './text-input.tsx';
 export type { TextInputProps, TextAreaProps, TextInputHandle, NativeTextStyle } from './text-input.tsx';
 export { Button, Switch, Slider, Tab, Tabs, Dialog, ScrollArea } from './controls.tsx';

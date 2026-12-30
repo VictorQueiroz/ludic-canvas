@@ -1,13 +1,20 @@
+import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
+import type { TimelineCommand } from '../motion/timeline.ts';
+import { copyTimelineCommand, copyValueCommand } from './timeline-command.ts';
 import type { Font } from '../gfx/font.ts';
 import type { LayerProperties, Recording, RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
 
-import { DRAW_COMMAND_STRIDE, DrawOp, textured } from './draw-ops.ts';
+import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun } from './draw-ops.ts';
 import { LayerCache } from './layer-cache.ts';
 export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
 
 export interface CommandRendererOptions {
   /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
   version?: 1 | 2;
+  /** Opt into ordered timeline sidecars. Requires version 2 and a host playback clock. */
+  timelines?: boolean;
+  /** A version 2 host that accepts immediate scalar commands and per-frame bindings. */
+  values?: (commands: AnimatedValueCommand[]) => void;
 }
 
 export interface DrawFrame {
@@ -20,6 +27,10 @@ export interface DrawFrame {
   /** Borrowed until the next begin(). A retaining renderer must copy. */
   commands: Float32Array;
   resources: readonly TextureResource[];
+  /** Immutable commands to apply once at this submission's time, never on redraw. */
+  timelines?: readonly TimelineCommand[];
+  /** Replace all bindings on submission. Omission clears previous bindings. */
+  bindings?: readonly AnimatedValueBinding[];
 }
 
 /** Reusable command writer. Resource handles remain in a separate root-local table. */
@@ -47,10 +58,31 @@ export class CommandRenderer implements RenderContext {
   };
   readonly submit: (frame: DrawFrame) => void;
   readonly #layers?: LayerCache;
+  #timelines: TimelineCommand[] = [];
+  #bindings: AnimatedValueBinding[] = [];
+  readonly bind?: (binding: AnimatedValueBinding) => void;
+  readonly animatedValues?: (commands: AnimatedValueCommand[]) => void;
+  readonly timeline?: (command: TimelineCommand) => void;
   readonly openLayer?: (id: number, layer: LayerProperties) => void;
   readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
   constructor(submit: (frame: DrawFrame) => void, options: CommandRendererOptions = {}) {
     if (options.version === 2) {
+      const send = options.values;
+      if (send) {
+        this.animatedValues = (commands) => {
+          if (this.destroyed) throw new Error('Render context is destroyed');
+          send(commands.map(copyValueCommand));
+        };
+        this.bind = (binding) => {
+          if (!this.#open) throw new Error('Binding outside a frame');
+          this.#bindings.push({ ...binding });
+        };
+      }
+      if (options.timelines)
+        this.timeline = (command) => {
+          if (!this.#open) throw new Error('Timeline command outside a frame');
+          this.#timelines.push(copyTimelineCommand(command));
+        };
       const layers = (this.#layers = new LayerCache());
       this.openLayer = (id, p) => {
         if (!this.#open) throw new Error('Draw outside a frame');
@@ -160,7 +192,8 @@ export class CommandRenderer implements RenderContext {
       if (!dx && !dy) continue;
       if (op === DrawOp.Clip && (!data[at + 1] || fixed?.every((value, i) => Math.fround(value) === data[at + 2 + i])))
         continue;
-      const x = at + (op === DrawOp.Clip ? 2 : 1);
+      // Clip state and native run IDs precede the origin and must never move.
+      const x = at + (op === DrawOp.Clip || op === DrawOp.TextRun ? 2 : 1);
       data[x]! += dx;
       data[x + 1]! += dy;
       if (op === DrawOp.Line) {
@@ -184,10 +217,17 @@ export class CommandRenderer implements RenderContext {
   end() {
     if (!this.#open) return;
     this.#open = false;
+    const bindings = this.#bindings;
+    if (bindings.length) this.#bindings = [];
+    const timelines = this.#timelines;
+    if (timelines.length) this.#timelines = [];
     try {
       const full = this.#data.subarray(0, this.#length);
       const commands = this.#layers?.submit(full, this.#resources) ?? full;
-      this.submit({ ...this.#frame, commands, resources: this.#resources });
+      const frame: DrawFrame = { ...this.#frame, commands, resources: this.#resources };
+      if (timelines.length) frame.timelines = timelines;
+      if (bindings.length) frame.bindings = bindings;
+      this.submit(frame);
     } catch (error) {
       this.#layers?.clear();
       this.#length = 0;
@@ -198,6 +238,8 @@ export class CommandRenderer implements RenderContext {
   }
   dispose() {
     this.destroyed = true;
+    this.#bindings = [];
+    this.#timelines = [];
     this.#layers?.clear();
     this.#previousResources = [];
     this.#previous = new Float32Array(0);
@@ -264,6 +306,10 @@ export class CommandRenderer implements RenderContext {
       texture.mask ? -1 : darken,
     ]);
   }
+  textRun(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba) {
+    checkTextRun(id, scale);
+    this.#write(DrawOp.TextRun, [id, x, y, scale, ...color, ...emphasis]);
+  }
   glyph(
     font: Font,
     x0: number,
@@ -307,15 +353,28 @@ export class RecordingRenderer extends CommandRenderer {
     commands: new Float32Array(),
     resources: [],
   };
+  readonly valueCommands: AnimatedValueCommand[] = [];
   declare destroyed: boolean;
-  constructor(options: CommandRendererOptions = {}) {
-    super((frame) => {
-      this.frame = { ...frame, commands: frame.commands.slice(), resources: [...frame.resources] };
-    }, options);
+  constructor(options: CommandRendererOptions & { recordValues?: boolean } = {}) {
+    super(
+      (frame) => {
+        this.frame = { ...frame, commands: frame.commands.slice(), resources: [...frame.resources] };
+      },
+      options.recordValues && !options.values
+        ? { ...options, values: (batch) => this.valueCommands.push(...batch) }
+        : options,
+    );
   }
   override dispose() {
     super.dispose();
-    this.frame = { ...this.frame, commands: new Float32Array(), resources: [] };
+    this.valueCommands.length = 0;
+    this.frame = {
+      ...this.frame,
+      commands: new Float32Array(),
+      resources: [],
+      timelines: undefined,
+      bindings: undefined,
+    };
   }
 }
 
