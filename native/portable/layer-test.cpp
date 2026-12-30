@@ -59,6 +59,45 @@ static void checkTracking() {
     check(words(available).second == (width < 42 ? 2 : 7));
   }
 
+  // A fitting cluster inside a later word is not a legal break. Do
+  // not walk backwards one word per native probe, or lose earlier fits.
+  {
+    std::vector<double> advances{3, 3};
+    std::vector<size_t> breaks{2};
+    for (int i = 0; i < 100; ++i) {
+      advances.insert(advances.end(), 10, 10);
+      advances.push_back(3);
+      breaks.push_back(advances.size());
+    }
+    advances.insert(advances.end(), 200, 3);
+    advances.insert(advances.end(), 2000, 10);
+    breaks.push_back(advances.size());
+    std::vector<double> widths{0};
+    for (double advance : advances)
+      widths.push_back(widths.back() + advance);
+    size_t probes = 0;
+    auto measure = [&](double width) {
+      ++probes;
+      size_t n = std::upper_bound(widths.begin(), widths.end(), width) - widths.begin() - 1;
+      auto it = std::upper_bound(breaks.begin(), breaks.end(), n);
+      if (it != breaks.begin())
+        n = *std::prev(it);
+      return std::pair{widths[n], n};
+    };
+    lc::TrackingIndex index;
+    index.reset(0, advances, -9, breaks);
+    check(index.fit(2, 20) == 55);
+    check(index.fit(2, 2) == 2);
+    check(index.fit(2, 0) == 0);
+    check(index.fit(2, 400) == 1100);
+    const auto limit =
+        lc::trackingLimit(20, -9, advances.size(), [&](double w) { return measure(w).second; });
+    const auto budget = lc::trackingBudget(20, -9, limit, measure, [&] { return index.fit(0, 20); });
+    const auto fit = measure(budget).second;
+    if (fit != 90 || probes > 16)
+      throw std::runtime_error("Tracked word fit: expected 90, got " + std::to_string(fit));
+  }
+
   // Prefixes can shrink: four wide glyphs followed by fourteen narrow
   // ones contract from 32 points to 18. Adding another wide glyph after
   // that makes the longest fitting break an interior one.

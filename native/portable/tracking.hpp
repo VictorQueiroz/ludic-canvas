@@ -44,10 +44,12 @@ public:
 // affordable minimum identifies the rightmost fitting cluster.
 class TrackingIndex {
   size_t origin_ = 0;
-  std::vector<double> prefix_, minima_;
+  std::vector<double> prefix_, minima_, breakMinima_;
+  std::vector<size_t> ends_;
 
 public:
-  void reset(size_t origin, const std::vector<double> &advances, double spacing) {
+  void reset(size_t origin, const std::vector<double> &advances, double spacing,
+             const std::vector<size_t> &breaks = {}) {
     origin_ = origin;
     prefix_.resize(advances.size() + 1);
     prefix_[0] = 0;
@@ -57,17 +59,39 @@ public:
       prefix_[i + 1] = width + spacing * (i + 1);
     }
     minima_ = prefix_;
-    for (size_t i = advances.size(); i; --i)
-      minima_[i - 1] = std::min(minima_[i - 1], minima_[i]);
+    // Prefer legal line breaks over a cheaper cluster in a later word.
+    // Keep cluster minima local to each word for forced breaks when
+    // even the first word is too wide. No word boundaries for ellipses.
+    ends_.clear();
+    breakMinima_.clear();
+    for (auto end : breaks) {
+      if (!end || end > advances.size() || (!ends_.empty() && end <= ends_.back()))
+        continue;
+      ends_.push_back(end);
+      breakMinima_.push_back(prefix_[end]);
+    }
+    for (size_t i = ends_.size(); i > 1; --i)
+      breakMinima_[i - 2] = std::min(breakMinima_[i - 2], breakMinima_[i - 1]);
+    size_t begin = 0;
+    for (size_t word = 0; word <= ends_.size(); ++word) {
+      const auto end = word < ends_.size() ? ends_[word] : advances.size();
+      for (size_t i = end; i > begin + 1; --i)
+        minima_[i - 1] = std::min(minima_[i - 1], minima_[i]);
+      begin = end;
+    }
   }
-  bool contains(size_t start) const {
-    return start >= origin_ && start - origin_ + 1 < prefix_.size();
-  }
+  bool contains(size_t start) const { return start >= origin_ && start - origin_ + 1 < prefix_.size(); }
   size_t fit(size_t start, double width) const {
     const auto offset = start - origin_;
     const auto target = prefix_.at(offset) + width;
+    const auto next = std::upper_bound(ends_.begin(), ends_.end(), offset);
+    const auto firstBreak = breakMinima_.begin() + (next - ends_.begin());
+    const auto past = std::upper_bound(firstBreak, breakMinima_.end(), target);
+    if (past != firstBreak)
+      return ends_[past - breakMinima_.begin() - 1] - offset;
     const auto first = minima_.begin() + offset + 1;
-    return std::upper_bound(first, minima_.end(), target) - first;
+    const auto last = next == ends_.end() ? minima_.end() : minima_.begin() + *next + 1;
+    return std::upper_bound(first, last, target) - first;
   }
 };
 
@@ -76,8 +100,7 @@ public:
 // suffixes. If at most m clusters fit even with n clusters' spacing credit,
 // no prefix of length m+1 through n can fit. Ask the native breaker for
 // counts only here, without creating glyph runs for speculative layouts.
-template <class Count>
-size_t trackingLimit(double width, double spacing, size_t remaining, Count clusters) {
+template <class Count> size_t trackingLimit(double width, double spacing, size_t remaining, Count clusters) {
   if (spacing < 0) {
     for (int i = 0; i < 4 && remaining; ++i) {
       const auto n = clusters(width - spacing * remaining);

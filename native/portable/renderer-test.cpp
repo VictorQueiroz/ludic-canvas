@@ -247,19 +247,19 @@ int main() {
     rich.rich = true;
     rich.text = "xa**\u0301**b";
     const auto before = lc::shapeText(rich);
-    const auto original = positions(before);
-    check(original.size() >= 3);
+    const auto untrackedPositions = positions(before);
+    check(untrackedPositions.size() >= 3);
     for (double gap : {3., -1.}) {
       rich.tracking = gap / rich.size;
       const auto after = lc::shapeText(rich);
       const auto tracked = positions(after);
-      check(tracked.size() == original.size());
+      check(tracked.size() == untrackedPositions.size());
       if (std::abs(after->width - before->width - 3 * gap) >= 0.01)
         throw std::runtime_error("Expected three clusters: gap=" + std::to_string(gap) +
                                  ", width change=" + std::to_string(after->width - before->width));
       for (size_t i = 0; i < tracked.size(); ++i) {
         const auto cluster = !i ? 0 : i + 1 == tracked.size() ? 2 : 1;
-        if (std::abs(tracked[i] - original[i] - cluster * gap) > 0.01)
+        if (std::abs(tracked[i] - untrackedPositions[i] - cluster * gap) > 0.01)
           throw std::runtime_error("Tracking split a composed character");
       }
     }
@@ -342,6 +342,24 @@ int main() {
     mixed.maxLines = 1;
     mixed.ellipsis = true;
     check(positions(lc::shapeText(mixed)) == positions(complete));
+
+    // A very narrow suffix makes clusters inside the last word cheap,
+    // but wrapping still has to choose an earlier legal word boundary.
+    mixed.ellipsis = false;
+    mixed.tracking = 0;
+    mixed.width = 10000;
+    mixed.text = " ";
+    const auto space = lc::shapeText(mixed)->width;
+    mixed.tracking = (-wide + (wide - space) / 7) / mixed.size;
+    mixed.text = "i ";
+    for (int i = 0; i < 8; ++i)
+      mixed.text += "WWWWWWWWWW ";
+    const auto fittingWords = lc::shapeText(mixed);
+    mixed.width = fittingWords->width + 0.5;
+    for (int i = 8; i < 100; ++i)
+      mixed.text += "WWWWWWWWWW ";
+    mixed.text += std::string(200, 'i') + std::string(2000, 'W');
+    check(positions(lc::shapeText(mixed)) == positions(fittingWords));
 
     lc::TextRequest request;
     request.text = "A🙂 ";

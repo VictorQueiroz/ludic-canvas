@@ -3,6 +3,7 @@
 #include "include/core/SkPaint.h"
 #include "include/ports/SkTypeface_mac.h"
 #import <AppKit/AppKit.h>
+#import <CoreFoundation/CFStringTokenizer.h>
 #import <CoreText/CoreText.h>
 #include <cmath>
 #include <type_traits>
@@ -134,6 +135,26 @@ std::pair<size_t, size_t> clusterSpan(CTRunRef run, const std::vector<size_t> &c
   return {clusters.at(range.location), clusters.at(range.location + range.length)};
 }
 
+// Use the platform line-break iterator rather than assuming ASCII spaces
+// or treating every grapheme as a legal wrap. Indices are paragraph-local.
+std::vector<size_t> breakOffsets(NSString *text, const std::vector<size_t> &clusters, CFIndex start,
+                                 CFIndex length) {
+  Owned<CFStringTokenizerRef> tokenizer(CFStringTokenizerCreate(nullptr, (__bridge CFStringRef)text,
+                                                                CFRangeMake(start, length),
+                                                                kCFStringTokenizerUnitLineBreak, nullptr));
+  if (!tokenizer)
+    throw std::runtime_error("Cannot index text breaks");
+  std::vector<size_t> offsets;
+  while (CFStringTokenizerAdvanceToNextToken(tokenizer.get()) != kCFStringTokenizerTokenNone) {
+    const auto range = CFStringTokenizerGetCurrentTokenRange(tokenizer.get());
+    const auto end = range.location + range.length;
+    if (end > start && end <= start + length)
+      offsets.push_back(clusters.at(end) - clusters.at(start));
+  }
+  offsets.push_back(clusters.at(start + length) - clusters.at(start));
+  return offsets;
+}
+
 // Aggregate logical advances, not visual positions: RTL runs can arrive
 // in reverse order and fallback faces can split a single grapheme.
 std::vector<double> clusterAdvances(CTLineRef line, const std::vector<size_t> &clusters, CFIndex start,
@@ -263,7 +284,8 @@ RunPtr shapeText(const TextRequest &request) {
             Owned<CTLineRef> paragraph(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, n)));
             if (!paragraph)
               throw std::runtime_error("Cannot measure tracked paragraph");
-            index.reset(origin, clusterAdvances(paragraph.get(), clusters, start, start + n), gap);
+            index.reset(origin, clusterAdvances(paragraph.get(), clusters, start, start + n), gap,
+                        breakOffsets(text.string, clusters, start, n));
           }
           return index.fit(origin, width);
         };
