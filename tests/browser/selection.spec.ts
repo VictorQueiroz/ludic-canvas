@@ -182,3 +182,17 @@ test('suspended roots stop claiming and selecting text without another paint', a
   await page.mouse.dblclick(p.x, p.y);
   expect(await selected(page)).toBe('');
 });
+
+for (const [name, x, y, expected] of [
+  ['paint order', 10, 20, 'Front'],
+  ['right half of final character', 22, 120, 'W'],
+] as const) {
+  test('word selection uses ' + name, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Mouse double click');
+    await page.evaluate(() => (window as any).renderHits((window as any).selectionDemo.roots[0]));
+    await page.waitForFunction(() => (window as any).hitsReady);
+    const hit = await point(page, 'one', x, y);
+    await page.mouse.dblclick(hit.x, hit.y);
+    expect(await selected(page)).toBe(expected);
+  });
+}

@@ -12,6 +12,7 @@ interface Run {
 interface Position {
   node: HostNode;
   offset: number;
+  hit?: number;
 }
 type Unit = 'character' | 'word' | 'paragraph';
 
@@ -25,6 +26,7 @@ export class TextSelectionManager {
   readonly #events = new AbortController();
   readonly #proxy: HTMLSpanElement;
   #runs: Run[] = [];
+  #hits = new Map<HostNode, Run>();
   #anchor?: Position;
   #focus?: Position;
   #drag?: { id: number; x: number; y: number; seed: readonly [Position, Position]; unit: Unit };
@@ -153,6 +155,8 @@ export class TextSelectionManager {
     if (this.#signature !== changed) this.clear();
     this.#signature = changed;
     this.#runs = runs;
+    this.#hits.clear();
+    for (const run of runs) this.#hits.set(run.node, run);
     const now = performance.now();
     if (this.#drag) {
       const elapsed = Math.min(50, now - (this.#lastFrame || now));
@@ -180,7 +184,11 @@ export class TextSelectionManager {
   #at(x: number, y: number, nearest = false): Position | undefined {
     let best: Position | undefined,
       distance = Infinity;
-    for (const run of [...this.#runs].reverse()) {
+    // Resolve overlaps front to back, independently of logical copy order.
+    const visible = this.painter.visible;
+    for (let i = visible.length - 1; i >= 0; i--) {
+      const run = this.#hits.get(visible[i]!);
+      if (!run) continue;
       const { node, layout, scale } = run;
       const clip = node.clip;
       if (!nearest && clip && (x < clip.x || x > clip.x + clip.w || y < clip.y || y > clip.y + clip.h)) continue;
@@ -196,8 +204,11 @@ export class TextSelectionManager {
         const score = dy * dy * 1000 + dx * dx;
         if (score >= distance) continue;
         let offset = line.start;
+        let hit: number | undefined;
         for (const cell of layout.cells) {
           if (layout.lines[cell.line] !== line) continue;
+          // Word gestures use the glyph under the pointer, not the nearest caret.
+          if (x >= node.abs.x + cell.x0 * scale && x < node.abs.x + cell.x1 * scale) hit = cell.start;
           offset = x < node.abs.x + ((cell.x0 + cell.x1) * scale) / 2 ? cell.start : cell.end;
           if (offset === cell.start) break;
         }
@@ -209,7 +220,7 @@ export class TextSelectionManager {
             offset - cluster.index < cluster.segment.length / 2
               ? cluster.index
               : cluster.index + cluster.segment.length;
-        best = { node, offset };
+        best = { node, offset, hit };
         distance = score;
       }
     }
@@ -239,6 +250,7 @@ export class TextSelectionManager {
         { node: members.at(-1)!.node, offset: members.at(-1)!.layout.text.length },
       ];
     } else if (unit === 'word') {
+      start = position.hit ?? start;
       const parts = [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)];
       const part = parts.find((p) => start >= p.index && start < p.index + p.segment.length) ?? parts.at(-1);
       if (part) {
