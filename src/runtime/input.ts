@@ -179,7 +179,8 @@ export class InputSystem extends PointerRouter {
       }
     });
     listen(canvas, 'pointerdown', (e) => {
-      if (!this.#selection.pointerDown(e, () => this.pointerCancel(this.#pointerEvent(e)))) this.pointerDown(sample(e));
+      if (this.#selection.pointerDown(e, () => this.pointerCancel(this.#pointerEvent(e)))) this.interruptTouch(e);
+      else this.pointerDown(sample(e));
     });
     listen(canvas, 'pointerup', (e) => {
       const event = sample(e);
@@ -246,6 +247,7 @@ export class InputSystem extends PointerRouter {
     // Native scroll viewports receive events instead of the canvas. Share text gestures
     // while preserving browser touch panning and the existing control mirrors.
     listen(a11y, 'pointerdown', (event) => {
+      this.interruptTouch(event);
       // Touch on an editor or scroll mirror bypasses canvas press routing.
       // Drop the stationary hover sample without stealing another pointer's capture.
       if (event.pointerType === 'touch' && event.isPrimary) this.pointerLeave();
@@ -612,6 +614,7 @@ export class InputSystem extends PointerRouter {
   #reveal(node: HostNode) {
     // A region's visible part ends where the keyboard starts: a field under the keyboard is scrolled above it.
     const keyboard = node.props.editor ? (this.keyboardTop?.() ?? Infinity) : Infinity;
+    this.interruptFocus(node);
     revealThroughScrollers(node, keyboard);
   }
   #trackFocus(n: HostNode, element: HTMLElement) {

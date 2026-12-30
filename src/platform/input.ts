@@ -164,10 +164,13 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     if (next && this.#focused === next) {
       next.focused = true;
       for (let p = next.parent; p; p = p.parent) if (p.props.focusScope) this.#scopes.set(p, next);
-      focusPath(next, true, this.#projected);
+      this.#reveal(next);
       this.call(next.props.onFocus);
     }
     this.#syncTextCaret();
+  }
+  #reveal(node: HostNode) {
+    if (focusPath(node, true, this.#projected)) this.interruptFocus(node);
   }
   #find({ id, within }: Request) {
     if (!within) return this.#controls().find((n) => n.props.id === id);
@@ -184,7 +187,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     const request = { id, within, remaining: 3 };
     const target = this.#find(request);
     if (target) {
-      if (target === this.#focused) focusPath(target, true, this.#projected);
+      if (target === this.#focused) this.#reveal(target);
       return this.#host.focus(target.semanticKey);
     }
     // An existing, disabled or modal-blocked control is not a missing control.

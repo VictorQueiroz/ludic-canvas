@@ -377,6 +377,8 @@ export interface ViewProps extends CommonProps {
   scrollHandle?: ScrollHandle;
   /** Mirror this region's clamped vertical offset in CSS pixels before paint. Use one value per region. */
   scrollValue?: import('./motion/animated-value.ts').AnimatedValue;
+  /** Coast after a canvas touch drag, handing residual travel to participating ancestors. Off by default. */
+  touchMomentum?: boolean;
   /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */
   scrollContent?: { height: number; origin: number };
   /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */

@@ -7,9 +7,10 @@ import {
   type PresentedTransforms,
 } from './layer-geometry.ts';
 import { TooltipTracker } from './tooltip.ts';
+import { canGlide, TouchGlide } from './touch-glide.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
-import { setScrollPosition, wheelScroll } from '../scroll.ts';
+import { interruptGlide, setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { UIPointerEvent, UIWheelEvent, WheelPhase } from '../runtime/types.ts';
 
@@ -126,7 +127,9 @@ export class PointerRouter {
   }
   readonly tooltips = new TooltipTracker((error) => this.report(error));
   #pressedTooltip?: HostNode;
-  #hovered = new Set<HostNode>();
+  readonly #hovered = new Set<HostNode>();
+  #hoverRevision = 0;
+  #starting: number | undefined;
   #pressed: HostNode | undefined;
   #capture: HostNode | undefined;
   #pointerId: number | undefined;
@@ -134,7 +137,18 @@ export class PointerRouter {
   #lastEvent: HostPointerEvent | undefined;
   // Cancellation still belongs to the captured route if its layer vanishes.
   readonly #lastLocal = new Map<HostNode, { localX: number; localY: number; scaleX: number }>();
-  #drag: { node: HostNode; startX: number; startY: number; scroll: number; moved: boolean } | undefined;
+  #glideRoot?: HostNode['ctx'];
+  #drag:
+    | {
+        readonly momentum: boolean;
+        velocity?: VelocityTracker;
+        node: HostNode;
+        startX: number;
+        startY: number;
+        scroll: number;
+        moved: boolean;
+      }
+    | undefined;
   #pointer: [number, number] | undefined;
   get pointerPosition() {
     return this.#pointer;
@@ -146,8 +160,23 @@ export class PointerRouter {
     this.surface = surface;
   }
   #transforms: PresentedTransforms | undefined;
+  #readingPresentation = false;
+  #presentation() {
+    // Nested input can arrive from the placement callback itself.
+    if (this.#readingPresentation) return this.#transforms ?? this.painter.transforms;
+    this.#readingPresentation = true;
+    try {
+      return this.surface.presentedTransforms?.() ?? this.painter.transforms;
+    } finally {
+      this.#readingPresentation = false;
+    }
+  }
   #readPresentation() {
-    this.#transforms = this.surface.presentedTransforms?.() ?? this.painter.transforms;
+    const route = this.#lastEvent;
+    const transforms = this.#presentation();
+    if (this.#lastEvent !== route) return false;
+    this.#transforms = transforms;
+    return true;
   }
   #paintedTrack(node: HostNode) {
     // Hidden subtrees keep old thumb state. Consult the latest hit list for
@@ -167,24 +196,29 @@ export class PointerRouter {
   #lostCapture() {
     if (this.#capture?.unmounted || this.#pressed?.unmounted || this.#drag?.node.unmounted) return true;
     if (this.#thumb && !this.#activeTrack(this.#thumb.node)) return true;
-    const owner = this.#thumb?.node ?? this.#capture;
-    if (!this.#transforms || owner?.hitLayer === undefined) return false;
+    if (this.#drag?.momentum && (!canGlide(this.#drag.node) || !this.painter.hitList.includes(this.#drag.node)))
+      return true;
+    const owner = this.#thumb?.node ?? this.#capture ?? (this.#drag?.momentum ? this.#drag.node : undefined);
+    return owner !== undefined && !this.#placed(owner, this.#transforms);
+  }
+  #placed(owner: HostNode, transforms: PresentedTransforms | undefined) {
+    if (!transforms || owner.hitLayer === undefined) return true;
     for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)
-      if (node.hitLayer === node.id && !unproject(this.#transforms[node.id], 0, 0)) return true;
-    return false;
+      if (node.hitLayer === node.id && !unproject(transforms[node.id], 0, 0)) return false;
+    return true;
   }
   /** Resume ordinary hover after a different gesture owner releases the mouse. */
   protected resumeHoverAt(x: number, y: number) {
     if (this.enabled && this.#pointerId === undefined) this.#pointer = [x, y];
   }
   protected refreshPointer() {
-    this.#readPresentation();
+    if (!this.#readPresentation()) return;
     if (this.#lostCapture() || (this.#thumb && !this.#paintedTrack(this.#thumb.node))) this.cancelPointer();
     if (this.enabled && this.#pointer && !this.#drag) this.hover(...this.#pointer);
   }
   pointerCancel(e: HostPointerEvent) {
-    if (e.pointerId === this.#pointerId) {
-      this.#readPresentation();
+    if (e.pointerId === this.#pointerId || e.pointerId === this.#starting) {
+      if (!this.#readPresentation()) return;
       this.cancelPointer(e);
     }
   }
@@ -333,17 +367,23 @@ export class PointerRouter {
     return 'default';
   }
   setHovered(next: Set<HostNode>) {
+    // Publish each transition before calling out. A handler may cancel and
+    // synchronously establish a different contact (even on the same node).
+    const revision = ++this.#hoverRevision;
     for (const n of this.#hovered)
       if (!next.has(n)) {
+        this.#hovered.delete(n);
         n.hovered = false;
         if (!n.unmounted) this.call(() => n.props.onHover?.(false));
+        if (revision !== this.#hoverRevision) return;
       }
     for (const n of next)
-      if (!this.#hovered.has(n)) {
+      if (!this.#hovered.has(n) && !n.unmounted) {
+        this.#hovered.add(n);
         n.hovered = true;
         this.call(() => n.props.onHover?.(true));
+        if (revision !== this.#hoverRevision) return;
       }
-    this.#hovered = next;
   }
   dispatchPointer(
     type: PointerHandler,
@@ -352,6 +392,7 @@ export class PointerRouter {
     capturedId = this.#pointerId,
   ): boolean {
     if (!target || target.destroyed || (target.retained && type !== 'onPointerCancel')) return false;
+    const drag = this.#drag;
     const velocity = type === 'onPointerDown' || capturedId !== e.pointerId ? { x: 0, y: 0 } : this.#tracker.velocity();
     const [x, y] = [e.x, e.y];
     let stopped = false,
@@ -404,7 +445,9 @@ export class PointerRouter {
         const callback = n.props[type];
         this.call(() => callback?.(event));
       }
-      if (stopped || n === scope) break;
+      // A child can synchronously cancel this contact and capture another.
+      // Don't deliver the old drag to handlers on the replacement's route.
+      if (stopped || n === scope || (drag && drag !== this.#drag && type !== 'onPointerCancel')) break;
     }
     return prevented;
   }
@@ -412,23 +455,34 @@ export class PointerRouter {
     if (
       !this.enabled ||
       e.isPrimary === false ||
+      this.#starting !== undefined ||
       (e.pointerType === 'touch' && this.#pointerId === undefined) ||
       (this.#pointerId !== undefined && e.pointerId !== this.#pointerId)
     )
       return;
     const [x, y] = [e.x, e.y];
-    this.#readPresentation();
+    if (!this.#readPresentation()) return;
     if (this.#lostCapture()) return this.cancelPointer(e);
     this.#pointer = [x, y];
     this.#lastEvent = e;
+    const drag = this.#drag;
     const r = this.surface.size();
+    if (drag !== this.#drag || this.#lastEvent !== e) return;
     if (r.width && r.height) this.onPointer((x / r.width) * 2 - 1, (y / r.height) * 2 - 1);
-    if (this.#pointerId === e.pointerId) this.#sample(e);
+    if (drag !== this.#drag || this.#lastEvent !== e) return;
+    const time = this.#pointerId === e.pointerId ? this.#sample(e) : undefined;
+    if (this.#lastEvent !== e) return;
     if (this.#thumb) {
       this.#moveThumb(x, y);
       return;
     }
-    const prevented = this.dispatchPointer('onPointerMove', this.#capture ?? this.hit(x, y, pointerTarget), e);
+    const prevented =
+      this.dispatchPointer('onPointerMove', this.#capture ?? this.hit(x, y, pointerTarget), e) ||
+      (this.#drag?.momentum && e.defaultPrevented);
+    if (drag !== this.#drag || this.#lastEvent !== e) return;
+    // A veto suppresses the release, not the drag's coordinate space,
+    // bounds, capture checks or second-contact cancellation.
+    if (this.#drag && prevented) delete this.#drag.velocity;
     if (this.#drag && !prevented) {
       const { node, startX, startY } = this.#drag;
       const matrix = node.hitLayer === undefined ? undefined : this.#transforms?.[node.hitLayer];
@@ -445,26 +499,95 @@ export class PointerRouter {
         this.#drag.moved = true;
         if (this.#pressed) this.#pressed.pressed = false;
       }
-      if (this.#drag.moved)
-        this.#drag.node.scrollY = this.#drag.scroll - dy / (this.#drag.node.abs.h / this.#drag.node.box.h || 1);
+      // dy is already in layer-local coordinates under a presented transform.
+      const box = this.#drag.momentum && matrix && node.layerBox ? node.layerBox : node.abs;
+      const offset = this.#drag.scroll - dy / (box.h / node.box.h || 1);
+      if (time !== undefined) this.#drag.velocity?.addPosition(time, 0, offset);
+      if (this.#drag.moved) {
+        if (this.#drag.momentum) setScrollPosition(node, offset, this.#drag);
+        else node.scrollY = offset;
+      }
     } else this.hover(x, y);
   }
   protected beforePress() {}
+  protected interruptFocus(node: HostNode) {
+    if (node.props.modal || (!node.ctx.pendingGlide && !node.ctx.touchGlide)) return;
+    for (let p = node.parent; p; p = p.parent) {
+      if (p.props.style?.overflow === 'scroll') interruptGlide(p);
+      if (p.props.modal) break;
+    }
+  }
+  #stopGlide() {
+    if (this.#glideRoot) this.#glideRoot.touchGlide = undefined;
+  }
+  protected interruptTouch(e: Pick<HostPointerEvent, 'pointerType' | 'pointerId'>) {
+    this.#stopGlide();
+    if (
+      e.pointerType !== 'touch' ||
+      (!this.#drag?.momentum && this.#starting === undefined) ||
+      e.pointerId === (this.#pointerId ?? this.#starting)
+    )
+      return false;
+    // A second contact belongs to pinch handling. Never launch from the first one.
+    this.cancelPointer();
+    return true;
+  }
   pointerDown(e: HostPointerEvent) {
-    if (!this.enabled || e.isPrimary === false || e.button !== 0 || this.#pointerId !== undefined) return;
-    this.beforePress();
-    this.#readPresentation();
-    this.surface.focusSurface();
-    this.onActivity();
+    if (this.interruptTouch(e)) return;
+    if (
+      !this.enabled ||
+      e.isPrimary === false ||
+      e.button !== 0 ||
+      this.#pointerId !== undefined ||
+      this.#starting !== undefined
+    )
+      return;
     const [x, y] = [e.x, e.y];
-    this.#pointer = [x, y];
     this.#lastEvent = e;
+    const ctx = e.pointerType === 'touch' ? this.painter.hitList[0]?.ctx : undefined;
+    const resolving: { interrupted?: Set<HostNode> } = {};
+    if (ctx) {
+      this.#starting = e.pointerId;
+      ctx.pendingGlide = resolving;
+    }
+    try {
+      this.beforePress();
+      if (!this.enabled || this.#lastEvent !== e || !this.#readPresentation()) return;
+    } finally {
+      if (ctx?.pendingGlide === resolving) delete ctx.pendingGlide;
+      if (this.#lastEvent === e) this.#starting = undefined;
+    }
+    // Surface focus can dispatch blur, tooltip dismissal and hover changes
+    // before pointerdown. Reserve velocity before any of those callbacks.
+    const initial =
+      e.pointerType === 'touch' ? this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false) : undefined;
+    if (initial && canGlide(initial)) {
+      this.#starting = e.pointerId;
+      this.#drag = {
+        node: initial,
+        startX: x,
+        startY: y,
+        scroll: initial.scrollY,
+        moved: false,
+        momentum: true,
+        velocity: new VelocityTracker(),
+      };
+      if (!resolving.interrupted || ![...resolving.interrupted].some((n) => inside(initial, n)))
+        initial.ctx.pendingGlide = this.#drag;
+    }
+    this.surface.focusSurface();
+    if (!this.enabled || this.#lastEvent !== e) return;
+    this.onActivity();
+    if (!this.enabled || this.#lastEvent !== e) return;
+    this.#pointer = [x, y];
     this.updateTooltip(x, y, true);
     // Dismissing a hint can synchronously disable or destroy the input.
     if (!this.enabled || this.#lastEvent !== e) return;
     this.hover(x, y);
     if (!this.enabled || this.#lastEvent !== e) return;
+    this.#starting = undefined;
     if (this.#held) {
+      this.#dropDrag();
       const node = this.#held;
       const point = this.#point(node, x, y);
       if (!point) return;
@@ -482,63 +605,112 @@ export class PointerRouter {
     this.#capture = target;
     this.#lastLocal.clear();
     this.#tracker.reset();
-    this.#sample(e);
+    const time = this.#sample(e);
+    if (time === undefined) return;
+    // Recheck the route after callbacks. A new region must not inherit a
+    // release from a contact that started somewhere else.
+    if (this.#drag && (scroller !== initial || !canGlide(this.#drag.node))) this.#dropDrag();
+    if (!this.#drag && scroller && !scroller.scrollDriver && e.pointerType !== 'mouse') {
+      this.#drag = { node: scroller, startX: x, startY: y, scroll: scroller.scrollY, moved: false, momentum: false };
+    }
+    const drag = this.#drag;
     const prevented = this.dispatchPointer('onPointerDown', target, e);
-    if (!this.enabled || this.#pointerId !== e.pointerId) return;
+    if (!this.enabled || this.#pointerId !== e.pointerId || this.#drag !== drag) return;
     if (!prevented && target?.props.onPress) {
       this.#pressed = target;
       target.pressed = true;
     }
-    if (!prevented && scroller && !scroller.scrollDriver && e.pointerType !== 'mouse')
-      this.#drag = { node: scroller, startX: x, startY: y, scroll: scroller.scrollY, moved: false };
+    if (drag) {
+      if (prevented || (drag.momentum && e.defaultPrevented)) this.#dropDrag();
+      else {
+        drag.scroll = drag.node.scrollY;
+        drag.velocity?.addPosition(time, 0, drag.scroll);
+      }
+    }
     this.surface.capturePointer(e.pointerId);
   }
   pointerUp(e: HostPointerEvent) {
+    if (e.pointerId === this.#starting) return this.cancelPointer(e, false);
     if (e.pointerId !== this.#pointerId || e.button !== 0) return;
-    this.#readPresentation();
+    if (!this.#readPresentation()) return;
     if (this.#lostCapture()) return this.cancelPointer(e);
     if (this.#thumb) {
+      const thumb = this.#thumb;
       this.#moveThumb(e.x, e.y);
+      if (this.#thumb !== thumb) return;
       this.cancelPointer(e, false);
       if (e.pointerType === 'mouse') {
         this.#pointer = [e.x, e.y];
         this.hover(e.x, e.y);
-      } else this.resetHover();
+      }
       return;
     }
     const [x, y] = [e.x, e.y],
       pressed = this.#pressed,
       dragged = this.#drag?.moved;
-    this.#sample(e);
+    const time = this.#sample(e);
+    if (time === undefined) return;
+    const drag = this.#drag;
     const prevented = this.dispatchPointer('onPointerUp', this.#capture, e);
+    if (this.#pointerId !== e.pointerId || this.#drag !== drag) return;
+    if (
+      !prevented &&
+      !e.defaultPrevented &&
+      dragged &&
+      drag?.velocity &&
+      drag.node.ctx.pendingGlide === drag &&
+      e.pointerType === 'touch'
+    ) {
+      const { node, velocity } = drag;
+      const now = node.ctx.scheduler!.now();
+      if (this.#drag !== drag || this.#pointerId !== e.pointerId) return;
+      if (node.ctx.pendingGlide === drag) {
+        this.#glideRoot = node.ctx;
+        TouchGlide.release(node, velocity.releaseY(time, 90), now, (owner) =>
+          this.#placed(owner, this.#presentation()),
+        );
+        if (this.#drag !== drag) return;
+      }
+    }
     this.cancelPointer(e, false);
     if (!prevented && !dragged && pressed && !pressed.destroyed && this.hit(x, y, pointerTarget) === pressed)
       this.call(pressed.props.onPress);
-    if (e.pointerType !== 'mouse') this.resetHover();
   }
   #sample(e: HostPointerEvent) {
-    this.#tracker.addPosition(e.timeStamp ?? this.surface.scheduler?.now() ?? 0, e.x, e.y);
+    const route = this.#lastEvent;
+    const time = e.timeStamp ?? this.surface.scheduler?.now() ?? this.#drag?.node.ctx.scheduler?.now() ?? 0;
+    if (route !== this.#lastEvent) return;
+    this.#tracker.addPosition(time, e.x, e.y);
+    return time;
+  }
+  #dropDrag() {
+    const drag = this.#drag;
+    if (drag && drag.node.ctx.pendingGlide === drag) delete drag.node.ctx.pendingGlide;
+    this.#drag = undefined;
   }
   cancelPointer(event = this.#lastEvent, dispatch = true) {
+    if (dispatch) this.#stopGlide();
     // Relinquish the old route before a callback can destroy the root,
     // synchronously cancel again, or take capture for another contact.
     const id = this.#pointerId;
     const target = this.#capture;
     const thumb = this.#thumb;
     this.#thumb = undefined;
+    this.#starting = undefined;
     this.#pointerId = undefined;
     this.#capture = undefined;
     if (this.#pressed) this.#pressed.pressed = false;
     this.#pressed = undefined;
-    this.#drag = undefined;
+    this.#dropDrag();
     this.#lastEvent = undefined;
-    if (id !== undefined && this.surface.hasPointerCapture(id)) this.surface.releasePointer(id);
-    if (thumb || (event && event.pointerType !== 'mouse')) this.resetHover();
+    if (id !== undefined && this.surface.hasPointerCapture(id) && this.#pointerId !== id)
+      this.surface.releasePointer(id);
+    if (!this.#lastEvent && (thumb || (event && event.pointerType !== 'mouse'))) this.resetHover();
     if (dispatch && !thumb && event) this.dispatchPointer('onPointerCancel', target, event, id);
     if (this.#pointerId === undefined) this.#lastLocal.clear();
   }
   wheel(e: HostWheelEvent) {
-    this.#readPresentation();
+    if (!this.#readPresentation()) return;
     const deltaMode = e.deltaMode;
     const [x, y] = [e.x, e.y];
     const target = this.surfaceAt(x, y);

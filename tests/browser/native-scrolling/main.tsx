@@ -181,7 +181,18 @@ function App() {
               ? { color: '#ffffff', sigma: 12, x: 100, y: 80 }
               : undefined,
       }}
-      onPointerDown={kind === 'gesture' ? () => {} : undefined}
+      onHover={
+        params.has('focus-on-hover')
+          ? (hovered) => {
+              if (hovered) root.focus('row-4');
+            }
+          : undefined
+      }
+      onPointerUp={params.has('focus-on-release') ? () => root.focus('row-4') : undefined}
+      onPointerMove={params.has('focus-on-move') ? () => root.focus('row-4') : undefined}
+      onPointerDown={
+        params.has('focus-on-start') ? () => root.focus('row-4') : kind === 'gesture' ? () => {} : undefined
+      }
     >
       {kind === 'outside' ? (
         <View style={{ height: 24, flexShrink: 0 }}>
@@ -209,6 +220,7 @@ function App() {
           scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
+          touchMomentum={params.has('coast')}
           scrollHandle={scroll}
           style={{
             flex: kind === 'viewport-resize' ? undefined : 1,

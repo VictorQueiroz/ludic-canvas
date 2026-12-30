@@ -208,8 +208,31 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   node.scrollY = Math.max(0, Math.min(node.scrollY, maxOffset));
 }
 
+// A contact and its subsequent coast share ownership of the scroll route.
+// A command on a parent must also stop a child from handing it residual travel.
+export function interruptGlide(node: HostNode) {
+  const ctx = node.ctx;
+  const pending = ctx?.pendingGlide;
+  if (pending) {
+    if ('node' in pending) {
+      for (let n: HostNode | undefined = pending.node; n; n = n.parent) {
+        if (n === node) {
+          delete ctx.pendingGlide;
+          break;
+        }
+      }
+    } else {
+      // The host has not returned the initial placement yet, so the contact
+      // cannot identify its scroll route until after this interruption.
+      (pending.interrupted ??= new Set()).add(node);
+    }
+  }
+  ctx?.touchGlide?.interrupt(node);
+}
+
 /** @internal Commands/focus share one writer; gestures are read without echoing scrollTop. */
-export function setScrollPosition(node: HostNode, offset: number) {
+export function setScrollPosition(node: HostNode, offset: number, contact?: object) {
+  if (!contact || node.ctx?.pendingGlide !== contact) interruptGlide(node);
   node.elastic = undefined;
   node.overscrollY = 0;
   node.scrollY = Math.max(0, Math.min(offset, Math.max(0, node.contentHeight - node.box.h)));
@@ -332,6 +355,7 @@ export function wheelScroll(node: HostNode, delta: number, elastic: boolean, now
   const max = Math.max(0, node.contentHeight - node.box.h);
   const extent = node.box.h;
   if (!delta || !Number.isFinite(delta)) return false;
+  interruptGlide(node);
   if (!elastic || node.ctx.motionPreferences?.reducedMotion || node.scrollDriver || max === 0 || extent <= 0) {
     const before = node.scrollY;
     setScrollPosition(node, before + delta);

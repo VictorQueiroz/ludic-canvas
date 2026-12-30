@@ -28,7 +28,7 @@ import { identitySlot, sameIdentity, type Identity } from './presence/identity.t
 import type { Origin } from './presence/origin.ts';
 import type { Phase, Pose, ShownColors } from './presence/motion.ts';
 import type { AnyProps, Dim, HostType, LayoutStyle, TextStyleProp } from './types.ts';
-import { detachScroll, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
+import { detachScroll, interruptGlide, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
 
 export interface Box {
   x: number;
@@ -52,6 +52,9 @@ export interface RuntimeContext {
   invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
   nextNodeId?: number;
+  /** Contact permitted to release momentum until another writer takes over. */
+  pendingGlide?: { node: HostNode } | { interrupted?: Set<HostNode> };
+  touchGlide?: import('../platform/touch-glide.ts').TouchGlide | undefined;
   exits?: Set<HostNode>;
   pendingBranches?: Set<HostNode>;
   nativeScrollSupported?: boolean;
@@ -223,6 +226,7 @@ export class HostNode {
   #retire() {
     if (this.retained) return;
     this.retained = true;
+    interruptGlide(this);
     this.textSelection = undefined;
     this.props.batch?.detach(this);
     const current = this.ctx.timelines?.remove(this) ?? this.retainedTimeline;
@@ -404,6 +408,7 @@ export class HostNode {
   set hidden(value: boolean) {
     if (value === this.#hidden) return;
     this.#hidden = value;
+    if (value) interruptGlide(this);
     this.#touch();
   }
   destroyed = false;
@@ -739,6 +744,7 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    interruptGlide(this);
     this.releasePreviousChildren();
     for (const entry of this.#nativeRuns) if (entry) entry.provider.release(entry.run.id);
     this.#nativeRuns.length = 0;

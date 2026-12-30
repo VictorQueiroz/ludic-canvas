@@ -29,6 +29,15 @@ export class VelocityTracker {
     if (this.#samples.length > SAMPLES) this.#samples.shift();
   }
 
+  /** Average release speed over a short drag window, excluding a stale or reversed clock. */
+  releaseY(now: number, windowMs: number) {
+    const last = this.#samples.at(-1);
+    if (!last || !Number.isFinite(now) || now < last.time || now - last.time > windowMs) return 0;
+    const first = this.#samples.find((sample) => last.time - sample.time <= windowMs)!;
+    const elapsed = last.time - first.time;
+    return elapsed < 1 ? 0 : ((last.y - first.y) * 1000) / elapsed;
+  }
+
   /** Points per second. Zero without movement in the last 100 ms. */
   velocity(): { x: number; y: number } {
     const samples = this.#recent();
