@@ -76,6 +76,12 @@ export class HostNode {
   get exiting() {
     return this.phase?.exit === true;
   }
+  get recoveringFill() {
+    // Only revived nodes skip mount timing. Keep empty wrappers off the tween lookup path.
+    if (this.mountedAt !== -Infinity) return false;
+    const fill = this.tweens.get('background');
+    return !!(fill?.settleOnTarget && fill.spec);
+  }
   retained = false;
   shownOrigin?: { x: number; y: number; now: number };
   /** Retained nodes still paint but no longer own controls or application callbacks. */
@@ -115,7 +121,7 @@ export class HostNode {
     const parent = this.parent;
     this.ctx.layout.remove(parent.yoga, this.yoga);
     this.#retire();
-    this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin, resume: this.phase?.resume };
+    this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin };
     (this.ctx.exits ??= new Set()).add(this);
     this.#touch();
     this.ctx.invalidate('tree');
@@ -143,14 +149,10 @@ export class HostNode {
     child.phase = { exit: false, from: { ...old.shown } };
     child.shown = old.shown;
     child.shownOrigin = old.shownOrigin;
-    // A cancelled timeline cannot resume. Ease just its sampled channels
-    // back to the new model on the retaining owner's clock instead.
-    child.phase.resume = old.phase?.resume;
-    if (old.retainedTimeline && recovery) {
-      const { opacity, translateX, translateY, scale } = old.retainedTimeline;
-      const { duration, animation, reducedMotion } = recovery;
-      child.phase.resume = { duration, animation, reducedMotion, opacity, translateX, translateY, scale };
-    }
+    // The old hover/press/focus clocks belong to controls which have left.
+    // Keep model tweens; the first new sample identifies any remaining gap.
+    for (const key of ['blend:hover', 'blend:press', 'blend:focus']) child.tweens.delete(key);
+    if (recovery) child.phase.recovery = { owner: recovery, background: old.retainedTimeline?.background };
     old.tweens = empty;
     old.shown = undefined;
     old.shownOrigin = undefined;

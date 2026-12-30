@@ -642,7 +642,7 @@ export class Painter {
       const bottom = fade(this.#color(style.background[1]));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, top, bottom, treatment, 0);
       else b.gradient(ax * d, ay * d, w * d, h * d, top, bottom, radius);
-    } else if (style.background || hover?.background || press?.background) {
+    } else if (style.background || hover?.background || press?.background || node.recoveringFill) {
       const color = fade(timeline?.background ?? stateColor('background', style.background as string | undefined));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, 0);
       else b.rect(ax * d, ay * d, w * d, h * d, color, radius);

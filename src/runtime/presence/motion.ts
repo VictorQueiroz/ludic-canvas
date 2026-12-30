@@ -2,6 +2,9 @@ import { activeDuration, sampleOnClock } from '../../motion/sample.ts';
 import { resolveSpec, type SpecContext } from '../motion/transition-spec.ts';
 import type { HostNode } from '../nodes.ts';
 import type { Enter } from '../types.ts';
+import type { Color } from '../../motion/spec.ts';
+import { parseColor } from '../../platform/color.ts';
+import { retarget, settledTween } from '../motion/channel.ts';
 
 export interface Pose {
   opacity: number;
@@ -11,6 +14,7 @@ export interface Pose {
 }
 export interface Phase {
   exit: boolean;
+  recovery?: { owner: Enter; background?: Color };
   resume?: Enter;
   from: Pose;
   start?: number;
@@ -35,12 +39,41 @@ function value(part: Enter, key: keyof Pose, node: HostNode) {
   return undefined;
 }
 
+const channels = ['opacity', 'translateX', 'translateY', 'scale'] as const;
+
+function recover(node: HostNode, phase: Phase, pose: Pose, now: number, context: SpecContext) {
+  const { owner, background } = phase.recovery!;
+  phase.recovery = undefined;
+  const { duration, animation, reducedMotion } = owner;
+  const resume: Enter = { duration, animation, reducedMotion };
+  // Compare once against the replacement's first model sample. A suspended
+  // tween resumes at the same value and must not be interpolated a second time.
+  // Shifting a fractional clock origin can change low bits below the
+  // precision of the submitted float32 pose.
+  for (const key of channels)
+    if (Math.fround(pose[key]) !== Math.fround(phase.from[key])) resume[key] = phase.from[key];
+  phase.resume = resume;
+
+  // A timeline overrides the model tween and has already been cancelled.
+  // Seed a new color channel with its last presentation, not the stale model.
+  const target = node.props.style?.background;
+  // A missing fill is transparent; a gradient is a different primitive.
+  if (background && !Array.isArray(target)) {
+    const spec = resolveSpec(animation ?? duration ?? 420, context);
+    const recovery = spec && { ...spec, delay: 0, reducedMotion };
+    const tween = retarget(settledTween([...background], now), parseColor(target), recovery, now, context.defaults);
+    tween.settleOnTarget = true;
+    node.tweens.set('background', tween);
+  }
+}
+
 export function present(node: HostNode, pose: Pose, now: number, context: SpecContext, store: boolean) {
   const phase = node.phase;
   const start = phase ? (phase.start ?? now) : node.mountedAt;
   if (phase && store) phase.start = start;
+  if (phase?.recovery) recover(node, phase, pose, now, context);
   let running = false;
-  for (const key of ['opacity', 'translateX', 'translateY', 'scale'] as const) {
+  for (const key of channels) {
     // An exit starts with the painted pose, not the unmounted model. Only
     // channels that actually run below may replace it (including crossfades).
     if (phase?.exit) pose[key] = phase.from[key];

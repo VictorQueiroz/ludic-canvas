@@ -684,21 +684,24 @@ test('a translated replay supplies the last scroll position to a later exit', as
   expect(half[8]).toBeCloseTo(0.5);
 });
 
-test('a keyed revival resumes the suspended transition instead of skipping through it', async ({ onTestFinished }) => {
-  const ui = createMotionHarness();
-  onTestFinished(ui.destroy);
-  const panel = (translateX: number) =>
-    item('panel', { transition: timing, style: { translateX, width: 40, height: 20, background: '#fff' } });
-  await ui.render(panel(0));
-  await ui.render(panel(100));
-  expect(commands(ui.at(30), DrawOp.Rect)[0]![1]).toBe(30);
-  await ui.render(null);
-  const before = commands(ui.at(80), DrawOp.Rect)[0]!;
-  expect(before[1]).toBe(30);
-  expect(commands(await ui.render(panel(100)), DrawOp.Rect)[0]).toEqual(before);
-  expect(commands(ui.at(100), DrawOp.Rect)[0]![1]).toBe(50);
-  expect(commands(ui.at(150), DrawOp.Rect)[0]![1]).toBe(100);
-});
+test.for([30, 1.3])(
+  'a keyed revival resumes a suspended transition at %s without slowing it down',
+  async (pause, { onTestFinished }) => {
+    const ui = createMotionHarness();
+    onTestFinished(ui.destroy);
+    const panel = (translateX: number) =>
+      item('panel', { transition: timing, style: { translateX, width: 40, height: 20, background: '#fff' } });
+    await ui.render(panel(0));
+    await ui.render(panel(100));
+    expect(commands(ui.at(pause), DrawOp.Rect)[0]![1]).toBeCloseTo(pause);
+    await ui.render(null);
+    const before = commands(ui.at(80.1), DrawOp.Rect)[0]!;
+    expect(before[1]).toBeCloseTo(pause);
+    expect(commands(await ui.render(panel(100)), DrawOp.Rect)[0]).toEqual(before);
+    expect(commands(ui.at(100.1), DrawOp.Rect)[0]![1]).toBeCloseTo(pause + 20);
+    expect(commands(ui.at(180.1), DrawOp.Rect)[0]![1]).toBe(100);
+  },
+);
 
 test('edge slides use the relative line stroke extent, not its empty layout node', async ({ onTestFinished }) => {
   const ui = createMotionHarness();
@@ -869,3 +872,189 @@ test('a retiring wrapper sharing a slot with its replacement cannot mask that re
   ui.at(70);
   expect(commands(await ui.render(scene(Current)), DrawOp.Rect).map((r) => r[1])).toEqual([40]);
 });
+
+test.for(['hover', 'press'] as const)(
+  'a revived descendant recovers its sampled %s pose without its old interaction',
+  async (state, { onTestFinished }) => {
+    const ui = createMotionHarness({ retainFrame: true });
+    onTestFinished(ui.destroy);
+    const scene = (translateX: number) => (
+      <View key="parent" exit={{ opacity: 0, animation: timing }}>
+        <View
+          key="child"
+          onPress={() => {}}
+          style={{ width: 100, height: 40, background: '#f00', translateX }}
+          hoverStyle={state === 'hover' ? { translateX: 40 } : undefined}
+          pressStyle={state === 'press' ? { translateX: 40 } : undefined}
+        />
+      </View>
+    );
+    await ui.render(scene(0));
+    const pointer = { pointerId: 1, pointerType: 'mouse', x: 50, y: 10, button: 0 } as const;
+    ui.host.dispatch({ type: state === 'hover' ? 'pointermove' : 'pointerdown', ...pointer });
+    ui.at(0);
+    expect(commands(ui.at(500), DrawOp.Rect)[0]![1]).toBe(40);
+    await ui.render(null);
+    ui.host.dispatch({ type: 'pointerup', ...pointer, x: 250 });
+    ui.host.dispatch({ type: 'pointermove', ...pointer, x: 250 });
+    const held = commands(ui.at(550), DrawOp.Rect)[0]!;
+    expect(held[1]).toBe(40);
+    expect(commands(await ui.render(scene(10)), DrawOp.Rect)[0]).toEqual(held);
+    expect(commands(ui.at(600), DrawOp.Rect)[0]![1]).toBe(25);
+    expect(commands(ui.at(650), DrawOp.Rect)[0]![1]).toBe(10);
+  },
+);
+
+test.for([false, true])(
+  'a revived timeline background returns to the replacement model (nested: %s)',
+  async (nested, { onTestFinished }) => {
+    const ui = createMotionHarness({ retainFrame: true });
+    onTestFinished(ui.destroy);
+    const ref = createRef<NodeHandle>();
+    const exit = { opacity: 0, animation: timing };
+    const scene = (background: string) => {
+      const target = (
+        <View key="tile" ref={ref} exit={nested ? undefined : exit} style={{ width: 40, height: 20, background }} />
+      );
+      return nested ? (
+        <View key="parent" exit={exit}>
+          {target}
+        </View>
+      ) : (
+        target
+      );
+    };
+    await ui.render(scene('#ff0000'));
+    const action = createTimeline(animate(ref, { background: '#0000ff' }, timing));
+    action.seek(50);
+    const color = (frame: ReturnType<typeof ui.at>) => [...commands(frame, DrawOp.Rect)[0]!.slice(5, 9)];
+    expect(color(ui.at(0))).toEqual([0.5, 0, 0.5, 1]);
+    await ui.render(null);
+    expect(await action.finished).toBe(false);
+    const held = color(ui.at(50));
+    expect(held).toEqual([0.25, 0, 0.25, 0.5]);
+    expect(color(await ui.render(scene('#00ff00')))).toEqual(held);
+    expect(color(ui.at(100))).toEqual([0.1875, 0.375, 0.1875, 0.75]);
+    expect(color(ui.at(150))).toEqual([0, 1, 0, 1]);
+    expect(color(await ui.render(scene('#ffff00')))).toEqual([1, 1, 0, 1]);
+  },
+);
+
+test('a cancelled host color can retire again while recovering without advancing behind the exit', async ({
+  onTestFinished,
+}) => {
+  const { clock, renderer, root } = timelineRoot(true, 1);
+  onTestFinished(root.destroy);
+  const ref = createRef<NodeHandle>();
+  const layers = new LayerSnapshots();
+  const scene = (
+    <View
+      key="card"
+      ref={ref}
+      layer
+      exit={{ translateX: 40, animation: timing, reducedMotion: 'keep' }}
+      style={{ width: 40, height: 20, background: '#ff0000' }}
+    />
+  );
+  const frame = () => {
+    root.frame();
+    layers.read(renderer.frame);
+  };
+  const show = async (visible: boolean) => {
+    root.render(visible ? scene : null);
+    await vi.waitFor(() => expect(Boolean(ref.current)).toBe(visible), { interval: 2 });
+    frame();
+  };
+  await show(true);
+  const id = ref.current!.id;
+  const action = createTimeline(animate(ref, { background: '#0000ff' }, timing));
+  action.play();
+  frame();
+  expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['create', 'play']);
+  clock.set(50);
+  await show(false);
+  expect(await action.finished).toBe(false);
+  expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['cancel']);
+  clock.set(75);
+  frame();
+  expect(layers.layer(id)?.color).toEqual([0.5, 0, 0.5, 1]);
+  root.setReducedMotion(true);
+  await show(true);
+  expect(layers.layer(id)?.color).toEqual([0.5, 0, 0.5, 1]);
+  clock.set(125);
+  frame();
+  expect(layers.layer(id)?.color).toEqual([0.75, 0, 0.25, 1]);
+  await show(false);
+  clock.set(150);
+  frame();
+  await show(true);
+  expect(layers.layer(id)?.color).toEqual([0.75, 0, 0.25, 1]);
+  clock.set(200);
+  frame();
+  expect(layers.layer(id)?.color).toEqual([1, 0, 0, 1]);
+  expect(renderer.frame.timelines).toBeUndefined();
+});
+
+test('the recovery of a cancelled background always settles on the live color, including autoreverse', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  const scene = (
+    <View
+      key="card"
+      ref={ref}
+      exit={{ translateX: 40, animation: { ...timing, repeat: 1, autoreverse: true } }}
+      style={{ width: 40, height: 20, background: '#f00' }}
+    />
+  );
+  await ui.render(scene);
+  const action = createTimeline(animate(ref, { background: '#0000ff' }, timing));
+  action.seek(50);
+  ui.at(0);
+  await ui.render(null);
+  ui.at(50);
+  await ui.render(scene);
+  const color = (ms: number) => [...commands(ui.at(ms), DrawOp.Rect)[0]!.slice(5, 9)];
+  expect(color(100)).toEqual([0.75, 0, 0.25, 1]);
+  expect(color(250)).toEqual([1, 0, 0, 1]);
+});
+
+test.for([false, true])(
+  'an absent replacement fill recovers toward transparent under a new hover (%s)',
+  async (hover, { onTestFinished }) => {
+    const ui = createMotionHarness({ retainFrame: true });
+    onTestFinished(ui.destroy);
+    const ref = createRef<NodeHandle>();
+    const scene = (initial: boolean) => (
+      <View
+        key="card"
+        ref={ref}
+        exit={{ translateX: 10, animation: timing }}
+        onPress={() => {}}
+        hoverStyle={hover && !initial ? { background: '#00ff00' } : undefined}
+        style={{ width: 40, height: 20, background: initial ? '#ff0000' : undefined }}
+      />
+    );
+    await ui.render(scene(true));
+    const action = createTimeline(animate(ref, { background: '#0000ff' }, timing));
+    action.seek(50);
+    ui.at(0);
+    await ui.render(null);
+    const held = commands(ui.at(50), DrawOp.Rect)[0]!;
+    expect(commands(await ui.render(scene(false)), DrawOp.Rect)[0]).toEqual(held);
+    if (hover) ui.host.dispatch({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x: 20, y: 10 });
+    ui.at(50);
+    const half = commands(ui.at(100), DrawOp.Rect)[0]!;
+    const green = half[6]!;
+    if (hover) expect(green).toBeCloseTo(0.5, 1);
+    else expect(green).toBe(0);
+    expect(half[5]).toBeCloseTo(0.25 * (1 - green));
+    expect(half[7]).toBeCloseTo(0.25 * (1 - green));
+    expect(half[8]).toBeCloseTo(0.5 * (1 - green) + green);
+    const end = commands(ui.at(600), DrawOp.Rect)[0];
+    if (hover) expect([...end!.slice(5, 9)]).toEqual([0, 1, 0, 1]);
+    else expect(end?.[8] ?? 0).toBe(0);
+  },
+);
