@@ -8,8 +8,11 @@ export interface FrameProfile {
   inputMs: number;
   totalMs: number;
   mountedNodes: number;
+  /** Layout calculations performed this frame. Zero when reusing the last boxes. */
   layoutPasses: number;
-  /** Nodes traversed for painting; clipping does not currently prune descendants. */
+  /** Nodes actually visited by the painter, excluding replayed subtrees. */
+  walkedNodes: number;
+  /** Nodes in paint order, including replayed subtrees. */
   paintedNodes: number;
   submittedQuads: number;
 }

@@ -1,0 +1,98 @@
+/** One instance per quad; only color interpolation can use reduced precision. */
+export function shader(half: boolean) {
+  const color = half ? 'vec4h' : 'vec4f';
+  return `${half ? 'enable f16;' : ''}
+struct Vertex {
+  @builtin(position) position: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) color: ${color},
+  @location(2) @interpolate(flat) params: vec4f,
+  @location(3) @interpolate(flat) shape: vec4f,
+  @location(4) local: vec2f,
+}
+@group(0) @binding(0) var<uniform> frame: vec4f;
+@group(0) @binding(1) var linearSampler: sampler;
+@group(0) @binding(2) var image: texture_2d<f32>;
+@group(0) @binding(3) var font0: texture_2d<f32>;
+@group(0) @binding(4) var font1: texture_2d<f32>;
+@group(0) @binding(5) var font2: texture_2d<f32>;
+@group(0) @binding(6) var font3: texture_2d<f32>;
+
+@vertex fn vertex(
+  @builtin(vertex_index) i: u32,
+  @location(0) bounds: vec4f,
+  @location(1) uv: vec4f,
+  @location(2) color: vec4f,
+  @location(3) params: vec4f,
+  @location(4) shape: vec4f
+) -> Vertex {
+  let corner = vec2f(f32(i & 1u), f32(i >> 1u));
+  let side = corner * 2.0 - 1.0;
+  let mode = params.x;
+  let pad = select(1.0, 0.0, mode == 2.0 || mode == 3.0);
+  var local = side * (bounds.zw * 0.5 + pad);
+  var pos = bounds.xy + bounds.zw * 0.5 + local;
+  if (mode == 5.0) {
+    // For capsules bounds.xy carries the center and .zw the unit direction.
+    local = side * vec2f(shape.x + shape.y + 1.0, shape.y + 1.0);
+    pos = bounds.xy + local.x * bounds.zw + local.y * vec2f(-bounds.w, bounds.z);
+  }
+  let clip = pos / frame.xy * 2.0 - 1.0;
+  return Vertex(vec4f(clip.x,-clip.y,0.0,1.0),mix(uv.xy,uv.zw,corner),${color}(color),params,shape,local);
+}
+
+fn distanceToBox(p: vec2f, shape: vec4f) -> f32 {
+  let q = abs(p) - shape.xy + shape.z;
+  return length(max(q,vec2f(0.0))) + min(max(q.x,q.y),0.0) - shape.z;
+}
+
+@fragment fn fragment(v: Vertex) -> @location(0) vec4f {
+  let p = v.params;
+  let s = v.shape;
+  let c = vec4f(v.color);
+  switch u32(p.x) {
+    case 0u: { return c * saturate(0.5 - distanceToBox(v.local,s)); }
+    case 1u: {
+      let d = distanceToBox(v.local,s);
+      return c * saturate(0.5-d) * saturate(0.5+d+s.w);
+    }
+    case 2u: {
+      let t = textureSampleLevel(image,linearSampler,v.uv,0);
+      let l = dot(t.rgb,vec3f(0.299,0.587,0.114));
+      let rgb = mix(t.rgb,vec3f(l),p.y) * (1.0-p.z);
+      return vec4f(rgb,t.a) * c * saturate(0.5-distanceToBox(v.local,s));
+    }
+    case 3u: {
+      var t: vec4f;
+      switch u32(p.y) {
+        case 0u: { t = textureSampleLevel(font0,linearSampler,v.uv,0); }
+        case 1u: { t = textureSampleLevel(font1,linearSampler,v.uv,0); }
+        case 2u: { t = textureSampleLevel(font2,linearSampler,v.uv,0); }
+        default: { t = textureSampleLevel(font3,linearSampler,v.uv,0); }
+      }
+      let median = max(min(t.r,t.g),min(max(t.r,t.g),t.b));
+      return c * saturate((median - 0.5 + p.w) * p.z + 0.5);
+    }
+    case 4u: {
+      let q = v.local / s.xy;
+      let r2 = dot(q,q);
+      let pulse = 1.0 + s.w * sin(frame.z * 2.2 + p.y);
+      return c * exp(-r2*s.z) * (1.0 - smoothstep(0.7,1.0,sqrt(r2))) * pulse;
+    }
+    case 5u: {
+      let d = length(vec2f(max(abs(v.local.x)-s.x,0.0),v.local.y)) - s.y;
+      var a = saturate(0.5-d);
+      if (s.z > 0.0) {
+        let x = v.local.x + s.x - frame.z*p.y;
+        let t = x - s.z * floor(x/s.z);
+        a *= smoothstep(0.0,1.0,t) * (1.0-smoothstep(s.z*0.55-1.0,s.z*0.55,t));
+      }
+      return c * a;
+    }
+    default: {
+      let t = saturate(v.local.y / (2.0*s.y) + 0.5);
+      return mix(c,vec4f(p.yzw,1.0)*s.w,t) * saturate(0.5-distanceToBox(v.local,s));
+    }
+  }
+}`;
+}

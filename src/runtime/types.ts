@@ -1,4 +1,12 @@
+// Prop types for the four host primitives of the WebGL UI. Styles mix
+// Yoga layout properties with visual ones, React-Native style.
+
+import type { ReactNode } from 'react';
+import type { FontFamily } from '../gfx/font.ts';
+import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
+import type { EditorProps } from '../platform/editor-types.ts';
 import type { Transition } from './motion/transition-spec.ts';
+
 export interface PlatformMotion {
   duration: number;
   curve: readonly [number, number, number, number];
@@ -19,14 +27,6 @@ export const defaultPlatformMotion: PlatformMotion = {
   spring: { response: 500, dampingFraction: 1 },
   animationScale: 1,
 };
-
-// Prop types for the four host primitives of the WebGL UI. Styles mix
-// Yoga layout properties with visual ones, React-Native style.
-
-import type { ReactNode } from 'react';
-import type { FontFamily } from '../gfx/font.ts';
-import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
-import type { EditorProps } from '../platform/editor-types.ts';
 
 export type Dim = number | `${number}%` | 'auto';
 
@@ -181,6 +181,12 @@ export interface Interactive {
   onPointerCancel?: (event: UIPointerEvent) => void;
   /** Bubbles through the frontmost input surface's ancestors. Cancel to override built-in scrolling. */
   onWheel?: (event: UIWheelEvent) => void;
+  /** On supporting native hosts, keep vertical scrolling while handling horizontal wheel input. */
+  wheelSideways?: boolean;
+  /** Preedit text from a portable host input method, distinct from key presses. */
+  onComposition?: (event: UICompositionEvent) => void;
+  /** Local position of a portable control's input-method caret. */
+  textCaret?: TextCaretPlace | (() => TextCaretPlace);
   onKeyDown?: (event: UIKeyEvent) => void;
   onPress?: () => void;
   onHover?: (hovered: boolean) => void;
@@ -239,6 +245,19 @@ export interface UIWheelEvent extends UIEvent {
   /** True once a callback cancels the default, even if the browser event is not cancelable. */
   readonly defaultPrevented: boolean;
 }
+export interface TextCaretPlace {
+  x: number;
+  y: number;
+  height: number;
+}
+
+/** The input method's text still being composed, and its own selection inside it in code points. */
+export interface UICompositionEvent {
+  text: string;
+  start: number;
+  length: number;
+  stopPropagation(): void;
+}
 export interface UIKeyEvent extends UIEvent {
   key: string;
   code: string;
@@ -250,6 +269,8 @@ export interface UIKeyEvent extends UIEvent {
 }
 
 export interface CommonProps extends Interactive {
+  /** Browser text selection policy, inherited by descendants. Defaults to text, except inside controls/editors. */
+  userSelect?: 'auto' | 'text' | 'none' | 'all';
   /** Called (asynchronously) when the node's laid-out size or position changes. */
   onLayout?: (box: { x: number; y: number; width: number; height: number }) => void;
   /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */
@@ -264,6 +285,10 @@ export interface ViewProps extends CommonProps {
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
+  /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */
+  scrollContent?: { height: number; origin: number };
+  /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
+  initialScrollOffset?: (viewportHeight: number) => number;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;
   /** Coalesced layout/offset notification after the frame. */
@@ -300,5 +325,31 @@ export interface LineProps extends CommonProps {
   speed?: number;
 }
 
-export type HostType = 'view' | 'text' | 'image' | 'line';
+/**
+ * Many rectangles from packed columns, drawn as `Rect` records without a node per rectangle: flame
+ * graphs, heat maps and timelines. Rectangle `i` is (`x[i]`, `y[i]`, `width[i]`, `height[i]`) in
+ * the batch's own coordinates, filled with `palette[colorIndex[i]]`. Rectangles are clipped to the
+ * batch's box and those outside it are skipped. The batch draws nothing else and does no hit
+ * testing: its pointer events carry the local point, and the caller finds the rectangle there.
+ * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.
+ */
+export interface RectBatchProps extends CommonProps {
+  style?: ViewStyle;
+  x: ArrayLike<number>;
+  y: ArrayLike<number>;
+  width: ArrayLike<number>;
+  height: ArrayLike<number>;
+  /** Indexes into `palette`; one out of range, or a transparent color, skips the rectangle. */
+  colorIndex: ArrayLike<number>;
+  /** Colors, such as theme tokens' values. */
+  palette: readonly string[];
+  /** How many rectangles to draw; the shortest column by default. */
+  count?: number;
+  /** Corner radius of every rectangle. */
+  radius?: number;
+  /** Changes when the columns change in place, so the batch draws again. */
+  version?: number;
+}
+
+export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects';
 export type AnyProps = ViewProps & TextProps & Partial<ImageProps> & Partial<LineProps> & { editor?: EditorProps };
