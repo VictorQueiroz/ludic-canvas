@@ -69,6 +69,7 @@ function App() {
       style={{
         height: 40,
         flexShrink: 0,
+        glow: kind === 'pulse' && index === 7 ? { color: '#ffffff', spread: 64, pulse: 1 } : undefined,
         background: kind.startsWith('transition-')
           ? kind === 'transition-green'
             ? '#00ff00'

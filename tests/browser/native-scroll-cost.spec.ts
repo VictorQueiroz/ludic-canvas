@@ -167,3 +167,11 @@ for (const kind of ['border', 'meter']) {
     );
   });
 }
+
+test('a pulsing glow reaches the preceding tile across the boundary', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=pulse');
+  await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+  await page.evaluate(() => (window as any).nativeScrolling.pause());
+  await copied(page);
+  expect(await copied(page)).toBeGreaterThan(1);
+});

@@ -732,7 +732,14 @@ function coversContent(n: HostNode) {
 function paintedSpan(node: HostNode): [number, number] {
   const { from, to, relative, width } = node.props;
   const parent = node.parent;
-  if (node.type !== 'line' || !parent || !from || !to) return [node.abs.y, node.abs.y + node.abs.h];
+  if (node.type !== 'line' || !parent || !from || !to) {
+    // Include both old and new hover states, so fading effects clear their outer pixels.
+    const scale = node.box.h ? node.abs.h / node.box.h : node.box.w ? node.abs.w / node.box.w : 1;
+    let extra = 0;
+    for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow])
+      if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - EFFECT_MARGIN);
+    return [node.abs.y - extra, node.abs.y + node.abs.h + extra];
+  }
   const scale = parent.box.h ? parent.abs.h / parent.box.h : parent.box.w ? parent.abs.w / parent.box.w : 1;
   const origin = parent.abs.y - parent.paintedScrollY * scale;
   const unit = relative ? parent.abs.h : scale;

@@ -29,6 +29,9 @@ export class TextureStore {
   readonly #queue: LoadQueue;
   #frame = 0;
   #disposed = false;
+  // Different SVG sizes arrive independently. Keep one generation per resident asset.
+  readonly #resident = new Map<string, { count: number; version: number }>();
+  #generation = 0;
   #bytes = 0;
   #maxTextureSize: number | undefined;
   #onLoad: () => void = () => {};
@@ -107,6 +110,8 @@ export class TextureStore {
             throw abort.signal.reason ?? new DOMException('Aborted', 'AbortError');
           }
           target.texture = texture;
+          const count = (this.#resident.get(id)?.count ?? 0) + 1;
+          this.#resident.set(id, { count, version: ++this.#generation });
           this.#bytes += texture.bytes;
           this.#evict();
           this.#onLoad();
@@ -146,8 +151,7 @@ export class TextureStore {
   version(id: string) {
     const live = this.#live.get(id);
     if (live) return live.version;
-    for (const slot of this.#slots.values()) if (slot.id === id && slot.texture) return 1;
-    return 0;
+    return this.#resident.get(id)?.version ?? 0;
   }
   /** Stop showing a live image and free its texture. */
   deleteLive(id: string) {
@@ -297,6 +301,9 @@ export class TextureStore {
   #remove(slot: Slot) {
     slot.abort.abort();
     if (slot.texture) {
+      const asset = this.#resident.get(slot.id)!;
+      if (--asset.count === 0) this.#resident.delete(slot.id);
+      else asset.version = ++this.#generation;
       this.gl.deleteTexture(slot.texture.handle);
       this.#bytes -= slot.texture.bytes;
     }

@@ -110,3 +110,30 @@ it('never resolves a disposed live image as a URL', async () => {
   expect(resolve).toHaveBeenCalledWith('icon');
   store.dispose();
 });
+
+it('updates the asset version when another SVG size becomes resident', async () => {
+  const { gl } = graphics();
+  const cache = new TextureStore(gl, () => ({ kind: 'vector', url: 'data:image/svg+xml,%3Csvg%2F%3E' }));
+  vi.stubGlobal(
+    'Image',
+    class {
+      async decode() {}
+    },
+  );
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage() {} }) }) });
+  try {
+    const loaded = vi.fn();
+    cache.onLoad = loaded;
+    cache.get('vector', 64, 64);
+    await vi.waitFor(() => expect(loaded).toHaveBeenCalledTimes(1));
+    const version = cache.version('vector');
+    cache.get('vector', 300, 300);
+    await vi.waitFor(() => expect(loaded).toHaveBeenCalledTimes(2));
+    expect(cache.version('vector')).toBeGreaterThan(version);
+    cache.invalidate();
+    expect(cache.version('vector')).toBe(0);
+  } finally {
+    cache.dispose();
+    vi.unstubAllGlobals();
+  }
+});
