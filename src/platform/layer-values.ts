@@ -143,6 +143,12 @@ export class LayerValuePlayer {
     if (!Number.isFinite(Math.fround(value))) throw new Error('Non-finite layer binding');
     return value;
   }
+  /** Snapshot scalar handles after sampling the frame, for retirement readback. */
+  snapshot() {
+    const samples = new Map<number, number>();
+    for (const [handle, node] of this.#nodes) samples.set(handle, node.value);
+    return samples;
+  }
   running() {
     return this.#active.size > 0;
   }

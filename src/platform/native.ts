@@ -28,6 +28,7 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
+  presentedValues?(surface: number): ReadonlyMap<number, number>;
   presentedTransforms?(surface: number): import('./layer-geometry.ts').PresentedTransforms | undefined;
   listen(
     surface: number,
@@ -94,6 +95,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       microtask: (callback) => queueMicrotask(callback),
     },
     size: () => bridge.size(surface),
+    ...(bridge.presentedValues ? { presentedValues: () => bridge.presentedValues!(surface) } : {}),
     ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {

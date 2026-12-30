@@ -1,3 +1,4 @@
+import { HostedValues } from './motion/hosted-values.ts';
 import { detachContent } from './presence/content.ts';
 import { BatchRuns } from './text-batch.ts';
 import type { NativeTextProvider, NativeTextRun } from '../platform/contracts.ts';
@@ -47,6 +48,7 @@ export interface RuntimeContext {
   scheduler?: Scheduler;
   motionPreferences?: { readonly reducedMotion: boolean };
   timelines?: TimelineRegistry;
+  presentedValues?: () => ReadonlyMap<number, number>;
   animatedValues?: import('./motion/values.ts').AnimatedValueSystem;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
   invalidate(change?: 'layout' | 'tree'): void;
@@ -205,7 +207,7 @@ export class HostNode {
     if (this.exiting) (this.ctx.exits ??= new Set()).add(this);
     for (const child of this.children) if (child instanceof HostNode) child.#claimPaint(this);
   }
-  #retireChildren() {
+  #retireChildren(samples?: ReadonlyMap<number, number>) {
     const prior = this.priorChildren;
     if (prior) {
       this.ctx.pendingBranches?.delete(this);
@@ -223,15 +225,16 @@ export class HostNode {
       this.children = Array.from(prior);
       for (const child of this.children) child.parent = this;
     }
-    for (const child of this.children) if (child instanceof HostNode) child.#retire();
+    for (const child of this.children) if (child instanceof HostNode) child.#retire(samples);
   }
-  #retire() {
+  #retire(samples = this.ctx.presentedValues?.()) {
     if (this.retained) return;
     this.retained = true;
     this.scrollSeek = undefined;
     interruptGlide(this);
     this.textSelection = undefined;
     this.props.batch?.detach(this);
+    if (samples && this.ctx.animatedValues instanceof HostedValues) this.ctx.animatedValues.capture(this, samples);
     const current = this.ctx.timelines?.remove(this) ?? this.retainedTimeline;
     this.retainedTimeline = current;
     if (current?.background) (this.shownColors ??= {}).background = current.background;
@@ -293,7 +296,7 @@ export class HostNode {
     }
     if (this.spareRects) this.spareRects = undefined;
     detachContent(this);
-    this.#retireChildren();
+    this.#retireChildren(samples);
   }
 
   beginExit() {

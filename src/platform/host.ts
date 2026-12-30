@@ -99,6 +99,8 @@ export function hostEvent(raw: Record<string, unknown>): PlatformEvent & HostEve
 
 /** Native services are root-local. Implementations must keep editor instances stable by key. */
 export interface PlatformHost extends PointerSurface {
+  /** Last displayed scalar samples, including derived handles. Read only when retiring a bound branch. */
+  presentedValues?(): ReadonlyMap<number, number>;
   readonly scheduler: Scheduler;
   size(): { width: number; height: number; scale: number };
   /** Deliver the current settings and later changes for this surface. Return a teardown function. */

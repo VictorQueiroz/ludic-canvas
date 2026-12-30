@@ -26,6 +26,7 @@ function fixture(transforms = true) {
   if (transforms) host.presentedTransforms = () => undefined;
   const values = new LayerValuePlayer(),
     player = new LayerTimelinePlayer(values);
+  host.presentedValues = () => values.snapshot();
   const log: AnimatedValueCommand[] = [],
     frames: DrawFrame[] = [];
   let reject = false;
@@ -292,4 +293,32 @@ test('late events after disposal cannot settle a sibling with matching handle an
   b.present(100);
   await expect(running).resolves.toMatchObject({ value: 20 });
   b.ui.destroy();
+});
+
+test('unmount freezes a derived exit at the accepted presentation and survives rejection', async () => {
+  const { ui, log, present, reject } = fixture();
+  let x!: ReturnType<typeof useAnimatedValue>;
+  const ref = createRef<NodeHandle>();
+  function Panel() {
+    x = useAnimatedValue(0);
+    return <View ref={ref} exit={{ opacity: 0, animation: linear }} style={{ ...style, translateX: x.linear(2) }} />;
+  }
+  ui.render(<Panel />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  const running = x.animateTo(50, linear);
+  expect(present(50)[9]).toBe(100);
+  ui.render(null);
+  await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
+  await expect(running).rejects.toBeDefined();
+  reject(true);
+  expect(() => ui.frame()).toThrow('Rejected bindings');
+  expect(log.some((c) => c.op === 'destroy')).toBe(false);
+  expect(present(50)[9]).toBe(100);
+  reject(false);
+  ui.frame();
+  const frame = present(50);
+  expect(frame[2]! + frame[9]!).toBe(100);
+  expect(log.filter((c) => c.op === 'destroy')).toHaveLength(2);
+  ui.destroy();
 });
