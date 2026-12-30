@@ -1,0 +1,245 @@
+import type { Font } from '../font.ts';
+import type { RenderContext, Rgba, TextureResource } from '../../platform/contracts.ts';
+declare const GPUBufferUsage: Record<'VERTEX' | 'COPY_DST' | 'UNIFORM', GPUBufferUsageFlags>;
+
+export const STRIDE = 20; // bounds, UV, color, parameters, shape
+const CAPACITY = 8192;
+type Clip = [number, number, number, number];
+interface Range {
+  start: number;
+  count: number;
+  image: GPUTexture;
+  clip?: Clip;
+}
+
+/** Stream one 80-byte instance per primitive. Adjacent draws share a pass and an upload,
+ * including across clip and texture changes. A full page is submitted before reuse. */
+export class GpuBatch implements RenderContext {
+  readonly #device: GPUDevice;
+  readonly #context: GPUCanvasContext;
+  readonly #pipeline: GPURenderPipeline;
+  readonly #sampler: GPUSampler;
+  readonly #frame: GPUBuffer;
+  readonly #buffer: GPUBuffer;
+  readonly #data = new Float32Array(CAPACITY * STRIDE);
+  readonly #groups = new WeakMap<GPUTexture, GPUBindGroup>();
+  readonly #ranges: Range[] = [];
+  #fonts: GPUTexture[] = [];
+  #clip?: Clip;
+  #count = 0;
+  #clear = true;
+  #sx = 1;
+  #sy = 1;
+  #target!: GPUTexture;
+  clearColor: Rgba = [0, 0, 0, 0];
+  drawCalls = 0;
+  submittedQuads = 0;
+
+  constructor(device: GPUDevice, context: GPUCanvasContext, pipeline: GPURenderPipeline) {
+    this.#device = device;
+    this.#context = context;
+    this.#pipeline = pipeline;
+    this.#sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    this.#frame = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#buffer = device.createBuffer({
+      size: this.#data.byteLength,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    });
+  }
+
+  setFonts(fonts: Font[]) {
+    this.#fonts = fonts.map((f) => f.texture.handle as GPUTexture);
+  }
+
+  dispose() {
+    this.#context.unconfigure();
+    this.#device.destroy();
+  }
+
+  begin(width: number, height: number, time: number, physicalWidth = width, physicalHeight = height) {
+    if (Math.max(physicalWidth, physicalHeight) > this.#device.limits.maxTextureDimension2D)
+      throw new Error('Canvas exceeds WebGPU device limits');
+    this.#target = this.#context.getCurrentTexture();
+    this.#sx = physicalWidth / width;
+    this.#sy = physicalHeight / height;
+    this.#clear = true;
+    this.#clip = undefined;
+    this.#count = this.drawCalls = this.submittedQuads = 0;
+    this.#ranges.length = 0;
+    this.#device.queue.writeBuffer(this.#frame, 0, new Float32Array([width, height, time, 0]));
+  }
+
+  setClip(rect?: Clip) {
+    if (!rect) {
+      this.#clip = undefined;
+      return;
+    }
+    const [x, y, w, h] = rect;
+    const left = Math.max(0, Math.floor(x * this.#sx));
+    const top = Math.max(0, Math.floor(y * this.#sy));
+    this.#clip = [
+      left,
+      top,
+      Math.min(this.#target.width, Math.ceil((x + w) * this.#sx)) - left,
+      Math.min(this.#target.height, Math.ceil((y + h) * this.#sy)) - top,
+    ];
+  }
+
+  #group(image: GPUTexture) {
+    let group = this.#groups.get(image);
+    if (!group) {
+      const fonts = this.#fonts;
+      group = this.#device.createBindGroup({
+        layout: this.#pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.#frame } },
+          { binding: 1, resource: this.#sampler },
+          ...[image, ...[0, 1, 2, 3].map((i) => fonts[i] ?? fonts[0]!)].map((texture, i) => ({
+            binding: i + 2,
+            resource: texture.createView(),
+          })),
+        ],
+      });
+      this.#groups.set(image, group);
+    }
+    return group;
+  }
+
+  end() {
+    if (!this.#clear && !this.#count) return;
+    const device = this.#device;
+    const encoder = device.createCommandEncoder();
+    const target = this.#target;
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: target.createView(),
+          loadOp: this.#clear ? 'clear' : 'load',
+          storeOp: 'store',
+          clearValue: [...this.clearColor],
+        },
+      ],
+    });
+    if (this.#count) {
+      device.queue.writeBuffer(this.#buffer, 0, this.#data, 0, this.#count * STRIDE);
+      pass.setPipeline(this.#pipeline);
+      pass.setVertexBuffer(0, this.#buffer);
+      for (const range of this.#ranges) {
+        const [left, top, w, h] = range.clip ?? [0, 0, target.width, target.height];
+        pass.setScissorRect(left, top, w, h);
+        pass.setBindGroup(0, this.#group(range.image));
+        pass.draw(4, range.count, 0, range.start);
+      }
+    }
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+    this.#clear = false;
+    this.submittedQuads += this.#count;
+    this.drawCalls += this.#ranges.length;
+    this.#count = 0;
+    this.#ranges.length = 0;
+  }
+
+  #quad(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: Rgba,
+    params: Rgba,
+    shape: Rgba,
+    uv?: readonly number[],
+    image?: GPUTexture,
+  ) {
+    if (color[3] <= 0 && params[0] !== 6) return;
+    const clip = this.#clip;
+    if (clip && (clip[2] <= 0 || clip[3] <= 0)) return;
+    if (this.#count === CAPACITY) this.end();
+    let range = this.#ranges.at(-1);
+    if (!range || range.clip !== clip || (image && image !== range.image)) {
+      // A font is always available as an unused texture binding.
+      range = { start: this.#count, count: 0, clip, image: image ?? this.#fonts[0]! };
+      this.#ranges.push(range);
+    }
+    const offset = this.#count++ * STRIDE;
+    range.count++;
+    this.#data.set([x, y, w, h], offset);
+    if (uv) this.#data.set(uv, offset + 4);
+    this.#data.set(color, offset + 8);
+    this.#data.set(params, offset + 12);
+    this.#data.set(shape, offset + 16);
+  }
+
+  rect(x: number, y: number, w: number, h: number, color: Rgba, radius = 0) {
+    this.#quad(x, y, w, h, color, [0, 0, 0, 0], [w / 2, h / 2, Math.min(radius, w / 2, h / 2), 0]);
+  }
+  ring(x: number, y: number, w: number, h: number, color: Rgba, radius: number, width: number) {
+    if (width > 0) this.#quad(x, y, w, h, color, [1, 0, 0, 0], [w / 2, h / 2, Math.min(radius, w / 2, h / 2), width]);
+  }
+  image(
+    texture: TextureResource,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    uv: Rgba,
+    tint: Rgba,
+    radius = 0,
+    desaturate = 0,
+    darken = 0,
+  ) {
+    this.#quad(
+      x,
+      y,
+      w,
+      h,
+      tint,
+      [2, desaturate, darken, 0],
+      [w / 2, h / 2, Math.min(radius, w / 2, h / 2), 0],
+      uv,
+      texture.handle as GPUTexture,
+    );
+  }
+  glyph(
+    font: Font,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    uv: readonly number[],
+    color: Rgba,
+    pxRange: number,
+    weight = 0,
+  ) {
+    this.#quad(x0, y0, x1 - x0, y1 - y0, color, [3, font.index, pxRange, weight], [0, 0, 0, 0], uv);
+  }
+  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0) {
+    this.#quad(cx - rx, cy - ry, rx * 2, ry * 2, color, [4, phase, 0, 0], [rx, ry, falloff, pulse]);
+  }
+  line(x1: number, y1: number, x2: number, y2: number, width: number, color: Rgba, dash = 0, speed = 0) {
+    const dx = x2 - x1,
+      dy = y2 - y1,
+      len = Math.hypot(dx, dy) || 1e-3;
+    this.#quad(
+      (x1 + x2) / 2,
+      (y1 + y2) / 2,
+      dx / len,
+      dy / len,
+      color,
+      [5, speed, 0, 0],
+      [len / 2, width / 2, dash, 0],
+    );
+  }
+  gradient(x: number, y: number, w: number, h: number, top: Rgba, bottom: Rgba, radius = 0) {
+    const a = bottom[3] || 1e-6;
+    this.#quad(
+      x,
+      y,
+      w,
+      h,
+      top,
+      [6, bottom[0] / a, bottom[1] / a, bottom[2] / a],
+      [w / 2, h / 2, Math.min(radius, w / 2, h / 2), bottom[3]],
+    );
+  }
+}

@@ -1,7 +1,27 @@
 // Root-owned asynchronous image loading, bounded fetches and a soft GPU LRU.
 import type { AssetResolver } from '../assets.ts';
 import { defaultResourceLimits, fetchBytes, LoadQueue, throwIfAborted, type ResourceLimits } from '../resources.ts';
-import { createTexture, type GL, type Texture } from './gl.ts';
+import { createTexture, type GL } from './gl.ts';
+import type { TextureResource } from '../platform/contracts.ts';
+
+type Texture = TextureResource & { logicalWidth?: number; logicalHeight?: number };
+export interface TextureUploader {
+  maxSize(): number;
+  upload(
+    source: LiveImageSource | ImageBitmap,
+    options: { premultiply: boolean; maxSize: number; into?: unknown },
+  ): Texture;
+  release(handle: unknown): void;
+}
+
+export function webGLTextures(gl: GL): TextureUploader {
+  return {
+    maxSize: () => gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+    upload: (source, options) =>
+      createTexture(gl, source, { ...options, into: options.into as WebGLTexture | undefined }),
+    release: (handle) => gl.deleteTexture(handle as WebGLTexture),
+  };
+}
 
 interface Slot {
   id: string;
@@ -30,19 +50,19 @@ export class TextureStore {
   #bytes = 0;
   #maxTextureSize: number | undefined;
   #onLoad: () => void = () => {};
-  readonly gl: GL;
+  readonly #uploader: TextureUploader;
   readonly resolve: AssetResolver;
   readonly budget: number;
   readonly onError: (error: unknown) => void;
   readonly limits: Readonly<ResourceLimits>;
   constructor(
-    gl: GL,
+    gl: GL | TextureUploader,
     resolve: AssetResolver,
     budget = 64 * 1024 * 1024,
     onError: (error: unknown) => void = console.error,
     limits: Readonly<ResourceLimits> = defaultResourceLimits,
   ) {
-    this.gl = gl;
+    this.#uploader = 'upload' in gl ? gl : webGLTextures(gl);
     this.resolve = resolve;
     this.budget = budget;
     this.onError = onError;
@@ -69,7 +89,7 @@ export class TextureStore {
     // Context capabilities are immutable until loss/restoration. Full invalidation
     // releases this value along with the old context's image slots.
     const limit = vector
-      ? (this.#maxTextureSize ??= Math.min(this.limits.maxTextureSize, this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE)))
+      ? (this.#maxTextureSize ??= Math.min(this.limits.maxTextureSize, this.#uploader.maxSize()))
       : 0;
     const q = (value: number) => Math.min(limit, Math.max(64, Math.ceil(value / 128) * 128));
     const width = vector ? q(pixelWidth || entry.width || 256) : 0;
@@ -101,7 +121,7 @@ export class TextureStore {
         )
         .then((texture) => {
           if (this.#disposed || abort.signal.aborted || this.#slots.get(key) !== target) {
-            this.gl.deleteTexture(texture.handle);
+            this.#uploader.release(texture.handle);
             throw abort.signal.reason ?? new DOMException('Aborted', 'AbortError');
           }
           target.texture = texture;
@@ -148,7 +168,7 @@ export class TextureStore {
     slot.dirty = false;
     try {
       const previous = slot.texture;
-      const texture = createTexture(this.gl, slot.source, {
+      const texture = this.#uploader.upload(slot.source, {
         premultiply: true,
         maxSize: this.limits.maxTextureSize,
         ...(previous ? { into: previous.handle } : {}),
@@ -162,7 +182,7 @@ export class TextureStore {
   }
   #releaseLive(slot: LiveSlot) {
     if (slot.texture) {
-      this.gl.deleteTexture(slot.texture.handle);
+      this.#uploader.release(slot.texture.handle);
       this.#bytes -= slot.texture.bytes;
       slot.texture = undefined;
     }
@@ -211,7 +231,7 @@ export class TextureStore {
     });
     try {
       throwIfAborted(signal);
-      return createTexture(this.gl, bitmap, { premultiply: true, maxSize: this.limits.maxTextureSize });
+      return this.#uploader.upload(bitmap, { premultiply: true, maxSize: this.limits.maxTextureSize });
     } finally {
       bitmap.close();
     }
@@ -252,7 +272,7 @@ export class TextureStore {
         sourceContext.drawImage(image, 0, 0, source.width, source.height);
         context.drawImage(source, 0, 0, width, height);
       } else context.drawImage(image, 0, 0, width, height);
-      const texture = createTexture(this.gl, canvas, { premultiply: true, maxSize: this.limits.maxTextureSize });
+      const texture = this.#uploader.upload(canvas, { premultiply: true, maxSize: this.limits.maxTextureSize });
       // Cache buckets can stretch the raster axes independently. Fit the original
       // SVG aspect, so contain/cover reverse that resampling instead of distorting it.
       if (logicalWidth > 0 && logicalHeight > 0) {
@@ -284,7 +304,7 @@ export class TextureStore {
   #remove(slot: Slot) {
     slot.abort.abort();
     if (slot.texture) {
-      this.gl.deleteTexture(slot.texture.handle);
+      this.#uploader.release(slot.texture.handle);
       this.#bytes -= slot.texture.bytes;
     }
     this.#slots.delete(slot.key);

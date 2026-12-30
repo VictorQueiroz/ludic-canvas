@@ -330,34 +330,32 @@ test('a drag scans advance cells only on the winning line', async ({ page, isMob
   await page.mouse.up();
 });
 
-test('a blank tap dismisses touch handles but panning from blank space preserves them', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
-  const cdp = await page.context().newCDPSession(page);
-  const start = await textPoint(page, 'first'),
-    blank = await point(page, 'one', 505, 20);
-  const handles = page.locator('[data-ludic-selection-handle]');
-  try {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 19 }] });
-    await expect(handles).toHaveCount(2);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...blank, id: 20 }] });
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x: blank.x, y: blank.y + 40, id: 20 }],
-    });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect(handles).toHaveCount(2);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...blank, id: 21 }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect(handles).toHaveCount(0);
-    expect(await selected(page)).toBe('');
-  } finally {
-    await cdp.detach();
-  }
-});
+for (const target of ['blank space', 'other text'])
+  test(`a tap on ${target} dismisses touch handles but panning preserves them`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+    const cdp = await page.context().newCDPSession(page);
+    const start = await textPoint(page, 'first'),
+      other = target === 'blank space' ? await point(page, 'one', 505, 20) : await textPoint(page, 'second');
+    const handles = page.locator('[data-ludic-selection-handle]');
+    try {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 19 }] });
+      await expect(handles).toHaveCount(2);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 20 }] });
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: other.x, y: other.y + 40, id: 20 }],
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(handles).toHaveCount(2);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 21 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(handles).toHaveCount(0);
+      expect(await selected(page)).toBe('');
+    } finally {
+      await cdp.detach();
+    }
+  });
 
 test('shift click extends a word selection by whole words in both directions', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Mouse gestures');
@@ -390,6 +388,8 @@ for (const mode of ['canvas', 'native'] as const)
     test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
     await page.evaluate((mode) => (window as any).nativeLabels((window as any).selectionDemo.roots[0], mode), mode);
     await expect(page.getByRole('button', { name: 'Selectable' })).toBeAttached();
+    if (mode === 'native')
+      await page.locator('[data-ludic-scroll]').getByRole('button', { name: 'Selectable' }).focus();
     const cdp = await page.context().newCDPSession(page);
     const p = await point(page, 'one', 12, 10);
     try {
@@ -401,6 +401,8 @@ for (const mode of ['canvas', 'native'] as const)
       );
       expect(await selected(page)).toBe('Target');
       expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => selected(page)).toBe('');
     } finally {
       await cdp.detach();
     }
@@ -465,3 +467,81 @@ test('Escape passes through a collapsed range but dismisses a word', async ({ pa
   expect(await escape()).toBe(false);
   await expect.poll(() => selected(page)).toBe('');
 });
+
+test('a collapsed canvas press relinquishes external page text', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse gesture');
+  await page.evaluate(() => {
+    const label = document.createElement('p');
+    label.textContent = 'Outside';
+    document.body.append(label);
+    document.getSelection()!.selectAllChildren(label);
+  });
+  expect(await selected(page)).toBe('Outside');
+  const p = await point(page);
+  await page.mouse.click(p.x, p.y);
+  expect(await selected(page)).toBe('');
+});
+
+test('editor focus cancels a pending long press in another root', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const cdp = await page.context().newCDPSession(page);
+  const p = await point(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 15 }] });
+    const editor = page.getByRole('textbox', { name: 'two editor', exact: true });
+    await editor.focus();
+    await expect(editor).toBeFocused();
+    // Keep the finger down beyond the long-press recognizer deadline.
+    await page.waitForTimeout(650);
+    await expect(page.locator('[data-ludic-selection-handle]')).toHaveCount(0);
+    await expect(editor).toBeFocused();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('a native selection crossing the proxy boundary keeps both endpoints and owns copy', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'Mouse gesture');
+  const p = await point(page);
+  await page.mouse.dblclick(p.x, p.y);
+  await expect.poll(() => selected(page)).toBe('Alpha');
+  const result = await page.evaluate(() => {
+    const selection = getSelection()!;
+    const anchor = selection.anchorNode!;
+    const outside = document.createTextNode('Outside');
+    document.body.append(outside);
+    selection.setBaseAndExtent(anchor, 0, outside, 7);
+    const before = selection.toString();
+    const event = new ClipboardEvent('copy', { cancelable: true, bubbles: true, clipboardData: new DataTransfer() });
+    document.dispatchEvent(event);
+    document.dispatchEvent(new Event('selectionchange'));
+    return {
+      prevented: event.defaultPrevented,
+      preserved: selection.toString() === before,
+      outside: selection.focusNode === outside,
+    };
+  });
+  expect(result).toEqual({ prevented: false, preserved: true, outside: true });
+});
+
+for (const length of [0, 3])
+  test(`a native proxy range shortened to ${length} characters retains native copy`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Mouse gesture');
+    const p = await point(page);
+    await page.mouse.dblclick(p.x, p.y);
+    await expect.poll(() => selected(page)).toBe('Alpha');
+    const result = await page.evaluate((length) => {
+      const node = document.querySelector('[data-ludic-text-selection]')!.firstChild!;
+      const selection = getSelection()!;
+      selection.setBaseAndExtent(node, 0, node, length);
+      const event = new ClipboardEvent('copy', { cancelable: true, bubbles: true, clipboardData: new DataTransfer() });
+      document.dispatchEvent(event);
+      document.dispatchEvent(new Event('selectionchange'));
+      return { prevented: event.defaultPrevented, text: selection.toString() };
+    }, length);
+    expect(result).toEqual({ prevented: false, text: 'Alpha'.slice(0, length) });
+  });

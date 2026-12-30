@@ -37,7 +37,7 @@ The reference workload included four-face typography, responsive nested panels, 
 
 ## Remaining boundaries
 
-- React 19.3.1, WebGL 1 and browser WebAssembly are the supported runtime contract. Use a separate overlay canvas with WebGL 2 engines.
+- React 19.3.1, WebGL 1 or 2 and browser WebAssembly are the supported runtime contract. End active transform feedback before a shared pass and reset engine state afterwards.
 - At most four font atlases per root. Ordered fontFamily chains and atlas pair kerning are supported; the CLI extracts legacy kern-table pairs. GPOS positioning, bidi, grapheme-aware wrapping, complex-script/ligature shaping, editable canvas text, automatic emoji fallback and a full static-text accessibility tree remain unsupported. Use native DOM text/editing for those requirements.
 - Axis-aligned positive scale/translation and rectangular clips. No rotation/skew, arbitrary shaders, stencil masks or rounded clipping of child content.
 - The optional controlled components cover buttons, switches, horizontal sliders, tabs, dialogs and vertical scroll areas. Fixed-height virtual listboxes provide bounded mounted windows and logical keyboard/gamepad focus; see [the collection contract](docs/VIRTUALIZATION.md). Variable-height collections, interactive grids, engine adapters and controller polling remain outside this release. Applications own control values and can route controller input through root focus/navigation methods.

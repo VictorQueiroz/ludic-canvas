@@ -90,6 +90,8 @@ export class TextSelectionManager {
       'selectionchange',
       () => {
         if (this.#text && !this.#ownsSelection()) this.clear(false);
+        else if (!this.#text && this.#proxy.firstChild && !document.getSelection()?.containsNode(this.#proxy, true))
+          this.#proxy.textContent = '';
       },
       options,
     );
@@ -99,6 +101,14 @@ export class TextSelectionManager {
         if (this.#editing(event.target) || (event.target !== canvas && !container.contains(event.target as Node)))
           this.clear();
         else if (!this.#menu?.contains(event.target as Node)) this.#hideMenu();
+      },
+      options,
+    );
+    document.addEventListener(
+      'focusin',
+      (event) => {
+        if (this.#editing(event.target) || (event.target !== canvas && !container.contains(event.target as Node)))
+          this.cancel();
       },
       options,
     );
@@ -116,8 +126,15 @@ export class TextSelectionManager {
     return target instanceof Element && Boolean(target.closest('input,textarea,[contenteditable="true"]'));
   }
   #ownsSelection() {
-    const anchor = document.getSelection()?.anchorNode;
-    return Boolean(anchor && (anchor === this.#proxy || this.#proxy.contains(anchor)));
+    const selection = document.getSelection();
+    return Boolean(
+      selection &&
+      selection.rangeCount === 1 &&
+      !selection.isCollapsed &&
+      this.#proxy.contains(selection.anchorNode) &&
+      this.#proxy.contains(selection.focusNode) &&
+      selection.toString() === this.#text,
+    );
   }
   #policy(node: HostNode) {
     for (let n: HostNode | undefined = node; n; n = n.parent) {
@@ -339,6 +356,9 @@ export class TextSelectionManager {
       this.#longPress = setTimeout(() => {
         this.#longPress = undefined;
         if (!this.#touch || !this.#enabled || !this.#runs.some((run) => run.node === point.node)) return;
+        // A label may have focused its accessibility mirror on pointer down.
+        this.canvas.focus({ preventScroll: true });
+        if (!this.#touch) return;
         const [start, end] = this.#bounds(point, 'word', true);
         this.#made = { seed: [start, end], unit: 'word' };
         this.#anchor = start;
@@ -375,6 +395,8 @@ export class TextSelectionManager {
       seed = this.#made?.seed ?? [this.#anchor, this.#anchor];
       unit = this.#made?.unit ?? 'character';
     } else this.#made = { seed, unit };
+    // We prevent the default press, including the browser's selection collapse.
+    if (!this.#ownsSelection()) document.getSelection()?.removeAllRanges();
     this.#drag = { id: event.pointerId, x, y, seed, unit };
     this.#anchor = seed[0];
     this.#focus = seed[1];
@@ -405,7 +427,13 @@ export class TextSelectionManager {
     const touch = this.#touch;
     if (touch?.id === event.pointerId) {
       const rect = this.canvas.getBoundingClientRect();
-      if (!touch.node && Math.hypot(event.clientX - rect.left - touch.x, event.clientY - rect.top - touch.y) <= 8) {
+      // A completed long press on an overlay keeps its newly created range.
+      const tap = !touch.node || this.#longPress !== undefined;
+      if (
+        tap &&
+        this.#anchor &&
+        Math.hypot(event.clientX - rect.left - touch.x, event.clientY - rect.top - touch.y) <= 8
+      ) {
         this.clear();
         this.activity();
       } else this.cancel();
@@ -490,7 +518,8 @@ export class TextSelectionManager {
     for (const node of this.#marked) node.textSelection = undefined;
     this.#marked.clear();
     this.#text = '';
-    this.#proxy.textContent = '';
+    // Clearing the proxy would also shorten a native range spanning page text.
+    if (owned || !document.getSelection()?.containsNode(this.#proxy, true)) this.#proxy.textContent = '';
     if (native && owned) document.getSelection()?.removeAllRanges();
   }
   #showHandles() {
@@ -573,6 +602,8 @@ export class TextSelectionManager {
     this.#hideMenu();
     const menu = document.createElement('div');
     menu.dataset.ludicSelectionMenu = '';
+    // A compatibility mouse press after touch release must not blur the canvas.
+    menu.addEventListener('mousedown', (event) => event.preventDefault());
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Text selection');
     const rect = this.canvas.getBoundingClientRect();

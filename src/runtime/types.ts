@@ -159,6 +159,8 @@ export interface Interactive {
   onPointerCancel?: (event: UIPointerEvent) => void;
   /** Bubbles through the frontmost input surface's ancestors. Cancel to override built-in scrolling. */
   onWheel?: (event: UIWheelEvent) => void;
+  /** On supporting native hosts, keep vertical scrolling while handling horizontal wheel input. */
+  wheelSideways?: boolean;
   /** Preedit text from a portable host input method, distinct from key presses. */
   onComposition?: (event: UICompositionEvent) => void;
   /** Local position of a portable control's input-method caret. */
@@ -261,6 +263,8 @@ export interface ViewProps extends CommonProps {
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
+  /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
+  initialScrollOffset?: (viewportHeight: number) => number;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;
   /** Coalesced layout/offset notification after the frame. */
