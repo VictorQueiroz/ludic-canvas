@@ -23,7 +23,7 @@ function Commit({ ready, children }: { ready: () => void; children: ReactNode })
   useLayoutEffect(ready, [ready]);
   return children;
 }
-async function setup(retainFrame = false) {
+async function setup(retainFrame = false, renderer = new RecordingRenderer()) {
   const layout = await YogaLayout.load(
     new Uint8Array(await readFile(new URL('../assets/layout.wasm', import.meta.url))),
   );
@@ -32,7 +32,7 @@ async function setup(retainFrame = false) {
     retainFrame,
     layout,
     host,
-    renderer: new RecordingRenderer(),
+    renderer,
     fonts: new FontBook(),
   });
   roots.add(root);
@@ -369,4 +369,30 @@ test('idle frames still expire pending focus requests', async () => {
   paint();
   await show([item('first'), item('late')]);
   expect(focused()).not.toBe('late');
+});
+
+test('reveals and rejects focus targets in the rotated viewport’s coordinate system', async () => {
+  const renderer = new RecordingRenderer({ version: 2 });
+  const { host, root, show, paint } = await setup(false, renderer);
+  const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+  Object.assign(host, { presentedTransforms: () => transforms });
+  const scroll = createScrollHandle();
+  await show(
+    <View layer scrollHandle={scroll} style={{ width: 100, height: 100, overflow: 'scroll' }}>
+      <View layer id="moving" label="Moving" focusable style={{ width: 40, height: 20, flexShrink: 0 }} />
+      <View style={{ height: 400, flexShrink: 0 }} />
+    </View>,
+  );
+  const viewport = renderer.frame.commands[1]!;
+  const child = host.semantics.find((n) => n.id === 'moving')!.key;
+  transforms[viewport] = [0, 1, -1, 0, 300, 0];
+  transforms[child] = [0, 1, -1, 0, 120, 120];
+  paint();
+  expect(root.focus('moving')).toBe(false);
+  root.cancelFocus('moving');
+  transforms[child] = [0, 1, -1, 0, 120, 10];
+  paint();
+  expect(root.focus('moving')).toBe(true);
+  paint();
+  expect(scroll.getSnapshot().offset).toBe(100);
 });

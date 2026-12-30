@@ -1,3 +1,4 @@
+import type { PlatformMotion } from './runtime/types.ts';
 import { loadFontJson } from './gfx/font-loading.ts';
 import { createElement, type ReactNode } from 'react';
 import { UIRootContext } from './context.ts';
@@ -29,7 +30,18 @@ import type { ScrollMode } from './scroll.ts';
 import { defaultResourceLimits, fetchBytes, throwIfAborted, type ResourceLimits } from './resources.ts';
 
 /** Browser root configuration. Game state and image content stay application-owned. */
+export interface TextSelectionOptions {
+  /** Canvas highlight color, in the same format as Text colors. */
+  color?: string;
+  /** CSS color for the touch handles. */
+  handleColor?: string;
+  /** Override the selection controls' presentation, not browser hit testing. */
+  platform?: 'ios' | 'android' | 'desktop';
+}
+
 export interface UIOptions {
+  /** Set false to disable canvas text selection without disabling native editing. */
+  textSelection?: boolean | TextSelectionOptions;
   canvas: HTMLCanvasElement;
   /** Default scroll presentation. auto uses supported browser-native surfaces, otherwise canvas. */
   scrollMode?: ScrollMode;
@@ -67,6 +79,7 @@ export interface UIOptions {
   textScale?: number;
   /** Defaults to the browser's prefers-reduced-motion setting. */
   reducedMotion?: boolean;
+  motion?: PlatformMotion;
   /** Soft cache budget in bytes. Currently visible textures may exceed it. */
   textureBudgetBytes?: number;
   /** Abort initialization; after initialization, abort destroys this root. */
@@ -356,6 +369,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           gl!.clear(gl!.COLOR_BUFFER_BIT);
         },
       });
+    let selection: UIRoot['selection'];
     const keyboard = new KeyboardInset(canvas);
     let revealFrame = 0;
     signal.addEventListener(
@@ -371,7 +385,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       fonts,
       onError: report,
       input: (painter, commit) => {
-        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
+        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling, options.textSelection);
+        selection = input.selection;
         if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
         input.keyboardTop = keyboard.top;
         keyboard.subscribe(() => {
@@ -389,8 +404,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       },
     });
     Object.assign(runtime.theme, options.theme);
+    if (typeof options.textSelection === 'object') runtime.selectionColor = options.textSelection?.color;
     runtime.setTextScale(options.textScale ?? 1);
-    runtime.reducedMotion = options.reducedMotion ?? window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    runtime.motion = options.motion;
+    runtime.reducedMotion =
+      options.reducedMotion ??
+      options.motion?.reducedMotion ??
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const ui = runtime,
       cache = textures,
       context = gl;
@@ -398,6 +418,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (destroyed) throw new Error('UI has been destroyed');
     };
     const root: UIRoot = {
+      selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {
         ensureAlive();

@@ -1,6 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Dialog, Slider, Switch, Tabs, View, type UIKeyEvent, type UIPointerEvent, type UIRoot } from '../src/index.ts';
+import {
+  NavigationSplitView,
+  Dialog,
+  Slider,
+  Switch,
+  Tabs,
+  View,
+  type UIKeyEvent,
+  type UIPointerEvent,
+  type UIRoot,
+} from '../src/index.ts';
 import { UIRootContext } from '../src/context.ts';
 import { FontBook } from '../src/gfx/font.ts';
 import { HostNode } from '../src/runtime/nodes.ts';
@@ -28,6 +38,12 @@ async function setup() {
     render: (element: React.ReactNode) =>
       tree.render(<UIRootContext.Provider value={owner}>{element}</UIRootContext.Provider>),
     nodes,
+    measure(node: HostNode, width: number, height: number) {
+      layout.calculate(tree.root.yoga, width, height);
+      const box = new Float32Array(4);
+      layout.readLayouts(new Uint32Array([node.yoga]), box);
+      return Array.from(box);
+    },
     focus,
     onError,
   };
@@ -191,3 +207,90 @@ describe('controlled canvas controls', () => {
     await vi.waitFor(() => expect(nodes('dialog')).toHaveLength(0));
   });
 });
+
+for (const trailing of [false, true]) {
+  it('resizes the ' + (trailing ? 'trailing' : 'leading') + ' sidebar, cancels drags and stacks', async () => {
+    const { render, nodes } = await setup();
+    const pane = (height?: number) => (
+      <NavigationSplitView sidebar={<View />} sidebarWidth={180} trailing={trailing} stackedHeight={height}>
+        <View />
+      </NavigationSplitView>
+    );
+    render(pane());
+    await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
+    nodes('region')[0]!.props.onLayout!({ x: 0, y: 0, width: 600, height: 300 });
+    const handle = nodes('slider')[0]!;
+    await vi.waitFor(() => expect(handle.props.valueMax).toBe(330));
+    handle.props.onPointerDown!({ ...pointer(200), localX: 2, scaleX: 2 });
+    handle.props.onPointerMove!({ ...pointer(trailing ? 100 : 300), localX: trailing ? -48 : 52 });
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(230));
+    handle.props.onPointerMove!({ ...pointer(trailing ? 80 : 320), localX: trailing ? -8 : 12 });
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(240));
+    // A commit without an intervening paint leaves the same divider origin.
+    handle.props.onPointerMove!({ ...pointer(trailing ? 60 : 340), localX: trailing ? -18 : 22 });
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(250));
+    handle.props.onPointerCancel!(pointer(200));
+    handle.props.onPointerMove!(pointer(300));
+    handle.props.onKeyDown!(key('End'));
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(330));
+    handle.props.onKeyDown!(key('Home'));
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(130));
+    render(pane(80));
+    await vi.waitFor(() => expect(nodes('slider')).toHaveLength(0));
+    expect(nodes('region')[0]!.props.style?.flexDirection).toBe('column');
+  });
+}
+
+for (const trailing of [false, true]) {
+  it('collapses and restores a measured zero-width split, trailing=' + trailing, async () => {
+    const { render, nodes, measure } = await setup();
+    render(
+      <NavigationSplitView sidebar={<View />} sidebarWidth={180} trailing={trailing}>
+        <View />
+      </NavigationSplitView>,
+    );
+    await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
+    const region = nodes('region')[0]!;
+    const sidebar = region.children[trailing ? 1 : 0] as HostNode;
+    for (const width of [600, 0, 600]) {
+      region.props.onLayout!({ x: 0, y: 0, width, height: 60 });
+      await vi.waitFor(() => expect(measure(sidebar, width, 60)[2]).toBe(width ? 180 : 0));
+      expect(nodes('slider')).toHaveLength(width ? 1 : 0);
+    }
+  });
+  it('fits a stacked sidebar and gap into a short viewport, trailing=' + trailing, async () => {
+    const { render, nodes, measure } = await setup();
+    render(
+      <NavigationSplitView sidebar={<View />} sidebarWidth={180} stackedHeight={80} trailing={trailing}>
+        <View />
+      </NavigationSplitView>,
+    );
+    await vi.waitFor(() => expect(nodes('region')).toHaveLength(1));
+    const region = nodes('region')[0]!;
+    const sidebar = region.children[trailing ? 1 : 0] as HostNode;
+    expect(measure(sidebar, 320, 60)[3]).toBe(59);
+    expect(measure(sidebar, 320, 300)[3]).toBe(80);
+  });
+}
+
+for (const trailing of [false, true]) {
+  it('places the resize hit target over the visible gap, trailing=' + trailing, async () => {
+    const { render, nodes, measure } = await setup();
+    render(
+      <NavigationSplitView sidebar={<View />} sidebarWidth={180} trailing={trailing}>
+        <View />
+      </NavigationSplitView>,
+    );
+    await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
+    const region = nodes('region')[0]!;
+    region.props.onLayout!({ x: 0, y: 0, width: 600, height: 300 });
+    await vi.waitFor(() => expect(nodes('slider')[0]!.props.valueMax).toBe(330));
+    const slider = nodes('slider')[0]!;
+    let [left, , width] = measure(slider, 600, 300);
+    if (slider.parent !== region) left = left! + measure(slider.parent!, 600, 300)[0]!;
+    const divider = trailing ? 419.5 : 180.5;
+    expect(left).toBeLessThan(divider);
+    expect(left! + width!).toBeGreaterThan(divider);
+    expect(slider.parent === region).toBe(true);
+  });
+}

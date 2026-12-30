@@ -36,6 +36,7 @@ interface Snapshot extends Lists {
   root: object;
 }
 interface Space {
+  layer?: object | undefined;
   x: number;
   y: number;
   opacity: number;
@@ -64,8 +65,7 @@ function sameClip(a?: Box, b?: Box) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 }
 
-function changing(node: HostNode, now: number) {
-  for (const tween of node.tweens.values()) if (tween.duration > 0 && now - tween.start < tween.duration) return true;
+function changing(node: HostNode) {
   const { style, hoverStyle, pressStyle, editor } = node.props;
   return (
     node.type === 'line' ||
@@ -89,7 +89,9 @@ function canMove(nodes: HostNode[], start: number, count: number, clip: Box | un
     const n = nodes[i]!,
       s = n.props.style;
     if (
+      n.hitLayer !== undefined ||
       n.type !== 'view' ||
+      n.ctx.timelines?.values(n) ||
       s?.overflow === 'hidden' ||
       s?.glow ||
       n.focusT ||
@@ -230,7 +232,7 @@ export class PaintCache {
       span = this.#spans.get(node)!;
     // Static clips and scroll regions block subtree replay, but need no new
     // submission until a scroll offset or other external input changes.
-    if (changing(node, this.#frame.now)) this.markChanging();
+    if (changing(node)) this.markChanging();
     else if (this.#current.visible.length === walk.now.visible || node.props.style?.overflow === 'scroll')
       this.#changing++;
     span.still = this.#changing === walk.changing;
@@ -254,6 +256,8 @@ export class PaintCache {
   #copy(span: Span, next: Space, from: Position) {
     const { space: old, length } = span;
     if (
+      // A freshly placed layer may have identical local coordinates but new world geometry.
+      old.layer !== next.layer ||
       old.opacity !== next.opacity ||
       old.scale !== next.scale ||
       old.input !== next.input ||

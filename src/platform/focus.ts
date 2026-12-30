@@ -1,21 +1,36 @@
+import { relativeBounds, type LayerTransform, type projectLayers } from './layer-geometry.ts';
 import type { HostNode } from '../runtime/nodes.ts';
 import { setScrollPosition } from '../scroll.ts';
 
 /** Project a control through nested clips. A scrollable ancestor can reveal
  * an otherwise clipped child, but cannot change horizontal visibility. */
-export function focusPath(node: HostNode, reveal = false): boolean {
-  if (!node.clip) return true;
-  const clips: HostNode[] = [];
-  let { x: left, y: top, w, h } = node.abs;
+export function focusPath(node: HostNode, reveal = false, projected?: ReturnType<typeof projectLayers>): boolean {
+  if (!(projected?.get(node) ?? node).clip) return true;
+  // Resolve clipping and scroll offsets in the nearest viewport's axes. A
+  // quarter turn changes the screen axis of scrolling, not the local one.
+  let viewport: LayerTransform | undefined;
+  for (let p = node.parent; p; p = p.parent)
+    if (p.props.style?.overflow === 'scroll') {
+      viewport = projected?.get(p)?.matrix;
+      break;
+    }
+  const bounds = (n: HostNode) => {
+    const shown = projected?.get(n);
+    if (!viewport) return shown?.abs ?? n.abs;
+    return relativeBounds(viewport, shown?.matrix, shown ? n.layerBox! : n.abs);
+  };
+  const clips = [];
+  let { x: left, y: top, w, h } = bounds(node);
   let right = left + w,
     bottom = top + h;
   for (let p = node.parent; p; p = p.parent) {
     const overflow = p.props.style?.overflow;
     if (overflow !== 'scroll' && overflow !== 'hidden') continue;
-    left = Math.max(left, p.abs.x);
-    right = Math.min(right, p.abs.x + p.abs.w);
+    const box = bounds(p);
+    left = Math.max(left, box.x);
+    right = Math.min(right, box.x + box.w);
     if (left >= right) return false;
-    clips.push(p);
+    clips.push({ p, box });
   }
 
   // From outside in, find the band each viewport can show through every
@@ -24,8 +39,10 @@ export function focusPath(node: HostNode, reveal = false): boolean {
   const windows = [];
   let start = -Infinity,
     end = Infinity;
-  for (const p of clips.reverse()) {
-    const { y, h } = p.abs;
+  for (const {
+    p,
+    box: { y, h },
+  } of clips.reverse()) {
     start = Math.max(start, y);
     end = Math.min(end, y + h);
     if (start >= end) return false;

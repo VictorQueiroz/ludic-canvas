@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { Font, FontBook } from '../src/gfx/font.ts';
+import { RetainedLayerDecoder } from '../src/platform/layer-decoder.ts';
+import { DRAW_COMMAND_STRIDE as stride, DrawOp } from '../src/platform/draw-ops.ts';
 import { RecordingRenderer } from '../src/platform/commands.ts';
 import type { TextureResource } from '../src/platform/contracts.ts';
 import { HostNode, type RuntimeContext, type Box } from '../src/runtime/nodes.ts';
@@ -9,9 +11,9 @@ import type { AnyProps, HostType } from '../src/runtime/types.ts';
 
 const metrics = JSON.parse(readFileSync(new URL('../assets/default-font.json', import.meta.url), 'utf8'));
 const texture = (handle: string): TextureResource => ({ width: 8, height: 8, bytes: 256, handle });
-function surface(cached = true) {
+function surface(cached = true, version: 1 | 2 = 1) {
   const painter = new Painter(),
-    batch = new RecordingRenderer();
+    batch = new RecordingRenderer({ version });
   if (!cached) Object.defineProperty(batch, 'recording', { value: undefined });
   const fonts = new FontBook();
   fonts.add(
@@ -149,6 +151,65 @@ function table(cached: boolean) {
   });
   return { ...s, scroll, rows };
 }
+
+it('matches inline commands, resource slots, visible bounds and hits through retained placement and demotion', () => {
+  function scene(version: 1 | 2) {
+    const s = surface(version === 2, version);
+    const decoder = new RetainedLayerDecoder();
+    const group = s.add(s.root, {}, { x: 10, y: 20, w: 200, h: 160 });
+    const nested = s.add(
+      group,
+      { layer: true, style: { background: '#fff', borderColor: '#00ff00', borderWidth: 2 } },
+      { x: 12, y: 18, w: 120, h: 100 },
+    );
+    s.add(nested, { children: 'Hi', style: { fontSize: 14 } }, undefined, 'text');
+    s.add(nested, { src: 'image', style: { fit: 'contain' } }, { x: 12, y: 30, w: 70, h: 40 }, 'image');
+    s.add(nested, { from: [0, 0], to: [40, 20] }, undefined, 'line');
+    s.add(nested, button(), { x: 8, y: 62, w: 30, h: 16 });
+    return (layer: boolean, x: number) => {
+      group.update({
+        layer,
+        style: { translateX: x, scale: 1.25, opacity: 0.75, overflow: 'hidden', background: ['#fff', '#000'] },
+      });
+      const { visible, hits } = s.paint();
+      const { commands, resources } = decoder.decode(s.batch.frame);
+      const stack = [[0, 0]];
+      const absolute: number[] = [];
+      for (let i = 0; i < commands.length; i += stride) {
+        const op = commands[i]!,
+          [dx, dy] = stack.at(-1)!;
+        if (op === DrawOp.LayerOpen) stack.push([dx! + commands[i + 2]!, dy! + commands[i + 3]!]);
+        else if (op === DrawOp.LayerClose) stack.pop();
+        else {
+          const row = [...commands.slice(i, i + stride)];
+          if (op !== DrawOp.Clip || row[1]) {
+            const at = op === DrawOp.Clip ? 2 : 1;
+            row[at] = row[at]! + dx!;
+            row[at + 1] = row[at + 1]! + dy!;
+            if (op === DrawOp.Line) {
+              row[3] = row[3]! + dx!;
+              row[4] = row[4]! + dy!;
+            }
+          }
+          absolute.push(...row);
+        }
+      }
+      return { visible, hits, resources: resources.map((r) => r.handle), absolute };
+    };
+  }
+  const retained = scene(2),
+    inline = scene(1);
+  for (const [layer, x] of [
+    [true, 1],
+    [true, 1],
+    [true, 21],
+    [false, 21],
+    [true, 12],
+  ] as const) {
+    const expected = inline(layer, x);
+    expect(retained(layer, x)).toEqual({ ...expected, absolute: expected.absolute.map((v) => expect.closeTo(v, 4)) });
+  }
+});
 
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
   const a = table(true),
@@ -373,6 +434,244 @@ it('resumes replay once focus, press and hover settle at ordinary frame interval
   }
 });
 
+function cells(reusePaint: boolean, recording = false) {
+  const s = surface(recording);
+  s.frame.dpr = 1.25;
+  const scroll = s.add(s.root, { style: { overflow: 'scroll' } }, { x: 1.25, y: 6.5, w: 180, h: 80 });
+  scroll.contentHeight = 400;
+  const row = s.add(
+    scroll,
+    { reusePaint, role: 'option', label: 'Row', selected: false, onPress() {} },
+    { x: 3.5, y: 20.25, w: 140, h: 24 },
+  );
+  const wrap = s.add(
+    row,
+    { reusePaint, style: { overflow: 'hidden', paddingX: 6 } },
+    { x: 5, y: 1.25, w: 60, h: 21.5 },
+  );
+  const label = s.add(
+    wrap,
+    { reusePaint, children: 'label', style: { color: '#5588aa' }, pointerEvents: 'none' },
+    { x: 2, y: 0, w: 56, h: 20 },
+    'text',
+  );
+  const toggle = s.add(
+    wrap,
+    { reusePaint, role: 'button', label: 'Open', onPress() {} },
+    { x: 48, y: 0, w: 18, h: 14 },
+  );
+  const child = s.add(toggle, button());
+  return { ...s, scroll, row, wrap, label, toggle, child };
+}
+
+it('reuses atlas shaping and stable wrapper geometry targets while rebuilding clipped row hits', () => {
+  const a = cells(true),
+    b = cells(false);
+  const shape = vi.spyOn(a.frame.fonts, 'shape');
+  const targets = vi.spyOn(a.row.tweens, 'get');
+  for (const offset of [0, 4.5, 23.75, 51, 3]) {
+    a.scroll.scrollY = b.scroll.scrollY = offset;
+    expect(a.paint()).toEqual(b.paint());
+    expect(a.painter.hitList).toEqual([a.scroll, a.row, a.toggle, a.child]);
+  }
+  expect(shape).toHaveBeenCalledTimes(1);
+  expect(targets).toHaveBeenCalledTimes(5);
+});
+
+it('invalidates saved labels for width, text scale, new content, color and selection', () => {
+  const a = cells(true),
+    b = cells(false);
+  const shape = vi.spyOn(a.frame.fonts, 'shape');
+  const check = () => expect(a.paint()).toEqual(b.paint());
+  check();
+  check();
+  expect(shape).toHaveBeenCalledTimes(1);
+  for (const update of [
+    (s: typeof a) => {
+      s.label.box.w = 42;
+    },
+    (s: typeof a) => {
+      s.root.ctx.textScale = 1.5;
+    },
+    (s: typeof a) => {
+      s.label.update({ ...s.label.props, children: 'new words' });
+    },
+    (s: typeof a) => {
+      s.label.update({ ...s.label.props, style: { color: '#aa4411' } });
+    },
+    (s: typeof a) => {
+      s.frame.emphasisColor = '#dddddd';
+    },
+    (s: typeof a) => {
+      s.label.textSelection = [0, 2];
+    },
+    (s: typeof a) => {
+      s.label.textSelection = undefined;
+    },
+  ]) {
+    shape.mockClear();
+    update(a);
+    update(b);
+    check();
+    expect(shape).toHaveBeenCalledOnce();
+    check();
+  }
+});
+
+it('does not pin atlas entries through eviction or replacement', () => {
+  const a = cells(true),
+    b = cells(false);
+  const shape = vi.spyOn(a.frame.fonts, 'shape');
+  expect(a.paint()).toEqual(b.paint());
+  for (let i = 0; i < 2001; i++) a.frame.fonts.shape('value ' + i, a.label.textStyle(), 90);
+  shape.mockClear();
+  expect(a.paint()).toEqual(b.paint());
+  expect(shape).toHaveBeenCalledOnce();
+  for (const s of [a, b])
+    s.frame.fonts.replace(
+      new Font('default', 0, metrics, { ...texture('next'), width: metrics.atlas.width, height: metrics.atlas.height }),
+    );
+  expect(a.paint()).toEqual(b.paint());
+  expect(shape).toHaveBeenCalledTimes(2);
+});
+
+it('does not replay stale selections through the portable command cache', () => {
+  const a = cells(true, true),
+    b = cells(false);
+  expect(a.paint()).toEqual(b.paint());
+  for (const selected of [true, false]) {
+    for (const s of [a, b]) s.label.textSelection = selected ? [0, 2] : undefined;
+    expect(a.paint()).toEqual(b.paint());
+  }
+});
+
+it('keeps positioned labels out of hit testing while following live layout coordinates', () => {
+  const a = cells(true),
+    b = cells(false);
+  for (const s of [a, b])
+    s.label.update({ ...s.label.props, style: { position: 'absolute', left: 4, top: 2, width: 56, color: '#2255aa' } });
+  const shape = vi.spyOn(a.frame.fonts, 'shape');
+  for (const left of [4, 10.25, -8]) {
+    a.label.box.x = b.label.box.x = left;
+    expect(a.paint()).toEqual(b.paint());
+    expect(a.painter.hitList).not.toContain(a.label);
+  }
+  expect(shape).toHaveBeenCalledOnce();
+});
+
+it('rebuilds nested content across independent updates, decoration and input changes', () => {
+  const a = cells(true),
+    b = cells(false);
+  const check = () => expect(a.paint()).toEqual(b.paint());
+  check();
+  check();
+  for (const change of [
+    (s: typeof a) => {
+      s.child.update(button('#44aa88'));
+      s.wrap.box.w = 22;
+    },
+    (s: typeof a) => {
+      s.toggle.hovered = true;
+      s.toggle.focused = true;
+    },
+    (s: typeof a) => {
+      s.toggle.hovered = false;
+      s.toggle.focused = false;
+      s.row.update({
+        ...s.row.props,
+        selected: true,
+        style: { overflow: 'hidden', background: '#776655', borderWidth: 1, borderColor: '#ffffff' },
+      });
+    },
+    (s: typeof a) => {
+      s.scroll.update({ pointerEvents: 'none', style: { overflow: 'scroll', opacity: 0.5, scale: 0.9 } });
+    },
+    (s: typeof a) => {
+      s.toggle.remove(s.child, false);
+    },
+    (s: typeof a) => {
+      s.scroll.update({ style: { overflow: 'scroll' } });
+      s.toggle.append(s.child);
+      s.toggle.box.x = -20;
+      s.child.box.x = 22;
+    },
+    (s: typeof a) => {
+      s.wrap.update({ ...s.wrap.props, transition: 100, style: { opacity: 0.5, translateX: 20 } });
+    },
+  ]) {
+    change(a);
+    change(b);
+    check();
+    check();
+  }
+});
+
+it('rejects native text, custom props and styled or interactive labels', () => {
+  for (const change of [
+    (s: ReturnType<typeof cells>) => {
+      Object.assign(s.root.ctx, { nativeText: {} });
+    },
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, onPress() {} }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, rich: true }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: { color: '#77aa88', shadow: true } }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: { color: '#44aa88', translateY: 4 } }),
+    (s: ReturnType<typeof cells>) =>
+      s.label.update({ ...s.label.props, style: Object.assign(Object.create({ opacity: 0.5 }), { color: '#333333' }) }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: undefined }),
+  ]) {
+    const s = cells(true);
+    change(s);
+    const shape = vi.spyOn(s.frame.fonts, 'shape');
+    const first = s.paint();
+    expect(s.paint()).toEqual(first);
+    expect(shape).toHaveBeenCalledTimes(2);
+  }
+});
+
+it('keeps a retained branch live across fractional step boundaries and reuses its settled frame', () => {
+  const { add, root, paint, painter } = surface();
+  const scroll = add(root, { style: { overflow: 'scroll' }, scrollContent: { height: 50000000, origin: 40000000 } });
+  scroll.scrollY = 40000006;
+  const branch = add(scroll);
+  const child = add(branch, button());
+  paint(0);
+  child.update({
+    style: { background: '#ff0000', translateX: 30 },
+    transition: { translateX: { duration: 1000, curve: { steps: 2 } } },
+  });
+  paint(24.1);
+  for (const [now, x] of [
+    [524.099, 0],
+    [524.1, 15],
+    [1024.099, 15],
+    [1024.1, 30],
+  ] as const) {
+    paint(now);
+    expect(child.abs).toMatchObject({ x, y: -6 });
+    expect(painter.walked).toBe(4);
+  }
+  const final = paint(1024.2);
+  expect(painter.walked).toBe(2);
+  expect(paint(1100)).toEqual(final);
+});
+
+it('retains the reversed presentation endpoint rather than the model after the last repeat', () => {
+  const { add, root, paint, painter } = surface();
+  const child = add(root, button());
+  paint(0);
+  child.update({
+    style: { background: '#ff0000', translateX: 100 },
+    transition: { translateX: { duration: 1000, curve: 'linear', speed: 2.7, repeat: 1, autoreverse: true } },
+  });
+  const start = 141.7;
+  paint(start);
+  expect(paint(start + 1000 / 2.7).commands[1]).toBe(100);
+  const final = paint(start + 2000 / 2.7);
+  expect(final.commands[1]).toBe(0);
+  expect(paint()).toEqual(final);
+  expect(painter.walked).toBe(1);
+});
+
 it('invalidates replay for imperative selection changes without requiring a prop update', () => {
   function scene(cached: boolean) {
     const s = surface(cached);
@@ -390,4 +689,37 @@ it('invalidates replay for imperative selection changes without requiring a prop
     expect(cached.paint()).toEqual(direct.paint());
     expect(cached.painter.walked).toBe(1);
   }
+});
+
+it('does not replace an autoreversed cell endpoint with the default target after removing transition props', () => {
+  const a = cells(true),
+    b = cells(false);
+  const check = (time: number) => expect(a.paint(time)).toEqual(b.paint(time));
+  for (const s of [a, b]) s.row.update({ ...s.row.props, style: { translateX: 22 } });
+  check(0);
+  for (const s of [a, b])
+    s.row.update({
+      ...s.row.props,
+      style: { translateX: 0 },
+      transition: {
+        translateX: {
+          duration: 100,
+          curve: 'linear',
+          repeat: 1,
+          autoreverse: true,
+        },
+      },
+    });
+  check(10);
+  check(210);
+  for (const s of [a, b])
+    s.row.update({
+      reusePaint: s === a,
+      role: 'option',
+      label: 'Row',
+      selected: false,
+      onPress() {},
+    });
+  check(220);
+  check(230);
 });

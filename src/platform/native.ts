@@ -19,6 +19,7 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
+  presentedTransforms?(surface: number): import('./layer-geometry.ts').PresentedTransforms | undefined;
   listen(
     surface: number,
     callback: ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' }) => boolean) | null,
@@ -38,7 +39,9 @@ declare const cancelAnimationFrame: (id: number) => void;
 
 /** Experimental macOS proof host. See docs/PORTABILITY.md for supported capabilities. */
 export interface NativeUIOptions
-  extends NativeAssets, Pick<PortableUIOptions, 'theme' | 'textScale' | 'reducedMotion' | 'profile' | 'onError'> {
+  extends
+    NativeAssets,
+    Pick<PortableUIOptions, 'theme' | 'textScale' | 'motion' | 'reducedMotion' | 'profile' | 'onError'> {
   title?: string;
   width?: number;
   height?: number;
@@ -70,6 +73,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       microtask: (callback) => queueMicrotask(callback),
     },
     size: () => bridge.size(surface),
+    ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
         if (raw.type === 'close') {
