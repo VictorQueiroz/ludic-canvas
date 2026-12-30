@@ -603,3 +603,32 @@ test('a new expression samples its running input before the first entrance frame
   ui.frame();
   expect(present(51)[9]).toBeCloseTo(2.04);
 });
+test('an interrupted axis entrance retires in layer units', async () => {
+  // Exercise the internal presence channel set without widening public Enter.
+  const entrance = { scaleX: 0, animation: linear };
+  const { ui, present, clock } = fixture();
+  const ref = createRef<NodeHandle>();
+  function Control() {
+    const scale = useAnimatedValue(2);
+    const horizontal = useAnimatedValue(3);
+    return (
+      <View
+        ref={ref}
+        enter={entrance}
+        exit={{ opacity: 0, animation: linear }}
+        style={{ ...style, scale, scaleX: horizontal }}
+      />
+    );
+  }
+  ui.render(<Control />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  clock.set(50);
+  ui.frame();
+  expect([...present(50).slice(11, 13)]).toEqual([1.5, 2]);
+  ui.render(null);
+  await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
+  ui.frame();
+  expect([...present(50).slice(11, 13)]).toEqual([1.5, 2]);
+  ui.destroy();
+});

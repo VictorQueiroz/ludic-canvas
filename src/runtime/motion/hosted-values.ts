@@ -21,25 +21,29 @@ type Sample = {
   key: 'opacity' | 'translateX' | 'translateY' | 'scale' | 'scaleX' | 'scaleY' | 'rotate';
 };
 
-function restorePose(pose: NonNullable<HostNode['shown']>, links: Sample[], samples: ReadonlyMap<number, number>) {
+type LayerSamples = { links: Sample[]; x: number; y: number };
+
+function restorePose(
+  pose: NonNullable<HostNode['shown']>,
+  accepted: LayerSamples,
+  samples: ReadonlyMap<number, number>,
+) {
   // A bound axis can override (rather than multiply) a bound uniform
   // scale. Reconstruct the two accepted products before freezing them.
-  let x = pose.scale * pose.scaleX,
-    y = pose.scale * pose.scaleY;
-  let axes = false;
-  for (const { link, key } of links) {
+  // A suppressed binding may have been locally normalized before submission.
+  // Keep its accepted layer units, not a recomposed model approximation.
+  let { x, y } = accepted;
+  for (const { link, key } of accepted.links) {
     const value = samples.get(link.handle);
     if (value === undefined) continue;
     if (key === 'scale') pose.scale = value;
     if (link.channel === 'scaleX') {
       x = Math.max(0, value * link.factor);
-      axes = true;
     } else if (link.channel === 'scaleY') {
       y = Math.max(0, value * link.factor);
-      axes = true;
     } else pose[key] = value;
   }
-  if (axes) {
+  if (pose.scale * pose.scaleX !== x || pose.scale * pose.scaleY !== y) {
     if (pose.scale <= 0) pose.scale = 1;
     pose.scaleX = x / pose.scale;
     pose.scaleY = y / pose.scale;
@@ -50,17 +54,17 @@ function restorePose(pose: NonNullable<HostNode['shown']>, links: Sample[], samp
  * hook or inline expression must not, by itself, create a host resource. */
 export class HostedValues extends AnimatedValueSystem {
   #next = 0;
-  #accepted = new Map<number, Sample[]>();
-  #staged = new Map<number, Sample[]>();
+  #accepted = new Map<number, LayerSamples>();
+  #staged = new Map<number, LayerSamples>();
 
   // Use the accepted links, not a pending React style or the hook mirror.
   // A departing ancestor's layer is also the coordinate basis for child exits.
   capture(node: HostNode, samples: ReadonlyMap<number, number>) {
     const pose = node.shown;
-    const links = this.#accepted.get(node.id);
-    if (pose && links) restorePose(pose, links, samples);
+    const accepted = this.#accepted.get(node.id);
+    if (pose && accepted) restorePose(pose, accepted, samples);
     for (let space: LayerSpace | undefined = node.shownOrigin?.space; space; space = space.parent) {
-      for (const { link } of this.#accepted.get(space.id) ?? []) {
+      for (const { link } of this.#accepted.get(space.id)?.links ?? []) {
         const value = samples.get(link.handle);
         if (value !== undefined) {
           const product = value * link.factor;
@@ -134,13 +138,13 @@ export class HostedValues extends AnimatedValueSystem {
   // uniform scale. Tween that axis in layer units until it reaches zero.
   readonly absoluteAxes = new WeakSet<Tween>();
   handoff(node: HostNode, style: ViewStyle, now: number) {
-    const links = this.#accepted.get(node.id);
-    if (!links || !node.shown || !links.some(({ key }) => !(style[key] instanceof AnimatedNode))) return;
+    const accepted = this.#accepted.get(node.id);
+    if (!accepted || !node.shown || !accepted.links.some(({ key }) => !(style[key] instanceof AnimatedNode))) return;
     this.#samples ??= node.ctx.presentedValues?.();
     if (!this.#samples) return;
     const pose = { ...node.shown };
-    restorePose(pose, links, this.#samples);
-    for (const { key } of links) {
+    restorePose(pose, accepted, this.#samples);
+    for (const { key } of accepted.links) {
       if (style[key] instanceof AnimatedNode) continue;
       const origin = settledTween([pose[key]], now);
       if (
@@ -205,12 +209,14 @@ export class HostedValues extends AnimatedValueSystem {
     alpha: number,
     scale: number,
     axes: Pick<NonNullable<HostNode['shown']>, 'scaleX' | 'scaleY'>,
+    x: number,
+    y: number,
     timeline: ReturnType<TimelineRegistry['values']>,
     controlled?: ReadonlySet<string>,
   ) {
     const layer = node.id;
     const links: Sample[] = [];
-    this.#staged.set(layer, links);
+    this.#staged.set(layer, { links, x, y });
     const channel = (
       source: number | AnimatedNode | undefined,
       key: Extract<AnimatedValueBinding, { layer: number }>['channel'],
@@ -250,7 +256,7 @@ export class HostedValues extends AnimatedValueSystem {
           // When a uniform binding becomes numeric, an independently bound
           // axis starts at its own accepted multiplier, not the old uniform
           // value. Follow the same clock without restarting it each paint.
-          const prior = this.#accepted.get(layer)?.find((sample) => sample.key === key);
+          const prior = this.#accepted.get(layer)?.links.find((sample) => sample.key === key);
           if (prior) {
             clock = prior.factorClock?.uniform === uniform ? prior.factorClock : { uniform, from: prior.link.factor };
             factor = sampleTween({ ...uniform, from: [clock.from] }, now, defaults).value[0]!;

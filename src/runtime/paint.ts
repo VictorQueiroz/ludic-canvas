@@ -811,6 +811,8 @@ export class Painter {
         alphaFactor,
         localScale,
         pose,
+        sx,
+        sy,
         timeline,
         controlled,
       );
