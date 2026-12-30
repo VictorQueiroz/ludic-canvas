@@ -138,7 +138,7 @@ export class InputSystem extends PointerRouter {
       (node, focused) => {
         node.focused = focused;
         if (focused) this.#reveal(node);
-        if (!node.destroyed) this.call(focused ? node.props.onFocus : node.props.onBlur);
+        if (!node.unmounted) this.call(focused ? node.props.onFocus : node.props.onBlur);
       },
       () => this.onActivity(),
       this.#lighting,
@@ -206,14 +206,18 @@ export class InputSystem extends PointerRouter {
         this.#nativePressed = undefined;
         pressed.node.pressed = false;
         if (this.enabled && !pressed.node.destroyed)
-          this.dispatchPointer(handler, pressed.node, this.#pointerEvent(event));
+          this.dispatchPointer(
+            pressed.node.retained ? 'onPointerCancel' : handler,
+            pressed.node,
+            this.#pointerEvent(event),
+          );
         return;
       }
       if (!this.enabled || !this.#native?.containsTarget(event.target) || !event.isPrimary || event.button !== 0)
         return;
       const target = event.target instanceof HTMLElement ? event.target.closest('button') : null;
       const node = target instanceof HTMLElement ? this.#controlNodes.get(target) : undefined;
-      if (!node || node.destroyed || node.props.disabled || !inside(node, this.modal)) return;
+      if (!node || node.unmounted || node.props.disabled || !inside(node, this.modal)) return;
       this.#cancelNativePointer();
       node.pressed = true;
       const input = this.#pointerEvent(event);
@@ -354,11 +358,13 @@ export class InputSystem extends PointerRouter {
     if (
       this.#nativePressed &&
       (!this.#native?.owns(this.#nativePressed.node) ||
-        this.#nativePressed.node.destroyed ||
+        this.#nativePressed.node.unmounted ||
         this.#nativePressed.node.props.disabled)
     )
       this.#cancelNativePointer();
+    if (this.#events.signal.aborted) return;
     this.#syncMirror();
+    if (this.#events.signal.aborted) return;
     // Hit-test the new frame against its own modal scope, even when the mouse has not moved.
     this.refreshPointer();
     if (this.enabled) this.#selection.sync(this.enabled, this.modal);
@@ -442,12 +448,14 @@ export class InputSystem extends PointerRouter {
     const r = this.#canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   }
-  #focused(): HostNode | undefined {
-    return [...this.#controls].find(([, button]) => button === document.activeElement)?.[0];
+  #focused(includeUnmounted = false): HostNode | undefined {
+    return [...this.#controls].find(
+      ([node, button]) => (includeUnmounted || !node.unmounted) && button === document.activeElement,
+    )?.[0];
   }
   #eligible() {
     return [...this.#controls].filter(
-      ([n, button]) => !disabled(button) && !n.props.disabled && !n.destroyed && inside(n, this.modal),
+      ([n, button]) => !disabled(button) && !n.props.disabled && !n.unmounted && inside(n, this.modal),
     );
   }
   focus(id: string): boolean {
@@ -583,7 +591,7 @@ export class InputSystem extends PointerRouter {
     for (let i = this.painter.hitList.length - 1; i >= 0; i--) {
       const n = this.painter.hitList[i]!;
       if (
-        !n.destroyed &&
+        !n.unmounted &&
         inside(n, this.modal) &&
         !n.props.disabled &&
         n.props.hotkey?.toLowerCase() === e.key.toLowerCase()
@@ -599,7 +607,7 @@ export class InputSystem extends PointerRouter {
   /** Reveal the focused text field (after the keyboard appears or resizes). */
   revealFocused() {
     for (const node of this.#controls.keys())
-      if (node.focused && node.props.editor && !node.destroyed) this.#reveal(node);
+      if (node.focused && node.props.editor && !node.unmounted) this.#reveal(node);
   }
   #reveal(node: HostNode) {
     // A region's visible part ends where the keyboard starts: a field under the keyboard is scrolled above it.
@@ -613,11 +621,11 @@ export class InputSystem extends PointerRouter {
       // Clicks from a nested control belong to that control alone.
       element.addEventListener('click', (event) => {
         if (event.target !== element || this.#controls.get(n) !== element || !keyboardRegion(n)) return;
-        if (this.enabled && !n.destroyed && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
+        if (this.enabled && !n.unmounted && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
       });
     }
     element.addEventListener('focus', () => {
-      if (n.destroyed || !element.isConnected || this.#controls.get(n) !== element) return;
+      if (n.unmounted || !element.isConnected || this.#controls.get(n) !== element) return;
       n.focused = true;
       this.#reveal(n);
       this.call(n.props.onFocus);
@@ -625,24 +633,29 @@ export class InputSystem extends PointerRouter {
     element.addEventListener('blur', () => {
       if (this.#controls.get(n) !== element) return;
       n.focused = false;
-      if (!n.destroyed) this.call(n.props.onBlur);
+      if (!n.unmounted) this.call(n.props.onBlur);
     });
     this.#controlNodes.set(element, n);
   }
   #syncMirror() {
-    const focusedBefore = this.#focused();
-    const modal = this.painter.visible.findLast((n) => Boolean(n.props.modal));
-    const changedModal = modal !== this.modal;
+    const focusedBefore = this.#focused(true);
+    const lostFocus = this.#editors.takeDetachedFocus() || focusedBefore?.unmounted;
+    const modal = this.currentModal();
+    const previousModal = this.paintedModal;
+    const changedModal = modal !== previousModal;
     const returning = Boolean(modal && this.#modalFocus.has(modal));
     const restore: HTMLElement[] = [];
     if (changedModal) {
       this.#cancelNativePointer();
       this.cancelPointer();
+      if (this.#events.signal.aborted) return;
       if (modal && !returning) {
         // A replacement dialog inherits the departing scope's return target.
         // A nested dialog remembers the control that opened that inner scope.
         const previous =
-          this.modal && !this.painter.visible.includes(this.modal) ? this.#modalFocus.get(this.modal) : undefined;
+          previousModal && !this.painter.visible.includes(previousModal)
+            ? this.#modalFocus.get(previousModal)
+            : undefined;
         const active =
           document.activeElement instanceof HTMLElement &&
           document.activeElement !== document.body &&
@@ -651,7 +664,7 @@ export class InputSystem extends PointerRouter {
             : this.#canvas;
         this.#modalFocus.set(modal, previous ?? active);
       }
-      this.modal = modal;
+      this.paintedModal = modal;
     }
     for (const [scope, target] of [...this.#modalFocus].reverse()) {
       if (!this.painter.visible.includes(scope)) {
@@ -663,7 +676,7 @@ export class InputSystem extends PointerRouter {
     const liveEditors = new Set<HostNode>();
     const liveGroups = new Set<HostNode>();
     for (const n of this.painter.hitList) {
-      if (n.destroyed || !semanticGroup(n)) continue;
+      if (n.unmounted || !semanticGroup(n)) continue;
       liveGroups.add(n);
       let group = this.#groups.get(n);
       const native = this.#native?.host(n);
@@ -706,7 +719,7 @@ export class InputSystem extends PointerRouter {
     const painted = new Set(this.painter.hitList);
     for (const [node, group] of this.#groups) if (!liveGroups.has(node)) dormant.add(group);
     for (const [node, control] of this.#controls)
-      if (node.props.editor && !painted.has(node) && !node.destroyed) dormant.add(control);
+      if (node.props.editor && !painted.has(node) && !node.unmounted) dormant.add(control);
     const previous = new Map<HTMLElement, HTMLElement>();
     const place = (node: HostNode, element: HTMLElement) => {
       let parent: HTMLElement = this.#a11y;
@@ -750,7 +763,7 @@ export class InputSystem extends PointerRouter {
         }
       }
       if (semanticGroup(n)) continue;
-      if (!pressable(n) || n.destroyed) continue;
+      if (!pressable(n) || n.unmounted) continue;
       const label = n.props.label ?? labelOf(n);
       if (!label) continue;
       live.add(n);
@@ -770,12 +783,12 @@ export class InputSystem extends PointerRouter {
         button.type = 'button';
         button.addEventListener('click', (event) => {
           if (event.detail && event.currentTarget === this.#selectedTarget) return;
-          if (this.enabled && !n.destroyed && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
+          if (this.enabled && !n.unmounted && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
         });
         this.#trackFocus(n, button);
         this.#controls.set(n, button);
         button.addEventListener('pointerenter', () => {
-          if (!this.enabled || !this.#native?.owns(n) || n.props.disabled) return;
+          if (!this.enabled || n.unmounted || !this.#native?.owns(n) || n.props.disabled) return;
           const hovered = new Set<HostNode>();
           for (let p: HostNode | undefined = n; p; p = p.parent) hovered.add(p);
           this.setHovered(hovered);
@@ -818,20 +831,20 @@ export class InputSystem extends PointerRouter {
     for (const [node, button] of this.#controls)
       if (!live.has(node)) {
         if (button instanceof HTMLDivElement) syncRegionFocus(button, node, false);
-        else if (!node.props.editor || node.destroyed) button.remove();
+        else if (!node.props.editor || node.unmounted) button.remove();
         this.#controls.delete(node);
       }
     for (const [node, group] of this.#groups)
       if (!liveGroups.has(node)) {
         // A mounted but hidden editor keeps its DOM node (and native undo history).
-        if (!node.destroyed && group.querySelector('[data-ludic-editor]')) {
+        if (!node.unmounted && group.querySelector('[data-ludic-editor]')) {
           group.setAttribute('aria-hidden', 'true');
           continue;
         }
         group.remove();
         this.#groups.delete(node);
       }
-    if (!changedModal && focusedBefore && !focusedBefore.destroyed) {
+    if (!changedModal && focusedBefore && !focusedBefore.unmounted) {
       const button = this.#controls.get(focusedBefore);
       if (button && !disabled(button) && button.isConnected && document.activeElement !== button)
         button.focus({ preventScroll: true });
@@ -844,7 +857,7 @@ export class InputSystem extends PointerRouter {
         const node = this.#controlNodes.get(previous);
         if (node) {
           const current = this.#controls.get(node);
-          if (current?.isConnected && !node.destroyed && !disabled(current)) targets.push(current);
+          if (current?.isConnected && !node.unmounted && !disabled(current)) targets.push(current);
         } else if (previous.isConnected && !('disabled' in previous && previous.disabled)) targets.push(previous);
       }
       if (modal) {
@@ -859,11 +872,10 @@ export class InputSystem extends PointerRouter {
         this.#pendingModalFocus = false;
         (targets[0] ?? this.#canvas).focus({ preventScroll: true });
       }
-    } else if (modal && (this.#pendingModalFocus || focusedBefore?.destroyed)) {
+    } else if (modal && (this.#pendingModalFocus || lostFocus)) {
       const first = this.#eligible().find(([, button]) => button.tabIndex >= 0)?.[1];
       const canFocus =
-        document.activeElement === this.#canvas ||
-        (focusedBefore?.destroyed && document.activeElement === document.body);
+        document.activeElement === this.#canvas || (lostFocus && document.activeElement === document.body);
       if (first && canFocus) {
         // Enter animations may hide all controls during the first modal frame.
         // Honor a deliberate focus move outside this root while waiting.

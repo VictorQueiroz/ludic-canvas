@@ -141,3 +141,39 @@ test('a text run cannot silently alias a different host ID or send an invalid sc
   }
   r.dispose();
 });
+
+test('a retiring batch releases its handle but keeps its last painted runs until the fade ends', async ({
+  onTestFinished,
+}) => {
+  const nativeText = new FixedText();
+  const ui = createMotionHarness({ nativeText, retainFrame: true });
+  onTestFinished(ui.destroy);
+  const handle = new TextBatchHandle();
+  const set = (text: string) => handle.set({ rects: [], texts: [{ text, x: 0, y: 0, height: 20, color: '#ffffff' }] });
+  const scene = (key: string) => (
+    <View key={key} exit={{ opacity: 0, animation: { type: 'timing', duration: 100, curve: 'linear' } }}>
+      <TextBatch batch={handle} style={{ width: 90, height: 50 }} />
+    </View>
+  );
+  set('old');
+  const first = commands(await ui.render(scene('a')), DrawOp.TextRun)[0]!;
+  handle.content.texts[0]!.text = 'mutated';
+  set('new');
+  await ui.render(scene('b'));
+  const runs = (time: number) =>
+    commands(ui.at(time), DrawOp.TextRun).map((r) => [nativeText.runs.get(r[1]!)?.text, r[8]]);
+  expect(runs(50)).toEqual([
+    ['old', 0.5],
+    ['new', 1],
+  ]);
+  set('updated');
+  expect(runs(75)).toEqual([
+    ['old', 0.25],
+    ['updated', 1],
+  ]);
+  expect(nativeText.runs.has(first[1]!)).toBe(true);
+  expect(runs(100)).toEqual([['updated', 1]]);
+  expect(nativeText.runs.has(first[1]!)).toBe(false);
+  ui.destroy();
+  expect(nativeText.runs.size).toBe(0);
+});

@@ -258,6 +258,18 @@ function App() {
           ) : null}
           {kind === 'focus-line' ? <Line id="line" label="Path" focusable from={[0, 500]} to={[120, 800]} /> : null}
           {kind === 'timeline' ? <Line ref={timelineLine} from={[0, 20]} to={[120, 25]} /> : null}
+          {kind === 'exiting-line' ? (
+            <Line
+              from={[0, 20]}
+              to={[120, 20]}
+              width={6}
+              exit={{
+                translateY: 600,
+                animation: { type: 'timing', curve: 'linear', duration: 1000 },
+                reducedMotion: 'keep',
+              }}
+            />
+          ) : null}
           {kind === 'distant-flow' ? <Line from={[0, 310]} to={[120, 330]} dash={8} speed={30} /> : null}
           {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
@@ -280,10 +292,11 @@ function App() {
             </ScrollArea>
           ) : null}
           {rows}
-          {kind === 'block' ? (
+          {kind === 'block' || kind === 'leaving-block' ? (
             <View
               block
               label="Blocking overlay"
+              exit={kind === 'leaving-block' ? { opacity: 0, duration: 500, reducedMotion: 'keep' } : undefined}
               style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: 40, background: '#804020' }}
             />
           ) : null}
@@ -379,6 +392,23 @@ function App() {
           ) : (
             <Line label="Overlay stroke" from={[0, 100]} to={[200, 100]} width={4} />
           )}
+        </View>
+      ) : null}
+      {kind.startsWith('retire-') ? (
+        <View
+          style={{ position: 'absolute', top: 0, left: 0, width: 160, height: 100 }}
+          exit={{ opacity: 0, duration: 500, reducedMotion: 'keep' }}
+        >
+          <View
+            label="Retiring overlay"
+            onPress={() => {}}
+            style={{
+              width: 160,
+              height: 100,
+              background: kind === 'retire-fill' ? '#ff0000' : undefined,
+              backdropBlur: kind === 'retire-blur' ? 6 : undefined,
+            }}
+          />
         </View>
       ) : null}
       {kind === 'key-modal' ? (

@@ -93,6 +93,7 @@
 <a href="#TextStyleProp">TextStyleProp</a>
 <a href="#ImageStyleProp">ImageStyleProp</a>
 <a href="#Enter">Enter</a>
+<a href="#Exit">Exit</a>
 <a href="#Interactive">Interactive</a>
 <a href="#UIEvent">UIEvent</a>
 <a href="#UIPointerEvent">UIPointerEvent</a>
@@ -110,6 +111,14 @@
 <a href="#ImageProps">ImageProps</a>
 <a href="#LineProps">LineProps</a>
 <a href="#RectBatchProps">RectBatchProps</a>
+<a href="#Presence">Presence</a>
+<a href="#PresenceTiming">PresenceTiming</a>
+<a href="#symmetric">symmetric</a>
+<a href="#asymmetric">asymmetric</a>
+<a href="#fade">fade</a>
+<a href="#slide">slide</a>
+<a href="#scale">scale</a>
+<a href="#combine">combine</a>
 <a href="#TransitionSpec">TransitionSpec</a>
 <a href="#AnimatableProperty">AnimatableProperty</a>
 <a href="#Transition">Transition</a>
@@ -1205,8 +1214,15 @@
 <span class="line"><span style="color:#FFA657">    translateY</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    scale</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    delay</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    duration</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    duration</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'platform'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    edge</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'top'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottom'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'left'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'right'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    animation</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Exclude</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">AnimationSpec</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">KeyframesSpec</span><span style="color:#E6EDF3">>;</span></span>
+<span class="line"><span style="color:#FFA657">    reducedMotion</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'instant'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'crossfade'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'keep'</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="Exit" class="api-entry">
+<h2>Exit<a class="anchor" href="#Exit" aria-label="Link to Exit">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-Exit-caption" class="code-title">Exit</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-Exit" aria-label="Copy Exit code" hidden>Copy</button></span></figcaption><pre id="code-api-Exit" aria-labelledby="code-api-Exit-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> Exit</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="Interactive" class="api-entry">
 <h2>Interactive<a class="anchor" href="#Interactive" aria-label="Link to Interactive">#</a></h2>
@@ -1383,6 +1399,8 @@
 <span class="line"><span style="color:#8B949E">    /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */</span></span>
 <span class="line"><span style="color:#FFA657">    transition</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Transition</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    enter</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Leave layout immediately and animate the last painted subtree without input. */</span></span>
+<span class="line"><span style="color:#FFA657">    exit</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Exit</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Draw order among siblings (higher on top). */</span></span>
 <span class="line"><span style="color:#FFA657">    zIndex</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    children</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ReactNode</span><span style="color:#E6EDF3">;</span></span>
@@ -1512,6 +1530,54 @@
 <span class="line"><span style="color:#8B949E">    /** Changes when the columns change in place, so the batch draws again. */</span></span>
 <span class="line"><span style="color:#FFA657">    version</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="Presence" class="api-entry">
+<h2>Presence<a class="anchor" href="#Presence" aria-label="Link to Presence">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-Presence-caption" class="code-title">Presence</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-Presence" aria-label="Copy Presence code" hidden>Copy</button></span></figcaption><pre id="code-api-Presence" aria-labelledby="code-api-Presence-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A node's enter and exit parts, as the `enter` and `exit` props take them. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    enter</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    exit</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Exit</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="PresenceTiming" class="api-entry">
+<h2>PresenceTiming<a class="anchor" href="#PresenceTiming" aria-label="Link to PresenceTiming">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-PresenceTiming-caption" class="code-title">PresenceTiming</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-PresenceTiming" aria-label="Copy PresenceTiming code" hidden>Copy</button></span></figcaption><pre id="code-api-PresenceTiming" aria-labelledby="code-api-PresenceTiming-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** How a part moves: its duration or spec (`animation`), delay and Reduce Motion rule. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> PresenceTiming</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> Pick</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Enter</span><span style="color:#E6EDF3">, </span><span style="color:#A5D6FF">'duration'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'animation'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'delay'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'reducedMotion'</span><span style="color:#E6EDF3">>;</span></span></code></pre></figure>
+</section>
+<section id="symmetric" class="api-entry">
+<h2>symmetric<a class="anchor" href="#symmetric" aria-label="Link to symmetric">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-symmetric-caption" class="code-title">symmetric</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-symmetric" aria-label="Copy symmetric code" hidden>Copy</button></span></figcaption><pre id="code-api-symmetric" aria-labelledby="code-api-symmetric-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** The same part in and out: the node enters from it and exits to it. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> symmetric</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">part</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="asymmetric" class="api-entry">
+<h2>asymmetric<a class="anchor" href="#asymmetric" aria-label="Link to asymmetric">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-asymmetric-caption" class="code-title">asymmetric</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-asymmetric" aria-label="Copy asymmetric code" hidden>Copy</button></span></figcaption><pre id="code-api-asymmetric" aria-labelledby="code-api-asymmetric-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Different parts in and out, for appearance and removal. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> asymmetric</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">parts</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="fade" class="api-entry">
+<h2>fade<a class="anchor" href="#fade" aria-label="Link to fade">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-fade-caption" class="code-title">fade</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-fade" aria-label="Copy fade code" hidden>Copy</button></span></figcaption><pre id="code-api-fade" aria-labelledby="code-api-fade-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Fades the node in from transparent and out to transparent. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> fade</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">timing</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PresenceTiming</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="slide" class="api-entry">
+<h2>slide<a class="anchor" href="#slide" aria-label="Link to slide">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-slide-caption" class="code-title">slide</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-slide" aria-label="Copy slide code" hidden>Copy</button></span></figcaption><pre id="code-api-slide" aria-labelledby="code-api-slide-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Moves the node in from an edge and out toward it, by its own laid-out size or by `distance`</span></span>
+<span class="line"><span style="color:#8B949E"> * logical units.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> slide</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">edge</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> NonNullable</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Enter</span><span style="color:#E6EDF3">[</span><span style="color:#A5D6FF">'edge'</span><span style="color:#E6EDF3">]>, </span><span style="color:#FFA657">options</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PresenceTiming</span><span style="color:#FF7B72"> &#x26;</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    distance</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">})</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="scale" class="api-entry">
+<h2>scale<a class="anchor" href="#scale" aria-label="Link to scale">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-scale-caption" class="code-title">scale</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-scale" aria-label="Copy scale code" hidden>Copy</button></span></figcaption><pre id="code-api-scale" aria-labelledby="code-api-scale-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Scales the node in from `from` and out to it, about its center. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> scale</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">from</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">timing</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PresenceTiming</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="combine" class="api-entry">
+<h2>combine<a class="anchor" href="#combine" aria-label="Link to combine">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-combine-caption" class="code-title">combine</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-combine" aria-label="Copy combine code" hidden>Copy</button></span></figcaption><pre id="code-api-combine" aria-labelledby="code-api-combine-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Merges transitions part by part; a later one wins where they set the same field. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> combine</span><span style="color:#E6EDF3">(</span><span style="color:#FF7B72">...</span><span style="color:#FFA657">presences</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">[])</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Presence</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="TransitionSpec" class="api-entry">
 <h2>TransitionSpec<a class="anchor" href="#TransitionSpec" aria-label="Link to TransitionSpec">#</a></h2>

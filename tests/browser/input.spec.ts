@@ -291,3 +291,53 @@ test('real textarea wheel scroll stays native and never zooms external controls'
     }),
   ).toEqual({ offset: 0, external: 0, calls: ['editor', 'inner', 'outer'] });
 });
+
+test('exiting controls reject stale DOM and keyboard events before the next frame', async ({ page }) => {
+  await scene(page, 'departing');
+  await page.getByRole('button', { name: 'Leaving' }).focus();
+  await page.evaluate(() => {
+    (window as any).routing.retired.calls = 0;
+  });
+  await scene(page, 'removed');
+  expect(await page.evaluate(() => (window as any).routing.retired)).toEqual({
+    calls: 0,
+    activated: false,
+    focused: false,
+  });
+});
+
+test('a fading label leaves the button name and selectable text', async ({ page }) => {
+  await scene(page, 'Start');
+  const button = page.getByRole('button');
+  expect(await button.getAttribute('aria-label')).toBe('Start');
+  const selected = () =>
+    page.evaluate(() => {
+      const { selection } = (window as any).routing.root;
+      selection.selectAll();
+      return selection.text();
+    });
+  expect(await selected()).toBe('Start');
+  await scene(page, 'Stop');
+  expect(await button.getAttribute('aria-label')).toBe('Stop');
+  expect(await page.evaluate(() => (window as any).routing.labels)).toEqual({ previousSelection: '', beforePaint: '' });
+  expect(await selected()).toBe('Stop');
+});
+
+for (const moveOutside of [false, true]) {
+  test(`retiring the focused editor respects focus in a surviving modal (external: ${moveOutside})`, async ({
+    page,
+  }) => {
+    await scene(page, 'editor-modal');
+    const editor = page.getByRole('textbox', { name: 'Comment' });
+    await editor.focus();
+    await expect(editor).toBeFocused();
+    const external = page.locator('output');
+    if (moveOutside)
+      await external.evaluate((el) => {
+        el.tabIndex = -1;
+      });
+    await scene(page, moveOutside ? 'editor-external' : 'editor-removed');
+    await expect(editor).toHaveCount(0);
+    await expect(moveOutside ? external : page.getByRole('button', { name: 'Done' })).toBeFocused();
+  });
+}

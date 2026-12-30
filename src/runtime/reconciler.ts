@@ -6,6 +6,7 @@ import type { Transition } from './motion/transition-spec.ts';
 
 import { AnimatedContext } from '../context.ts';
 import { createContext, createElement, type ReactNode } from 'react';
+import { identityOf } from './presence/identity.ts';
 import Reconciler from 'react-reconciler';
 import { ConcurrentRoot, DefaultEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
 import { HostNode, TextInstance, type RuntimeContext } from './nodes.ts';
@@ -27,10 +28,12 @@ const hostConfig = {
   rendererPackageName: 'ludic-canvas',
   extraDevToolsConfig: null,
 
-  createInstance(type: HostType, props: AnyProps, container: Container): HostNode {
+  createInstance(type: HostType, props: AnyProps, container: Container, _context: unknown, handle: unknown): HostNode {
     if (!['view', 'text', 'image', 'line', 'texts', 'rects'].includes(type))
       throw new Error(`Unsupported canvas host type: ${type}. Use View, Text, Image, Line, RectBatch or TextBatch.`);
-    return new HostNode(type, props, container.ctx);
+    const node = new HostNode(type, props, container.ctx);
+    node.identity = identityOf(handle);
+    return node;
   },
   createTextInstance(text: string): TextInstance {
     return new TextInstance(text);
@@ -61,7 +64,7 @@ const hostConfig = {
   prepareScopeUpdate() {},
   getInstanceFromScope: () => null,
   detachDeletedInstance(node: HostNode) {
-    node.destroy();
+    if (!node.retained) node.destroy();
   },
 
   // ── Mutation ───────────────────────────────────────────────────────────────
@@ -78,10 +81,10 @@ const hostConfig = {
     container.root.insert(child, before);
   },
   removeChild(parent: HostNode, child: HostNode | TextInstance) {
-    parent.remove(child);
+    if (!(child instanceof HostNode && child.beginExit())) parent.remove(child);
   },
   removeChildFromContainer(container: Container, child: HostNode) {
-    container.root.remove(child);
+    if (!child.beginExit()) container.root.remove(child);
   },
   resetTextContent() {},
   commitTextUpdate(text: TextInstance, _old: string, next: string) {

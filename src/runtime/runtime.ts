@@ -228,7 +228,7 @@ export class UiRuntime {
     const visit = (node: HostNode) => {
       nodes.push(node);
       if (node.props.style?.overflow === 'scroll') regions.push(node);
-      for (const child of node.children) if (child instanceof HostNode) visit(child);
+      for (const child of node.children) if (child instanceof HostNode && !child.exiting) visit(child);
     };
     visit(root);
     this.#nodes = nodes;
@@ -377,7 +377,7 @@ export class UiRuntime {
     if (changed.size) {
       this.ctx.scheduler!.microtask(() => {
         for (const n of changed)
-          if (!n.destroyed) {
+          if (!n.destroyed && !n.retained) {
             try {
               n.props.onLayout?.({ x: n.box.x, y: n.box.y, width: n.box.w, height: n.box.h });
             } catch (error) {
@@ -404,13 +404,28 @@ export class UiRuntime {
     const paintStart = observer ? this.ctx.scheduler!.now() : 0;
     let accepted: (() => void) | undefined;
     try {
-      this.#painter.paint(root, { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active });
-      accepted = this.ctx.timelines?.stage(batch, now);
-    } finally {
-      if (observer) paintEnd = this.ctx.scheduler!.now();
-      batch.end();
+      try {
+        this.#painter.paint(
+          root,
+          { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active },
+          true,
+        );
+        accepted = this.ctx.timelines?.stage(batch, now);
+      } finally {
+        if (observer) paintEnd = this.ctx.scheduler!.now();
+        batch.end();
+      }
+    } catch (error) {
+      this.#painter.surface.finish(false);
+      this.#painter.invalidateRecording();
+      throw error;
     }
+    this.#painter.surface.finish(true);
     accepted?.();
+    // Input must release capture before even an instantaneous exit is freed.
+    // Take a snapshot: input callbacks can start other exits during this pass.
+    let completed: HostNode[] | undefined;
+    if (this.ctx.exits) for (const node of this.ctx.exits) if (!node.inMotion) (completed ??= []).push(node);
     const paintedAt = timed ? this.ctx.scheduler!.now() : 0;
     // Focusing a control after paint can reveal it for the next frame.
     const regions = observer
@@ -423,6 +438,7 @@ export class UiRuntime {
       : undefined;
     this.input.afterPaint();
     if (this.#destroyed) return;
+    if (completed) for (const node of completed) node.parent?.remove(node, 'completed');
     this.#presentation?.afterPaint();
     const afterPaintMs = observer ? this.ctx.scheduler!.now() - paintedAt : 0;
     for (const node of this.#scrollNodes) finishScrollFrame(node);

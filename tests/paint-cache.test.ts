@@ -1077,3 +1077,478 @@ it('aligns portable arc scanlines to the final device grid through nested fracti
     expect(count).toBeGreaterThan(0);
   }
 });
+
+it('reprojects the measured exit through scrolling and re-layout without moving it within its content tiles', () => {
+  const { root, add, frame, batch, paint, painter } = surface(false);
+  const viewport = add(root, { style: { overflow: 'scroll' } }, { x: 40, y: 70, w: 180, h: 130 });
+  viewport.scrollY = 35;
+  const parent = add(viewport, { style: { translateX: 15, translateY: 120 } });
+  const child = add(
+    parent,
+    {
+      style: { background: '#fff' },
+      exit: { opacity: 0, animation: { type: 'timing', curve: 'linear', duration: 100 } },
+    },
+    { x: 5, y: 7, w: 20, h: 12 },
+  );
+  paint(0);
+  expect(child.abs).toMatchObject({ x: 60, y: 162 });
+  child.beginExit();
+  parent.update({ style: { translateX: 1, translateY: 10 } });
+  paint(0);
+  viewport.scrollY = 45;
+  frame.now = 50;
+  painter.measure(root, frame);
+  const measured = { ...child.abs };
+  const raster = new Painter();
+  function tile(offset: number) {
+    batch.begin(180, 128, 0);
+    raster.paintScrollContent(viewport, frame, offset, 128);
+    batch.end();
+    const { commands } = batch.frame;
+    for (let at = 0; at < commands.length; at += stride)
+      if (commands[at] === DrawOp.Rect) return [commands[at + 1], commands[at + 2], commands[at + 8]];
+  }
+  painter.measure(root, frame);
+  const first = tile(90);
+  const second = tile(110);
+  paint(50);
+  expect(child.abs).toMatchObject({ x: 60, y: 152 });
+  expect(measured).toEqual(child.abs);
+  expect(first).toEqual([20, 37, 0.5]);
+  expect(second).toEqual([20, 17, 0.5]);
+  expect(tile(90)).toEqual(first);
+  viewport.scrollY = 55;
+  paint(75);
+  expect(child.abs.y).toBe(142);
+  expect(tile(90)).toEqual([20, 37, 0.25]);
+});
+
+it('measures outgoing subtrees in paint order without restoring modal or hit eligibility', () => {
+  const { root, add, frame, painter, paint } = surface();
+  const back = add(root, button());
+  const pane = add(root, {
+    modal: true,
+    exit: { opacity: 0, animation: { type: 'timing', duration: 100, curve: 'linear' } },
+  });
+  const child = add(pane, button());
+  const front = add(root, button());
+  paint(0);
+  expect(pane.beginExit()).toBe(true);
+  paint(0);
+  frame.now = 50;
+  const ids = (nodes: readonly HostNode[]) => nodes.map((node) => node.id);
+  expect(ids(painter.measure(root, frame))).toEqual(ids([root, back, pane, child, front]));
+  expect(ids(painter.visible)).toEqual(ids([root, back, front]));
+  expect(ids(painter.hitList)).toEqual(ids([back, front]));
+  frame.now = 100;
+  expect(ids(painter.measure(root, frame))).toEqual(ids([root, back, front]));
+});
+
+it.for([
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+] as const)('applies nested scroll deltas once when a layer changes from %s to %s', ([before, after]) => {
+  const { root, add, paint } = surface(false, 2);
+  const area = { style: { overflow: 'scroll' as const } };
+  const outer = add(root, area, { x: 0, y: 0, w: 240, h: 180 });
+  const middle = add(outer, { layer: before }, { x: 0, y: 30, w: 180, h: 120 });
+  const inner = add(middle, area, { x: 0, y: 10, w: 150, h: 100 });
+  const child = add(
+    inner,
+    { style: { background: '#fff' }, exit: { opacity: 0, duration: 100 } },
+    { x: 0, y: 70, w: 20, h: 10 },
+  );
+  outer.scrollY = 7;
+  inner.scrollY = 8;
+  paint(0);
+  expect(child.abs.y).toBe(95);
+  child.beginExit();
+  middle.update({ layer: after });
+  outer.scrollY = 17;
+  inner.scrollY = 13;
+  paint(0);
+  expect(child.abs.y).toBe(80);
+  outer.scrollY = 8;
+  inner.scrollY = 9;
+  paint(40);
+  expect(child.abs.y).toBe(93);
+});
+
+it('keeps a retiring viewport frozen while surviving outer scroll and elastic offsets carry its exit', () => {
+  const { root, add, paint } = surface(false);
+  const outer = add(root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 300, h: 200 });
+  const inner = add(
+    outer,
+    { style: { overflow: 'scroll' }, exit: { opacity: 0, duration: 100 } },
+    { x: 0, y: 30, w: 220, h: 150 },
+  );
+  const child = add(inner, button(), { x: 0, y: 60, w: 20, h: 10 });
+  inner.scrollY = 10;
+  outer.scrollY = 20;
+  paint(0);
+  expect(child.abs.y).toBe(60);
+  inner.beginExit();
+  inner.scrollY = 40;
+  outer.scrollY = 30;
+  outer.overscrollY = 3;
+  paint(0);
+  expect(child.abs.y).toBe(47);
+  outer.overscrollY = 0;
+  paint(50);
+  expect(child.abs.y).toBe(50);
+});
+
+it.for([false, true])(
+  'keeps exiting layout offsets under a dropped anisotropic group (placement retained: %s)',
+  (layer) => {
+    const { root, add, paint, frame, painter } = surface(false, 2);
+    const parent = add(root, { layer, style: { scaleX: 2, scaleY: 0.5 } }, { x: 100, y: 100, w: 100, h: 100 });
+    const child = add(
+      parent,
+      { style: { background: '#fff' }, exit: { opacity: 0, duration: 100 } },
+      { x: 20, y: 20, w: 20, h: 20 },
+    );
+    paint(0);
+    const expected = { x: 90, y: 135, w: 40, h: 10 };
+    expect(child.abs).toEqual(expected);
+    child.beginExit();
+    parent.update({ layer });
+    painter.measure(root, frame);
+    expect(child.abs).toEqual(expected);
+    paint(0);
+    expect(child.abs).toEqual(expected);
+    const serial = root.ctx.nextNodeId;
+    paint(50);
+    expect(child.abs).toEqual(expected);
+    expect(root.ctx.nextNodeId).toBe(serial);
+  },
+);
+
+// Read all four corners from the submitted layers, not just the axis-aligned
+// hit footprint: losing a reflection, rotation or shear can preserve bounds.
+function projectedRects(data: Float32Array) {
+  const stack: Float32Array[] = [];
+  const result: number[] = [];
+  for (let i = 0; i < data.length; i += stride) {
+    const op = data[i];
+    if (op === DrawOp.LayerOpen) stack.push(data.subarray(i, i + stride));
+    if (op === DrawOp.LayerClose) stack.pop();
+    if (op !== DrawOp.Rect) continue;
+    for (const u of [0, 1])
+      for (const v of [0, 1]) {
+        let x = data[i + 1]! + u * data[i + 3]!,
+          y = data[i + 2]! + v * data[i + 4]!;
+        for (let j = stack.length - 1; j >= 0; j--) {
+          const l = stack[j]!,
+            ax = l[4]! * l[6]!,
+            ay = l[5]! * l[7]!;
+          const dx = (x - ax) * l[11]!,
+            dy = (y - ay) * l[12]!,
+            cos = Math.cos(l[13]!),
+            sin = Math.sin(l[13]!);
+          x = l[2]! + ax + l[9]! + cos * dx - sin * dy;
+          y = l[3]! + ay + l[10]! + sin * dx + cos * dy;
+        }
+        result.push(x, y);
+      }
+  }
+  expect(stack).toHaveLength(0);
+  return result;
+}
+
+it('bridges shear across moving layer boundaries for the complete fading subtree', () => {
+  const { root, add, paint, batch, frame } = surface(false, 2);
+  frame.dpr = 2;
+  const outer = add(
+    root,
+    { style: { scaleX: 1.7, scaleY: 0.8, rotate: 0.63, anchorX: 0.2 } },
+    { x: 15, y: 25, w: 170, h: 120 },
+  );
+  const inner = add(
+    outer,
+    { style: { scaleX: 0.6, scaleY: 1.3, rotate: -0.41, anchorY: 0.8 } },
+    { x: 18, y: 7, w: 80, h: 90 },
+  );
+  const child = add(
+    inner,
+    { style: { background: '#fff' }, exit: { opacity: 0, duration: 100 } },
+    { x: 8, y: 12, w: 60, h: 50 },
+  );
+  add(child, { style: { background: '#fff', rotate: 0.4, scaleX: 0.75 } }, { x: 9, y: 7, w: 20, h: 10 });
+  const decoder = new RetainedLayerDecoder();
+  const sample = (time: number) => {
+    paint(time);
+    return projectedRects(decoder.decode(batch.frame).commands);
+  };
+  const expected = sample(0);
+  expect(expected).toHaveLength(16);
+  child.beginExit();
+  outer.update({});
+  inner.update({});
+  const verify = (time: number) => {
+    const actual = sample(time);
+    expect(actual).toHaveLength(expected.length);
+    for (let i = 0; i < actual.length; i++) expect(actual[i]).toBeCloseTo(expected[i]!, 3);
+  };
+  verify(0);
+  verify(10);
+  inner.update({ style: { scaleX: 1.7, scaleY: 0.6, rotate: -0.7 } });
+  verify(25);
+  inner.update({});
+  verify(50);
+  expect(sample(110)).toEqual([]);
+});
+
+it('scrolled exits keep their former axes for local slides and release their wrapper with the content', () => {
+  const { root, add, paint, batch } = surface(false, 2);
+  const scroll = add(root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 250, h: 200 });
+  const parent = add(
+    scroll,
+    { style: { scaleX: 2, rotate: Math.PI / 2, anchorX: 0, anchorY: 0 } },
+    { x: 100, y: 20, w: 80, h: 80 },
+  );
+  const child = add(
+    parent,
+    {
+      style: { background: '#fff' },
+      exit: { translateX: 20, opacity: 0, animation: { type: 'timing', duration: 100, curve: 'linear' } },
+    },
+    { x: 10, y: 15, w: 20, h: 10 },
+  );
+  const decoder = new RetainedLayerDecoder();
+  paint(0);
+  const before = projectedRects(decoder.decode(batch.frame).commands);
+  expect(before).toHaveLength(8);
+  child.beginExit();
+  parent.update({});
+  paint(0);
+  decoder.decode(batch.frame);
+  scroll.scrollY = 15;
+  paint(50);
+  const half = projectedRects(decoder.decode(batch.frame).commands);
+  expect(half).toHaveLength(8);
+  // Local +10 on X becomes +20 on Y, then the viewport moves up 15.
+  half.forEach((v, i) => expect(v).toBeCloseTo(before[i]! + (i % 2 ? 5 : 0), 4));
+  paint(100);
+  const stream = decoder.decode(batch.frame).commands;
+  for (let i = 0; i < stream.length; i += stride) expect(stream[i]).not.toBe(DrawOp.LayerOpen);
+});
+
+it.for([1, 2] as const)(
+  'carries an earlier child exit through parent motion without losing its reflow gap (v%s)',
+  (version) => {
+    const { root, add, paint, painter, frame } = surface(false, version);
+    const viewport = add(root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 220, h: 220 });
+    viewport.scrollY = 5;
+    const animation = { type: 'timing', duration: 100, curve: 'linear' } as const;
+    const exit = { translateX: 50, scale: 0.5, animation };
+    const panel = add(viewport, { exit, style: { translateY: 16 } }, { x: 0, y: 40, w: 100, h: 100 });
+    const box = { x: 10, y: 15, w: 20, h: 20 };
+    const first = add(panel, { style: { background: '#fff' }, exit: { opacity: 0, animation } }, box);
+    const second = add(panel, { style: { background: '#00f' } }, box);
+    paint(0);
+    first.beginExit();
+    panel.update({ exit });
+    paint(0);
+    paint(20);
+    expect(first.abs.y - second.abs.y).toBe(16);
+    panel.beginExit();
+    paint(20);
+    viewport.scrollY = 15;
+    frame.now = 70;
+    painter.measure(root, frame);
+    const measured = { ...first.abs };
+    paint(70);
+    // The incoming scroll delta belongs to the panel. Its own slide,
+    // center-pivot zoom and the child's 16-point reflow gap apply once.
+    expect(second.abs).toEqual({ x: 45, y: 48.75, w: 15, h: 15 });
+    expect(first.abs).toEqual({ x: 45, y: 60.75, w: 15, h: 15 });
+    expect(measured).toEqual(first.abs);
+    expect(first.paintedOpacity).toBeCloseTo(0.3);
+  },
+);
+
+it('projects an earlier child exit through a retiring inline parent into a content tile', () => {
+  const { root, add, paint, batch, frame } = surface(false);
+  const viewport = add(root, { style: { overflow: 'scroll' } }, { x: 30, y: 20, w: 200, h: 180 });
+  viewport.scrollY = 30;
+  const animation = { type: 'timing', duration: 100, curve: 'linear' } as const;
+  const parent = add(viewport, { exit: { translateY: 40, animation } }, { x: 20, y: 80, w: 80, h: 80 });
+  const child = add(
+    parent,
+    { style: { background: '#fff' }, exit: { opacity: 0, animation } },
+    { x: 5, y: 5, w: 20, h: 20 },
+  );
+  paint(0);
+  child.beginExit();
+  paint(0);
+  parent.beginExit();
+  paint(10);
+  frame.now = 60;
+  batch.begin(200, 128, 0);
+  new Painter().paintScrollContent(viewport, frame, 50, 128);
+  batch.end();
+  expect(child.abs).toEqual({ x: 25, y: 55, w: 20, h: 20 });
+  paint(60);
+  expect(child.abs).toEqual({ x: 55, y: 95, w: 20, h: 20 });
+});
+
+it('carries the reflow gap in the former axes after an outer layer is removed during nested exits', () => {
+  const { root, add, paint, batch } = surface(false, 2);
+  const box = { x: 0, y: 0, w: 80, h: 80 };
+  const angle = 0.37;
+  const scaleX = 1.8;
+  const group = add(root, { style: { scaleX, scaleY: 0.7, rotate: angle } }, box);
+  const animation = { type: 'timing', duration: 100, curve: 'linear' } as const;
+  const exit = { translateX: 30, animation };
+  const parent = add(group, { exit, style: { translateY: 13 } }, { ...box, x: 20, y: 8 });
+  const child = add(
+    parent,
+    { exit: { opacity: 0, animation }, style: { background: '#fff' } },
+    { ...box, x: 12, y: 30 },
+  );
+  const decoder = new RetainedLayerDecoder();
+  const corners = (time: number) => {
+    paint(time);
+    return projectedRects(decoder.decode(batch.frame).commands);
+  };
+  const before = corners(0);
+  expect(before).toHaveLength(8);
+  child.beginExit();
+  parent.update({ exit });
+  corners(0);
+  parent.beginExit();
+  group.update({});
+  expect(corners(20)).toEqual(before.map((v) => expect.closeTo(v, 3)));
+  const dx = exit.translateX * 0.5 * scaleX;
+  expect(corners(70)).toEqual(
+    before.map((v, i) => expect.closeTo(v + dx * (i % 2 ? Math.sin(angle) : Math.cos(angle)), 3)),
+  );
+});
+
+it.for(['scroll', 'unclip', 'promote', 'in flight'] as const)(
+  'only accepted ancestors consume scroll deltas for retained children: %s',
+  (change) => {
+    const { root, add, painter, batch, frame, paint } = surface(false, 2);
+    const area = { style: { overflow: 'scroll' as const } };
+    const outer = add(root, area, { x: 0, y: 0, w: 200, h: 140 });
+    const inner = add(outer, area, { x: 0, y: 0, w: 120, h: 110 });
+    const child = add(
+      inner,
+      { style: { background: '#f00' }, exit: { opacity: 0, duration: 100 } },
+      { x: 0, y: 70, w: 20, h: 12 },
+    );
+    paint(0);
+    expect(child.abs.y).toBe(70);
+    if (change === 'in flight') {
+      child.beginExit();
+      paint(0);
+    }
+    for (const offset of [12, 20]) {
+      outer.scrollY = offset;
+      inner.scrollY = 5;
+      if (change === 'unclip') inner.update({});
+      if (change === 'promote') inner.update({ ...area, layer: true });
+      frame.now = offset;
+      batch.begin(400, 300, offset / 1000);
+      painter.paint(root, frame, true);
+      batch.end();
+      painter.surface.finish(false);
+    }
+    inner.update(area);
+    if (!child.exiting) child.beginExit();
+    paint(25);
+    expect(child.abs.y).toBe(45);
+    paint(40);
+    expect(child.abs.y).toBe(45);
+    outer.scrollY = 15;
+    inner.scrollY = 2;
+    paint(50);
+    expect(child.abs.y).toBe(53);
+  },
+);
+
+it.for(['hidden', 'hovered', 'pressed', 'focused', 'thumb'] as const)(
+  'only accepted %s state reaches a retiring ancestor',
+  (field) => {
+    const { root, add, painter, batch, frame, paint } = surface(false);
+    frame.reducedMotion = true;
+    const parent = add(root, { exit: { opacity: 0, duration: 100, reducedMotion: 'keep' } });
+    const row = add(
+      parent,
+      {
+        style: { background: '#ff0000', overflow: 'scroll' },
+        hoverStyle: { background: '#0000ff', borderColor: '#00ff00' },
+        pressStyle: { background: '#00ff00' },
+      },
+      { x: 0, y: 0, w: 100, h: 80 },
+    );
+    row.contentHeight = 200;
+    const toggle = (value: boolean) => {
+      if (field === 'thumb') {
+        row.scrollY = value ? 30 : 0;
+        row.contentHeight = value ? 300 : 200;
+      } else row[field] = value;
+    };
+    const initial = paint(0);
+    toggle(true);
+    function reject(now: number) {
+      frame.now = now;
+      painter.measure(root, frame);
+      batch.begin(400, 300, now / 1000);
+      painter.paint(root, frame, true);
+      batch.end();
+      painter.surface.finish(false);
+    }
+    reject(10);
+    reject(30);
+    expect(parent.beginExit()).toBe(true);
+    expect(paint(30).commands).toEqual(initial.commands);
+  },
+);
+
+it('a rejected unhide cannot expose previously hidden content during withdrawal', () => {
+  const { root, add, painter, batch, frame, paint } = surface(false);
+  const parent = add(root, { exit: { opacity: 0, duration: 100 } });
+  const row = add(parent, button());
+  expect(paint(0).commands.length).toBeGreaterThan(0);
+  row.hidden = true;
+  expect(paint(1).commands).toEqual([]);
+  row.hidden = false;
+  batch.begin(400, 300, 0);
+  painter.paint(root, frame, true);
+  batch.end();
+  painter.surface.finish(false);
+  parent.beginExit();
+  expect(paint(2).commands).toEqual([]);
+});
+
+it.for(['hovered', 'pressed', 'focused'] as const)(
+  'a rejected fade-out preserves an accepted partial %s blend',
+  (field) => {
+    const { root, add, painter, frame, batch, paint } = surface(false);
+    const row = add(root, {
+      style: { background: '#ff0000' },
+      hoverStyle: { background: '#00ff00' },
+      pressStyle: { background: '#0000ff' },
+      exit: { opacity: 0, duration: 100 },
+    });
+    row[field] = true;
+    paint(0);
+    const shown = paint(30).commands;
+    row[field] = false;
+    frame.now = 35;
+    painter.measure(root, frame);
+    frame.now = 400;
+    batch.begin(400, 300, 0.4);
+    painter.paint(root, frame, true);
+    batch.end();
+    painter.surface.finish(false);
+    expect(row.beginExit()).toBe(true);
+    expect(paint(400).commands).toEqual(shown);
+    expect(painter.hitList).not.toContain(row);
+  },
+);

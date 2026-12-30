@@ -64,6 +64,7 @@ export type {
   TextStyleProp,
   ImageStyleProp,
   Enter,
+  Exit,
   Dim,
 } from './runtime/types.ts';
 export { createAssetResolver } from './assets.ts';
@@ -115,3 +116,13 @@ export {
   type MotionCompositor,
   type MotionCompositorOptions,
 } from './browser/motion-compositor.ts';
+export {
+  symmetric,
+  asymmetric,
+  fade,
+  slide,
+  scale,
+  combine,
+  type Presence,
+  type PresenceTiming,
+} from './runtime/presence/transitions.ts';

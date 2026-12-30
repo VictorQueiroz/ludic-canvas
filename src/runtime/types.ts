@@ -2,6 +2,7 @@ import type { TextBatchHandle } from './text-batch.ts';
 // Prop types for the four host primitives of the WebGL UI. Styles mix
 // Yoga layout properties with visual ones, React-Native style.
 
+import type { AnimationSpec, KeyframesSpec } from '../motion/spec.ts';
 import type { ReactNode, Ref } from 'react';
 import type { FontFamily } from '../gfx/font.ts';
 import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
@@ -179,8 +180,12 @@ export interface Enter {
   translateY?: number;
   scale?: number;
   delay?: number;
-  duration?: number;
+  duration?: number | 'platform';
+  edge?: 'top' | 'bottom' | 'left' | 'right';
+  animation?: Exclude<AnimationSpec, KeyframesSpec>;
+  reducedMotion?: 'instant' | 'crossfade' | 'keep';
 }
+export type Exit = Enter;
 
 export interface Interactive {
   /** Stable application identifier for root.focus(). */
@@ -353,6 +358,8 @@ export interface CommonProps extends Interactive {
   /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */
   transition?: Transition;
   enter?: Enter;
+  /** Leave layout immediately and animate the last painted subtree without input. */
+  exit?: Exit;
   /** Draw order among siblings (higher on top). */
   zIndex?: number;
   children?: ReactNode;

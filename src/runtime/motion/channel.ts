@@ -11,6 +11,8 @@ export interface Tween {
   start: number;
   /** Undefined once the channel has settled. */
   spec?: VectorSpec;
+  /** Presence recovery always releases to the model, even for an autoreversing clock. */
+  settleOnTarget?: boolean;
   /** The velocity it started with (units per second), for springs and decay. */
   velocity?: number[];
 }
@@ -40,7 +42,7 @@ export function sampleTween(tween: Tween, now: number, defaults: MotionDefaults)
   if (!sample.settled) return { value: sample.value, velocity: sample.velocity, running: true };
   tween.spec = undefined;
   tween.velocity = undefined;
-  tween.from = sample.value;
+  tween.from = tween.settleOnTarget ? tween.to : sample.value;
   return { value: tween.from, velocity: tween.from.map(() => 0), running: false };
 }
 

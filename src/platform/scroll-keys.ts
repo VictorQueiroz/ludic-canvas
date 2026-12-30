@@ -9,7 +9,7 @@ export function scrollByKey(focused: HostNode, modal: HostNode | undefined, e: H
   if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey || (e.shiftKey && e.key !== ' ')) return false;
   if (e.key === ' ' && focused.props.onPress) return false;
   for (let node: HostNode | undefined = focused; node; node = node.parent) {
-    if (node.destroyed || node.props.disabled) return false;
+    if (node.unmounted || node.props.disabled) return false;
     if (node.props.style?.overflow === 'scroll') {
       if (!keyboardRegion(node)) return false;
       const height = node.box.h;

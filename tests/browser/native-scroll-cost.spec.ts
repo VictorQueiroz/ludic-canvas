@@ -365,3 +365,68 @@ test('timeline seeks invalidate both the old and new line tiles, then settle', a
   expect(copies[1]).toBe(0);
   expect(copies[2]).toBeGreaterThan(1);
 });
+
+test('a sliding exit refreshes the previous and destination line tiles', async ({ page }) => {
+  await open(page, 'exiting-line');
+  const commit = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.change('simple');
+    return c.committed;
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(commit);
+  const moved = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    const now = performance.now();
+    c.root.frame(now);
+    return c.root.frame(now + 500).nativeScroll.copiedTiles;
+  });
+  expect(moved).toBeGreaterThan(1);
+});
+
+for (const kind of ['fill', 'blur', 'hit']) {
+  test(`a retiring ${kind} overlay releases input immediately but blocks native tiles only while painting`, async ({
+    page,
+  }) => {
+    await page.goto(`/tests/browser/native-scrolling/?kind=retire-${kind}&reduced`);
+    const control = page.getByRole('button', { name: 'Retiring overlay' });
+    await expect(control).toBeAttached();
+    const commit = await page.evaluate(() => {
+      const c = (window as any).nativeScrolling;
+      c.pause();
+      c.change('simple');
+      return c.committed;
+    });
+    await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(commit);
+    const sample = await page.evaluate(() => {
+      const c = (window as any).nativeScrolling;
+      const start = performance.now();
+      const at = (ms: number) => {
+        c.root.frame(start + ms);
+        const report = c.root.scrollDiagnostics()[0];
+        return { mode: report.presentation, reason: report.canvasReason };
+      };
+      at(0);
+      return at(250);
+    });
+    await expect(control).not.toBeAttached();
+    if (kind === 'hit') expect(sample.mode).toBe('native');
+    else {
+      expect(sample.mode).toBe('canvas');
+      expect(sample.reason).toBe(
+        kind === 'blur'
+          ? 'canvas presentation for overlapping backdrop samples'
+          : 'a topmost, non-overlapping scroll surface',
+      );
+      await expect(page.locator('[data-ludic-scroll-tile]')).toHaveCount(0);
+    }
+    const after = await page.evaluate(() => {
+      const c = (window as any).nativeScrolling;
+      const end = performance.now() + 600;
+      c.root.frame(end);
+      c.root.frame(end + 16);
+      return { mode: c.root.scrollDiagnostics()[0].presentation, errors: c.errors };
+    });
+    expect(after).toEqual({ mode: 'native', errors: [] });
+    await expect(page.locator('[data-ludic-scroll-tile]').first()).toBeAttached();
+  });
+}

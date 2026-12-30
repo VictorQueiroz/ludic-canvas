@@ -38,6 +38,7 @@ interface Snapshot extends Lists {
   root: object;
 }
 interface Space {
+  armed: boolean;
   layer?: object | undefined;
   x: number;
   y: number;
@@ -122,6 +123,10 @@ function canMove(nodes: HostNode[], start: number, count: number, clip: Box | un
  * unrelated ranges after being hidden, detached or moved.
  */
 export class PaintCache {
+  readonly #surface: import('./presence/surface.ts').SurfaceJournal;
+  constructor(surface: import('./presence/surface.ts').SurfaceJournal) {
+    this.#surface = surface;
+  }
   readonly #spans = new WeakMap<HostNode, Span>();
   #last?: Snapshot;
   #source?: Snapshot;
@@ -286,6 +291,7 @@ export class PaintCache {
     const { space: old, length } = span;
     if (
       // A freshly placed layer may have identical local coordinates but new world geometry.
+      old.armed !== next.armed ||
       old.layer !== next.layer ||
       old.opacity !== next.opacity ||
       old.scale !== next.scale ||
@@ -323,6 +329,11 @@ export class PaintCache {
       const node = last.visible[i]!;
       if (moved) {
         node.abs = { ...node.abs, x: node.abs.x + dx, y: node.abs.y + dy };
+        if (node.shownOrigin) {
+          if (node.shownLayout) this.#surface.stage(node);
+          node.shownOrigin.x += dx;
+          node.shownOrigin.y += dy;
+        }
         node.clip = next.clip;
       }
       current.visible.push(node);

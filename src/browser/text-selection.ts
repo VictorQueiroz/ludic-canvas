@@ -139,7 +139,7 @@ export class TextSelectionManager {
     document.addEventListener(
       'copy',
       (event) => {
-        if (!this.#ownsSelection() || !this.#text || !this.#enabled || this.#editing(event.target)) return;
+        if (!this.#enabled || this.#editing(event.target) || !this.controls.text()) return;
         event.clipboardData?.setData('text/plain', this.#text);
         event.preventDefault();
       },
@@ -230,7 +230,7 @@ export class TextSelectionManager {
     const visible = new Set(this.painter.visible);
     const runs: Run[] = [];
     const visit = (node: HostNode) => {
-      if (!visible.has(node) || node.destroyed) return;
+      if (!visible.has(node) || node.unmounted) return;
       if (node.type === 'text' && inside(node, modal) && this.#policy(node) !== 'none') {
         const layout = node.shape(node.box.w).selection;
         if (layout.text) runs.push({ node, layout, scale: node.abs.w / node.box.w || 1 });
@@ -298,7 +298,7 @@ export class TextSelectionManager {
     for (let i = visible.length - 1; i >= 0; i--) {
       if (distance === 0) break;
       const run = this.#hits.get(visible[i]!);
-      if (!run) continue;
+      if (!run || run.node.unmounted) continue;
       const { node, layout, scale } = run;
       const clip = node.clip;
       if (!nearest && clip && (x < clip.x || x > clip.x + clip.w || y < clip.y || y > clip.y + clip.h)) continue;
@@ -364,7 +364,7 @@ export class TextSelectionManager {
           break;
         }
       }
-      const members = this.#runs.filter((run) => inside(run.node, scope));
+      const members = this.#runs.filter((run) => !run.node.unmounted && inside(run.node, scope));
       return [
         { node: members[0]!.node, offset: 0 },
         { node: members.at(-1)!.node, offset: members.at(-1)!.layout.text.length },
@@ -433,10 +433,16 @@ export class TextSelectionManager {
       };
       this.#longPress = setTimeout(() => {
         this.#longPress = undefined;
-        if (!this.#touch || !this.#enabled || !this.#runs.some((run) => run.node === point.node)) return;
+        if (
+          point.node.unmounted ||
+          !this.#touch ||
+          !this.#enabled ||
+          !this.#runs.some((run) => run.node === point.node)
+        )
+          return;
         // A label may have focused its accessibility mirror on pointer down.
         this.canvas.focus({ preventScroll: true });
-        if (!this.#touch) return;
+        if (!this.#touch || point.node.unmounted) return;
         const [start, end] = this.#bounds(point, 'word', true);
         this.#made = { seed: [start, end], unit: 'word' };
         this.#anchor = start;
@@ -561,8 +567,8 @@ export class TextSelectionManager {
   }
   #selectAll() {
     if (!this.#enabled || this.#events.signal.aborted) return false;
-    const first = this.#runs[0],
-      last = this.#runs.at(-1);
+    const first = this.#runs.find((r) => !r.node.unmounted),
+      last = this.#runs.findLast((r) => !r.node.unmounted);
     if (!first || !last) return false;
     this.#made = undefined;
     this.#anchor = { node: first.node, offset: 0 };
@@ -573,7 +579,15 @@ export class TextSelectionManager {
     return true;
   }
   readonly controls = {
-    text: () => (this.#ownsSelection() ? this.#text : ''),
+    text: () => {
+      // A commit can retire runs before the next surface sync.
+      for (const node of this.#marked)
+        if (node.unmounted) {
+          this.clear();
+          return '';
+        }
+      return this.#ownsSelection() ? this.#text : '';
+    },
     selectAll: () => {
       if (!this.#selectAll()) return;
       this.#paint();
@@ -639,6 +653,7 @@ export class TextSelectionManager {
     return true;
   }
   #paint() {
+    if (this.#anchor?.node.unmounted || this.#focus?.node.unmounted) return this.clear();
     for (const node of this.#marked) node.textSelection = undefined;
     this.#marked.clear();
     let text = '';
@@ -648,7 +663,7 @@ export class TextSelectionManager {
       let included = false;
       for (const run of this.#runs) {
         if (run.node === start.node) included = true;
-        if (!included) continue;
+        if (!included || run.node.unmounted) continue;
         const from = run.node === start.node ? start.offset : 0,
           to = run.node === end.node ? end.offset : run.layout.text.length;
         run.node.textSelection = [from, to];

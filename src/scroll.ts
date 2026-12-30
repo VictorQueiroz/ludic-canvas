@@ -132,7 +132,7 @@ function flowExtent(node: HostNode) {
   let bottom = 0;
   let width: number | undefined;
   for (const child of node.children) {
-    if (!('box' in child)) continue;
+    if (!('box' in child) || child.unmounted) continue;
     const style = child.props.style;
     if (style?.display === 'none') continue;
     const margin = style?.marginBottom ?? style?.marginY ?? style?.margin;
@@ -464,7 +464,7 @@ export function updateScroll(node: HostNode, notifications: (() => void)[], publ
     node.scrollEventQueued = true;
     queueMicrotask(() => {
       node.scrollEventQueued = false;
-      if (node.destroyed) return;
+      if (node.unmounted) return;
       try {
         node.props.onScroll?.(node.scrollSnapshot!);
       } catch (error) {
