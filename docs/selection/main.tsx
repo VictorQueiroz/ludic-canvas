@@ -94,7 +94,14 @@ function App({ name }: { name: string }) {
   );
 }
 for (const canvas of document.querySelectorAll<HTMLCanvasElement>('canvas[data-selection-demo]')) {
-  const root = await createUI({ canvas, manageCanvasSize: true, maxDpr: 2 });
+  const custom = new URLSearchParams(location.search).has('customSelection');
+  const root = await createUI({
+    canvas,
+    textSelection:
+      !custom || (canvas.id === 'one' ? { color: '#fa0022', handleColor: '#00ee44', platform: 'android' } : false),
+    manageCanvasSize: true,
+    maxDpr: 2,
+  });
   roots.push(root);
   root.render(<App name={canvas.id} />);
 }

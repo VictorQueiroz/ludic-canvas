@@ -345,3 +345,22 @@ for (const pending of [false, true]) {
     },
   );
 }
+
+test('timeline seeks invalidate both the old and new line tiles, then settle', async ({ page }) => {
+  await open(page, 'timeline');
+  const copies = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    const handle = c.lineMotion();
+    const frame = () => c.frame().nativeScroll.copiedTiles;
+    handle.seek(0);
+    frame();
+    handle.seek(50);
+    const moved = frame();
+    const still = frame();
+    handle.cancel();
+    return [moved, still, frame()];
+  });
+  expect(copies[0]).toBeGreaterThan(1);
+  expect(copies[1]).toBe(0);
+  expect(copies[2]).toBeGreaterThan(1);
+});

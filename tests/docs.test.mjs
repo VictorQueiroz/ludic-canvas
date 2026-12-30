@@ -67,9 +67,32 @@ it('keeps generated reference links and declarations on independent lines', asyn
   const html = await readFile(new URL('../docs/api/index.html', import.meta.url), 'utf8');
   const entries = [...html.matchAll(/<section id="([^"]+)" class="api-entry">/g)].map(([, name]) => name);
   expect(entries.length).toBeGreaterThan(0);
+  expect(new Set(entries).size).toBe(entries.length);
   const lines = new Set(html.split('\n'));
+  const targets = new Set([...html.matchAll(/aria-controls="(code-api-[^"]+)"/g)].map(([, id]) => id));
   for (const name of entries) {
     expect(lines.has(`<a href="#${name}">${name}</a>`), name).toBe(true);
     expect(lines.has(`<section id="${name}" class="api-entry">`), name).toBe(true);
+    expect(targets.has(`code-api-${name}`), name).toBe(true);
+  }
+});
+
+it('keeps API code targets stable as a symbol gains new properties', async () => {
+  const revised = await createCodeRenderer();
+  try {
+    const source = 'interface UIRoot { frame(): void }';
+    const original = renderer.apiCode(source, 'UIRoot');
+    const updated = revised.apiCode('interface UIRoot { frame(): void; stop(): void }', 'UIRoot');
+    for (const html of [original, updated]) {
+      expect(html).toContain('id="code-api-UIRoot"');
+      expect(html).toContain('aria-controls="code-api-UIRoot"');
+      expect(html).toContain('id="code-api-UIRoot-caption"');
+      expect(html).toContain('aria-labelledby="code-api-UIRoot-caption"');
+    }
+    expect(renderer.code(source, 'typescript', 'UIRoot')).not.toContain('code-api-UIRoot');
+    expect(() => renderer.apiCode(source, 'UIRoot')).toThrow(/duplicate/i);
+    expect(() => renderer.apiCode(source, 'bad"name')).toThrow(/invalid/i);
+  } finally {
+    revised.dispose();
   }
 });

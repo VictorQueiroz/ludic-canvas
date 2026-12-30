@@ -83,6 +83,13 @@ export interface LiveImage {
 
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot {
+  /** Browser-only controls over selectable text in the current painted tree. */
+  readonly selection?: {
+    text(): string;
+    selectAll(): void;
+    clear(): void;
+    copy(): Promise<void>;
+  };
   /** Estimated canvas occlusion by the visual viewport, in CSS pixels. Browser roots only. */
   keyboard?: { inset(): number; subscribe(listener: () => void): () => void };
   /** Schedule an update. State, context and ordinary React hooks work inside the tree. */

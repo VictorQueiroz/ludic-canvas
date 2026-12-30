@@ -1,4 +1,6 @@
 import { cacheInventory } from './react-cache.ts';
+import { stageTransaction, inTransaction } from './motion/transaction.ts';
+import type { Transition } from './motion/transition-spec.ts';
 // A React 19 custom renderer: React components → host nodes backed by Yoga,
 // painted by WebGL. Mutation mode, no hydration, no portals to the DOM.
 
@@ -86,6 +88,7 @@ const hostConfig = {
   },
   commitMount() {},
   commitUpdate(node: HostNode, _type: HostType, _prev: AnyProps, next: AnyProps) {
+    stageTransaction(node, _prev, next);
     node.update(next);
   },
   hideInstance(node: HostNode) {
@@ -190,4 +193,16 @@ export function createUiRoot(ctx: RuntimeContext): UiRoot {
       reconciler.updateContainer(element, fiberRoot, null, null);
     },
   };
+}
+
+/**
+ * Flush synchronous React state changes with a fallback transition.
+ * Explicit node settings win per property. Call from event handlers, not
+ * during rendering. Deferred work committed after the callback is not covered.
+ */
+export function withAnimation<T>(transition: Transition, update: () => T): T {
+  // Commit synchronous work already queued by an enclosing input handler
+  // while its original transaction (if any) is still active.
+  reconciler.flushSyncWork();
+  return inTransaction(transition, () => reconciler.flushSyncFromReconciler(update));
 }
