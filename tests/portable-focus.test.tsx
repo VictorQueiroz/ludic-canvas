@@ -330,3 +330,25 @@ test('a fallback callback can cancel a waiting request', async () => {
   await show([item('early'), item('late')]);
   expect(focused()).toBe('early');
 });
+
+test('shares reveal across nested scroll limits under a fixed mask', async () => {
+  const { show, root, paint, focused } = await setup();
+  const outer = createScrollHandle();
+  const inner = createScrollHandle();
+  await show(
+    <View style={{ height: 30, width: 100, overflow: 'hidden' }}>
+      <View style={{ height: 100, width: 100, flexShrink: 0, overflow: 'scroll' }} scrollHandle={outer}>
+        <View style={{ height: 200, width: 100, flexShrink: 0, overflow: 'scroll' }} scrollHandle={inner}>
+          {item('nested', { style: { position: 'absolute', top: 180, width: 40, height: 20 } })}
+          {item('unreachable', { style: { position: 'absolute', top: 370, width: 40, height: 20 } })}
+          <View style={{ height: 400, flexShrink: 0 }} />
+        </View>
+      </View>
+    </View>,
+  );
+  expect(root.focus('unreachable')).toBe(false);
+  expect(root.focus('nested')).toBe(true);
+  paint();
+  expect(focused()).toBe('nested');
+  expect(outer.getSnapshot().offset + inner.getSnapshot().offset).toBe(170);
+});
