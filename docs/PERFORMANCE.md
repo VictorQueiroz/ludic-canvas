@@ -117,12 +117,16 @@ CPU frame-call p95 allocation is an operator-supplied reference-device budget;
 it is not a universal device guarantee or a statement that frames were presented.
 
 For an isolated installed-Chrome acquisition with three unprofiled repetitions
-and a separate diagnostic profile/Chrome trace, use:
+and no budget or profiling, use:
 
 ```sh
 LUDIC_BENCHMARK_LABEL='verified hardware / OS model' \
-LUDIC_BENCHMARK_TRACE=1 npm run test:performance
+LUDIC_BENCHMARK_SUITE=hud-v1 npm run test:performance
 ```
+
+Omit the suite variable to run collections-v1. Only after a budget is agreed,
+set `LUDIC_BENCHMARK_CPU_P95_MS` for a shared CPU limit where applicable.
+Add `LUDIC_BENCHMARK_TRACE=1` only to diagnose a regression.
 
 The acquisition configuration runs one headed browser, uses no software-GPU flags,
 requires a clean source revision and rejects reported software rendering. It saves
@@ -144,3 +148,29 @@ the catalogue, both complete game integrations, touch/keyboard and assistive
 technology, background/resume, rotation and a 30-minute session with memory traces.
 This microbenchmark supplies none of the absent physical-phone or screen-reader
 results. Publish passed, failed, partial and not-run states separately.
+
+## Reference report schema 2
+
+Use the schema, suite, workload version, order, path, environment, dimensions,
+warmup and sample counts as comparison keys. Do not pool earlier reports with
+schema 2: collecting the trace adds work outside the timed call. The browser
+reference requires WebGL 1 (no automatic fallback), runs TypeScript on the main
+thread with Yoga Wasm, and uses direct calls. Record a device label separately
+from the observed GPU string. Missing hardware information is not a hardware
+qualification.
+
+Root 0 runs the workload sequence; each lifecycle probe creates a fresh,
+numbered root. Frame IDs increase across measured workloads within one run.
+Join each frame to its raw CPU sample, dimensions and optional profile by
+position within the workload. Inputs identify the next measured call or null
+when there is none. The initial commit precedes warmup and has no measured
+frame ID. Commit observations count explicit harness renders, not internal
+React work. Replay warmup using the same versioned workload and settings.
+
+Frame start, return and input times are window performance timestamps in ms.
+The rAF timestamp describes scheduling, not the time of display. GPU completion
+and display feedback are unavailable; never substitute CPU return or join
+unrelated clock domains. Texture bytes count only the root's texture cache.
+Stage metrics (including layout, readback and scroll commit) are not collected
+during qualification. Use profiling only for a separate regression diagnosis;
+never substitute a diagnostic report for an unprofiled run.

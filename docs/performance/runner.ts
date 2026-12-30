@@ -86,6 +86,7 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
     const root = await createUI({
       canvas,
       scrollMode: 'canvas',
+      renderer: 'webgl1',
       fonts,
       autoStart: false,
       profile: options.profile ?? false,
@@ -114,7 +115,9 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
     const initializedAt = performance.now();
     const root = await create();
     const initializationMs = performance.now() - initializedAt;
-    const gl = canvas.getContext('webgl')!;
+    // An explicit renderer cannot silently switch to a different backend.
+    const gl = canvas.getContext('webgl');
+    if (!gl || gl.isContextLost()) throw new Error('Reference WebGL context unavailable');
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
     const environment = {
       hardwareLabel: options.hardwareLabel?.trim() || 'not-recorded',
@@ -127,6 +130,7 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
       viewport: { width: innerWidth, height: innerHeight },
     };
     const results = [];
+    let nextId = 0;
     for (const workload of selectedWorkloads) {
       check();
       options.onProgress?.(`Running ${workload}`);
@@ -141,6 +145,16 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
         drawCalls: number[] = [];
       const dimensions: { width: number; height: number; dpr: number }[] = [];
       const profiles: FrameProfile[] = [];
+      const frames: {
+        id: number;
+        rafMs: number;
+        startMs: number;
+        returnMs: number;
+        drawCalls: number;
+        textureBytes: number;
+      }[] = [];
+      const inputs: { timeMs: number; beforeFrame: number | null; focus?: string; scrollTo?: number }[] = [];
+      const commits = [{ beforeFrame: null as number | null, durationMs: commitMs[0]! }];
       const offsets: { requested: number; actual: number; jump: boolean }[] = [];
       let previous = 0;
       const startedAt = performance.now();
@@ -148,7 +162,10 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
         check();
         if (workload === 'telemetry' && i % 6 === 0) {
           const elapsed = await renderCommitted(root, workloadElement(workload, i + warmupFrames), signal);
-          if (i >= 0) commitMs.push(elapsed);
+          if (i >= 0) {
+            commits.push({ beforeFrame: nextId, durationMs: elapsed });
+            commitMs.push(elapsed);
+          }
         }
         if (workload === 'responsive-layout')
           canvas.style.width = Math.floor((i + warmupFrames) / 6) % 2 ? '360px' : '960px';
@@ -160,16 +177,31 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
               Math.max(0, collection.totalHeight - canvas.getBoundingClientRect().height),
             )
           : 0;
-        if (collection) collection.scroll.scrollTo(requestedOffset);
+        if (collection) {
+          if (i >= 0) inputs.push({ timeMs: performance.now(), beforeFrame: nextId, scrollTo: requestedOffset });
+          collection.scroll.scrollTo(requestedOffset);
+        }
         const start = performance.now();
         const frame = root.frame(now);
-        const elapsed = performance.now() - start;
+        const returned = performance.now();
+        const elapsed = returned - start;
         if (frame.contextLost) throw new Error('Context lost; repeat after recovery');
         if (workload === 'inventory-scroll' && i % 6 === 0) {
-          if (!root.focus(`bench-item-${((i + warmupFrames) * 37) % workloadSizes[workload]}`))
-            throw new Error('Inventory focus/scroll workload could not reach its target');
+          const focus = `bench-item-${((i + warmupFrames) * 37) % workloadSizes[workload]}`;
+          // Focus is requested after this frame; there might be no subsequent sample.
+          if (i >= 0)
+            inputs.push({ timeMs: performance.now(), beforeFrame: i + 1 < sampleFrames ? nextId + 1 : null, focus });
+          if (!root.focus(focus)) throw new Error('Inventory focus/scroll workload could not reach its target');
         }
         if (i >= 0) {
+          frames.push({
+            id: nextId++,
+            rafMs: now,
+            startMs: start,
+            returnMs: returned,
+            drawCalls: frame.drawCalls,
+            textureBytes: frame.textureBytes,
+          });
           cpuFrameMs.push(elapsed);
           drawCalls.push(frame.drawCalls);
           dimensions.push({ width: frame.cssWidth, height: frame.cssHeight, dpr: frame.dpr });
@@ -184,7 +216,14 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
           previous = now;
         }
       }
+      if (profiles.length !== (options.profile ? sampleFrames : 0))
+        throw new Error('Unexpected or incomplete stage profile');
       results.push({
+        root: 0,
+        frames,
+        inputs,
+        commits,
+        stages: options.profile ? 'collected' : 'not-collected',
         workload,
         items: collection?.count ?? workloadSizes[workload as Workload],
         nodes: countNodes(root.inspect()),
@@ -215,11 +254,27 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
       const destroyMs = performance.now() - teardownAt;
       const remainingMirrors = parent.querySelectorAll('[data-ludic-canvas="accessibility"]').length;
       if (remainingMirrors) throw new Error('Scene teardown left an accessibility surface attached');
-      lifecycle.push({ cycle, initializeMs, destroyMs, nodes, remainingMirrors });
+      lifecycle.push({ root: cycle + 1, cycle, initializeMs, destroyMs, nodes, remainingMirrors });
     }
     check();
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
+      path: {
+        implementation: 'typescript',
+        layout: 'yoga-wasm',
+        thread: 'main',
+        backend: 'webgl1',
+        transport: 'direct',
+        isolated: window.crossOriginIsolated === true,
+        device: environment.hardwareLabel,
+        fallback: 'none',
+      },
+      feedback: {
+        clock: 'window.performance',
+        timeOriginMs: performance.timeOrigin,
+        gpuCompletion: 'unavailable',
+        presentation: 'unavailable',
+      },
       workloadVersion: suite === 'collections-v1' ? 'collections-1' : workloadVersion,
       suite,
       libraryVersion: version,
@@ -250,7 +305,9 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
         renderToCommitMs: 'Wall-clock scheduling latency through useLayoutEffect; not isolated React CPU time.',
         frameIntervalMs:
           'requestAnimationFrame timestamp intervals; includes browser scheduling and intervening work, not GPU timings or presentation confirmation.',
-        memory: 'No heap, browser-process or GPU-memory measurement is acquired by this harness.',
+        memory: 'textureBytes is root texture cache accounting, not heap, process or GPU memory.',
+        frames:
+          'The rAF timestamp is a scheduling sample. startMs and returnMs enclose the CPU call, not GPU completion. beforeFrame identifies the next measured call, not proof of visible response.',
         lifecycle: 'Remaining accessibility surfaces only; zero mirrors does not prove absence of leaks.',
       },
       environment,
