@@ -1,4 +1,4 @@
-import { createUI, Image, Line, Text, View } from '../../../src/index.ts';
+import { createUI, Image, Line, ScrollArea, Text, View } from '../../../src/index.ts';
 
 const canvas = document.querySelector('canvas')!;
 const errors: string[] = [];
@@ -51,6 +51,18 @@ Object.assign(window, {
     },
     losses: () => lost,
     frame: () => ui.frame(),
+    invalidate() {
+      fill('#0000ff');
+      ui.invalidateImages([photo.id]);
+    },
+    showScroll() {
+      ui.render(
+        <ScrollArea label="Canvas rows" style={{ width: 360, height: 100 }}>
+          <View style={{ height: 500, flexShrink: 0 }} />
+        </ScrollArea>,
+      );
+    },
+    diagnostics: () => ui.scrollDiagnostics!(),
     update() {
       live.width = 16;
       fill('#00ffff');

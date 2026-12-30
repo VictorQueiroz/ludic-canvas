@@ -152,6 +152,65 @@ function table(cached: boolean) {
   return { ...s, scroll, rows };
 }
 
+it('matches inline commands, resource slots, visible bounds and hits through retained placement and demotion', () => {
+  function scene(version: 1 | 2) {
+    const s = surface(version === 2, version);
+    const decoder = new RetainedLayerDecoder();
+    const group = s.add(s.root, {}, { x: 10, y: 20, w: 200, h: 160 });
+    const nested = s.add(
+      group,
+      { layer: true, style: { background: '#fff', borderColor: '#00ff00', borderWidth: 2 } },
+      { x: 12, y: 18, w: 120, h: 100 },
+    );
+    s.add(nested, { children: 'Hi', style: { fontSize: 14 } }, undefined, 'text');
+    s.add(nested, { src: 'image', style: { fit: 'contain' } }, { x: 12, y: 30, w: 70, h: 40 }, 'image');
+    s.add(nested, { from: [0, 0], to: [40, 20] }, undefined, 'line');
+    s.add(nested, button(), { x: 8, y: 62, w: 30, h: 16 });
+    return (layer: boolean, x: number) => {
+      group.update({
+        layer,
+        style: { translateX: x, scale: 1.25, opacity: 0.75, overflow: 'hidden', background: ['#fff', '#000'] },
+      });
+      const { visible, hits } = s.paint();
+      const { commands, resources } = decoder.decode(s.batch.frame);
+      const stack = [[0, 0]];
+      const absolute: number[] = [];
+      for (let i = 0; i < commands.length; i += stride) {
+        const op = commands[i]!,
+          [dx, dy] = stack.at(-1)!;
+        if (op === DrawOp.LayerOpen) stack.push([dx! + commands[i + 2]!, dy! + commands[i + 3]!]);
+        else if (op === DrawOp.LayerClose) stack.pop();
+        else {
+          const row = [...commands.slice(i, i + stride)];
+          if (op !== DrawOp.Clip || row[1]) {
+            const at = op === DrawOp.Clip ? 2 : 1;
+            row[at] = row[at]! + dx!;
+            row[at + 1] = row[at + 1]! + dy!;
+            if (op === DrawOp.Line) {
+              row[3] = row[3]! + dx!;
+              row[4] = row[4]! + dy!;
+            }
+          }
+          absolute.push(...row);
+        }
+      }
+      return { visible, hits, resources: resources.map((r) => r.handle), absolute };
+    };
+  }
+  const retained = scene(2),
+    inline = scene(1);
+  for (const [layer, x] of [
+    [true, 1],
+    [true, 1],
+    [true, 21],
+    [false, 21],
+    [true, 12],
+  ] as const) {
+    const expected = inline(layer, x);
+    expect(retained(layer, x)).toEqual({ ...expected, absolute: expected.absolute.map((v) => expect.closeTo(v, 4)) });
+  }
+});
+
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
   const a = table(true),
     b = table(false);
@@ -375,61 +434,21 @@ it('resumes replay once focus, press and hover settle at ordinary frame interval
   }
 });
 
-it('matches inline commands, resource slots, visible bounds and hits through retained placement and demotion', () => {
-  function scene(version: 1 | 2) {
-    const s = surface(version === 2, version);
-    const decoder = new RetainedLayerDecoder();
-    const group = s.add(s.root, {}, { x: 10, y: 20, w: 200, h: 160 });
-    const nested = s.add(
-      group,
-      { layer: true, style: { background: '#fff', borderColor: '#00ff00', borderWidth: 2 } },
-      { x: 12, y: 18, w: 120, h: 100 },
-    );
-    s.add(nested, { children: 'Hi', style: { fontSize: 14 } }, undefined, 'text');
-    s.add(nested, { src: 'image', style: { fit: 'contain' } }, { x: 12, y: 30, w: 70, h: 40 }, 'image');
-    s.add(nested, { from: [0, 0], to: [40, 20] }, undefined, 'line');
-    s.add(nested, button(), { x: 8, y: 62, w: 30, h: 16 });
-    return (layer: boolean, x: number) => {
-      group.update({
-        layer,
-        style: { translateX: x, scale: 1.25, opacity: 0.75, overflow: 'hidden', background: ['#fff', '#000'] },
-      });
-      const { visible, hits } = s.paint();
-      const { commands, resources } = decoder.decode(s.batch.frame);
-      const stack = [[0, 0]];
-      const absolute: number[] = [];
-      for (let i = 0; i < commands.length; i += stride) {
-        const op = commands[i]!,
-          [dx, dy] = stack.at(-1)!;
-        if (op === DrawOp.LayerOpen) stack.push([dx! + commands[i + 2]!, dy! + commands[i + 3]!]);
-        else if (op === DrawOp.LayerClose) stack.pop();
-        else {
-          const row = [...commands.slice(i, i + stride)];
-          if (op !== DrawOp.Clip || row[1]) {
-            const at = op === DrawOp.Clip ? 2 : 1;
-            row[at] = row[at]! + dx!;
-            row[at + 1] = row[at + 1]! + dy!;
-            if (op === DrawOp.Line) {
-              row[3] = row[3]! + dx!;
-              row[4] = row[4]! + dy!;
-            }
-          }
-          absolute.push(...row);
-        }
-      }
-      return { visible, hits, resources: resources.map((r) => r.handle), absolute };
-    };
+it('invalidates replay for imperative selection changes without requiring a prop update', () => {
+  function scene(cached: boolean) {
+    const s = surface(cached);
+    const parent = s.add(s.root);
+    const text = s.add(parent, { children: 'Selected' }, undefined, 'text');
+    return { ...s, text };
   }
-  const retained = scene(2),
-    inline = scene(1);
-  for (const [layer, x] of [
-    [true, 1],
-    [true, 1],
-    [true, 21],
-    [false, 21],
-    [true, 12],
-  ] as const) {
-    const expected = inline(layer, x);
-    expect(retained(layer, x)).toEqual({ ...expected, absolute: expected.absolute.map((v) => expect.closeTo(v, 4)) });
+  const cached = scene(true),
+    direct = scene(false);
+  expect(cached.paint()).toEqual(direct.paint());
+  for (const range of [[0, 4], [2, 6], undefined] as const) {
+    cached.text.textSelection = direct.text.textSelection = range;
+    expect(cached.paint()).toEqual(direct.paint());
+    expect(cached.painter.walked).toBe(3);
+    expect(cached.paint()).toEqual(direct.paint());
+    expect(cached.painter.walked).toBe(1);
   }
 });

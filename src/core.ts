@@ -1,7 +1,15 @@
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';
 export type { PortableUIOptions, PortableImages } from './platform/root.ts';
-export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImage } from './platform/root-types.ts';
+export type {
+  UIRoot,
+  UITheme,
+  FrameInfo,
+  FontSource,
+  NativeScrollInfo,
+  LiveImage,
+  ScrollDiagnostics,
+} from './platform/root-types.ts';
 export type {
   LayerProperties,
   LayoutBackend,
@@ -39,12 +47,13 @@ export type {
   VirtualItemState,
   ScrollAlignment,
 } from './virtual-list.tsx';
-export { View, Text, Image, Line } from './primitives.ts';
+export { View, Text, Image, Line, RectBatch } from './primitives.ts';
 export type {
   ViewProps,
   TextProps,
   ImageProps,
   LineProps,
+  RectBatchProps,
   CommonProps,
   Interactive,
   UIPointerEvent,

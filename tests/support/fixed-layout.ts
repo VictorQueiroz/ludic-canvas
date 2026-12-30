@@ -28,6 +28,7 @@ const resolve = (length: Length | undefined, whole: number, fallback: number) =>
 };
 
 export class FixedLayout implements LayoutBackend {
+  readonly canReuseLayout = true;
   readonly #nodes = new Map<number, Node>();
   #next = 0;
   #disposed = false;

@@ -2,8 +2,10 @@
 // draw calls. It also owns per-node animation (transitions, enter, hover and
 // press blending) so React never re-renders for motion.
 
-import type { RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { intersect, layerBounds, layerTransform, type LayerTransform } from '../platform/layer-geometry.ts';
+import { rectsOneByOne } from '../platform/commands.ts';
+import type { RectBatchProps } from './types.ts';
+import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import type { FontBook } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
@@ -56,6 +58,14 @@ export class Painter {
   #recording = false;
   #layer: { id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
   walked = 0;
+
+  canRetain(stableImages: boolean) {
+    return this.#recording && this.#cache.canRetain(stableImages);
+  }
+
+  invalidateRecording() {
+    this.#cache.invalidate();
+  }
 
   paint(root: HostNode, frame: PaintFrame) {
     this.#f = frame;
@@ -114,6 +124,7 @@ export class Painter {
     if (this.#f.reducedMotion || !enter || enter[key] === undefined) return value;
     const t = (this.#f.now - node.mountedAt - (enter.delay ?? 0)) / (enter.duration ?? 420);
     if (t >= 1) return value;
+    if (this.#recording) this.#cache.markChanging();
     return enter[key]! + (value - enter[key]!) * ease(Math.max(0, t));
   }
 
@@ -266,6 +277,7 @@ export class Painter {
     node.layerBox = this.#layer && box;
     node.abs = this.#layer ? layerBounds(this.#layer.matrix, box) : box;
     node.paintedOpacity = opacity;
+    node.paintedScale = scale;
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
     if (opacity <= 0.003 || scale <= 0) return;
@@ -380,6 +392,7 @@ export class Painter {
     // Content.
     if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor, childClip);
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor, clip);
+    else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
     const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
@@ -576,6 +589,55 @@ export class Painter {
     const [mix] = this.#value(node, 'mix', [props.mix ?? 0], props.transition ?? 600);
     draw(props.src, 1);
     if (props.src2) draw(props.src2, mix!);
+  }
+
+  #rects(
+    node: HostNode,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    scale: number,
+    opacity: number,
+    drawClip: Box | undefined,
+  ) {
+    const p = node.props as unknown as RectBatchProps;
+    const { x: xs, y: ys, width, height, colorIndex, palette } = p;
+    if (!xs || !ys || !width || !height || !colorIndex || !palette) return;
+    if (w <= 0 || h <= 0 || scale <= 0 || opacity <= 0) return;
+    const d = this.#f.dpr;
+    const colors = palette.map((color): Rgba | undefined => {
+      const c = this.#color(color);
+      return c[3] * opacity > 0 ? [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity] : undefined;
+    });
+    const run: RectRun = {
+      x: xs,
+      y: ys,
+      width,
+      height,
+      colorIndex,
+      colors,
+      count: Math.min(p.count ?? Infinity, xs.length, ys.length, width.length, height.length, colorIndex.length),
+      originX: x * d,
+      originY: y * d,
+      scale: scale * d,
+      right: w / scale,
+      bottom: h / scale,
+      radius: (p.radius ?? 0) * scale * d,
+    };
+    if (!Number.isSafeInteger(run.count) || run.count < 0 || !Number.isFinite(run.radius) || run.radius < 0)
+      throw new Error('Invalid rectangle batch count or radius');
+    if (!this.#overlaps(drawClip, x, y, x + w, y + h)) return;
+    const batch = this.#f.batch;
+    // Rounded rectangles keep their shape, so the node's bounds clip them.
+    const bounded = run.radius ? intersect(drawClip ?? { x, y, w, h }, { x, y, w, h }) : undefined;
+    if (bounded) {
+      if (bounded.w <= 0 || bounded.h <= 0) return;
+      batch.setClip([bounded.x * d, bounded.y * d, bounded.w * d, bounded.h * d]);
+    }
+    if (batch.rects) batch.rects(run);
+    else rectsOneByOne(batch, run);
+    if (bounded) batch.setClip(drawClip ? [drawClip.x * d, drawClip.y * d, drawClip.w * d, drawClip.h * d] : undefined);
   }
 
   #line(node: HostNode, px: number, py: number, opacity: number, parent: Box | undefined, scale: number) {
