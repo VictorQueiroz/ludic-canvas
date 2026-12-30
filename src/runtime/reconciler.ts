@@ -198,5 +198,8 @@ export function createUiRoot(ctx: RuntimeContext): UiRoot {
  * during rendering. Deferred work committed after the callback is not covered.
  */
 export function withAnimation<T>(transition: Transition, update: () => T): T {
+  // Commit synchronous work already queued by an enclosing input handler
+  // while its original transaction (if any) is still active.
+  reconciler.flushSyncWork();
   return inTransaction(transition, () => reconciler.flushSyncFromReconciler(update));
 }

@@ -95,17 +95,20 @@ export class Painter {
     node.transactions?.delete(key);
     const property =
       pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
-    // Preserve instant changes for legacy numeric transitions under reduced motion.
-    if (!this.#scale || (reducedMotion && !(typeof property === 'object' && property.reducedMotion === 'keep'))) {
-      node.tweens.delete(key);
+    let tween = node.tweens.get(key);
+    const changed = tween?.to.some((v, i) => v !== target[i]);
+    // Pending specs live for one target change. Once running, the tween
+    // itself owns its reduced-motion policy, not the node's next default.
+    const policy = !changed && tween?.spec ? tween.spec : property;
+    if (!this.#scale || (reducedMotion && !(typeof policy === 'object' && policy.reducedMotion === 'keep'))) {
+      if (!tween || changed || tween.spec) node.tweens.set(key, settledTween(target, now));
       return target;
     }
-    let tween = node.tweens.get(key);
     if (!tween) {
       node.tweens.set(key, settledTween(target, now));
       return target;
     }
-    if (tween.to.some((v, i) => v !== target[i])) {
+    if (changed) {
       const spec = resolveSpec(property, { defaults: this.#defaults, scale: this.#scale, reducedMotion });
       tween = retarget(tween, target, spec, now, this.#defaults);
       node.tweens.set(key, tween);

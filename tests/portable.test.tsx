@@ -428,3 +428,54 @@ it('does not assign transaction timing to later updates before paint', async () 
   expect(renderer.frame.commands[1]).toBe(10);
   ui.destroy();
 });
+
+it('keeps earlier synchronous input updates outside a transaction', async () => {
+  const { ui, host, renderer } = await fixture();
+  function Item() {
+    const [x, move] = useState(0);
+    const [alpha, fade] = useState(1);
+    return (
+      <View
+        id="trigger"
+        role="button"
+        label="Move"
+        onPress={() => {
+          move(100);
+          withAnimation({ duration: 100, curve: 'linear' }, () => fade(0.5));
+        }}
+        style={{ width: 20, height: 20, background: '#fff', translateX: x, opacity: alpha }}
+      />
+    );
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  host.activate('trigger');
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBe(100);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.75);
+  ui.destroy();
+});
+
+it('retains an explicit motion policy across transaction frames', async () => {
+  const { ui, renderer } = await fixture();
+  let move!: (x: number) => void;
+  function Item() {
+    const [x, set] = useState(0);
+    move = set;
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: x }} />;
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  ui.setReducedMotion(true);
+  withAnimation({ duration: 100, curve: 'linear', reducedMotion: 'keep' }, () => move(100));
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  withAnimation(500, () => move(200));
+  ui.frame(65);
+  expect(renderer.frame.commands[1]).toBe(200);
+  ui.destroy();
+});
