@@ -64,3 +64,32 @@ test('sparse geometry matches forced full Yoga through identity reuse', async ({
   expect(trace.map((s) => s.changed)).toEqual([513, 0, 0, 1, 1, 1, 1, 1, 2]);
   expect(trace.map((s) => s.passes)).toEqual([1, 1, 1, 2, 3, 4, 5, 6, 7]);
 });
+
+test('keyed windows settle without a second frame on the root mirror', async ({ page }) => {
+  const artifact = process.env.LUDIC_ENGINE_WASM;
+  await page.goto('/tests/browser/');
+  const { trace, batches } = await page.evaluate(
+    async ({ bytes, yoga }) => {
+      const path = '/tests/support/window-probe.tsx';
+      const { windowProbe } = (await import(path)) as typeof import('../support/window-probe.tsx');
+      return windowProbe(new Uint8Array(yoga), bytes && new WebAssembly.Module(new Uint8Array(bytes)));
+    },
+    {
+      bytes: artifact ? Array.from(readFileSync(artifact)) : undefined,
+      yoga: Array.from(readFileSync('assets/layout.wasm')),
+    },
+  );
+  console.log(
+    'settlement',
+    trace.map((step) => [step.offset, step.passes, step.rows]),
+    batches,
+  );
+  expect(trace[1]?.visible).toContain('item 1500');
+  expect(trace[2]?.focus).toBe('item 1500');
+  expect(trace[2]?.offset).toBe(trace[1]!.offset + 20);
+  expect(trace[3]?.offset).toBe(400);
+  expect(trace[3]?.visible).toContain('item 20');
+  expect(trace[4]?.offset).toBe(0);
+  expect(trace[5]?.visible).toEqual([]);
+  expect(trace.every((step) => step.passes <= 3)).toBe(true);
+});
