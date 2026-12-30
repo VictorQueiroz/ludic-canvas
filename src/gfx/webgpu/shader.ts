@@ -9,6 +9,7 @@ struct Vertex {
   @location(2) @interpolate(flat) params: vec4f,
   @location(3) @interpolate(flat) shape: vec4f,
   @location(4) local: vec2f,
+  @location(5) @interpolate(flat) bottom: ${color},
 }
 @group(0) @binding(0) var<uniform> frame: vec4f;
 @group(0) @binding(1) var linearSampler: sampler;
@@ -33,19 +34,17 @@ struct Vertex {
   var local = side * (bounds.zw * 0.5 + pad);
   var pos = bounds.xy + bounds.zw * 0.5 + local;
   var tex = mix(uv.xy,uv.zw,corner);
-  var tint = color;
   if (mode >= 4096.0) {
     local += side * params.zw;
     pos = bounds.xy + bounds.zw * 0.5 + local;
     tex = bounds.zw * 0.5;
-    tint = mix(color,uv,corner.y);
   } else if (mode == 5.0) {
     // For capsules bounds.xy carries the center and .zw the unit direction.
     local = side * vec2f(shape.x + shape.y + 1.0, shape.y + 1.0);
     pos = bounds.xy + local.x * bounds.zw + local.y * vec2f(-bounds.w, bounds.z);
   }
   let clip = pos / frame.xy * 2.0 - 1.0;
-  return Vertex(vec4f(clip.x,-clip.y,0.0,1.0),tex,${color}(tint),params,shape,local);
+  return Vertex(vec4f(clip.x,-clip.y,0.0,1.0),tex,${color}(color),params,shape,local,${color}(uv));
 }
 
 fn distanceToBox(p: vec2f, shape: vec4f) -> f32 {
@@ -74,6 +73,7 @@ fn surfaceCoverage(v: Vertex) -> f32 {
     let arc = length(max(vec2f(p.x+r,r-p.y),vec2f(0.0))) - r;
     inside = min(arc,p.x+r);
     if (stroke <= 0.0 || closed.y) { inside = min(inside,p.y); }
+    if (p.y < r) { p.y = min(p.y,arc); }
     p.x = arc;
   } else if (r > 0.0 && max(p.x,p.y) < r) {
     inside = select(min(inside,length(p)-r),r-length(vec2f(r)-p),kind == 0u);
@@ -90,7 +90,10 @@ fn surfaceCoverage(v: Vertex) -> f32 {
   let p = v.params;
   let s = v.shape;
   let c = vec4f(v.color);
-  if (p.x >= 4096.0) { return c * surfaceCoverage(v); }
+  if (p.x >= 4096.0) {
+    let t = saturate(v.local.y / (2.0 * v.uv.y) + 0.5);
+    return mix(c, vec4f(v.bottom), t) * surfaceCoverage(v);
+  }
   switch u32(p.x) {
     case 0u: { return c * saturate(0.5 - distanceToBox(v.local,s)); }
     case 1u: {

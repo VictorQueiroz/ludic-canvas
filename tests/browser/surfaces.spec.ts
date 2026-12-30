@@ -42,6 +42,16 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
         expect(pixel(294, 76)).toBe(0);
         expect(pixel(250, 50, 0)).toBeGreaterThan(pixel(250, 100, 0));
         expect(pixel(250, 50, 2)).toBeLessThan(pixel(250, 100, 2));
+        // A single adjoining border owns the arc, not the omitted straight segment.
+        expect.soft(pixel(95, 150, 2)).toBeGreaterThan(180);
+        expect.soft(pixel(175, 102, 2)).toBeGreaterThan(180);
+        expect(pixel(101, 132, 2)).toBe(0);
+        expect(pixel(140, 109, 2)).toBe(0);
+        // The gradient spans the original 40..116 box, even with padded flare geometry.
+        expect.soft(pixel(250, 43, 0)).toBeGreaterThan(238);
+        expect.soft(pixel(250, 112, 2)).toBeGreaterThan(238);
+        expect.soft(pixel(295, 34, 2)).toBe(0);
+        expect.soft(pixel(295, 120, 0)).toBe(0);
         expect(pixel(50, 139)).toBeGreaterThan(50);
         expect(pixel(55, 139)).toBe(0);
         let softened = false;

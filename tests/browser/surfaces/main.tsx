@@ -43,6 +43,21 @@ function Scene({ trimmed = false }: { trimmed?: boolean }) {
           edges: { right: { start: flare(20), end: flare(16), border: false } },
         }}
       />
+      <View
+        style={{
+          ...tab,
+          left: 100,
+          top: 108,
+          width: 80,
+          corners: undefined,
+          edges: {
+            left: { border: false },
+            top: { border: false },
+            bottom: { start: flare(20) },
+            right: { start: flare(20) },
+          },
+        }}
+      />
       <View style={{ position: 'absolute', top: 92, width: 52, height: 60, overflow: 'hidden' }}>
         <View style={{ ...tab, top: 0 }} />
       </View>

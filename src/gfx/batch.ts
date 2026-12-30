@@ -94,6 +94,8 @@ float surfaceCoverage() {
     float arc = length(max(vec2(p.x+r,r-p.y),vec2(0.0))) - r;
     inside = min(arc,p.x+r);
     if (stroke <= 0.0 || yBorder) inside = min(inside,p.y);
+    // Either adjoining stroke owns the arc, but not the omitted straight edge.
+    if (p.y < r) p.y = min(p.y,arc);
     p.x = arc;
   } else if (r > 0.0 && max(p.x,p.y) < r) {
     inside = kind == 0.0 ? r - length(vec2(r)-p) : min(inside,length(p)-r);
@@ -317,7 +319,6 @@ export class UiBatch {
     stroke: number,
   ) {
     if (top[3] <= 0 && bottom[3] <= 0) return;
-    this.#ensure();
     const u = w / 2,
       v = h / 2;
     const hx = u + 1 + Math.max(overhang.left, overhang.right);
@@ -325,12 +326,23 @@ export class UiBatch {
     const cx = x + u,
       cy = y + v;
     const params = [enum_.surface, flags & 255, (flags >> 8) & 15, stroke];
-    let o = this.#quads * 4 * FLOATS;
-    o = this.#vertex(o, cx - hx, cy - hy, u, v, top, params, radii, -hx, -hy);
-    o = this.#vertex(o, cx + hx, cy - hy, u, v, top, params, radii, hx, -hy);
-    o = this.#vertex(o, cx - hx, cy + hy, u, v, bottom, params, radii, -hx, hy);
-    this.#vertex(o, cx + hx, cy + hy, u, v, bottom, params, radii, hx, hy);
-    this.#quads++;
+    const strip = (start: number, end: number, a: Rgba, b: Rgba) => {
+      this.#ensure();
+      let o = this.#quads * 4 * FLOATS;
+      o = this.#vertex(o, cx - hx, cy + start, u, v, a, params, radii, -hx, start);
+      o = this.#vertex(o, cx + hx, cy + start, u, v, a, params, radii, hx, start);
+      o = this.#vertex(o, cx - hx, cy + end, u, v, b, params, radii, -hx, end);
+      this.#vertex(o, cx + hx, cy + end, u, v, b, params, radii, hx, end);
+      this.#quads++;
+    };
+    // Clamp gradients outside the authored box without widening every vertex
+    // to carry a second RGBA endpoint. Solid fills and strokes keep one quad.
+    if (top === bottom) strip(-hy, hy, top, bottom);
+    else {
+      strip(-hy, -v, top, top);
+      strip(-v, v, top, bottom);
+      strip(v, hy, bottom, bottom);
+    }
   }
 
   rect(x: number, y: number, w: number, h: number, color: Rgba, radius = 0) {
