@@ -2,7 +2,13 @@ import { expect, it } from 'vitest';
 import { compare, type Observation } from '../tools/qualification/contrast.ts';
 
 // Synthetic values exercise the classifier, not a qualification budget.
-const policy = { blocks: 5, required: 4, gain: 0.1, maxSpread: 0.15, ceilings: { cpuMs: 10, bytes: 200 } };
+const policy = {
+  blocks: 5,
+  required: 4,
+  gain: 0.1,
+  maxSpread: 0.15,
+  ceilings: { intervalP95Ms: 18, cpuMs: 10, bytes: 200 },
+};
 function fixture() {
   return Array.from(
     { length: 5 },
@@ -15,7 +21,7 @@ function fixture() {
           profile: false,
           fallback: false,
           primary: 10,
-          guards: { cpuMs: 9, bytes: 100 },
+          guards: { intervalP95Ms: 16, cpuMs: 9, bytes: 100 },
         },
         {
           block,
@@ -24,7 +30,7 @@ function fixture() {
           profile: false,
           fallback: false,
           primary: 8,
-          guards: { cpuMs: 8, bytes: 120 },
+          guards: { intervalP95Ms: 16, cpuMs: 8, bytes: 120 },
         },
       ] as Observation[],
   ).flat();
@@ -37,9 +43,10 @@ it('pairs by block and keeps passing runs unprofiled', () => {
 });
 it('requests diagnosis only for consistent breaches of the same limit', () => {
   const rows = fixture();
-  for (const row of rows) if (row.cell === 'wasm-main' && row.block < 4) row.guards = { cpuMs: 11, bytes: 120 };
+  for (const row of rows)
+    if (row.cell === 'wasm-main' && row.block < 4) row.guards = { intervalP95Ms: 16, cpuMs: 11, bytes: 120 };
   expect(classify(rows)).toEqual({ status: 'regression', profile: true, failures: ['cpuMs'] });
-  rows[1]!.guards = { cpuMs: 9, bytes: 201 };
+  rows[1]!.guards = { intervalP95Ms: 16, cpuMs: 9, bytes: 201 };
   expect(classify(rows)).toMatchObject({ status: 'inconclusive', profile: false });
 });
 it.each([
@@ -51,7 +58,7 @@ it.each([
   { configuration: 'other' },
   { block: 1 },
   { block: 10 },
-  { guards: { cpuMs: 8 } },
+  { guards: { intervalP95Ms: 16, cpuMs: 8 } },
 ])('does not qualify noisy, missing or unmatched observations: %o', (change) => {
   const rows = fixture();
   Object.assign(rows[0]!, change);
@@ -60,4 +67,16 @@ it.each([
 it('does not conflate worker effects with runtime effects', () => {
   expect(() => compare(fixture(), 'ts-main', 'wasm-worker', policy)).toThrow(/one factor/);
   expect(compare(fixture(), 'ts-main', 'ts-worker', policy)).toMatchObject({ status: 'inconclusive', profile: false });
+});
+it('rejects a control missing cadence even if the candidate passes', () => {
+  const rows = fixture();
+  rows[0]!.guards = { ...rows[0]!.guards, intervalP95Ms: 20 };
+  expect(classify(rows)).toMatchObject({ status: 'inconclusive', profile: false });
+});
+it('includes the exact decimal gain boundary but not a smaller gain', () => {
+  const rows = fixture();
+  for (const row of rows) row.primary = row.cell === 'ts-main' ? 1 : 0.9;
+  expect(classify(rows).status).toBe('pass');
+  for (const row of rows) if (row.cell !== 'ts-main') row.primary = 0.90001;
+  expect(classify(rows).status).toBe('inconclusive');
 });

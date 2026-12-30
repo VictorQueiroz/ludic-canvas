@@ -19,7 +19,7 @@ interface Policy {
   required: number;
   gain: number;
   maxSpread: number;
-  ceilings: Readonly<Record<string, number>>;
+  ceilings: Readonly<Record<string, number> & { intervalP95Ms: number }>;
 }
 
 function median(values: number[]) {
@@ -42,7 +42,7 @@ export function compare(rows: readonly Observation[], control: Cell, candidate: 
     !valid(gain) ||
     gain >= 1 ||
     !valid(maxSpread) ||
-    !keys.length ||
+    !keys.includes('intervalP95Ms') ||
     keys.some((k) => !valid(ceilings[k]!))
   )
     throw new Error('Invalid comparison policy');
@@ -69,6 +69,7 @@ export function compare(rows: readonly Observation[], control: Cell, candidate: 
   for (const [block, base] of baseline) {
     const measured = variant.get(block);
     if (!measured || !base.primary) return inconclusive('unpaired or zero control');
+    if (base.guards.intervalP95Ms! > ceilings.intervalP95Ms) return inconclusive('control missed cadence');
     samples.push(base.primary);
     gains.push((base.primary - measured.primary) / base.primary);
     for (const key of keys) if (measured.guards[key]! > ceilings[key]!) breaches.set(key, breaches.get(key)! + 1);
@@ -78,7 +79,8 @@ export function compare(rows: readonly Observation[], control: Cell, candidate: 
   const failures = keys.filter((key) => breaches.get(key)! >= required);
   if (failures.length) return { status: 'regression' as const, profile: true, failures };
   if (keys.some((key) => breaches.get(key))) return inconclusive('inconsistent guardrail');
-  if (gains.filter((value) => value >= gain).length < required || median(gains) < gain)
+  const meetsGain = (value: number) => value >= gain - Number.EPSILON;
+  if (gains.filter(meetsGain).length < required || !meetsGain(median(gains)))
     return inconclusive('insufficient improvement');
   return { status: 'pass' as const, profile: false, medianGain: median(gains) };
 }
