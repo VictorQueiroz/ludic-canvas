@@ -414,7 +414,7 @@ it('reuses atlas shaping and stable wrapper geometry targets while rebuilding cl
     expect(a.painter.hitList).toEqual([a.scroll, a.row, a.toggle, a.child]);
   }
   expect(shape).toHaveBeenCalledTimes(1);
-  expect(targets).toHaveBeenCalledTimes(4);
+  expect(targets).toHaveBeenCalledTimes(5);
 });
 
 it('invalidates saved labels for width, text scale, new content, color and selection', () => {
@@ -567,6 +567,50 @@ it('rejects native text, custom props and styled or interactive labels', () => {
   }
 });
 
+it('keeps a retained branch live across fractional step boundaries and reuses its settled frame', () => {
+  const { add, root, paint, painter } = surface();
+  const scroll = add(root, { style: { overflow: 'scroll' }, scrollContent: { height: 50000000, origin: 40000000 } });
+  scroll.scrollY = 40000006;
+  const branch = add(scroll);
+  const child = add(branch, button());
+  paint(0);
+  child.update({
+    style: { background: '#ff0000', translateX: 30 },
+    transition: { translateX: { duration: 1000, curve: { steps: 2 } } },
+  });
+  paint(24.1);
+  for (const [now, x] of [
+    [524.099, 0],
+    [524.1, 15],
+    [1024.099, 15],
+    [1024.1, 30],
+  ] as const) {
+    paint(now);
+    expect(child.abs).toMatchObject({ x, y: -6 });
+    expect(painter.walked).toBe(4);
+  }
+  const final = paint(1024.2);
+  expect(painter.walked).toBe(2);
+  expect(paint(1100)).toEqual(final);
+});
+
+it('retains the reversed presentation endpoint rather than the model after the last repeat', () => {
+  const { add, root, paint, painter } = surface();
+  const child = add(root, button());
+  paint(0);
+  child.update({
+    style: { background: '#ff0000', translateX: 100 },
+    transition: { translateX: { duration: 1000, curve: 'linear', speed: 2.7, repeat: 1, autoreverse: true } },
+  });
+  const start = 141.7;
+  paint(start);
+  expect(paint(start + 1000 / 2.7).commands[1]).toBe(100);
+  const final = paint(start + 2000 / 2.7);
+  expect(final.commands[1]).toBe(0);
+  expect(paint()).toEqual(final);
+  expect(painter.walked).toBe(1);
+});
+
 it('invalidates replay for imperative selection changes without requiring a prop update', () => {
   function scene(cached: boolean) {
     const s = surface(cached);
@@ -584,4 +628,37 @@ it('invalidates replay for imperative selection changes without requiring a prop
     expect(cached.paint()).toEqual(direct.paint());
     expect(cached.painter.walked).toBe(1);
   }
+});
+
+it('does not replace an autoreversed cell endpoint with the default target after removing transition props', () => {
+  const a = cells(true),
+    b = cells(false);
+  const check = (time: number) => expect(a.paint(time)).toEqual(b.paint(time));
+  for (const s of [a, b]) s.row.update({ ...s.row.props, style: { translateX: 22 } });
+  check(0);
+  for (const s of [a, b])
+    s.row.update({
+      ...s.row.props,
+      style: { translateX: 0 },
+      transition: {
+        translateX: {
+          duration: 100,
+          curve: 'linear',
+          repeat: 1,
+          autoreverse: true,
+        },
+      },
+    });
+  check(10);
+  check(210);
+  for (const s of [a, b])
+    s.row.update({
+      reusePaint: s === a,
+      role: 'option',
+      label: 'Row',
+      selected: false,
+      onPress() {},
+    });
+  check(220);
+  check(230);
 });

@@ -1,3 +1,4 @@
+export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 export { createUI } from './root.ts';
 export type {
   UIRoot,
@@ -53,7 +54,7 @@ export type { ImageAsset, ImageAssets, AssetResolver } from './assets.ts';
 export type { AtlasJson, FontFamily, FontDiagnostic } from './gfx/font.ts';
 export { defaultAssets } from './defaults.ts';
 export type { ResourceLimits } from './resources.ts';
-export { useUIRoot } from './context.ts';
+export { useKeyboardInset, useUIRoot } from './context.ts';
 export { TextInput, TextArea } from './text-input.tsx';
 export type { TextInputProps, TextAreaProps, TextInputHandle, NativeTextStyle } from './text-input.tsx';
 export { Button, Switch, Slider, Tab, Tabs, Dialog, ScrollArea } from './controls.tsx';
@@ -69,6 +70,8 @@ export type {
   DialogProps,
   ScrollAreaProps,
 } from './controls.tsx';
+
+export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';
 export {
   createMotionCompositor,
   type MotionScene,

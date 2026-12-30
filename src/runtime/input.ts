@@ -5,7 +5,7 @@ import type { Painter } from './paint.ts';
 import { PointerRouter, inside, type HostPointerEvent, type HostWheelEvent } from '../platform/pointer.ts';
 import { EditorManager, type EditorElement } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
-import { setScrollPosition } from '../scroll.ts';
+import { revealThroughScrollers } from './reveal.ts';
 import { labelOf } from './semantics.ts';
 import { TextSelectionManager } from '../browser/text-selection.ts';
 
@@ -496,27 +496,17 @@ export class InputSystem extends PointerRouter {
       }
     }
   }
+  /** Where the on-screen keyboard starts, in the root's CSS pixels (undefined: no keyboard). */
+  keyboardTop?: () => number | undefined;
+  /** Reveal the focused text field (after the keyboard appears or resizes). */
+  revealFocused() {
+    for (const node of this.#controls.keys())
+      if (node.focused && node.props.editor && !node.destroyed) this.#reveal(node);
+  }
   #reveal(node: HostNode) {
-    for (let p = node.parent; p; p = p.parent) {
-      if (p.props.style?.overflow !== 'scroll') continue;
-      if (p.scrollDriver) {
-        const current = Math.max(0, p.scrollDriver.getOffset());
-        const top = node.abs.y - p.abs.y + p.paintedScrollY;
-        const bottom = top + node.abs.h;
-        if (top < current) setScrollPosition(p, top);
-        else if (bottom > current + p.box.h) setScrollPosition(p, bottom - p.box.h);
-        continue;
-      }
-      const clip = p.clip,
-        top = Math.max(p.abs.y, clip?.y ?? -Infinity),
-        bottom = Math.min(p.abs.y + p.abs.h, clip ? clip.y + clip.h : Infinity);
-      const dy =
-        node.abs.y < top ? node.abs.y - top : node.abs.y + node.abs.h > bottom ? node.abs.y + node.abs.h - bottom : 0;
-      p.scrollY = Math.max(
-        0,
-        Math.min(Math.max(0, p.contentHeight - p.box.h), p.scrollY + dy / (p.abs.h / p.box.h || 1)),
-      );
-    }
+    // A region's visible part ends where the keyboard starts: a field under the keyboard is scrolled above it.
+    const keyboard = node.props.editor ? (this.keyboardTop?.() ?? Infinity) : Infinity;
+    revealThroughScrollers(node, keyboard);
   }
   #syncMirror() {
     const focusedBefore = this.#focused();

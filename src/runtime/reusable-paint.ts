@@ -55,7 +55,9 @@ function idle(node: HostNode) {
 
 export function rememberPaint(node: HostNode, frame: PaintFrame, shape?: ShapedText): ReusablePaint | undefined {
   if (!idle(node)) return;
-  for (const tween of node.tweens.values()) if (tween.duration) return;
+  // Autoreversed and keyframe endpoints may stay different from the target.
+  for (const tween of node.tweens.values())
+    if (tween.spec || tween.from.some((value, i) => value !== tween.to[i])) return;
   const props = node.props,
     style = props.style;
   const reduced = frame.reducedMotion;

@@ -1,3 +1,4 @@
+import type { PlatformMotion } from './types.ts';
 // The painter: walks the host tree after layout and turns it into batched
 // draw calls. It also owns per-node animation (transitions, enter, hover and
 // press blending) so React never re-renders for motion.
@@ -15,10 +16,16 @@ import { emptyRenderer } from './empty-renderer.ts';
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 const mixN = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
-const evaluate = (t: { from: number[]; to: number[]; start: number; duration: number }, now: number) =>
-  t.duration > 0 && now - t.start < t.duration
-    ? mixN(t.from, t.to, ease(Math.max(0, (now - t.start) / t.duration)))
-    : t.to;
+import { defaultMotion } from '../motion/spec.ts';
+import {
+  animationScale,
+  motionDefaults,
+  resolveSpec,
+  transitionFor,
+  type AnimatableProperty,
+  type Transition,
+} from './motion/transition-spec.ts';
+import { retarget, settledTween, sampleTween } from './motion/channel.ts';
 
 export interface PaintFrame {
   batch: RenderContext;
@@ -32,6 +39,7 @@ export interface PaintFrame {
   focusRing: string;
   textColor: string;
   emphasisColor: string;
+  motion?: PlatformMotion;
   reducedMotion: boolean;
   nativeScrolling?: ReadonlySet<HostNode>;
 }
@@ -54,6 +62,12 @@ export class Painter {
     return result;
   }
   #f!: PaintFrame;
+  #scale = 1;
+  #defaults = defaultMotion;
+  #configureMotion({ motion }: PaintFrame) {
+    this.#scale = motion ? animationScale(motion) : 1;
+    this.#defaults = motionDefaults(motion);
+  }
   readonly #cache = new PaintCache();
   #recording = false;
   walked = 0;
@@ -67,6 +81,7 @@ export class Painter {
   }
 
   paint(root: HostNode, frame: PaintFrame) {
+    this.#configureMotion(frame);
     this.#f = frame;
     this.imageBounds.clear();
     this.hitList = [];
@@ -83,6 +98,7 @@ export class Painter {
 
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
   paintScrollContent(node: HostNode, frame: PaintFrame, offset: number, height: number) {
+    this.#configureMotion(frame);
     this.#recording = false;
     this.#f = { ...frame, dt: 0, nativeScrolling: undefined };
     this.imageBounds.clear();
@@ -96,32 +112,38 @@ export class Painter {
   // ── Animation ──────────────────────────────────────────────────────────────
 
   /** Returns the displayed value for a channel, starting a tween when the target changes. */
-  #value(node: HostNode, key: string, target: number[], duration: number): number[] {
+  #value(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition): number[] {
+    // Eligible cells have no transitions. The walk clears this hint before
+    // sampling a changed node, so its next transition can retarget normally.
+    if (node.reusablePaint) return target;
     const now = this.#f.now;
-    if (this.#f.reducedMotion) {
+    const reducedMotion = this.#f.reducedMotion;
+    const property = transitionFor(transition, key);
+    // Preserve instant changes for legacy numeric transitions under reduced motion.
+    if (!this.#scale || (reducedMotion && !(typeof property === 'object' && property.reducedMotion === 'keep'))) {
       node.tweens.delete(key);
       return target;
     }
     let tween = node.tweens.get(key);
     if (!tween) {
-      node.tweens.set(key, { from: target, to: target, start: now, duration: 0 });
+      node.tweens.set(key, settledTween(target, now));
       return target;
     }
     if (tween.to.some((v, i) => v !== target[i])) {
-      const current = evaluate(tween, now);
-      tween =
-        duration > 0
-          ? { from: current, to: target, start: now, duration }
-          : { from: target, to: target, start: now, duration: 0 };
+      const spec = resolveSpec(property, { defaults: this.#defaults, scale: this.#scale, reducedMotion });
+      tween = retarget(tween, target, spec, now, this.#defaults);
       node.tweens.set(key, tween);
     }
-    return evaluate(tween, now);
+    if (!tween.spec) return tween.from;
+    const sample = sampleTween(tween, now, this.#defaults);
+    if (this.#recording && sample.running) this.#cache.markChanging();
+    return sample.value;
   }
 
   #enter(node: HostNode, key: 'opacity' | 'translateX' | 'translateY' | 'scale', value: number): number {
     const enter = node.props.enter;
-    if (this.#f.reducedMotion || !enter || enter[key] === undefined) return value;
-    const t = (this.#f.now - node.mountedAt - (enter.delay ?? 0)) / (enter.duration ?? 420);
+    if (!this.#scale || this.#f.reducedMotion || !enter || enter[key] === undefined) return value;
+    const t = ((this.#f.now - node.mountedAt) / this.#scale - (enter.delay ?? 0)) / (enter.duration ?? 420);
     if (t >= 1) return value;
     if (this.#recording) this.#cache.markChanging();
     return enter[key]! + (value - enter[key]!) * ease(Math.max(0, t));
@@ -206,10 +228,10 @@ export class Painter {
       return v;
     };
 
-    const baseOpacity = saved ? 1 : this.#value(node, 'opacity', [style.opacity ?? 1], duration)[0];
-    const tx = saved ? 0 : this.#value(node, 'tx', [style.translateX ?? 0], duration)[0];
-    const ty = saved ? 0 : this.#value(node, 'ty', [style.translateY ?? 0], duration)[0];
-    const sc = saved ? 1 : this.#value(node, 'scale', [style.scale ?? 1], duration)[0];
+    const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
+    const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
+    const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
+    const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
     let opacity = this.#enter(node, 'opacity', pick('opacity', baseOpacity!)) * parentOpacity;
     if (style.breathe && !this.#f.reducedMotion)
       opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));
@@ -257,12 +279,18 @@ export class Painter {
     // Keep walking for focus, overflow, and transition sampling. Suppress only
     // paint that cannot contribute to the inherited clip.
     const b = this.#overlaps(clip, ax, ay, ax + w, ay + h) ? f.batch : emptyRenderer;
-    const radius = (style.borderRadius ?? 0) * d * scale;
+    const radius =
+      Math.max(
+        0,
+        this.#value(node, 'borderRadius', [style.borderRadius ?? 0], typeof duration === 'number' ? 0 : duration)[0]!,
+      ) *
+      d *
+      scale;
     const hoverColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
       let c = this.#color(base);
       const h = hover?.[key];
       if (typeof h === 'string' && node.hoverT > 0.001) c = mixN(c, this.#color(h), node.hoverT) as unknown as Rgba;
-      return this.#value(node, `c:${key}`, [...c], duration) as unknown as Rgba;
+      return this.#value(node, key, [...c], duration) as unknown as Rgba;
     };
     const fade = (c: Rgba, a = opacity): Rgba => [c[0] * a, c[1] * a, c[2] * a, c[3] * a];
 
