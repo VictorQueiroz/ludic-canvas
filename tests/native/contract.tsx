@@ -1,5 +1,5 @@
-import { useLayoutEffect } from 'react';
 import {
+  withAnimation,
   Font,
   FontBook,
   validateFontMetrics,
@@ -11,11 +11,6 @@ import {
 import metrics from '../../assets/default-font.json';
 import { App } from '../../examples/portable/App.tsx';
 
-function ContractApp({ onCommit }: { onCommit: () => void }) {
-  useLayoutEffect(onCommit, [onCommit]);
-  return <App />;
-}
-
 export async function contract(createLayout: () => Promise<LayoutBackend> | LayoutBackend) {
   let checks = 0;
   const check = (value: unknown, message: string) => {
@@ -23,6 +18,7 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     if (!value) throw new Error(message);
   };
   const roots = [];
+  const failures: unknown[] = [];
   for (let i = 0; i < 2; i++) {
     const fonts = new FontBook();
     fonts.add(
@@ -35,7 +31,6 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     );
     const host = createHeadlessHost({ width: 720, height: 640, scale: 2 }),
       renderer = new RecordingRenderer();
-    let rejectRender: ((error: unknown) => void) | undefined;
     const ui = createPortableUI({
       host,
       renderer,
@@ -43,24 +38,15 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
       layout: await createLayout(),
       reducedMotion: true,
       onError(error) {
-        if (!rejectRender) throw error;
-        rejectRender(error);
+        failures.push(error);
       },
     });
-    const render = () =>
-      new Promise<void>((resolve, reject) => {
-        rejectRender = reject;
-        const onCommit = () => {
-          rejectRender = undefined;
-          resolve();
-        };
-        ui.render(<ContractApp onCommit={onCommit} />);
-      });
-    roots.push({ ui, host, renderer, render });
+    // Commit each root synchronously before sampling its first frame. This
+    // exercises the same contract on hosts with different task schedulers.
+    withAnimation(0, () => ui.render(<App />));
+    if (failures.length) throw failures[0];
+    roots.push({ ui, host, renderer });
   }
-  // Concurrent rendering may yield between roots. Wait for both commits, not a timer
-  // or the counter value whose isolation the contract is about to test.
-  await Promise.all(roots.map((root) => root.render()));
   const [a, b] = roots;
   a!.ui.frame(0);
   b!.ui.frame(0);
@@ -91,5 +77,6 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
   b!.ui.frame(112);
   b!.ui.destroy();
   check(a!.host.destroyed && b!.host.destroyed && a!.renderer.destroyed && b!.renderer.destroyed, 'Teardown');
+  if (failures.length) throw failures[0];
   return { initial, resized, checks };
 }
