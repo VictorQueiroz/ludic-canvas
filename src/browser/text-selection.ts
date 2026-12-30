@@ -88,6 +88,8 @@ export class TextSelectionManager {
       'selectionchange',
       () => {
         if (this.#text && !this.#ownsSelection()) this.clear(false);
+        else if (!this.#text && this.#proxy.firstChild && !document.getSelection()?.containsNode(this.#proxy, true))
+          this.#proxy.textContent = '';
       },
       options,
     );
@@ -122,8 +124,10 @@ export class TextSelectionManager {
     return target instanceof Element && Boolean(target.closest('input,textarea,[contenteditable="true"]'));
   }
   #ownsSelection() {
-    const anchor = document.getSelection()?.anchorNode;
-    return Boolean(anchor && (anchor === this.#proxy || this.#proxy.contains(anchor)));
+    const selection = document.getSelection();
+    return Boolean(
+      selection && this.#proxy.contains(selection.anchorNode) && this.#proxy.contains(selection.focusNode),
+    );
   }
   #policy(node: HostNode) {
     for (let n: HostNode | undefined = node; n; n = n.parent) {
@@ -507,7 +511,8 @@ export class TextSelectionManager {
     for (const node of this.#marked) node.textSelection = undefined;
     this.#marked.clear();
     this.#text = '';
-    this.#proxy.textContent = '';
+    // Clearing the proxy would also shorten a native range spanning page text.
+    if (owned || !document.getSelection()?.containsNode(this.#proxy, true)) this.#proxy.textContent = '';
     if (native && owned) document.getSelection()?.removeAllRanges();
   }
   #showHandles() {

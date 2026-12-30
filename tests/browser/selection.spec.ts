@@ -500,3 +500,30 @@ test('editor focus cancels a pending long press in another root', async ({ page,
     await cdp.detach();
   }
 });
+
+test('a native selection crossing the proxy boundary keeps both endpoints and owns copy', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'Mouse gesture');
+  const p = await point(page);
+  await page.mouse.dblclick(p.x, p.y);
+  await expect.poll(() => selected(page)).toBe('Alpha');
+  const result = await page.evaluate(() => {
+    const selection = getSelection()!;
+    const anchor = selection.anchorNode!;
+    const outside = document.createTextNode('Outside');
+    document.body.append(outside);
+    selection.setBaseAndExtent(anchor, 0, outside, 7);
+    const before = selection.toString();
+    const event = new ClipboardEvent('copy', { cancelable: true, bubbles: true, clipboardData: new DataTransfer() });
+    document.dispatchEvent(event);
+    document.dispatchEvent(new Event('selectionchange'));
+    return {
+      prevented: event.defaultPrevented,
+      preserved: selection.toString() === before,
+      outside: selection.focusNode === outside,
+    };
+  });
+  expect(result).toEqual({ prevented: false, preserved: true, outside: true });
+});
