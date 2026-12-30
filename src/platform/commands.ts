@@ -1,16 +1,39 @@
 import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
-import { copyTimelineCommand, copyValueCommand } from './timeline-command.ts';
+import { copyLayerAnimation, copyTimelineCommand, copyValueCommand } from './timeline-command.ts';
 import type { Font } from '../gfx/font.ts';
-import type { LayerProperties, Recording, RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
+import type {
+  LayerAnimation,
+  ContentPatch,
+  LayerProperties,
+  Recording,
+  RectRun,
+  RenderContext,
+  Rgba,
+  TextureResource,
+} from './contracts.ts';
 
 import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun } from './draw-ops.ts';
 import { LayerCache } from './layer-cache.ts';
 export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
 
+export const patchCodes = {
+  radius: 1,
+  background: 2,
+  color: 3,
+  borderColor: 4,
+  focusRing: 5,
+  tint: 6,
+  mix: 7,
+  fill: 8,
+  progressBar: 9,
+  progressRing: 10,
+} as const;
 export interface CommandRendererOptions {
   /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
   version?: 1 | 2;
+  /** Accept retained layer animation transactions on a version 2 surface. */
+  motion?: boolean;
   /** Opt into ordered timeline sidecars. Requires version 2 and a host playback clock. */
   timelines?: boolean;
   /** A version 2 host that accepts immediate scalar commands and per-frame bindings. */
@@ -29,6 +52,7 @@ export interface DrawFrame {
   resources: readonly TextureResource[];
   /** Immutable commands to apply once at this submission's time, never on redraw. */
   timelines?: readonly TimelineCommand[];
+  animations?: readonly LayerAnimation[];
   /** Replace all bindings on submission. Omission clears previous bindings. */
   bindings?: readonly AnimatedValueBinding[];
 }
@@ -58,6 +82,10 @@ export class CommandRenderer implements RenderContext {
   };
   readonly submit: (frame: DrawFrame) => void;
   readonly #layers?: LayerCache;
+  #animations: LayerAnimation[] = [];
+  #patch?: { code: number; model: number };
+  readonly animate?: (change: LayerAnimation) => void;
+  readonly patch?: (kind: ContentPatch, model?: number) => void;
   #timelines: TimelineCommand[] = [];
   #bindings: AnimatedValueBinding[] = [];
   readonly bind?: (binding: AnimatedValueBinding) => void;
@@ -67,6 +95,17 @@ export class CommandRenderer implements RenderContext {
   readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
   constructor(submit: (frame: DrawFrame) => void, options: CommandRendererOptions = {}) {
     if (options.version === 2) {
+      if (options.motion) {
+        this.animate = (change) => {
+          if (!this.#open) throw new Error('Animation outside a frame');
+          this.#animations.push(copyLayerAnimation(change));
+        };
+        this.patch = (kind, model = 0) => {
+          if (!this.#open || this.#patch || !Number.isFinite(Math.fround(model)))
+            throw new Error('Invalid content patch');
+          this.#patch = { code: patchCodes[kind], model };
+        };
+      }
       const send = options.values;
       if (send) {
         this.animatedValues = (commands) => {
@@ -151,6 +190,11 @@ export class CommandRenderer implements RenderContext {
     this.#data.fill(0, this.#length, end);
     this.#data[this.#length] = op;
     this.#data.set(values, this.#length + 1);
+    if (this.#patch) {
+      this.#data[this.#length + 22] = this.#patch.code * 8;
+      this.#data[this.#length + 23] = this.#patch.model;
+      this.#patch = undefined;
+    }
     this.#length = end;
     if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
   }
@@ -164,6 +208,7 @@ export class CommandRenderer implements RenderContext {
   #replay(start: number, end: number, dx: number, dy: number, fixed?: readonly [number, number, number, number]) {
     if (
       !this.#open ||
+      this.#patch ||
       !Number.isInteger(start) ||
       !Number.isInteger(end) ||
       start < 0 ||
@@ -219,16 +264,21 @@ export class CommandRenderer implements RenderContext {
     this.#open = false;
     const bindings = this.#bindings;
     if (bindings.length) this.#bindings = [];
+    const animations = this.#animations;
+    if (animations.length) this.#animations = [];
     const timelines = this.#timelines;
     if (timelines.length) this.#timelines = [];
     try {
+      if (this.#patch) throw new Error('Dangling content patch');
       const full = this.#data.subarray(0, this.#length);
       const commands = this.#layers?.submit(full, this.#resources) ?? full;
       const frame: DrawFrame = { ...this.#frame, commands, resources: this.#resources };
+      if (animations.length) frame.animations = animations;
       if (timelines.length) frame.timelines = timelines;
       if (bindings.length) frame.bindings = bindings;
       this.submit(frame);
     } catch (error) {
+      this.#patch = undefined;
       this.#layers?.clear();
       this.#length = 0;
       this.#generation++;
@@ -238,6 +288,8 @@ export class CommandRenderer implements RenderContext {
   }
   dispose() {
     this.destroyed = true;
+    this.#animations = [];
+    this.#patch = undefined;
     this.#bindings = [];
     this.#timelines = [];
     this.#layers?.clear();
@@ -253,6 +305,7 @@ export class CommandRenderer implements RenderContext {
     this.#write(DrawOp.Clip, rect ? [1, ...rect] : [0]);
   }
   rects(run: RectRun) {
+    if (this.#patch) return rectsOneByOne(this, run);
     if (!this.#open) throw new Error('Draw outside a frame');
     // Reserve once for the run. Write packed records without per-rectangle arrays.
     const needed = this.#length + run.count * DRAW_COMMAND_STRIDE;
@@ -372,6 +425,7 @@ export class RecordingRenderer extends CommandRenderer {
       ...this.frame,
       commands: new Float32Array(),
       resources: [],
+      animations: undefined,
       timelines: undefined,
       bindings: undefined,
     };

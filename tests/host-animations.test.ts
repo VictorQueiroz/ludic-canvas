@@ -1,0 +1,249 @@
+import { it, expect, vi } from 'vitest';
+import {
+  RecordingRenderer,
+  LayerTimelinePlayer,
+  LayerValuePlayer,
+  DrawOp,
+  DRAW_COMMAND_STRIDE as stride,
+  type LayerAnimation,
+} from '../src/core.ts';
+import { nativeCommands } from '../src/platform/native-commands.ts';
+
+const box = {
+  x: 0,
+  y: 0,
+  w: 60,
+  h: 20,
+  anchorX: 0.5,
+  anchorY: 0.5,
+  opacity: 1,
+  translateX: 100,
+  translateY: 0,
+  scaleX: 1,
+  scaleY: 1,
+  rotation: 0,
+  cornerRadius: 0,
+  clip: false,
+};
+const spec = { type: 'timing', duration: 100, curve: 'linear' } as const;
+const slide: LayerAnimation = { layer: 1, property: 'translateX', id: 1, from: 0, target: 100, spec };
+const options = { version: 2, motion: true } as const;
+
+function setup() {
+  const writer = new RecordingRenderer(options);
+  const host = new LayerTimelinePlayer();
+  function submit(ms: number, changes: LayerAnimation[] = [], shown = true) {
+    writer.begin(160, 80, ms / 1000);
+    if (shown) {
+      writer.openLayer!(1, box);
+      writer.patch!('background');
+      writer.rect(0, 0, 60, 20, [0, 0, 1, 1], 8);
+      writer.patch!('fill', 0);
+      writer.rect(0, 0, 60, 20, [1, 1, 1, 1], 8);
+      writer.closeLayer!();
+    }
+    for (const change of changes) writer.animate!(change);
+    writer.end();
+    host.submit(writer.frame);
+    return writer.frame;
+  }
+  return { writer, host, submit };
+}
+
+it('negotiates motion independently, preserving legacy arity and the other slots', () => {
+  for (const [drawVersion, motionVersion] of [
+    [1, 1],
+    [2, 0],
+    [2, 2],
+    [2, 1],
+  ]) {
+    const submit = vi.fn();
+    const writer = nativeCommands(
+      { drawVersion, motionVersion, submit, timelineVersion: 1, animatedValues: vi.fn() },
+      1,
+    );
+    writer.begin(160, 80, 0);
+    writer.end();
+    expect(submit.mock.calls[0]).toHaveLength(drawVersion === 2 ? 7 : 6);
+    if (drawVersion !== 2 || motionVersion !== 1) {
+      expect(writer.animate).toBeUndefined();
+      expect(writer.patch).toBeUndefined();
+      continue;
+    }
+    expect(() => writer.animate!(slide)).toThrow(/outside/);
+    writer.begin(160, 80, 1);
+    writer.animate!(slide);
+    writer.end();
+    expect(submit.mock.calls[1]!.slice(6)).toEqual([2, [slide]]);
+    writer.begin(160, 80, 2);
+    writer.animate!(slide);
+    const link = { layer: 1, handle: 3, channel: 'opacity', factor: 1 } as const;
+    const play = { timeline: 1, sequence: 2, type: 'play' } as const;
+    writer.bind!(link);
+    writer.timeline!(play);
+    writer.end();
+    expect(submit.mock.calls[2]!.slice(6)).toEqual([2, [slide], [link], [play]]);
+  }
+  expect(new RecordingRenderer({ version: 2 }).animate).toBeUndefined();
+  expect(new RecordingRenderer({ motion: true }).animate).toBeUndefined();
+});
+
+it('samples retained changes and additive reversals without restarting on unrelated submissions', () => {
+  const { host, submit } = setup();
+  submit(0, [slide]);
+  expect(host.running()).toBe(true);
+  expect(host.sample(25)!.commands[9]).toBe(25);
+  const repeat = submit(40);
+  expect(repeat.commands[0]).toBe(DrawOp.LayerReuse);
+  expect(repeat.animations).toBeUndefined();
+  submit(50, [{ ...slide, from: 100, target: 0, id: 2, spec: { ...spec, additive: true } }]);
+  expect(host.sample(50)!.commands[9]).toBe(50);
+  expect(host.takeAnimationEvents()).toMatchObject([
+    { id: 1, phase: 'started' },
+    { id: 1, phase: 'interrupted', value: 50, velocity: 1000 },
+    { id: 2, phase: 'started', value: 50, velocity: 1000 },
+  ]);
+  expect(host.sample(150)!.commands[9]).toBe(0);
+  expect(host.sample(200)!.commands[9]).toBe(0);
+  expect(host.running()).toBe(false);
+  expect(host.takeAnimationEvents()).toMatchObject([{ id: 2, phase: 'completed', value: 0 }]);
+  expect(host.takeAnimationEvents()).toEqual([]);
+});
+
+it('patches local color, radius and disappearing content even inside a reused layer', () => {
+  const { host, submit } = setup();
+  const frame = submit(0, [
+    { ...slide, property: 'background', from: [1, 0, 0, 1], target: [0, 0, 1, 1] },
+    { ...slide, id: 2, property: 'cornerRadius', target: 8 },
+    { ...slide, id: 3, property: 'fill', from: 1, target: 0 },
+  ]);
+  expect(frame.commands[stride + 22]).toBe(16);
+  submit(20);
+  const middle = host.sample(50)!;
+  expect(middle.animations).toBeUndefined();
+  expect([...middle.commands.slice(stride + 5, stride + 9)]).toEqual([0.5, 0, 0.5, 1]);
+  expect(middle.commands[stride + 9]).toBe(4);
+  expect(middle.commands[2 * stride + 3]).toBe(30);
+  expect(host.sample(100)!.commands[2 * stride + 3]).toBe(0);
+  expect(frame.commands[2 * stride + 3]).toBe(60);
+});
+
+it('snaps, missing layers and teardown each interrupt exactly once; a rejected frame does not', () => {
+  const { host, submit, writer } = setup();
+  const initial = submit(0, [slide]);
+  expect(() => host.submit({ ...initial, time: 0.02, animations: [{ ...slide, layer: 999 }] })).toThrow();
+  expect(host.sample(25)!.commands[9]).toBe(25);
+  host.submit({ ...initial, time: 0.03, animations: [{ layer: 1, property: 'translateX', target: 100 }] });
+  expect(host.sample(30)!.commands[9]).toBe(100);
+  submit(40, [{ ...slide, id: 2 }]);
+  submit(50, [], false);
+  expect(host.running()).toBe(false);
+  submit(60, [{ ...slide, id: 3 }]);
+  host.clear();
+  host.clear();
+  expect(host.takeAnimationEvents().map((e) => [e.id, e.phase])).toEqual([
+    [1, 'started'],
+    [1, 'interrupted'],
+    [2, 'started'],
+    [2, 'interrupted'],
+    [3, 'started'],
+    [3, 'interrupted'],
+  ]);
+  writer.dispose();
+  expect(writer.frame.animations).toBeUndefined();
+});
+
+it('gives a timeline precedence over a binding and the binding precedence over a transaction', () => {
+  const values = new LayerValuePlayer();
+  const host = new LayerTimelinePlayer(values);
+  const { submit } = setup();
+  const frame = submit(0, [slide]);
+  values.apply([{ op: 'create', handle: 1, value: 70 }], 0);
+  const bindings = [{ layer: 1, handle: 1, channel: 'translateX', factor: 1 }] as const;
+  host.submit({
+    ...frame,
+    bindings,
+    timelines: [
+      {
+        type: 'create',
+        timeline: 1,
+        sequence: 1,
+        description: { type: 'step', tracks: [{ layer: 1, property: 'translateX', from: 5, to: 50, spec }] },
+      },
+    ],
+  });
+  expect(host.sample(10)!.commands[9]).toBe(5);
+  host.submit({
+    ...frame,
+    time: 0.02,
+    animations: undefined,
+    bindings,
+    timelines: [{ type: 'cancel', timeline: 1, sequence: 2 }],
+  });
+  expect(host.sample(20)!.commands[9]).toBe(70);
+  host.submit({ ...frame, time: 0.03, animations: undefined });
+  expect(host.sample(30)!.commands[9]).toBe(30);
+});
+
+it('keeps nested patches local, scales the secondary image and clips ring progress at zero', () => {
+  const { host, writer } = setup();
+  writer.begin(80, 80, 0);
+  writer.openLayer!(1, box);
+  writer.patch!('focusRing', 3);
+  writer.ring(-3, -3, 66, 26, [0, 1, 0, 1], 11, 2);
+  writer.patch!('mix', 0);
+  writer.image({ handle: 1, bytes: 4, width: 1, height: 1 }, 0, 0, 60, 20, [0, 0, 1, 1], [1, 1, 1, 1]);
+  writer.openLayer!(2, box);
+  writer.patch!('progressBar', 0.25);
+  writer.rect(0, 0, 60, 20, [1, 1, 0, 1], 0);
+  writer.patch!('progressRing', 0);
+  writer.line(5, 6, 4, 0, 2, [1, 1, 1, 1]);
+  writer.closeLayer!();
+  writer.closeLayer!();
+  writer.animate!({ ...slide, property: 'mix', from: 1, target: 0 });
+  writer.animate!({ ...slide, property: 'cornerRadius', id: 2, target: 8 });
+  writer.animate!({ ...slide, property: 'tint', id: 3, from: [1, 0, 0, 1], target: [0, 0, 1, 1] });
+  writer.end();
+  host.submit(writer.frame);
+  const cmds = host.sample(50)!.commands;
+  expect(cmds[stride + 9]).toBe(7);
+  expect([...cmds.slice(2 * stride + 5, 2 * stride + 9)]).toEqual([0.25, 0, 0.25, 0.5]);
+  expect(cmds[2 * stride + 14]).toBe(4);
+  expect(cmds[4 * stride + 3]).toBe(15);
+  expect(cmds[4 * stride + 9]).toBe(0);
+  expect(cmds[5 * stride + 8]).toBe(0);
+});
+
+it('rejects malformed and duplicate changes without interrupting the accepted clock', () => {
+  const { host, submit } = setup();
+  const frame = submit(0, [slide]);
+  const invalid = frame.commands.slice();
+  invalid[stride + 22] = 10 * 8;
+  expect(() => host.submit({ ...frame, commands: invalid })).toThrow(/patch/);
+  expect(() => host.submit({ ...frame, animations: [slide, slide] })).toThrow(/target/);
+  expect(() => host.submit({ ...frame, animations: [{ ...slide, target: [1, 1, 1, 1] }] })).toThrow(/value/);
+  expect(host.sample(75)!.commands[9]).toBe(75);
+  expect(host.takeAnimationEvents().map((e) => e.phase)).toEqual(['started']);
+});
+
+it('consumes movement as a delta and supports independent transform overrides', () => {
+  const { host, submit } = setup();
+  const base = { translateX: 20, translateY: 4, scaleX: 1, scaleY: 1, rotation: 0 };
+  submit(0, [
+    { ...slide, property: 'moveX', from: 40, target: 0 },
+    {
+      ...slide,
+      id: 2,
+      property: 'transform',
+      from: base,
+      target: { ...base, translateX: 50, translateY: 8, rotation: 1 },
+    },
+    { ...slide, id: 3 },
+  ]);
+  submit(50, [{ ...slide, property: 'moveX', id: 4, from: 10, target: 0 }]);
+  const frame = host.sample(50)!;
+  expect(frame.commands[2]).toBe(30);
+  expect(frame.commands[9]).toBe(50);
+  expect(frame.commands[10]).toBe(6);
+  expect(frame.commands[13]).toBe(0.5);
+});

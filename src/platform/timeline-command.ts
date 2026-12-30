@@ -1,3 +1,4 @@
+import type { LayerAnimation } from './contracts.ts';
 import type { AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
 
@@ -17,4 +18,8 @@ export function copyValueCommand(command: AnimatedValueCommand): AnimatedValueCo
   return command.op === 'derive' || command.op === 'animate'
     ? (snapshot(command) as AnimatedValueCommand)
     : { ...command };
+}
+
+export function copyLayerAnimation(change: LayerAnimation): LayerAnimation {
+  return snapshot(change) as LayerAnimation;
 }
