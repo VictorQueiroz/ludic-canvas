@@ -41,9 +41,25 @@ for (const mode of ['native', 'canvas']) {
   });
 }
 
-for (const action of ['focus', 'editor', 'selection']) {
+for (const action of [
+  'focus',
+  'editor',
+  'selection',
+  'input',
+  'caret',
+  'compositionstart',
+  'compositionupdate',
+  'compositionend',
+]) {
   test(`a pending seek yields to ${action} on visible content`, async ({ page }) => {
-    const kind = action === 'editor' ? 'editor' : action === 'selection' ? 'canvas&step-selection' : 'canvas';
+    const kind =
+      action === 'focus'
+        ? 'canvas'
+        : action === 'selection'
+          ? 'canvas&step-selection'
+          : action === 'editor' || action === 'caret'
+            ? 'editor'
+            : 'editor&editable';
     await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=' + kind);
     const region = page.getByRole('region', { name: 'Native rows' });
     await expect(region).toHaveAttribute('tabindex', '0');
@@ -54,11 +70,12 @@ for (const action of ['focus', 'editor', 'selection']) {
         return scroll.getSnapshot().mode;
       }),
     ).toBe('canvas');
-    if (action === 'editor') {
+    if (kind.startsWith('editor')) {
       const editor = page.getByRole('textbox', { name: 'Editor' });
       await editor.focus();
       await expect(editor).toBeFocused();
-      // Keep focus on the editor, so the press itself must stop the seek.
+      // Keep focus throughout: only the subsequent editor action can stop the seek.
+      if (action === 'compositionupdate' || action === 'compositionend') await editor.dispatchEvent('compositionstart');
       const handled = await page
         .locator('canvas')
         .first()
@@ -76,7 +93,26 @@ for (const action of ['focus', 'editor', 'selection']) {
             ),
         );
       expect(handled).toBe(true);
-      await editor.click();
+      if (action === 'editor') await editor.click();
+      else if (action === 'input') {
+        await page.keyboard.insertText('x');
+        await expect(editor).toHaveValue(/x/);
+      } else if (action === 'caret') {
+        await expect(editor).toBeFocused();
+        // Caret navigation belongs to the browser. The key must interrupt
+        // the seek without being consumed by the surrounding scroll area.
+        expect(
+          await editor.evaluate((el) =>
+            el.dispatchEvent(
+              new KeyboardEvent('keydown', {
+                key: 'ArrowLeft',
+                bubbles: true,
+                cancelable: true,
+              }),
+            ),
+          ),
+        ).toBe(true);
+      } else await editor.dispatchEvent(action);
     } else {
       await region.focus();
       await page.keyboard.press('End');

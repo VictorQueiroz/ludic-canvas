@@ -114,9 +114,32 @@ export class EditorManager {
     element.value = props.value;
     element.dataset.ludicEditor = props.multiline ? 'textarea' : 'input';
     const options = { signal: entry.events.signal };
+    // A wheel step can begin while focus stays in the field. Interrupt on
+    // native editing, including IME drafts and caret moves without input.
+    const interrupt = () => {
+      if (entry.eligible && !node.unmounted && !node.props.disabled) interruptScrollPath(node);
+    };
+    const target: HTMLElement = element;
+    target.addEventListener(
+      'keydown',
+      (event) => {
+        const key = event.key;
+        if (
+          key.startsWith('Arrow') ||
+          key === 'Home' ||
+          key === 'End' ||
+          key === 'PageUp' ||
+          key === 'PageDown' ||
+          ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'a')
+        )
+          interrupt();
+      },
+      options,
+    );
     element.addEventListener(
       'input',
       () => {
+        interrupt();
         this.activity();
         this.#input(node, entry);
       },
@@ -125,13 +148,16 @@ export class EditorManager {
     element.addEventListener(
       'compositionstart',
       () => {
+        interrupt();
         entry.composing = true;
       },
       options,
     );
+    element.addEventListener('compositionupdate', interrupt, options);
     element.addEventListener(
       'compositionend',
       () => {
+        interrupt();
         this.#reconcile(node, entry);
         entry.composing = false;
         if (entry.pendingReset !== undefined) {
@@ -146,11 +172,10 @@ export class EditorManager {
     element.addEventListener('focus', () => this.focusChanged(node, true), options);
     element.addEventListener('blur', () => this.focusChanged(node, false), options);
 
-    const target: HTMLElement = element;
     target.addEventListener(
       'pointerdown',
       (event) => {
-        if (entry.eligible && event.isPrimary && event.button === 0) interruptScrollPath(node);
+        if (event.isPrimary && event.button === 0) interrupt();
         this.activity();
       },
       options,

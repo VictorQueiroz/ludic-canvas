@@ -63,6 +63,7 @@ function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
   const offset = useAnimatedValue(0);
   const [selected, select] = useState(-1);
+  const [draft, setDraft] = useState('keep selection');
   const [outside, setOutside] = useState(0);
   useLayoutEffect(() => {
     change = setKind;
@@ -300,7 +301,7 @@ function App() {
             <Text style={{ fontSize: 20, height: 40, flexShrink: 0 }}>Selectable first line</Text>
           ) : null}
           {kind === 'editor' ? (
-            <TextInput label="Editor" value="keep selection" onValueChange={() => {}} readOnly />
+            <TextInput label="Editor" value={draft} onValueChange={setDraft} readOnly={!params.has('editable')} />
           ) : null}
           {kind === 'nested' ? (
             <ScrollArea label="Inner" style={{ height: 80, flexShrink: 0 }}>
