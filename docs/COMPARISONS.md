@@ -1,10 +1,32 @@
 # Comparing matched browser runs
 
-Use [the reference acquisition](PERFORMANCE.md) and record an approved
-[budget decision](https://github.com/VictorQueiroz/ludic-canvas/issues/104)
-**before** comparing candidates. The synthetic values in the classifier tests
-are not a budget. Qualification is per device and workload, never a pooled
-score. No result changes a default automatically.
+Use the [reference acquisition](PERFORMANCE.md). The owner
+[approved](https://github.com/VictorQueiroz/ludic-canvas/issues/104#issuecomment-8237754719)
+the [thresholds and comparison rules](https://github.com/VictorQueiroz/ludic-canvas/issues/104#issuecomment-8236057737)
+before candidate evaluation. No result changes a default automatically.
+
+## Approved limits
+
+On the measured 60 Hz Radeon 680M profile, CPU-call p95 limits in ms are
+3.7 static HUD, 2.4 telemetry, 10.3 inventory and 3.9 responsive layout.
+For low-end Android (60 Hz) and high-refresh (120 Hz) first collect five
+matched control blocks per target, then use 110% of the highest workload
+control p95 rounded up to 0.1 ms. Interval p95 must not exceed 17.7 ms
+at 60 Hz or 9.4 ms at 120 Hz. A control missing cadence is inconclusive.
+
+Run five paired blocks of 20 warmup and 120 measured frames and five
+lifecycle probes per run. Require a median paired improvement of at least
+10%, with at least four blocks meeting that gain. Require no guardrail
+breach: cold startup, input-to-CPU-return p95 and peak root-owned bytes
+each at most 110% of control; no resource growth after teardown; at most
+100 KiB extra compressed mandatory JS and Wasm. Permit one mutation batch
+per affected root per commit, at most one graphics batch per produced
+frame, and no new per-node calls. For bridge-heavy workloads require
+at least 25% fewer crossings without increasing transferred bytes.
+
+A breach of the same ceiling in four or more blocks is a regression.
+A control p95 range above 15% of its median is noisy. Repeat an
+inconclusive comparison once, then retain TypeScript if unresolved.
 
 ## Block design
 
