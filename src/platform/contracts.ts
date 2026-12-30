@@ -14,6 +14,7 @@ export interface NativeTextProvider {
   carets(id: number): number[];
 }
 
+import type { AnimationSpec, MotionValue } from '../motion/spec.ts';
 import type { Font, FontBook } from '../gfx/font.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
 import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
@@ -122,21 +123,62 @@ export interface LayerProperties {
   clip: boolean;
 }
 
+export type LayerProperty =
+  | 'opacity'
+  | 'transform'
+  | 'cornerRadius'
+  | 'background'
+  | 'translateX'
+  | 'translateY'
+  | 'scaleX'
+  | 'scaleY'
+  | 'rotation'
+  | 'anchorX'
+  | 'anchorY'
+  | 'color'
+  | 'borderColor'
+  | 'tint'
+  | 'fill'
+  | 'progressRing'
+  | 'progressBar'
+  | 'mix'
+  | 'moveX'
+  | 'moveY';
+export type ContentPatch =
+  | 'radius'
+  | 'background'
+  | 'color'
+  | 'borderColor'
+  | 'focusRing'
+  | 'tint'
+  | 'mix'
+  | 'fill'
+  | 'progressBar'
+  | 'progressRing';
+
+/** A change in layer units. Without a spec the model takes over immediately. */
+export interface LayerAnimation {
+  layer: number;
+  property: LayerProperty;
+  target: MotionValue;
+  spec?: AnimationSpec;
+  from?: MotionValue;
+  velocity?: MotionValue;
+  id?: number;
+}
+export interface LayerAnimationEvent {
+  phase: 'started' | 'completed' | 'interrupted';
+  layer: number;
+  property: LayerProperty;
+  id: number;
+  value: MotionValue;
+  velocity: MotionValue;
+}
+
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
   textRun?(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba): void;
   readonly recording?: Recording;
-  /** Optional shaped background/border. Stroke 0 fills, positive widths stroke inside. */
-  surface?(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    top: Rgba,
-    bottom: Rgba,
-    treatment: Treatments,
-    stroke: number,
-  ): void;
   /** Gaussian tint. Light contains the local center, sigma in pixels and floor fraction. */
   innerGlow?(
     x: number,
@@ -148,12 +190,27 @@ export interface RenderContext {
     light: readonly [number, number, number, number],
     edgeFade: number,
   ): void;
+  /** Optional shaped background/border. Stroke 0 fills, positive widths stroke inside. */
+  surface?(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    top: Rgba,
+    bottom: Rgba,
+    treatment: Treatments,
+    stroke: number,
+  ): void;
   /** Submit once with this frame. Present only on a timeline-capable layer host. */
   timeline?(command: TimelineCommand): void;
   /** Set this submission's complete animated-value bindings, even on layer reuse. */
   bind?(binding: AnimatedValueBinding): void;
   /** Immediate commands on the host's animation clock, independent of frame submission. */
   animatedValues?(commands: AnimatedValueCommand[]): void;
+  /** Stage a layer change with this frame, before binding and timeline overrides. */
+  animate?(change: LayerAnimation): void;
+  /** Tag the next drawing primitive in the current layer. */
+  patch?(kind: ContentPatch, model?: number): void;
   rects?(run: RectRun): void;
   /** Present only with layer support. Subsequent commands are in local device pixels. */
   openLayer?(id: number, layer: LayerProperties): void;
@@ -166,6 +223,16 @@ export interface RenderContext {
   dispose(): void;
   setClip(rect: [number, number, number, number] | undefined): void;
   rect(x: number, y: number, w: number, h: number, color: Rgba, radius?: number): void;
+  /** Round-ended circular stroke. Direction packs the cosine and sine of
+   * the arc midpoint and then of its half sweep (clockwise in device space). */
+  arc?(
+    cx: number,
+    cy: number,
+    radius: number,
+    width: number,
+    color: Rgba,
+    direction: readonly [number, number, number, number],
+  ): void;
   ring(x: number, y: number, w: number, h: number, color: Rgba, radius: number, width: number): void;
   gradient(x: number, y: number, w: number, h: number, top: Rgba, bottom: Rgba, radius?: number): void;
   image(

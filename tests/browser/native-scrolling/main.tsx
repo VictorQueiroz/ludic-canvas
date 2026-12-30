@@ -56,6 +56,7 @@ const STATIC_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNg+M+AghEEGBgAAP0GAf8w4XqVAAAAAElFTkSuQmCC';
 let committed = 0;
 let snap = () => {};
+let sampleOffset = () => 0;
 const marker = <View style={{ height: 32, flexShrink: 0, background: '#ff0000' }} />;
 function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
@@ -65,6 +66,7 @@ function App() {
   useLayoutEffect(() => {
     change = setKind;
     snap = () => offset.snapTo(-40);
+    sampleOffset = () => offset.value;
     bump = () => setOutside((n) => n + 1);
     committed++;
   });
@@ -86,11 +88,25 @@ function App() {
             : undefined
       }
       style={{
-        translateY: kind === 'bound-row' && index === 1 ? offset : undefined,
+        translateY:
+          index === 1
+            ? kind === 'follow-row'
+              ? offset.linear(-1)
+              : kind === 'bound-row'
+                ? offset
+                : undefined
+            : undefined,
         height: 40,
         flexShrink: 0,
         opacity: kind === 'transition-hidden' ? 0 : 1,
-        glow: kind === 'pulse' && index === 7 ? { color: '#ffffff', spread: 64, pulse: 1 } : undefined,
+        glow:
+          index !== 7
+            ? undefined
+            : kind === 'pulse'
+              ? { color: '#ffffff', spread: 64, pulse: 1 }
+              : kind === 'offset-pulse'
+                ? { color: '#ffffff', spread: 4, offsetY: -60, pulse: 1 }
+                : undefined,
         background: kind.startsWith('transition-')
           ? kind === 'transition-green'
             ? '#00ff00'
@@ -180,6 +196,7 @@ function App() {
       ) : (
         <ScrollArea
           label="Native rows"
+          scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
           scrollHandle={scroll}
@@ -189,6 +206,15 @@ function App() {
             scale: kind === 'scale' ? 0.9 : 1,
           }}
         >
+          {kind === 'progress' ? (
+            <>
+              <View progressBar={{ color: '#ff0000' }} style={{ height: 8, flexShrink: 0 }} />
+              <View
+                progressRing={{ color: '#00ff00', width: 4, trackColor: 'transparent' }}
+                style={{ width: 40, height: 40, flexShrink: 0 }}
+              />
+            </>
+          ) : null}
           {kind === 'jump' ? (
             <View
               enter={{ translateY: 410, duration: 60000 }}
@@ -306,6 +332,16 @@ function App() {
                 edges: { bottom: { start: { shape: 'flare', radius: 24 } } },
               }}
             />
+          ) : kind === 'overlay-offset' ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: 300,
+                width: 40,
+                height: 20,
+                glow: { color: '#fff', spread: 4, offsetY: -100 },
+              }}
+            />
           ) : kind === 'overlay-glow' ? (
             <View
               style={{ position: 'absolute', top: 250, width: 40, height: 20, glow: { color: '#fff', spread: 48 } }}
@@ -361,6 +397,7 @@ Object.assign(window, {
     errors,
     hoverEvents,
     snap: () => snap(),
+    sampleOffset: () => sampleOffset(),
     frame,
     lineMotion: () =>
       createTimeline(

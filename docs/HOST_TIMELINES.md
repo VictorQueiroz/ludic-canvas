@@ -41,9 +41,56 @@ the model, clear retained lists and enqueue cancellation events.
 
 Native bridges require **all** of `drawVersion === 2`, `motionVersion === 1`
 and `timelineVersion === 1`. A nonempty timeline sidecar adds three trailing
-arguments to the seven-argument submit: `null, bindings ?? null, timelines`.
-The first slot is reserved for animation transactions. The bundled macOS
-proof host does **not** advertise timeline or animated-value playback.
+arguments to the seven-argument submit: `animations ?? null, bindings ?? null,
+timelines`. The bundled macOS proof host does **not** advertise motion playback.
+
+## Layer animation transactions
+
+Use `new CommandRenderer(frame => player.submit(frame), {version: 2, motion: true})`
+with one `LayerTimelinePlayer` per surface. The corresponding bridge capability
+is `drawVersion === 2 && motionVersion === 1`, independent of timeline or value
+support. A transaction alone appends the animation array as argument eight.
+Absent trailing sidecars are omitted, not replaced with empty arrays.
+
+Between begin and end, draw the layer's **model** and call `writer.animate!` once
+per changed property. For example, a layer whose opacity is now zero can fade
+from one while its local content remains available:
+
+```ts
+writer.animate!({
+  layer: 1,
+  property: 'opacity',
+  from: 1,
+  target: 0,
+  spec: { type: 'timing', duration: 200 },
+  id: 7,
+});
+```
+
+The host starts accepted changes at the submission timestamp. An active channel
+retargets from its sampled presentation and carries velocity for springs, decay
+and additive timing. An explicit velocity overrides the carried one. Provide
+`from` on first use or playback starts at the target. For `moveX` and `moveY`,
+`from` adds a displacement to any remaining movement. Explicit components
+override a full transform. Bindings override transactions; timelines win over
+both. No spec means cancel the old clock and use the new model immediately.
+A resubmission without changes does not restart an animation. Settled channels
+hold their endpoints until replaced or their layers disappear.
+
+Drain `player.takeAnimationEvents()` after submissions, samples and teardown.
+A change with a spec and an ID reports started, then completed or interrupted
+once. Use distinct IDs to reject stale reports. Dropping the layer interrupts
+its active channels. Keep fading layers until their own completion is reported.
+
+For animated content, call `writer.patch!(kind, model)` immediately before each
+affected primitive. Record full-width fill or progress rects and unmodulated
+secondary images even at zero. Pass the scalar fraction as `model` for those
+records, or padding for a focus ring. A determinate progress ring uses forty
+line records: center x/y, radius and zero-based segment index in fields 1–4.
+The expanded model stores the patch code times eight at field 22 and the
+scalar model at field 23. Codes in order from 1 to 10 are radius, background,
+color, borderColor, focusRing, tint, mix, fill, progressBar and progressRing.
+Sampled lists contain ordinary geometry and colors ready for the renderer.
 
 ## Host animated values
 
@@ -87,5 +134,5 @@ Sample while `player.running()` or when a scroll offset or command changes.
 
 A native bridge opts in with `drawVersion === 2`, `motionVersion === 1` and
 `animatedValues(surface, commands)`. A submission with only value bindings
-appends `null, bindings`; a submission with neither sidecar keeps the old
+appends `null, bindings`; a submission without any sidecars keeps the old
 arity. A timeline version is not required to animate values.

@@ -350,9 +350,17 @@ test('a drag scans advance cells only on the winning line', async ({ page, isMob
   await page.mouse.up();
 });
 
+// Install before navigation so the fixture never mixes native and controlled timers.
+const touchTest = test.extend({
+  page: async ({ page, browserName }, use) => {
+    if (browserName === 'chromium') await page.clock.install();
+    await use(page);
+  },
+});
+
 for (const target of ['blank space', 'other text'])
-  test(`a tap on ${target} dismisses touch handles but panning preserves them`, async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  touchTest(`a tap on ${target} dismisses touch handles but panning preserves them`, async ({ page, browserName }) => {
+    touchTest.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
     const cdp = await page.context().newCDPSession(page);
     const start = await textPoint(page, 'first'),
       other = target === 'blank space' ? await point(page, 'one', 505, 20) : await textPoint(page, 'second');
@@ -361,15 +369,27 @@ for (const target of ['blank space', 'other text'])
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 19 }] });
       await expect(handles).toHaveCount(2);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(await selected(page)).toBe('Alpha');
+
+      // Keep the initial long press real. Slow CDP acknowledgements must not stretch
+      // the subsequent short gestures beyond the 500 ms long-press threshold.
+      await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 5000)));
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 20 }] });
+      await page.clock.runFor(40);
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
         touchPoints: [{ x: other.x, y: other.y + 40, id: 20 }],
       });
+      await page.clock.runFor(40);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await expect(handles).toHaveCount(2);
+      expect(await selected(page)).toBe('Alpha');
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 21 }] });
+      await page.clock.runFor(40);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // A stale long-press timer must not restore selection after release.
+      await page.clock.runFor(600);
+      await page.clock.resume();
       await expect(handles).toHaveCount(0);
       expect(await selected(page)).toBe('');
     } finally {
@@ -721,3 +741,51 @@ test('callout suppression is scoped to a mounted selection surface', async ({ pa
   expect(await canvas.evaluate((el) => el.style.userSelect)).toBe('');
   await expect(page.locator('#two')).toHaveCSS('user-select', 'none');
 });
+
+for (const state of ['visible', 'hidden', 'box-none', 'blurred', 'background']) {
+  test(`mouse drag through text over a ${state} scroll track`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Mouse gestures');
+    await page.evaluate((state) => {
+      const w = window as any;
+      w.renderTrack(w.selectionDemo.roots[0], state === 'box-none');
+    }, state);
+    // Freeze the application clock while the component mounts.
+    await page.waitForFunction(() => {
+      const w = window as any;
+      w.selectionDemo.roots[0].frame(1000);
+      return w.trackScroll.getSnapshot().connected;
+    });
+    if (state === 'hidden') await page.evaluate(() => (window as any).selectionDemo.roots[0].frame(3000));
+    const start = await point(page, 'one', 193, 12);
+    await page.mouse.move(start.x, start.y);
+    if (state === 'blurred' || state === 'background') {
+      if (state === 'background') await page.mouse.click(start.x, start.y);
+      await page.evaluate((state) => {
+        if (state === 'blurred') window.dispatchEvent(new Event('blur'));
+        else {
+          Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+          Reflect.deleteProperty(document, 'hidden');
+        }
+        const root = (window as any).selectionDemo.roots[0];
+        root.frame(1050);
+        root.frame(3000);
+      }, state);
+    }
+    await page.mouse.down();
+    await page.mouse.move(start.x - 80, start.y + 50, { steps: 5 });
+    await page.mouse.up();
+    const offset = await page.evaluate(() => {
+      const w = window as any;
+      w.selectionDemo.roots[0].frame(3100);
+      return w.trackScroll.getSnapshot().offset;
+    });
+    if (state === 'visible') {
+      expect(offset).toBeCloseTo(200);
+      expect(await selected(page)).toBe('');
+    } else {
+      expect(offset).toBe(0);
+      expect(await selected(page)).not.toBe('');
+    }
+  });
+}

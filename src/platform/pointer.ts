@@ -1,7 +1,8 @@
-import { unproject, type PresentedTransforms } from './layer-geometry.ts';
+import { geometry, holdThumb } from '../runtime/scroll-thumb.ts';
+import { intersect, overlapsPresentedClips, unproject, type PresentedTransforms } from './layer-geometry.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
-import { wheelScroll } from '../scroll.ts';
+import { setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { UIPointerEvent, UIWheelEvent, WheelPhase } from '../runtime/types.ts';
 
@@ -69,6 +70,44 @@ export class PointerRouter {
   protected readonly surface: PointerSurface;
   protected enabled = true;
   protected modal: HostNode | undefined;
+  #thumb?: { node: HostNode; grip: number };
+  #held?: HostNode;
+  #activeTrack(node: HostNode) {
+    return (
+      node.thumb?.visible &&
+      (node.props.pointerEvents ?? 'auto') === 'auto' &&
+      !node.scrollDriver &&
+      !node.props.disabled
+    );
+  }
+  protected trackAt(x: number, y: number, surface = this.surfaceAt(x, y)) {
+    // Each scroll indicator paints after its children, so the last matching
+    // ancestor on this hit path covers any inner indicators.
+    let top: HostNode | undefined;
+    for (let n = surface; n; n = n.parent) {
+      if (!this.#activeTrack(n) || !this.contains(n, x, y)) continue;
+      const point = this.#point(n, x, y);
+      if (!point) continue;
+      const { travel, extent, track } = geometry(n, point.box);
+      if (travel > 0 && extent > 0 && point.x >= point.box.w - track) top = n;
+    }
+    return top;
+  }
+  #hold(next?: HostNode) {
+    if (next === this.#held) return;
+    holdThumb(this.#held, false);
+    this.#held = next;
+    holdThumb(next, true);
+  }
+  #moveThumb(x: number, y: number) {
+    if (!this.#thumb) return;
+    const { node, grip } = this.#thumb;
+    if (node.destroyed || node.scrollDriver || !node.thumb) return;
+    const point = this.#point(node, x, y);
+    if (!point) return;
+    const { travel, extent, length } = geometry(node, point.box);
+    if (travel > 0 && extent > 0) setScrollPosition(node, ((point.y - grip * length) * extent) / travel);
+  }
   #hovered = new Set<HostNode>();
   #pressed: HostNode | undefined;
   #capture: HostNode | undefined;
@@ -90,11 +129,28 @@ export class PointerRouter {
   }
   #transforms: PresentedTransforms | undefined;
   #readPresentation() {
-    this.#transforms = this.surface.presentedTransforms?.();
+    this.#transforms = this.surface.presentedTransforms?.() ?? this.painter.transforms;
+  }
+  #paintedTrack(node: HostNode) {
+    // Hidden subtrees keep old thumb state. Consult the latest hit list for
+    // ancestor visibility and pointer policy, not the captured pointer position.
+    if (!inside(node, this.modal) || !this.painter.hitList.includes(node)) return false;
+    const { travel, extent, track } = geometry(node);
+    if (!(travel > 0 && extent > 0 && track > 0)) return false;
+    const presented = node.hitLayer !== undefined && this.#transforms;
+    const box = presented ? node.layerBox : node.abs;
+    if (!box) return false;
+    const bounds = { x: box.x + box.w - track, y: box.y, w: track, h: box.h };
+    if (presented) return overlapsPresentedClips(node, bounds, presented);
+    if (!node.clip) return true;
+    const visible = intersect(node.clip, bounds);
+    return visible.w > 0 && visible.h > 0;
   }
   #lostCapture() {
-    if (!this.#transforms || this.#capture?.hitLayer === undefined) return false;
-    for (let node: HostNode | undefined = this.#capture; node?.hitLayer !== undefined; node = node.parent)
+    if (this.#thumb && !this.#activeTrack(this.#thumb.node)) return true;
+    const owner = this.#thumb?.node ?? this.#capture;
+    if (!this.#transforms || owner?.hitLayer === undefined) return false;
+    for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)
       if (node.hitLayer === node.id && !unproject(this.#transforms[node.id], 0, 0)) return true;
     return false;
   }
@@ -104,7 +160,13 @@ export class PointerRouter {
   }
   protected refreshPointer() {
     this.#readPresentation();
-    if (this.#capture?.destroyed || this.#pressed?.destroyed || this.#lostCapture()) this.cancelPointer();
+    if (
+      (this.#thumb && (this.#thumb.node.destroyed || !this.#paintedTrack(this.#thumb.node))) ||
+      this.#capture?.destroyed ||
+      this.#pressed?.destroyed ||
+      this.#lostCapture()
+    )
+      this.cancelPointer();
     if (this.enabled && this.#pointer && !this.#drag) this.hover(...this.#pointer);
   }
   pointerCancel(e: HostPointerEvent) {
@@ -117,6 +179,7 @@ export class PointerRouter {
     if (this.#pointerId === undefined) this.resetHover();
   }
   protected resetHover() {
+    this.#hold();
     this.#pointer = undefined;
     this.setHovered(new Set());
   }
@@ -209,6 +272,7 @@ export class PointerRouter {
     }
   }
   hover(x: number, y: number) {
+    if (!this.#thumb) this.#hold(this.trackAt(x, y));
     const top = this.hit(x, y, (n) => pointerTarget(n) || Boolean(n.props.onHover));
     const path = new Set<HostNode>();
     for (let n = top; n && inside(n, this.modal); n = n.parent) if (pointerTarget(n) || n.props.onHover) path.add(n);
@@ -317,6 +381,10 @@ export class PointerRouter {
     const r = this.surface.size();
     if (r.width && r.height) this.onPointer((x / r.width) * 2 - 1, (y / r.height) * 2 - 1);
     if (this.#pointerId === e.pointerId) this.#sample(e);
+    if (this.#thumb) {
+      this.#moveThumb(x, y);
+      return;
+    }
     const prevented = this.dispatchPointer('onPointerMove', this.#capture ?? this.hit(x, y, pointerTarget), e);
     if (this.#drag && !prevented) {
       const { node, startX, startY } = this.#drag;
@@ -338,8 +406,10 @@ export class PointerRouter {
         this.#drag.node.scrollY = this.#drag.scroll - dy / (this.#drag.node.abs.h / this.#drag.node.box.h || 1);
     } else this.hover(x, y);
   }
+  protected beforePress() {}
   pointerDown(e: HostPointerEvent) {
     if (!this.enabled || e.isPrimary === false || e.button !== 0 || this.#pointerId !== undefined) return;
+    this.beforePress();
     this.#readPresentation();
     this.surface.focusSurface();
     this.onActivity();
@@ -347,6 +417,18 @@ export class PointerRouter {
     this.#pointer = [x, y];
     this.#lastEvent = e;
     this.hover(x, y);
+    if (this.#held) {
+      const node = this.#held;
+      const point = this.#point(node, x, y);
+      if (!point) return;
+      const { top, length } = geometry(node, point.box);
+      const offset = point.y - top;
+      this.#thumb = { node, grip: offset >= 0 && offset <= length ? offset / length : 0.5 };
+      this.#pointerId = e.pointerId;
+      this.#moveThumb(x, y);
+      this.surface.capturePointer(e.pointerId);
+      return;
+    }
     const target = this.hit(x, y, pointerTarget);
     const scroller = this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false);
     this.#pointerId = e.pointerId;
@@ -366,23 +448,34 @@ export class PointerRouter {
     if (e.pointerId !== this.#pointerId || e.button !== 0) return;
     this.#readPresentation();
     if (this.#lostCapture()) return this.cancelPointer(e);
+    if (this.#thumb) {
+      this.#moveThumb(e.x, e.y);
+      this.cancelPointer(e, false);
+      if (e.pointerType === 'mouse') {
+        this.#pointer = [e.x, e.y];
+        this.hover(e.x, e.y);
+      } else this.resetHover();
+      return;
+    }
     const [x, y] = [e.x, e.y],
       pressed = this.#pressed,
       dragged = this.#drag?.moved;
     this.#sample(e);
     const prevented = this.dispatchPointer('onPointerUp', this.#capture, e);
-    this.cancelPointer(undefined, false);
+    this.cancelPointer(e, false);
     if (!prevented && !dragged && pressed && !pressed.destroyed && this.hit(x, y, pointerTarget) === pressed)
       this.call(pressed.props.onPress);
-    if (e.pointerType !== 'mouse') {
-      this.#pointer = undefined;
-      this.setHovered(new Set());
-    }
+    if (e.pointerType !== 'mouse') this.resetHover();
   }
   #sample(e: HostPointerEvent) {
     this.#tracker.addPosition(e.timeStamp ?? this.surface.scheduler?.now() ?? 0, e.x, e.y);
   }
   cancelPointer(event = this.#lastEvent, dispatch = true) {
+    if (this.#thumb) {
+      this.#thumb = undefined;
+      this.resetHover();
+      dispatch = false;
+    } else if (event && event.pointerType !== 'mouse') this.resetHover();
     if (dispatch && event) this.dispatchPointer('onPointerCancel', this.#capture, event);
     if (this.#pressed) this.#pressed.pressed = false;
     const id = this.#pointerId;

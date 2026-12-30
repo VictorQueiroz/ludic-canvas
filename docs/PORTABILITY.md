@@ -139,8 +139,8 @@ without browser viewport coordinates treats the compatibility form as root-local
 
 Version 1 remains the default (`DRAW_COMMAND_VERSION`).
 Version 2 is opt-in for a producer and consumer that share
-a lifetime. It adds **display list** reuse; neither React layer promotion nor a
-native compositor is automatic. The portable decoder reconstructs a complete
+a lifetime. It adds **display list** reuse and local transforms, without
+requiring a native motion compositor. The portable decoder reconstructs a complete
 list, not pixels.
 
 ```ts
@@ -214,11 +214,33 @@ clear the decoder and recreate the writer before resuming.
 ```
 
 A layer-capable renderer records this View and its descendants in local
-coordinates. Changing placement alone can reuse the entire list. Scaling,
-opacity and effects stay in the draw commands, as they do inline. Nested
-layers retain their own IDs and clips. Removing `layer` folds the content
-back into its parent. Renderers without layer methods, including the browser
-batches, continue to paint inline. This is not a bitmap cache.
+coordinates. Changing placement alone can reuse the entire list. Placement-only
+layers keep scale and per-primitive opacity in the draw commands. Nested layers
+retain their own IDs and clips. Removing `layer` folds the content back into its
+parent unless the node is automatically promoted. This is not a bitmap cache.
+
+### Transform a group
+
+```tsx
+<View style={{ width: 120, height: 80, anchorX: 0, anchorY: 0, rotate: Math.PI / 6, scaleX: 1.5 }}>
+  <Text>Turns around the top left</Text>
+</View>
+```
+
+Transforms with a custom pivot, rotation or independent axis scales promote
+the node to a layer. So do transitions, timelines, active transform
+transactions, entrances, breathing effects, and
+motion on hover or press. The resulting group is transformed and faded once,
+including all its children, instead of fading each overlapping primitive
+independently. Changing only the transform or opacity can reuse its local
+content. Raw line endpoints are relative to the parent: wrap a line in a
+transformed View to turn it.
+
+`anchorX` and `anchorY` are fractions of the box (default 0.5).
+`rotate` is clockwise in radians. `scaleX` and `scaleY` multiply `scale`.
+Renderers without layer methods, including browser batches, paint inline:
+they honor the pivot, approximate nonuniform scale by its geometric mean,
+and ignore rotation.
 
 A host presenting different transforms between frames can implement
 `PlatformHost.presentedTransforms()`. Return a snapshot keyed by layer ID,
@@ -409,8 +431,40 @@ stroke but keeps the arcs connecting adjacent stroked edges.
 
 Portable renderers opt in with `RenderContext.surface`. Without it, the
 painter uses the ordinary `borderRadius` and all four border sides. This
-includes the current recording and native Skia renderers for both command
-versions. They receive no new opcodes or payloads.
+includes default recording renderers, version 1 and older version 2 hosts.
+
+### Optional surface payloads
+
+The macOS proof host advertises both `drawVersion: 2` and `surfaceVersion: 1`.
+The native writer requires both values exactly. To record or submit the same
+payloads with another version 2 renderer, pass
+`{ version: 2, surfaceTreatments: true }` to the writer **only** when its
+consumer understands this extension. Capability negotiation adds no parameters
+to `submit`. A renderer that can expand retained layers need not support these
+shapes.
+
+The 24-float stride, base fields and opcodes stay unchanged. For treated
+backgrounds and borders, a seven-float payload starts at record index 11 for
+`Rect` and `Ring`, or 14 for `Gradient`, counting the opcode as index 0:
+
+- A zero header means ordinary drawing. Otherwise bit 12 is set. Bits 0–7
+  encode the four corners using two bits each (0 round, 1 scoop, 2 horizontal
+  flare, 3 vertical flare). Bits 8–11 suppress the top, right, bottom and
+  left straight strokes respectively.
+- Four radii in device pixels, in top-left, top-right, bottom-left,
+  bottom-right order.
+- Horizontal and vertical padding: the larger overhang on each axis, excluding
+  the shader's antialiasing pixel. These bounds include the stroke at open joins.
+
+Both decoders validate the payload before retaining a version 2 frame. Version
+1 ignores these slots. A layer retains its shape payload independently of
+placement; changing one end requires fresh content. The Skia renderer uses
+local coordinates, so parent clips, transforms and group opacity still apply.
+
+The native raster tests cover the Skia runtime shader on a CPU surface.
+They do not qualify Metal output, AppKit presentation or GPU timings. The
+separate GUI host contract checks bridge negotiation and submission in a
+logged-in macOS session.
 
 ### Inner lighting
 
@@ -437,6 +491,32 @@ Glow and focus outlines use their expanded bounds. This reduces submissions
 without changing layout, keyboard traversal, image requests or transition
 sampling. A clipped parent is not in itself proof that its children are
 invisible: an overflowing child may reach back into the viewport.
+
+### Portable focus requests
+
+`createPortableUI` and `createNativeUI` return a `PortableUIRoot`. Call
+`focus(id)` or `focusWithin(id)` after scheduling a render. A true result means
+the host accepted focus immediately. If the control is missing, a false result
+can mean a request is waiting for up to three paints. Replace it with a newer
+request or use `cancelFocus(id)` to drop just that request. A primary press,
+a host blur or suspension also stops waiting. A failed virtual-row focus
+promise does not leave a retry behind.
+
+Mark a container with `focusScope` to remember its last focused descendant.
+Otherwise `focusWithin` prefers an eligible text field or collection item in
+the tab order, then another tab stop. `autoFocus` applies once on the first
+eligible paint. A waiting request that resolves then takes precedence. A scroll
+area may reveal an offscreen control, but a fixed clip cannot receive focus on
+behalf of an unreachable control. Hosts receive logical roles through
+`syncSemantics`; a `presentation` backdrop can respond to its hotkey without
+being a tab stop or an announced control.
+
+`focused()` captures the control and its ancestor IDs. In a press handler use
+`focusedBeforePress()` to capture the focus from before the primary press.
+A snapshot exposes `id`, `none`, `within(id)` and `restore()`. Restoration targets
+the same mounted control, not a new control that reuses its name. These focus
+extensions apply to portable hosts, not browser-managed DOM focus. Headless
+tests exercise routing and semantic records, not assistive technology.
 
 ## Text runs and batches
 

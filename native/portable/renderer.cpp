@@ -25,6 +25,55 @@ half4 main(float2 p) { half4 c = image.eval(p); float gray = dot(c.rgb, float3(0
   glow_ = effect(
       R"SK(uniform float2 center; uniform float2 radius; uniform float4 color; uniform float falloff; uniform float pulse;
 half4 main(float2 p) { float2 q = (p-center)/radius; float r2 = dot(q,q); float a = exp(-r2*falloff)*(1.0-smoothstep(0.7,1.0,sqrt(r2))); return half4(color*a*pulse); })SK");
+  // Same mirror, distance and inside-stroke rules as the browser batches.
+  surface_ = effect(R"SK(
+uniform float2 center;
+uniform float2 extent;
+uniform float4 radii;
+uniform float4 first;
+uniform float4 last;
+uniform float kinds;
+uniform float omitted;
+uniform float stroke;
+
+half4 main(float2 pos) {
+  float2 local = pos - center;
+  bool right = local.x > 0.0;
+  bool bottom = local.y > 0.0;
+  float2 pair = bottom ? radii.zw : radii.xy;
+  float r = right ? pair.y : pair.x;
+  float divisor = (bottom ? 16.0 : 1.0) * (right ? 4.0 : 1.0);
+  float kind = mod(floor(kinds / divisor), 4.0);
+  bool xBorder = mod(floor(omitted / (right ? 2.0 : 8.0)), 2.0) < 1.0;
+  bool yBorder = mod(floor(omitted / (bottom ? 4.0 : 1.0)), 2.0) < 1.0;
+  float2 p = extent - abs(local);
+  float inside = min(p.x,p.y);
+  if (kind >= 2.0 && r > 0.0) {
+    if (kind == 3.0) {
+      p = p.yx;
+      bool swapBorder = xBorder;
+      xBorder = yBorder;
+      yBorder = swapBorder;
+    }
+    float arc = length(max(float2(p.x+r,r-p.y),float2(0.0))) - r;
+    inside = min(arc,p.x+r);
+    if (stroke <= 0.0 || yBorder) inside = min(inside,p.y);
+    if (p.y < r) p.y = min(p.y,arc);
+    p.x = arc;
+  } else if (r > 0.0 && max(p.x,p.y) < r) {
+    inside = kind == 0.0 ? r - length(float2(r)-p) : min(inside,length(p)-r);
+    p = float2(inside);
+  }
+  float coverage = clamp(0.5 + inside,0.0,1.0);
+  if (stroke > 0.0) {
+    if (!xBorder && !yBorder) return half4(0.0);
+    float inset = xBorder && yBorder ? min(p.x,p.y) : xBorder ? p.x : p.y;
+    coverage *= clamp(0.5 + stroke - inset,0.0,1.0);
+  }
+  float t = clamp(0.5 + local.y / (max(2.0 * extent.y,0.00001)),0.0,1.0);
+  return half4(mix(first,last,t) * coverage);
+}
+)SK");
 }
 static SkColor4f color(const float *c) {
   const auto a = c[3];
@@ -73,6 +122,25 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
     paint.setAntiAlias(true);
     paint.setColor4f(color(p + 4));
     auto rect = SkRect::MakeXYWH(p[0], p[1], std::max(0.f, p[2]), std::max(0.f, p[3]));
+    const float *shape = p + (op == 2 ? 13 : 10);
+    if (op <= 2 && list.version() == 2 && shape[0] >= 4096) {
+      const int flags = static_cast<int>(shape[0]);
+      const float *bottom = op == 2 ? p + 8 : p + 4;
+      SkRuntimeShaderBuilder builder(surface_);
+      builder.uniform("center") = SkV2{rect.centerX(), rect.centerY()};
+      builder.uniform("extent") = SkV2{p[2] / 2, p[3] / 2};
+      builder.uniform("radii") = SkV4{shape[1], shape[2], shape[3], shape[4]};
+      builder.uniform("first") = SkV4{p[4], p[5], p[6], p[7]};
+      builder.uniform("last") = SkV4{bottom[0], bottom[1], bottom[2], bottom[3]};
+      builder.uniform("kinds") = float(flags & 255);
+      builder.uniform("omitted") = float((flags >> 8) & 15);
+      builder.uniform("stroke") = op == 1 ? p[9] : 0.f;
+      rect.outset(shape[5] + 1, shape[6] + 1);
+      paint.setColor(SK_ColorWHITE);
+      paint.setShader(builder.makeShader());
+      canvas->drawRect(rect, paint);
+      continue;
+    }
     switch (op) {
     case 0:
       canvas->drawRoundRect(rect, p[8], p[8], paint);
@@ -83,6 +151,13 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       paint.setStyle(SkPaint::kStroke_Style);
       paint.setStrokeWidth(p[9]);
       rect.inset(p[9] / 2, p[9] / 2);
+      // Arc version 1: a positive sweep on an untreated ring. Rasterize the
+      // stroke after applying the complete layer transform, including subpixels.
+      if (list.version() == 2 && !p[10] && p[12] > 0 && p[12] <= 360) {
+        paint.setStrokeCap(SkPaint::kRound_Cap);
+        canvas->drawArc(rect, p[11], p[12], false, paint);
+        break;
+      }
       canvas->drawRoundRect(rect, std::max(0.f, p[8] - p[9] / 2), std::max(0.f, p[8] - p[9] / 2), paint);
       break;
     }

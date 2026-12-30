@@ -103,6 +103,67 @@ int main() {
     };
     auto canvas = surface->getCanvas();
     canvas->clear(SK_ColorTRANSPARENT);
+    // A round and a scooped corner, plus an open bottom edge with two flares.
+    constexpr float tab = 4096 + 1024 + 32 + 128 + 4;
+    std::vector<float> treated;
+    append(treated, {9, 3, 0, 0, 32, 32, 0, 0, 1, 0, 0, 1, 1});
+    append(treated, {0, 8, 8, 16, 16, 1, 0, 0, 1, 0, 0, tab, 4, 4, 6, 8, 8, 2});
+    append(treated, {11});
+    draw(treated, {}, 2);
+    check(SkColorGetA(pixel(10, 10)) > 230 && !pixel(22, 9));
+    check(SkColorGetR(pixel(5, 23)) > 200 && SkColorGetR(pixel(25, 23)) > 200);
+    check(!pixel(4, 18) && !pixel(26, 11));
+    canvas->clear(SK_ColorTRANSPARENT);
+    std::vector<float> moved;
+    append(moved, {7, 1, 0, 0, 28, 32});
+    append(moved, {10, 3, 4, 0, 32, 32, 0, 0, 1, 0, 0, 1, 1});
+    draw(moved, {}, 2);
+    check(!pixel(5, 23) && SkColorGetR(pixel(10, 23)) > 200 && !pixel(29, 23));
+    canvas->clear(SK_ColorTRANSPARENT);
+    std::vector<float> border;
+    append(border, {1, 8, 8, 16, 16, 0, 1, 0, 1, 0, 2, tab, 4, 4, 6, 8, 8, 2});
+    draw(border, {}, 2);
+    check(SkColorGetG(pixel(16, 8)) > 230 && !pixel(16, 23));
+    check(SkColorGetG(pixel(6, 23)) > 200 && SkColorGetG(pixel(25, 23)) > 200);
+    check(SkColorGetA(pixel(5, 25)) > 40); // Beyond the antialiasing pixel at the open join.
+    canvas->clear(SK_ColorTRANSPARENT);
+    // The stroke owns both adjoining flares, not the omitted left and top segments.
+    std::vector<float> adjacent;
+    constexpr float edges = 4096 + 2048 + 256 + 32 + 12;
+    append(adjacent, {1, 8, 8, 16, 16, 0, 1, 0, 1, 0, 2, edges, 0, 6, 6, 0, 6, 6});
+    draw(adjacent, {}, 2);
+    check(SkColorGetA(pixel(7, 21)) > 200 && SkColorGetA(pixel(21, 7)) > 200);
+    check(!pixel(8, 15) && !pixel(15, 8));
+    canvas->clear(SK_ColorTRANSPARENT);
+    std::vector<float> panel;
+    constexpr float right = 4096 + 512 + 12 + 192;
+    append(panel, {2, 8, 8, 16, 16, 1, 0, 0, 1, 0, 0, 1, 1, 0, right, 4, 6, 4, 8, 0, 8});
+    draw(panel, {}, 2);
+    check(SkColorGetR(pixel(23, 6)) > 170 && SkColorGetB(pixel(23, 25)) > 170);
+    check(SkColorGetB(pixel(23, 6)) == 0 && SkColorGetR(pixel(23, 25)) == 0);
+    check(SkColorGetR(pixel(14, 8)) > 240 && SkColorGetB(pixel(14, 23)) > 240);
+    check(!pixel(14, 5) && !pixel(14, 26));
+    canvas->clear(SK_ColorTRANSPARENT);
+    draw(panel, {}, 1);
+    check(!pixel(23, 6) && !pixel(23, 25) && SkColorGetA(pixel(8, 8)) > 230);
+    const auto original = surface;
+    for (float scale : {1.25f, 2.f}) {
+      const int size = int(32 * scale);
+      surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(size, size));
+      if (!surface)
+        throw std::runtime_error("No scaled raster surface");
+      surface->getCanvas()->clear(SK_ColorTRANSPARENT);
+      auto scaled = border;
+      for (int index : {1, 2, 3, 4, 10, 12, 13, 14, 15, 16, 17})
+        scaled[index] *= scale;
+      draw(scaled, {}, 2);
+      check(SkColorGetG(pixel(int(16 * scale), int(9 * scale))) > 220);
+      check(!pixel(int(16 * scale), int(23 * scale)));
+      check(SkColorGetG(pixel(int(6 * scale), int(23 * scale))) > 150);
+    }
+    surface = original;
+    std::cout << "Skia surface treatments: corners, flares, stroke, clip and replay passed.\n";
+    canvas->clear(SK_ColorTRANSPARENT);
     std::vector<float> transform;
     append(transform, {9, 1, 4, 5, 8, 8, .5f, .5f, 1, 3, 1, 2, 1, std::numbers::pi_v<float> / 2});
     append(transform, {0, 4, 4, 2, 3, 1, 0, 0, 1});
@@ -115,6 +176,30 @@ int main() {
     canvas->clear(SK_ColorTRANSPARENT);
     draw(transform, {}, 2);
     check(SkColorGetR(pixel(19, 12)) > 200 && !pixel(9, 12));
+    canvas->clear(SK_ColorTRANSPARENT);
+    // One translucent arc under fractional layer placement, then retained and rotated.
+    std::vector<float> arc;
+    append(arc, {9, 7, .25f, .5f, 32, 32, .5f, .5f, 1, 0, 0, 1, 1});
+    append(arc, {1, 0, 0, 32, 32, .5f, 0, 0, .5f, 16, 4, 0, -90, 90});
+    append(arc, {11});
+    draw(arc, {}, 2);
+    auto half = [&](int x, int y) {
+      const auto a = SkColorGetA(pixel(x, y));
+      check(a >= 127 && a <= 129);
+    };
+    half(16, 2);
+    half(26, 6);
+    half(30, 16);
+    check(!pixel(16, 30));
+    canvas->clear(SK_ColorTRANSPARENT);
+    arc.resize(24);
+    arc[0] = 10;
+    arc[13] = std::numbers::pi_v<float> / 2;
+    draw(arc, {}, 2);
+    half(30, 16);
+    half(26, 26);
+    half(16, 30);
+    check(!pixel(16, 2));
     canvas->clear(SK_ColorTRANSPARENT);
     // Reset the local clip; neither the parent clip nor rounded layer bounds may be reset.
     std::vector<float> group;

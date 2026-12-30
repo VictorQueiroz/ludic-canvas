@@ -10,12 +10,26 @@ import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import { rememberPaint, reusablePaint } from './reusable-paint.ts';
+import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
+
+const transformChannels = [
+  'opacity',
+  'translateX',
+  'translateY',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'rotate',
+  'anchorX',
+  'anchorY',
+] as const;
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 const mixN = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
@@ -25,6 +39,7 @@ import {
   motionDefaults,
   resolveSpec,
   transitionFor,
+  transitionAnimates,
   type AnimatableProperty,
   type Transition,
 } from './motion/transition-spec.ts';
@@ -73,10 +88,18 @@ export class Painter {
     this.#scale = motion ? animationScale(motion) : 1;
     this.#defaults = motionDefaults(motion);
   }
+  // Only indicators reached by the most recent paint can require a fade.
+  // Retain their live state so a later pointer hold can pause the timer.
+  readonly #indicators: ScrollThumb[] = [];
+  needsThumbPaint(now: number) {
+    return this.#indicators.some((thumb) => needsThumbPaint(thumb, now));
+  }
   readonly #cache = new PaintCache();
   #recording = false;
-  #layer: { id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
+  #layer: { alpha: number; scale: number; id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
   walked = 0;
+  /** Used by input when the host has not overridden the submitted transforms. */
+  transforms: Record<number, LayerTransform> | undefined;
 
   canRetain(stableImages: boolean) {
     return this.#recording && this.#cache.canRetain(stableImages);
@@ -89,6 +112,7 @@ export class Painter {
   paint(root: HostNode, frame: PaintFrame) {
     this.#configureMotion(frame);
     this.#f = frame;
+    this.#indicators.length = 0;
     this.imageBounds.clear();
     this.hitList = [];
     this.visible = [];
@@ -96,6 +120,9 @@ export class Painter {
     this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
     if (this.#recording) this.#cache.finish();
+    this.transforms = undefined;
+    if (frame.batch.openLayer)
+      for (const node of this.visible) if (node.layerMatrix) (this.transforms ??= {})[node.id] = node.layerMatrix;
   }
 
   measure(root: HostNode, frame: PaintFrame) {
@@ -118,7 +145,12 @@ export class Painter {
   // ── Animation ──────────────────────────────────────────────────────────────
 
   /** Returns the displayed value for a channel, starting a tween when the target changes. */
-  #value(node: HostNode, key: AnimatableProperty, target: (number | AnimatedNode)[], transition: Transition): number[] {
+  #value(
+    node: HostNode,
+    key: AnimatableProperty | 'progressBar' | 'progressRing',
+    target: (number | AnimatedNode)[],
+    transition: Transition,
+  ): number[] {
     if (!target.every((value) => typeof value === 'number')) {
       const bound = target[0];
       const system = node.ctx.animatedValues;
@@ -139,10 +171,13 @@ export class Painter {
     if (node.reusablePaint) return target;
     const now = this.#f.now;
     const reducedMotion = this.#f.reducedMotion;
+    const channel = key === 'progressBar' || key === 'progressRing' ? 'progress' : key;
     const pending = node.transactions?.get(key);
     node.transactions?.delete(key);
     const property =
-      pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
+      pending === undefined
+        ? transitionFor(transition, channel)
+        : (transitionFor(node.props.transition, channel) ?? pending);
     let tween = node.tweens.get(key);
     const changed = tween?.to.some((v, i) => v !== target[i]);
     // A completed autoreverse, decay or keyframe may rest away from its model target.
@@ -268,7 +303,7 @@ export class Painter {
     const duration = node.props.transition ?? 0;
     const hover = node.props.hoverStyle;
     const press = node.props.pressStyle;
-    const pick = (key: 'opacity' | 'translateX' | 'translateY' | 'scale', base: number) => {
+    const pick = (key: (typeof transformChannels)[number], base: number) => {
       let v = base;
       const h = hover?.[key];
       const p = press?.[key];
@@ -287,52 +322,105 @@ export class Painter {
       opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));
     if (node.props.disabled) opacity *= 0.45;
     const localScale = Math.max(0, timeline?.scale ?? this.#enter(node, 'scale', pick('scale', sc!)));
-    const scale = parentScale * localScale;
+    const transitions = transitionAnimates(node.props.transition);
+    const axis = (key: 'scaleX' | 'scaleY' | 'anchorX' | 'anchorY' | 'rotate', fallback: number) => {
+      if (!node.tweens.has(key)) {
+        // A transaction can introduce the axis after mount. Seed its implicit
+        // resting value without storing five extra channels on ordinary nodes.
+        if (node.transactions?.has(key)) node.tweens.set(key, settledTween([fallback], this.#f.now));
+        else if (!transitions && style[key] === undefined) return pick(key, fallback);
+      }
+      return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
+    };
+    const sx = Math.max(0, axis('scaleX', 1)) * localScale;
+    const sy = Math.max(0, axis('scaleY', 1)) * localScale;
+    const rotation = axis('rotate', 0);
+    const anchorX = axis('anchorX', 0.5);
+    const anchorY = axis('anchorY', 0.5);
+    let scale = parentScale * (sx === sy ? sx : Math.sqrt(sx * sy));
     const x =
       px +
       (node.box.x + (timeline?.translateX ?? this.#enter(node, 'translateX', pick('translateX', tx!)))) * parentScale;
     const y =
       py +
       (node.box.y + (timeline?.translateY ?? this.#enter(node, 'translateY', pick('translateY', ty!)))) * parentScale;
-    const w = node.box.w * scale;
-    const h = node.box.h * scale;
-    let ax = x + (node.box.w * parentScale - w) / 2;
-    let ay = y + (node.box.h * parentScale - h) / 2;
+    let w = node.box.w * scale,
+      h = node.box.h * scale;
+    let ax = x + (node.box.w * parentScale - w) * anchorX,
+      ay = y + (node.box.h * parentScale - h) * anchorY;
     const f = this.#f;
     const d = f.dpr;
     const parent = this.#layer;
     const parentClip = parent && clip ? layerBounds(parent.matrix, clip) : clip;
     node.clip = parent?.clip ? (parentClip ? intersect(parent.clip, parentClip) : parent.clip) : parentClip;
-    // Keep scale, per-primitive opacity and effects baked exactly as inline paint.
-    // Only placement changes when this display list moves. The host preserves the
-    // inherited clip around the layer, so child clip commands start in local space.
+    const moves = (state: Partial<ViewStyle> | undefined) =>
+      state && transformChannels.some((key) => state[key] !== undefined);
+    const alpha = opacity * (parent?.alpha ?? 1);
+    const worldScale = scale * (parent?.scale ?? 1);
+    node.layerMatrix = undefined;
+    // A placement-only layer keeps existing per-primitive opacity and dimensions.
+    // For motion or affine transforms the host composites the local content as
+    // one group: changing the header alone can then reuse its display list.
+    const group = Boolean(
+      sx !== sy ||
+      rotation !== 0 ||
+      style.anchorX !== undefined ||
+      style.anchorY !== undefined ||
+      style.scaleX !== undefined ||
+      style.scaleY !== undefined ||
+      timeline ||
+      typeof style.opacity === 'object' ||
+      typeof style.scale === 'object' ||
+      typeof style.translateX === 'object' ||
+      typeof style.translateY === 'object' ||
+      typeof style.rotate === 'object' ||
+      (f.batch.openLayer && transformChannels.some((key) => node.tweens.get(key)?.spec)) ||
+      transitions ||
+      node.props.enter ||
+      style.breathe ||
+      moves(hover) ||
+      moves(press),
+    );
     if (
-      node.props.layer &&
-      node.type === 'view' &&
       f.batch.openLayer &&
       f.batch.closeLayer &&
+      node.type !== 'line' &&
       node.id <= 0xffffff &&
-      opacity > 0.003 &&
-      scale > 0
+      alpha > 0.003 &&
+      scale > 0 &&
+      (node.props.layer || group)
     ) {
+      if (group) {
+        scale = parentScale;
+        w = node.box.w * scale;
+        h = node.box.h * scale;
+      }
       const props = {
-        x: ax * d,
-        y: ay * d,
+        x: (group ? x : ax) * d,
+        y: (group ? y : ay) * d,
         w: w * d,
         h: h * d,
-        anchorX: 0,
-        anchorY: 0,
-        opacity: 1,
+        anchorX,
+        anchorY,
+        opacity: group ? opacity : 1,
         translateX: 0,
         translateY: 0,
-        scaleX: 1,
-        scaleY: 1,
-        rotation: 0,
+        scaleX: group ? sx : 1,
+        scaleY: group ? sy : 1,
+        rotation,
         cornerRadius: 0,
         clip: false,
       };
       f.batch.openLayer(node.id, props);
-      this.#layer = { id: node.id, matrix: layerTransform(props, d, parent?.matrix), clip: node.clip };
+      node.layerMatrix = layerTransform(props, d, parent?.matrix);
+      this.#layer = {
+        id: node.id,
+        matrix: node.layerMatrix,
+        clip: node.clip,
+        alpha: group ? alpha : (parent?.alpha ?? 1),
+        scale: worldScale / scale,
+      };
+      if (group) opacity = 1;
       ax = ay = 0;
       clip = undefined;
     }
@@ -340,11 +428,11 @@ export class Painter {
     node.hitLayer = this.#layer?.id;
     node.layerBox = this.#layer && box;
     node.abs = this.#layer ? layerBounds(this.#layer.matrix, box) : box;
-    node.paintedOpacity = opacity;
-    node.paintedScale = scale;
+    node.paintedOpacity = alpha;
+    node.paintedScale = worldScale;
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
-    if (opacity <= 0.003 || scale <= 0) return;
+    if (alpha <= 0.003 || scale <= 0) return;
     this.visible.push(node);
     const pe = node.props.pointerEvents ?? 'auto';
     if (
@@ -410,10 +498,11 @@ export class Painter {
       const g = this.#color(glow.color);
       const strength = style.glow ? 1 : node.hoverT;
       const reach = spread / d;
-      if (this.#overlaps(clip, ax - reach, ay - reach, ax + w + reach, ay + h + reach))
+      const glowY = ay + (Number.isFinite(glow.offsetY) ? glow.offsetY! * scale : 0);
+      if (this.#overlaps(clip, ax - reach, glowY - reach, ax + w + reach, glowY + h + reach))
         f.batch.glow(
           (ax + w / 2) * d,
-          (ay + h / 2) * d,
+          (glowY + h / 2) * d,
           (w / 2) * d + spread,
           (h / 2) * d + spread,
           fade(g, opacity * strength),
@@ -465,6 +554,48 @@ export class Painter {
       const [fill] = this.#value(node, 'fill', [Math.max(0, Math.min(1, node.props.fill))], duration || 350);
       if (fill! > 0.001)
         b.rect(ax * d, ay * d, w * fill! * d, h * d, fade(this.#color(node.props.fillColor ?? '#3be3c6')), radius);
+    }
+    const { progressRing, progressBar } = node.props;
+    if (progressRing || progressBar) {
+      const amount = (key: 'progressRing' | 'progressBar', value?: number) => {
+        if (value === undefined) return;
+        const target = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+        const [current] = this.#value(node, key, [target], node.props.transition ?? 200);
+        return Math.max(0, Math.min(1, current!));
+      };
+      // Sample offscreen channels too, so re-entering the clip never restarts a tween.
+      const ringValue = amount('progressRing', progressRing?.value);
+      const barValue = amount('progressBar', progressBar?.value);
+      if (b !== emptyRenderer && w > 0 && h > 0) {
+        const box = { x: ax * d, y: ay * d, w: w * d, h: h * d };
+        const time = this.#scale > 0 ? f.now / this.#scale : undefined;
+        if (this.#recording && time !== undefined && indeterminate(node.props)) this.#cache.markChanging();
+        if (progressRing) {
+          const width =
+            progressRing.width === undefined ? Math.max(1.5 * scale, Math.min(w, h) / 8) : progressRing.width * scale;
+          drawProgressRing(
+            b,
+            box,
+            fade(this.#color(progressRing.color ?? f.emphasisColor)),
+            progressRing.trackColor === undefined ? undefined : fade(this.#color(progressRing.trackColor)),
+            width * d,
+            ringValue,
+            time,
+            // Quantize fallback spans on the surface grid, not the layer's local grid.
+            (this.#layer?.matrix[4] ?? 0) * d,
+            (this.#layer?.matrix[5] ?? 0) * d,
+          );
+        }
+        if (progressBar)
+          drawProgressBar(
+            b,
+            box,
+            fade(this.#color(progressBar.color ?? f.emphasisColor)),
+            barValue,
+            time,
+            f.reducedMotion,
+          );
+      }
     }
     const bw = style.borderWidth ?? (style.borderColor ? 1 : 0);
     if (bw > 0 && (style.borderColor || hover?.borderColor)) {
@@ -536,14 +667,24 @@ export class Painter {
     }
     if (childClip !== clip) f.batch.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
-    // Scroll affordance: a thin teal thumb when content overflows.
-    if (!native && !node.scrollDriver && style.overflow === 'scroll' && node.contentHeight > node.box.h + 1) {
-      const ratio = node.box.h / node.contentHeight;
-      const th = Math.max(24, h * ratio);
-      const tyy = ay + (h - th) * (node.scrollY / (node.contentHeight - node.box.h));
-      if (this.#overlaps(clip, ax + w - 3, tyy, ax + w - 1, tyy + th))
-        f.batch.rect((ax + w - 3) * d, tyy * d, 2 * d, th * d, fade(this.#color('#3be3c655')), d);
-    }
+    if (!native && !node.scrollDriver && style.overflow === 'scroll' && h > 0 && node.contentHeight > node.box.h + 1) {
+      const shown = showThumb(node, f.now, this.#defaults, this.#scale);
+      if (shown > 0) {
+        if (this.#recording) this.#indicators.push(node.thumb!);
+        const { length, top, track, width, inset } = geometry(node);
+        const left = ax + w - (track + width) / 2;
+        const start = ay + top + inset;
+        if (this.#overlaps(clip, left, start, left + width, start + length - 2 * inset))
+          b.rect(
+            left * d,
+            start * d,
+            width * d,
+            (length - 2 * inset) * d,
+            fade(this.#color('#80808073'), opacity * shown),
+            (width * d) / 2,
+          );
+      }
+    } else node.thumb = undefined;
   }
 
   /** TextBatch: its rectangles, then its texts, each on whole device pixels as layout would put a node. */

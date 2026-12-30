@@ -244,6 +244,9 @@ export class PaintCache {
       typeof style?.opacity === 'object' ||
       typeof style?.translateX === 'object' ||
       typeof style?.translateY === 'object' ||
+      typeof style?.scaleX === 'object' ||
+      typeof style?.scaleY === 'object' ||
+      typeof style?.rotate === 'object' ||
       typeof style?.scale === 'object'
     )
       this.#changing++;

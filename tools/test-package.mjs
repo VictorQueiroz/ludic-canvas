@@ -44,7 +44,13 @@ try {
     [
       '--input-type=module',
       '-e',
-      "import {sample,timing} from 'ludic-canvas/motion'; if (sample(timing(100, 'linear'),0,1,50).value !== 0.5) throw Error('Unexpected motion sample');",
+      `import { sample, timing, VelocityTracker } from 'ludic-canvas/motion';
+       import * as core from 'ludic-canvas/core';
+       import * as native from 'ludic-canvas/native';
+       if (sample(timing(100, 'linear'), 0, 1, 50).value !== 0.5) throw Error('Unexpected motion sample');
+       if (typeof VelocityTracker !== 'function' || core.VelocityTracker !== VelocityTracker ||
+           native.VelocityTracker !== VelocityTracker || native.timing !== timing || core.sample !== sample)
+         throw Error('Portable motion exports do not resolve');`,
     ],
     { cwd: project },
   );

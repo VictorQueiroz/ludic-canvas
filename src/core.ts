@@ -3,12 +3,16 @@ export { TextBatch } from './primitives.ts';
 export type { TextBatchProps } from './runtime/types.ts';
 export { TextBatchHandle, type BatchText, type BatchRect, type TextBatchContent } from './runtime/text-batch.ts';
 export { withAnimation } from './runtime/reconciler.ts';
+export * from './motion/index.ts';
 export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';
 export type { PortableUIOptions, PortableImages } from './platform/root.ts';
 export type {
   UIRoot,
+  PortableUIRoot,
+  PortableFocus,
+  FocusTarget,
   UITheme,
   FrameInfo,
   FontSource,
@@ -20,6 +24,10 @@ export type {
   NativeTextProvider,
   NativeTextRun,
   LayerProperties,
+  LayerProperty,
+  LayerAnimation,
+  LayerAnimationEvent,
+  ContentPatch,
   LayoutBackend,
   RenderContext,
   Recording,
@@ -64,6 +72,8 @@ export type {
 export { View, Text, Image, Line, RectBatch } from './primitives.ts';
 export type {
   ViewProps,
+  ProgressBar,
+  ProgressRing,
   TextProps,
   ImageProps,
   LineProps,

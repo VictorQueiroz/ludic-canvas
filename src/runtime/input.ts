@@ -75,6 +75,10 @@ export class InputSystem extends PointerRouter {
       painter,
       (node, x, y) => {
         const top = this.surfaceAt(x, y);
+        // An eligible track paints above its descendants even though its
+        // region precedes them in the visible list.
+        const track = top && this.trackAt(x, y, top);
+        if (track && inside(node, track)) return false;
         for (let i = painter.visible.length - 1; i >= 0; i--) {
           const front = painter.visible[i]!;
           if (front === node) break;
@@ -176,6 +180,9 @@ export class InputSystem extends PointerRouter {
       this.#selection.cancelPointer(e.pointerId);
       this.pointerCancel(this.#pointerEvent(e));
     });
+    // The paint sample belongs to this surface even when hover continues
+    // across a native overlay. Release it independently of pointer routing.
+    listen(canvas, 'pointerleave', (e) => this.#lighting.release(canvas, e));
     listen(canvas, 'lostpointercapture', (e) => {
       this.#lighting.release(canvas, e);
       this.#selection.cancelPointer(e.pointerId);
@@ -229,10 +236,7 @@ export class InputSystem extends PointerRouter {
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
     window.addEventListener('pointercancel', (event) => nativePointer(event, 'onPointerCancel'), options);
-    listen(canvas, 'pointerleave', (e) => {
-      this.#lighting.release(canvas, e);
-      this.pointerLeave();
-    });
+    listen(canvas, 'pointerleave', () => this.pointerLeave());
     listen(canvas, 'wheel', (e) => this.wheel(this.#wheelEvent(e)), false);
     listen(canvas, 'keydown', (e) => this.#key(e));
     listen(a11y, 'keydown', (e) => this.#key(e));

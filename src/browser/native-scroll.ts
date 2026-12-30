@@ -1,6 +1,7 @@
 import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
+import { indeterminate } from '../runtime/progress.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
@@ -634,6 +635,7 @@ export class NativeScrollManager implements ScrollPresentation {
 function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = motionDefaults(frame?.motion)): string {
   const now = frame?.now ?? performance.now();
   const moving =
+    (indeterminate(n.props) && frame?.motion?.animationScale !== 0) ||
     (n.type === 'line' && Boolean(n.props.speed) && Boolean(n.props.dash) && !frame?.reducedMotion) ||
     n.props.style?.breathe ||
     n.props.style?.glow?.pulse ||
@@ -655,6 +657,8 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
   if (typeof style?.opacity === 'object') state += `vo${style.opacity.value};`;
   if (typeof style?.translateX === 'object') state += `vx${style.translateX.value};`;
   if (typeof style?.translateY === 'object') state += `vy${style.translateY.value};`;
+  if (typeof style?.scaleX === 'object') state += `vsx${style.scaleX.value};`;
+  if (typeof style?.scaleY === 'object') state += `vsy${style.scaleY.value};`;
   if (typeof style?.scale === 'object') state += `vs${style.scale.value};`;
   // Compare samples rather than time: a seek may reuse the current timestamp,
   // and paused timelines should not keep rasterizing unchanged tiles.
@@ -720,6 +724,8 @@ function paintsOverContent(n: HostNode) {
     style.overflow === 'scroll' ||
     style.background ||
     p.fill !== undefined ||
+    p.progressBar ||
+    p.progressRing ||
     (style.borderWidth ?? (style.borderColor ? 1 : 0)) > 0 ||
     style.shadow ||
     style.glow ||
@@ -735,13 +741,20 @@ function paintsOverContent(n: HostNode) {
 function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   // Include both old and new hover states, so fading effects clear their outer pixels.
   const scale = node.paintedScale;
-  let extra = node.focusT > 0.01 ? Math.max(0, 3 - margin) : 0;
-  for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow])
-    if (glow) extra = Math.max(extra, (glow.spread ?? 24) * scale - margin);
+  const extra = node.focusT > 0.01 ? Math.max(0, 3 - margin) : 0;
   let left = node.abs.x - extra;
   let right = node.abs.x + node.abs.w + extra;
   let top = node.abs.y - extra;
   let bottom = node.abs.y + node.abs.h + extra;
+  for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow]) {
+    if (!glow) continue;
+    const reach = (glow.spread ?? 24) * scale - margin;
+    const y = node.abs.y + (Number.isFinite(glow.offsetY) ? glow.offsetY! * scale : 0);
+    left = Math.min(left, node.abs.x - reach);
+    right = Math.max(right, node.abs.x + node.abs.w + reach);
+    top = Math.min(top, y - reach);
+    bottom = Math.max(bottom, y + node.abs.h + reach);
+  }
   const style = node.props.style;
   if (style?.edges) {
     const { overhang } = resolveTreatments(style, node.abs.w, node.abs.h, 0, scale)!;
