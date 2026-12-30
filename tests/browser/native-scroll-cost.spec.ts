@@ -190,3 +190,14 @@ for (const kind of ['jump', 'spill']) {
     expect(count).toBeGreaterThan(1);
   });
 }
+
+test('hiding and restoring a stable subtree invalidates the native tiles', async ({ page }) => {
+  await open(page, 'activity');
+  expect(await copied(page)).toBe(0);
+  for (let i = 0; i < 2; i++) {
+    const before = await page.evaluate(() => (window as any).nativeScrolling.committed);
+    await page.evaluate(() => (window as any).nativeScrolling.bump());
+    await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+    expect(await copied(page)).toBeGreaterThan(0);
+  }
+});

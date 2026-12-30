@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { Activity, useLayoutEffect, useState } from 'react';
 import {
   createUI,
   createScrollHandle,
@@ -47,6 +47,7 @@ redraw();
 const STATIC_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNg+M+AghEEGBgAAP0GAf8w4XqVAAAAAElFTkSuQmCC';
 let committed = 0;
+const marker = <View style={{ height: 32, flexShrink: 0, background: '#ff0000' }} />;
 function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
   const [selected, select] = useState(-1);
@@ -127,6 +128,7 @@ function App() {
               <View style={{ position: 'absolute', top: 410, width: 40, height: 40, background: '#ff0000' }} />
             </View>
           ) : null}
+          {kind === 'activity' ? <Activity mode={outside % 2 ? 'hidden' : 'visible'}>{marker}</Activity> : null}
           {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
             <View
