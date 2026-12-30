@@ -70,6 +70,25 @@ export type {
   DialogProps,
   ScrollAreaProps,
 } from './controls.tsx';
+export type { NodeHandle } from './runtime/types.ts';
+export {
+  useTimeline,
+  createTimeline,
+  step,
+  animate,
+  sequence,
+  parallel,
+  stagger,
+  label,
+  type TimelineTarget,
+  type TimelineChannel,
+  type TimelineValues,
+  type TimelineStepTarget,
+  type TimelinePlacement,
+  type TimelineItem,
+  type TimelineHandle,
+  type TimelineOptions,
+} from './timeline.ts';
 
 export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';
 export {

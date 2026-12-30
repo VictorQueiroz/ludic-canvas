@@ -265,6 +265,30 @@ const next = sample(spring(), midway.value, 150, 16, midway.velocity);`,
     )}<p>Use a secure context with an available WebGPU adapter. The root requests a dedicated device, loads its shader on demand and uses the preferred canvas format. Each instance carries a single primitive; changes of clip and image share a vertex upload within a batch. Adapters with <code>shader-f16</code> interpolate colors at half precision. Positions and distance fields remain full precision.</p><p>This opt-in renderer uses canvas scrolling, not native scroll tiles. Do not provide a shared WebGL context or force native scrolling. To choose at runtime, pair <code>renderer: 'auto'</code> with <code>scrollMode: 'canvas'</code> on a dedicated surface. The renderer attempts WebGPU first, then WebGL 2 and WebGL 1 if no WebGPU context was claimed. Shared WebGL contexts and native scrolling never request a device. If initialization fails, use a fresh canvas to retry with WebGL: a canvas cannot switch context type. Device loss suspends drawing and input. Destroy and recreate the root; automatic context restoration is WebGL-only.</p>`,
   ],
   [
+    'component-timelines',
+    'Coordinating component motion',
+    `<p>Give mounted primitives refs and bind their entrance and exit to one root clock. The root samples the timeline when it draws each frame, so the motion also moves the hit targets. No React render is needed for each sample.</p>${code(
+      `import { useRef } from 'react';
+import { View, useTimeline, sequence, animate, label, type NodeHandle } from 'ludic-canvas';
+
+function Reveal({ open }: { open: boolean }) {
+  const panel = useRef<NodeHandle>(null);
+  const detail = useRef<NodeHandle>(null);
+  const motion = { type: 'timing', duration: 180 } as const;
+  useTimeline(() => sequence([
+    animate(panel, { opacity: [0, 1], translateY: [12, 0] }, motion),
+    label('detail'),
+    animate(detail, { opacity: [0, 1] }, motion, { at: -60 }),
+  ]), [], { active: open });
+  return <View ref={panel} style={{ width: 180, height: 90, background: '#14243a' }}>
+    <View ref={detail} style={{ width: 100, height: 4, background: '#78d6c2' }} />
+  </View>;
+}`,
+      'tsx',
+      'Reverse from the current position',
+    )}<p>Use <code>parallel</code> to start together, <code>stagger</code> to space starts, or <code>step</code> to group targets with individual specs. Animate opacity, translation, uniform scale and solid background color. Timelines snapshot the root’s duration, curve, spring, animation scale and motion preference at creation. Scale applies to timings, delays, offsets and stagger intervals; zero skips animation. Reduced motion skips movement unless explicitly kept. Later preference changes do not retime an existing timeline. The hook rebuilds on dependency changes; include each target’s identity if it can be replaced.</p><p>Leave out <code>active</code> for manual playback or call <code>createTimeline</code> on already mounted refs. The handle starts paused. Use <code>seek</code> with milliseconds or a label, <code>speed</code> with a positive factor, and <code>play</code>, <code>pause</code> or <code>reverse</code>. Its <code>finished</code> promise resolves true at an endpoint, false on cancellation. Removing a target cancels the entire timeline. Until cancelled, a finished timeline holds its values. All targets must share a root.</p>`,
+  ],
+  [
     'motion-compositor',
     'Composing a motion scene',
     `<p>Use a separate, uninitialized canvas for a retained animation. The compositor transfers it to a module worker when supported. The worker samples the timeline and draws its layers with OffscreenCanvas 2D, without a per-frame trip through React or the main thread. If workers are blocked or unsupported at startup the same renderer runs locally. Check <code>threaded</code> after initialization. This is separate from the UI root: it does not move Yoga, React, input or the UI renderer to the worker.</p>${code(
@@ -335,6 +359,7 @@ for (const file of [
   'platform/contracts',
   'context',
   'live-image',
+  'timeline',
   'browser/motion-compositor',
   'controls',
   'primitives',

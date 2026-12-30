@@ -3,6 +3,7 @@
 // read those boxes. Style objects are diffed key-by-key so only changed
 // properties cross into wasm.
 
+import type { TimelineRegistry } from './timelines.ts';
 import {
   ALIGN,
   DISPLAY,
@@ -37,6 +38,7 @@ export interface RuntimeContext {
   /** Changes that affect every node's paint without touching the tree (text scale). */
   epoch?: number;
   scheduler?: Scheduler;
+  timelines?: TimelineRegistry;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
   invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
@@ -308,6 +310,7 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.ctx.timelines?.remove(this);
     this.releaseEditor?.();
     detachScroll(this.props.scrollHandle, this);
     for (const c of this.children) if (c instanceof HostNode) c.destroy();
