@@ -8,6 +8,7 @@ export interface FrameProfile {
   inputMs: number;
   totalMs: number;
   mountedNodes: number;
+  /** Layout calculations performed this frame. Zero when reusing the last boxes. */
   layoutPasses: number;
   /** Nodes traversed for painting; clipping does not currently prune descendants. */
   paintedNodes: number;

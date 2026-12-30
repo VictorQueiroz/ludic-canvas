@@ -18,7 +18,9 @@ test('forty thousand rows mount a bounded window and a distant jump paints in th
   expect(result.after.profile.mountedNodes).toBeLessThan(40);
   expect(result.moved).toBe(true);
   expect(result.tree).toContain('Row 39999');
-  expect(result.after.profile.layoutPasses).toBe(2);
+  // Only the new window needs layout; the previous window supplied the scroll geometry.
+  expect(result.before.profile.layoutPasses).toBe(0);
+  expect(result.after.profile.layoutPasses).toBe(1);
   expect(result.errors).toEqual([]);
 });
 
@@ -58,13 +60,15 @@ test('pixel scrolling inside one range does not render rows again and resizing u
     const c = (window as any).virtual;
     const before = c.renders;
     c.handle.scroll.scrollTo(10);
-    c.frame();
+    const scrolled = c.frame();
     const after = c.renders;
     document.querySelector('canvas')!.style.height = '120px';
     const resized = c.frame();
-    return { before, after, resized, state: c.handle.scroll.getSnapshot() };
+    return { before, after, scrolled, resized, state: c.handle.scroll.getSnapshot() };
   });
   expect(result.before).toBe(result.after);
+  expect(result.scrolled.profile.layoutPasses).toBe(0);
+  expect(result.resized.profile.layoutPasses).toBeGreaterThan(0);
   expect(result.state.viewportHeight).toBe(120);
   expect(result.resized.profile.mountedNodes).toBeLessThan(25);
 });

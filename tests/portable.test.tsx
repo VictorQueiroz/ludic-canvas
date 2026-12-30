@@ -463,3 +463,124 @@ it('never rewinds the manual clock or accepts nonfinite steps', () => {
   expect(() => clock.advance(Infinity)).toThrow();
   expect(clock.now()).toBe(18);
 });
+
+describe('layout invalidation', () => {
+  it('reuses layout across equivalent renders and paint-only changes while updating hit geometry', async ({
+    onTestFinished,
+  }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    const calculate = vi.spyOn(owned.layout, 'calculate');
+    const full = vi.spyOn(owned.layout, 'readLayouts');
+    const moved = vi.spyOn(owned.layout, 'readChangedLayouts');
+    const onLayout = vi.fn();
+    async function paint(top: number, translateX: number, color: string, extra = false) {
+      ui.render(
+        <View style={{ width: 300, height: 120 }}>
+          <View
+            onLayout={onLayout}
+            label="Target"
+            onPress={() => {}}
+            style={{ position: 'absolute', top, width: 50, height: 30, translateX, background: color }}
+          />
+          {extra && <View style={{ width: 10, height: 10 }} />}
+        </View>,
+      );
+      await settle();
+      const profile = ui.frame().profile!;
+      await settle();
+      return profile;
+    }
+    expect((await paint(0, 0, '#111111')).layoutPasses).toBe(1);
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(true);
+    expect(await paint(0, 0, '#111111')).toMatchObject({ layoutPasses: 0, layoutMs: 0, readLayoutMs: 0 });
+    expect((await paint(0, 100, '#ff0000')).layoutPasses).toBe(0);
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(false);
+    expect(ui.isPointerOverUI({ x: 110, y: 10 })).toBe(true);
+    expect(calculate).toHaveBeenCalledTimes(1);
+    expect(full).toHaveBeenCalledTimes(1);
+    expect(moved).not.toHaveBeenCalled();
+    expect(onLayout).toHaveBeenCalledTimes(1);
+    expect((await paint(24, 100, '#ff0000')).layoutPasses).toBe(1);
+    expect(moved).toHaveLastReturnedWith(1);
+    expect(onLayout).toHaveBeenLastCalledWith({ x: 0, y: 24, width: 50, height: 30 });
+    expect((await paint(24, 100, '#ff0000', true)).mountedNodes).toBe(4);
+    expect((await paint(24, 100, '#ff0000')).mountedNodes).toBe(3);
+    expect(full).toHaveBeenCalledTimes(3);
+    expect(onLayout).toHaveBeenCalledTimes(2);
+  });
+
+  it('recollects regions that start or stop scrolling, and scrolls without measuring again', async ({
+    onTestFinished,
+  }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    const scroll = createScrollHandle();
+    const show = async (overflow: 'hidden' | 'scroll') => {
+      ui.render(
+        <View scrollHandle={scroll} style={{ width: 100, height: 100, overflow }}>
+          <View style={{ height: 300, flexShrink: 0 }}>
+            <View label="row" onPress={() => {}} style={{ position: 'absolute', top: 150, width: 90, height: 30 }} />
+          </View>
+        </View>,
+      );
+      await settle();
+      ui.frame();
+    };
+    await show('hidden');
+    expect(scroll.getSnapshot().connected).toBe(false);
+    await show('scroll');
+    expect(scroll.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 100, maxOffset: 200 });
+    expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(true);
+    scroll.scrollTo(145);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+    expect(scroll.getSnapshot().offset).toBe(145);
+    expect(owned.host.semantics.find((n) => n.label === 'row')?.y).toBe(5);
+    await show('hidden');
+    expect(scroll.getSnapshot().connected).toBe(false);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+    await show('scroll');
+    expect(scroll.getSnapshot().connected).toBe(true);
+  });
+
+  it('remeasures text and responds independently to size, scale and readback failures', async ({ onTestFinished }) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    async function label(text: string, fontSize: number) {
+      ui.render(<Text style={{ fontFamily: ['default'], fontSize }}>{text}</Text>);
+      await settle();
+      return ui.frame().profile?.layoutPasses;
+    }
+    expect(await label('A', 12)).toBe(1);
+    expect(await label('A', 12)).toBe(0);
+    expect(await label('AB', 12)).toBe(1);
+    expect(await label('AB', 18)).toBe(1);
+    ui.setTextScale(1.5);
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    owned.host.resize(400, 300, 2);
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    owned.host.resize(420, 300, 2);
+    vi.spyOn(owned.layout, 'readChangedLayouts').mockImplementationOnce(() => {
+      throw new Error('read failed');
+    });
+    expect(() => ui.frame()).toThrow('read failed');
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    expect(ui.frame().profile?.layoutPasses).toBe(0);
+  });
+
+  it('preserves per-frame calculations for layout hosts without a reuse contract', async ({ onTestFinished }) => {
+    const owned = await services();
+    Reflect.deleteProperty(owned.layout, 'canReuseLayout');
+    const calculate = vi.spyOn(owned.layout, 'calculate');
+    const ui = createPortableUI({ ...owned, profile: true });
+    onTestFinished(() => ui.destroy());
+    ui.render(<View />);
+    await settle();
+    ui.frame();
+    expect(ui.frame().profile?.layoutPasses).toBe(1);
+    expect(calculate).toHaveBeenCalledTimes(2);
+  });
+});
