@@ -327,3 +327,23 @@ test('multi-selection is independent of keyboard focus and handled keys override
   expect(tree).toContain('Picked 0');
   expect(tree).toContain('Picked 2');
 });
+
+test('lazy keys avoid a full scan and retained overscan absorbs small scrolls', async ({ page }) => {
+  await page.goto('/tests/browser/virtual/?lazy');
+  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  const result = await page.evaluate(() => {
+    const c = (window as any).virtual;
+    c.frame();
+    const renders = c.renders;
+    c.handle.scroll.scrollTo(40);
+    c.frame();
+    const retained = c.renders === renders;
+    c.handle.scrollToIndex(39999, 'end');
+    c.frame();
+    return { retained, reads: c.reads, errors: c.errors };
+  });
+  expect(result.retained).toBe(true);
+  expect(result.reads).toBeLessThan(200);
+  expect(result.errors).toEqual([]);
+  await expect(page.getByLabel('Row 39999', { exact: true })).toBeAttached();
+});

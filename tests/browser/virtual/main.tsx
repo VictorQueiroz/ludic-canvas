@@ -27,7 +27,12 @@ const root = await createUI({
 const outside = document.createElement('button');
 outside.textContent = 'Outside action';
 document.body.appendChild(outside);
-const getItemKey = (value: number) => value;
+let reads = 0;
+const lazy = new URLSearchParams(location.search).has('lazy');
+const getItemKey = (value: number) => {
+  reads++;
+  return value;
+};
 function App() {
   const [items, setItems] = useState(() => Array.from({ length: 40000 }, (_, i) => i));
   const [open, setOpen] = useState(false);
@@ -62,6 +67,8 @@ function App() {
         }}
         itemHeight={height}
         overscan={2}
+        keyLookup={lazy ? 'lazy' : 'validated'}
+        retainWindow={lazy}
         handle={handle}
         label="Inventory"
         style={{ flex: 1 }}
@@ -117,6 +124,9 @@ Object.assign(window, {
     handle,
     frame,
     errors,
+    get reads() {
+      return reads;
+    },
     get renders() {
       return renders;
     },
