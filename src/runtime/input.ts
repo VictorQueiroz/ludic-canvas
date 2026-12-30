@@ -236,6 +236,7 @@ export class InputSystem extends PointerRouter {
       // Drop the stationary hover sample without stealing another pointer's capture.
       if (event.pointerType === 'touch' && event.isPrimary) this.pointerLeave();
       else if (overlay(event)) this.overlayTooltip(...this.#local(event), true);
+      if (!this.enabled) return;
       if (!this.#native?.containsTarget(event.target)) return;
       if (event.target instanceof Element && event.target.closest('input,textarea')) return;
       // Default control labels opt out in the selection policy. An explicit opt-in
@@ -251,7 +252,7 @@ export class InputSystem extends PointerRouter {
     });
     listen(a11y, 'pointermove', (event) => {
       if (overlay(event)) this.overlayTooltip(...this.#local(event));
-      if (this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
+      if (this.enabled && this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
     });
     listen(a11y, 'pointerup', (event) => {
       if (this.#native?.containsTarget(event.target)) this.#selection.pointerUp(event);
@@ -305,6 +306,7 @@ export class InputSystem extends PointerRouter {
     this.#editors.destroy();
     this.cancelPointer();
     this.resetHover();
+    this.tooltips.destroy();
     for (const button of this.#controls.values()) button.remove();
     this.#controls.clear();
     for (const group of this.#groups.values()) group.remove();
@@ -313,6 +315,7 @@ export class InputSystem extends PointerRouter {
     this.#live.remove();
   }
   setEnabled(enabled: boolean) {
+    if (this.#events.signal.aborted) return;
     this.#native?.setEnabled(enabled);
     if (enabled === this.enabled) return;
     if (!enabled) this.#cancelNativePointer();
@@ -323,6 +326,7 @@ export class InputSystem extends PointerRouter {
       this.cancelPointer();
       this.resetHover();
     }
+    if (this.#events.signal.aborted) return;
     if (!enabled) this.#editors.suspend();
     for (const [node, button] of this.#controls)
       button.disabled = !enabled || Boolean(node.props.disabled) || !inside(node, this.modal);
@@ -338,7 +342,7 @@ export class InputSystem extends PointerRouter {
     this.#syncMirror();
     // Hit-test the new frame against its own modal scope, even when the mouse has not moved.
     this.refreshPointer();
-    this.#selection.sync(this.enabled, this.modal);
+    if (this.enabled) this.#selection.sync(this.enabled, this.modal);
   }
   isPointerOverUI(point: { clientX: number; clientY: number } | { x: number; y: number }): boolean {
     // Browser events also expose x/y as aliases for viewport coordinates.
@@ -351,7 +355,7 @@ export class InputSystem extends PointerRouter {
   }
   override hover(x: number, y: number) {
     super.hover(x, y);
-    this.#selection.hover(x, y);
+    if (this.enabled) this.#selection.hover(x, y);
   }
   #pointerEvent(e: PointerEvent): HostPointerEvent {
     const [x, y] = this.#local(e);

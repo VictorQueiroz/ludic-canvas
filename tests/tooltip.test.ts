@@ -2,7 +2,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { RecordingRenderer } from '../src/platform/commands.ts';
 import { createHeadlessHost } from '../src/platform/host.ts';
-import { PointerRouter } from '../src/platform/pointer.ts';
+import { PlatformInput } from '../src/platform/input.ts';
 import type { ImageProvider } from '../src/platform/contracts.ts';
 import { FontBook } from '../src/gfx/font.ts';
 import { HostNode, type RuntimeContext } from '../src/runtime/nodes.ts';
@@ -46,7 +46,8 @@ function setup() {
     reducedMotion: false,
   });
   batch.end();
-  const router = new PointerRouter(painter, createHeadlessHost({ width: 200, height: 100 }));
+  const host = createHeadlessHost({ width: 200, height: 100 });
+  const router = new PlatformInput(painter, host, (callback) => callback());
   const at = (x: number, y: number) =>
     router.pointerMove({
       x,
@@ -71,7 +72,7 @@ function setup() {
       preventDefault() {},
       stopPropagation() {},
     });
-  return { router, at, press };
+  return { ctx, host, button, router, at, press };
 }
 
 test('the innermost hovered box with a tooltip reports it with its box', () => {
@@ -128,4 +129,70 @@ test('leaving clears only that root and unchanged hovers retain snapshot identit
   a.router.pointerLeave();
   assert.equal(a.router.tooltips.getSnapshot(), undefined);
   assert.equal(b.router.tooltips.getSnapshot()?.text, 'Needs addresses');
+});
+
+for (const action of ['disable', 'destroy'] as const) {
+  test('a dismissal subscriber can ' + action + ' input before capture', () => {
+    const { host, button, router, at, press } = setup();
+    at(30, 20);
+    let downs = 0;
+    button.props.onPointerDown = () => downs++;
+    router.tooltips.subscribe(() => {
+      if (!router.tooltips.getSnapshot()) {
+        if (action === 'disable') router.setEnabled(false);
+        else router.destroy();
+      }
+    });
+    const seen: (string | undefined)[] = [];
+    router.tooltips.subscribe(() => seen.push(router.tooltips.getSnapshot()?.text));
+    press(30, 20);
+    assert.deepEqual(seen, [undefined]);
+    assert.equal(host.hasPointerCapture(1), false);
+    assert.equal(button.pressed, false);
+    assert.equal(downs, 0);
+    assert.equal(button.hovered, false);
+    if (action === 'disable') {
+      router.setEnabled(true);
+      press(30, 20);
+      assert.equal(host.hasPointerCapture(1), true);
+      router.destroy();
+      assert.equal(host.hasPointerCapture(1), false);
+    }
+  });
+}
+
+test('teardown during stationary refresh cannot reapply a cursor or publish stale snapshots', () => {
+  const { host, button, router, at } = setup();
+  at(30, 20);
+  let cursors = 0;
+  host.setCursor = () => cursors++;
+  router.tooltips.subscribe(() => {
+    if (router.tooltips.getSnapshot()) router.destroy();
+  });
+  const seen: (string | undefined)[] = [];
+  router.tooltips.subscribe(() => seen.push(router.tooltips.getSnapshot()?.text));
+  button.props.tooltip = 'Updated';
+  router.afterPaint();
+  assert.equal(cursors, 0);
+  assert.equal(button.hovered, false);
+  assert.deepEqual(seen, [undefined]);
+});
+
+test('one broken listener does not stop delivery, error reporting or release', () => {
+  const { ctx, router, host, at, press } = setup();
+  const errors: unknown[] = [];
+  ctx.onError = (error) => errors.push(error);
+  const failure = new Error('subscriber');
+  router.tooltips.subscribe(() => {
+    throw failure;
+  });
+  const seen: (string | undefined)[] = [];
+  router.tooltips.subscribe(() => seen.push(router.tooltips.getSnapshot()?.text));
+  at(30, 20);
+  press(30, 20);
+  assert.equal(host.hasPointerCapture(1), true);
+  router.destroy();
+  assert.equal(host.hasPointerCapture(1), false);
+  assert.deepEqual(errors, [failure, failure]);
+  assert.deepEqual(seen, ['Run', undefined]);
 });

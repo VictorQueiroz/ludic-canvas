@@ -115,7 +115,7 @@ export class PointerRouter {
     const { travel, extent, length } = geometry(node, point.box);
     if (travel > 0 && extent > 0) setScrollPosition(node, ((point.y - grip * length) * extent) / travel);
   }
-  readonly tooltips = new TooltipTracker();
+  readonly tooltips = new TooltipTracker((error) => this.report(error));
   #pressedTooltip?: HostNode;
   #hovered = new Set<HostNode>();
   #pressed: HostNode | undefined;
@@ -191,8 +191,8 @@ export class PointerRouter {
     this.#hold();
     this.#pointer = undefined;
     this.#pressedTooltip = undefined;
-    this.tooltips.set(undefined);
     this.setHovered(new Set());
+    this.tooltips.set(undefined);
   }
   isSurfaceOccupied(x: number, y: number): boolean {
     const { width, height } = this.surface.size();
@@ -304,11 +304,12 @@ export class PointerRouter {
     // stationary fingers when a paint moves a new control underneath them.
     if (this.#held || this.#thumb || this.#lastEvent?.pointerType === 'touch') this.tooltips.set(undefined);
     else this.updateTooltip(x, y);
+    if (!this.enabled) return;
     const top = this.hit(x, y, (n) => pointerTarget(n) || Boolean(n.props.onHover));
     const path = new Set<HostNode>();
     for (let n = top; n && inside(n, this.modal); n = n.parent) if (pointerTarget(n) || n.props.onHover) path.add(n);
     this.setHovered(path);
-    this.surface.setCursor(this.cursorAt(x, y));
+    if (this.enabled) this.surface.setCursor(this.cursorAt(x, y));
   }
   /** The cursor at a point: the nearest explicit cursor, a pointer over anything pressable or the I-beam
    *  over a text box, inherited from ancestors as CSS's is, so a hover or drag target inside a control
@@ -448,7 +449,10 @@ export class PointerRouter {
     this.#pointer = [x, y];
     this.#lastEvent = e;
     this.updateTooltip(x, y, true);
+    // Dismissing a hint can synchronously disable or destroy the input.
+    if (!this.enabled || this.#lastEvent !== e) return;
     this.hover(x, y);
+    if (!this.enabled || this.#lastEvent !== e) return;
     if (this.#held) {
       const node = this.#held;
       const point = this.#point(node, x, y);
@@ -458,7 +462,7 @@ export class PointerRouter {
       this.#thumb = { node, grip: offset >= 0 && offset <= length ? offset / length : 0.5 };
       this.#pointerId = e.pointerId;
       this.#moveThumb(x, y);
-      this.surface.capturePointer(e.pointerId);
+      if (this.enabled && this.#pointerId === e.pointerId) this.surface.capturePointer(e.pointerId);
       return;
     }
     const target = this.hit(x, y, pointerTarget);
@@ -468,6 +472,7 @@ export class PointerRouter {
     this.#tracker.reset();
     this.#sample(e);
     const prevented = this.dispatchPointer('onPointerDown', target, e);
+    if (!this.enabled || this.#pointerId !== e.pointerId) return;
     if (!prevented && target?.props.onPress) {
       this.#pressed = target;
       target.pressed = true;

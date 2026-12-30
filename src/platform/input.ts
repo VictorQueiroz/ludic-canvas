@@ -543,7 +543,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     }
   }
   setEnabled(enabled: boolean) {
-    if (this.enabled === enabled) return;
+    if (this.enabled === enabled || (enabled && this.#destroyed)) return;
     this.enabled = enabled;
     if (!enabled) {
       this.#pending = undefined;
@@ -551,13 +551,14 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.cancelPointer();
       this.resetHover();
       this.#setFocus(undefined);
-      this.#host.syncSemantics([...this.#nodes.values()].map((n) => this.#semantic(n, true)));
+      if (!this.#destroyed) this.#host.syncSemantics([...this.#nodes.values()].map((n) => this.#semantic(n, true)));
     }
   }
   destroy() {
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.setEnabled(false);
+    this.tooltips.destroy();
     this.#unsubscribe();
     this.#host.syncSemantics([]);
     for (const n of this.#editors.values()) if (n.props.editor) n.props.editor.binding.current = null;

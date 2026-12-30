@@ -435,6 +435,7 @@ export class TextSelectionManager {
     // A direct selection press skips ordinary control routing. Touch and
     // native overlays already process their presses before taking capture.
     if (event.target === this.canvas) this.trackTooltip(x, y, true);
+    if (!this.#enabled) return true;
     this.#hideHandles();
     this.#hideMenu();
     const time = performance.now();
@@ -476,6 +477,7 @@ export class TextSelectionManager {
       // Selection owns the gesture, including the final move from pointerUp.
       // Track exits without dispatching control events or creating touch hover.
       if (event.target === this.canvas && event.pointerType !== 'touch') this.trackTooltip(x, y, false);
+      if (this.#drag?.id !== event.pointerId) return true;
       this.#extend(x, y);
       event.preventDefault();
       this.activity();
@@ -831,6 +833,7 @@ export class TextSelectionManager {
     this.#menu = undefined;
   }
   destroy() {
+    this.#enabled = false;
     this.clear();
     this.#events.abort();
     this.#proxy.remove();

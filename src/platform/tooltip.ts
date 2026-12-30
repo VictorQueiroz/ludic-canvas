@@ -18,10 +18,18 @@ export interface TooltipStore {
 
 export class TooltipTracker implements TooltipStore {
   #current: HoveredTooltip | undefined;
+  #report?: (error: unknown) => void;
+  constructor(report: (error: unknown) => void = console.error) {
+    this.#report = report;
+  }
+  destroy() {
+    this.#listeners.clear();
+    this.#report = undefined;
+  }
   readonly #listeners = new Set<() => void>();
   readonly getSnapshot = () => this.#current;
   readonly subscribe = (listener: () => void) => {
-    this.#listeners.add(listener);
+    if (this.#report) this.#listeners.add(listener);
     return () => {
       this.#listeners.delete(listener);
     };
@@ -39,12 +47,20 @@ export class TooltipTracker implements TooltipStore {
         current.height === next.height)
     )
       return;
-    this.#current = next && Object.freeze({ ...next });
+    const snapshot = next && Object.freeze({ ...next });
+    this.#current = snapshot;
+    const report = this.#report;
     for (const listener of [...this.#listeners]) {
+      // Teardown or a nested update may already have notified everyone.
+      if (this.#current !== snapshot) break;
       try {
         listener();
       } catch (error) {
-        console.error(error);
+        try {
+          report?.(error);
+        } catch (reportError) {
+          console.error(reportError);
+        }
       }
     }
   }

@@ -2209,6 +2209,43 @@ it('uses the host curve and duration scale for platform transitions', async () =
   expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
   ui.destroy();
 });
+it('a stationary tooltip listener can tear down the root before scroll presentation', async ({ onTestFinished }) => {
+  const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+  const owned = await services();
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => 0,
+    () => {},
+  );
+  const ui = createPortableUI({ ...owned, presentation });
+  onTestFinished(ui.destroy);
+  const paint = async (tooltip: string) => {
+    ui.render(<View tooltip={tooltip} style={{ width: 80, height: 40 }} />);
+    await settle();
+    ui.frame();
+  };
+  await paint('Before');
+  owned.host.dispatch({
+    ...key(''),
+    type: 'pointermove',
+    pointerId: 1,
+    pointerType: 'mouse',
+    button: -1,
+    buttons: 0,
+    x: 20,
+    y: 20,
+  });
+  expect(ui.tooltips.getSnapshot()?.text).toBe('Before');
+  const publish = vi.spyOn(presentation, 'afterPaint');
+  ui.tooltips.subscribe(() => {
+    if (ui.tooltips.getSnapshot()?.text === 'After') ui.destroy();
+  });
+  await paint('After');
+  expect(owned.host.destroyed).toBe(true);
+  expect(publish).not.toHaveBeenCalled();
+  expect(ui.tooltips.getSnapshot()).toBeUndefined();
+});
+
 it.for(['pointerup', 'pointercancel'] as const)(
   'keeps tooltips silent through captured touch moves and paints until %s',
   async (end, { onTestFinished }) => {
