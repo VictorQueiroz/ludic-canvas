@@ -122,6 +122,7 @@ export interface Interactive {
   modal?: boolean;
   focusable?: boolean;
   role?:
+    | 'textbox'
     | 'button'
     | 'checkbox'
     | 'radio'
@@ -173,7 +174,7 @@ export interface Interactive {
   block?: boolean;
   /** Text reported through the root tooltip store. Applications own delays and rendering. */
   tooltip?: string;
-  cursor?: 'pointer' | 'default';
+  cursor?: 'pointer' | 'default' | 'text' | 'col-resize' | 'row-resize';
 }
 
 export interface UIEvent {
@@ -188,6 +189,13 @@ export interface UIPointerEvent extends UIEvent {
   localY: number;
   pointerId: number;
   pointerType: string;
+  /** Captured pointer velocity in logical pixels per second; zero on press or after a pause. */
+  velocityX?: number;
+  velocityY?: number;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
   button: number;
   buttons: number;
 }

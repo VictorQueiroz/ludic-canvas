@@ -168,6 +168,8 @@ export class Painter {
       pe === 'auto' &&
       (node.props.tooltip ||
         node.props.onPress ||
+        node.props.cursor !== undefined ||
+        node.props.role === 'textbox' ||
         node.props.focusable ||
         node.props.onPointerDown ||
         node.props.onPointerMove ||
