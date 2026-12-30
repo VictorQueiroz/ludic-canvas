@@ -11,6 +11,7 @@ export type {
   NativeTextRun,
   LayoutBackend,
   RenderContext,
+  Recording,
   TextureResource,
   ImageProvider,
   Scheduler,
@@ -18,6 +19,8 @@ export type {
   ClientPoint,
 } from './platform/contracts.ts';
 export type { PlatformHost, PlatformEvent, SemanticNode, HostKeyEvent } from './platform/host.ts';
+export { ManualClock } from './testing/clock.ts';
+export type { HeadlessClock, HeadlessHostOptions, TextCaretRect } from './platform/host.ts';
 export { createHeadlessHost } from './platform/host.ts';
 export {
   CommandRenderer,
@@ -50,6 +53,8 @@ export type {
   UIPointerEvent,
   UIWheelEvent,
   UIKeyEvent,
+  UICompositionEvent,
+  TextCaretPlace,
   UIEvent,
   LayoutStyle,
   VisualStyle,

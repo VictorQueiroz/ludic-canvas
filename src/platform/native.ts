@@ -1,18 +1,22 @@
+import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { CommandRenderer } from './commands.ts';
-import type { PlatformEvent, PlatformHost } from './host.ts';
+import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
 import { createPortableUI, type PortableUIOptions, type PortableImages } from './root.ts';
-import type { TextureResource } from './contracts.ts';
+import type { NativeTextProvider, TextureResource } from './contracts.ts';
 import type { UIRoot } from './root-types.ts';
 
-import type { NativeTextProvider } from './contracts.ts';
 interface NativeBridge extends NativeLayoutBinding {
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
   releaseText(surface: number, id: number): void;
   textRange(surface: number, id: number, start: number, end: number): ReturnType<NativeTextProvider['range']>;
   textCarets(surface: number, id: number): ReturnType<NativeTextProvider['carets']>;
 
+  scrollRegions?(surface: number, geometry: number[]): void;
+  scrollOffset?(surface: number, id: number): number | undefined;
+  /** `contentHeight`, when given, is the region's extent now, ahead of its next published geometry. */
+  setScrollOffset?(surface: number, id: number, offset: number, contentHeight?: number): void;
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
@@ -88,28 +92,8 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
           root?.destroy();
           return true;
         }
-        const event = {
-          defaultPrevented: false,
-          shiftKey: false,
-          ctrlKey: false,
-          altKey: false,
-          metaKey: false,
-          deltaX: 0,
-          deltaY: 0,
-          deltaZ: 0,
-          deltaMode: 0,
-          repeat: false,
-          pointerId: 1,
-          pointerType: 'mouse',
-          button: 0,
-          buttons: 0,
-          ...raw,
-          preventDefault() {
-            this.defaultPrevented = true;
-          },
-          stopPropagation() {},
-        };
-        callback(event as PlatformEvent);
+        const event = hostEvent(raw);
+        callback(event);
         return event.defaultPrevented;
       });
       return () => bridge.listen(surface, null);
@@ -203,8 +187,17 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
         frame.time,
       ),
     );
+    const presentation =
+      bridge.scrollRegions && bridge.scrollOffset && bridge.setScrollOffset
+        ? new NativeScrollPresentation(
+            (geometry) => bridge.scrollRegions!(surface, geometry),
+            (id) => bridge.scrollOffset!(surface, id),
+            (id, offset, contentHeight) => bridge.setScrollOffset!(surface, id, offset, contentHeight),
+          )
+        : undefined;
     root = createPortableUI({
       ...options,
+      ...(presentation ? { presentation } : {}),
       host,
       layout,
       renderer,

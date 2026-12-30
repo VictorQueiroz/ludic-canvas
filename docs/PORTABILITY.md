@@ -172,6 +172,20 @@ and [Skia headers](https://github.com/google/skia/tree/607de4b035dcf7fdbaafb66c6
 Generated examples were treated as leads: the actual pinned JSI, microtask and
 Skia APIs determine the implementation.
 
+### Headless timing and text composition
+
+Pass a `ManualClock` from `ludic-canvas/core` as the second argument
+`{ clock }` to `createHeadlessHost`. Advance it in milliseconds and call
+`host.tick()` to run pending frame callbacks. An explicit tick time overrides
+the clock for that tick. Partial key and pointer events receive the same
+defaults as the native bridge; dispatch returns whether default handling was prevented.
+
+Portable hosts can send a `composition` event to a focused custom control.
+Its `onComposition` handler receives preedit text and a code-point selection,
+not a synthetic key press. Provide `textCaret` in local coordinates for hosts
+implementing `syncTextCaret`. The headless host records the transformed rectangle
+as `host.textCaret`. This does not replace the browser's native editing controls.
+
 ## Text runs and batches
 
 Use `ui.measureText(text, style)` for unwrapped width, height and a caret
@@ -181,7 +195,9 @@ provider with `shape`, `carets`, `range` and `release`, paired with a renderer
 that supports `textRun`. The native entry accepts `nativeText: true` only
 with the corresponding bridge hooks and a renderer supporting opcode 8.
 The bundled proof host keeps the atlas path. A host must retain submitted
-runs until the frames that reference them have finished.
+runs until the frames that reference them have finished. Replay a range only
+while its native runs remain live. Movable replay translates each run's origin
+in device pixels, leaving the host ID and draw scale intact.
 
 On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`
 from the core entry. Give the node an explicit size, then call

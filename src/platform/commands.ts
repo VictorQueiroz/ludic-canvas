@@ -1,5 +1,5 @@
 import type { Font } from '../gfx/font.ts';
-import type { RenderContext, Rgba, TextureResource } from './contracts.ts';
+import type { Recording, RenderContext, Rgba, TextureResource } from './contracts.ts';
 
 /** Fixed-width records make one native submission possible without per-glyph bridge calls. */
 export const DRAW_COMMAND_VERSION = 1;
@@ -32,6 +32,11 @@ export interface DrawFrame {
 export class CommandRenderer implements RenderContext {
   #data = new Float32Array(DRAW_COMMAND_STRIDE * 256);
   #length = 0;
+  #previous = new Float32Array(0);
+  #previousLength = 0;
+  #previousResources: TextureResource[] = [];
+  #generation = 0;
+  readonly recording: Recording;
   #resources: TextureResource[] = [];
   #ids = new Map<TextureResource, number>();
   #open = false;
@@ -49,10 +54,28 @@ export class CommandRenderer implements RenderContext {
   readonly submit: (frame: DrawFrame) => void;
   constructor(submit: (frame: DrawFrame) => void) {
     this.submit = submit;
+    const renderer = this;
+    this.recording = {
+      get position() {
+        return renderer.#length;
+      },
+      get frame() {
+        return renderer.#generation;
+      },
+      replay: (start, end) => this.#replay(start, end, 0, 0),
+      replayMoved: (start, end, dx, dy, fixed) => this.#replay(start, end, dx, dy, fixed),
+    };
   }
   begin(width: number, height: number, time: number, physicalWidth = width, physicalHeight = height) {
     if (this.destroyed || this.#open) throw new Error('Render context is destroyed or already in a frame');
     this.#open = true;
+    this.#generation++;
+    this.#previousLength = this.#length;
+    this.#previousResources = this.#resources;
+    [this.#previous, this.#data] = [
+      this.#data,
+      this.#previous.length ? this.#previous : new Float32Array(this.#data.length),
+    ];
     this.#length = 0;
     this.#resources = [];
     this.#ids.clear();
@@ -62,17 +85,61 @@ export class CommandRenderer implements RenderContext {
   #write(op: number, values: readonly number[]) {
     if (!this.#open) throw new Error('Draw outside a frame');
     const end = this.#length + DRAW_COMMAND_STRIDE;
-    if (end > this.#data.length) {
-      const next = new Float32Array(this.#data.length * 2);
-      next.set(this.#data);
-      this.#data = next;
-    }
+    this.#reserve(end);
     this.#data.fill(0, this.#length, end);
     this.#data[this.#length] = op;
     this.#data.set(values, this.#length + 1);
     this.#length = end;
     if (op !== DrawOp.Clip) this.submittedQuads++;
   }
+  #reserve(end: number) {
+    if (end <= this.#data.length) return;
+    const next = new Float32Array(Math.max(end, this.#data.length * 2));
+    next.set(this.#data.subarray(0, this.#length));
+    this.#data = next;
+  }
+
+  #replay(start: number, end: number, dx: number, dy: number, fixed?: readonly [number, number, number, number]) {
+    if (
+      !this.#open ||
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 0 ||
+      end < start ||
+      end > this.#previousLength ||
+      start % DRAW_COMMAND_STRIDE ||
+      end % DRAW_COMMAND_STRIDE ||
+      !Number.isFinite(dx) ||
+      !Number.isFinite(dy)
+    )
+      return false;
+    const limit = this.#length + end - start;
+    this.#reserve(limit);
+    const data = this.#data;
+    data.set(this.#previous.subarray(start, end), this.#length);
+    for (let at = this.#length; at < limit; at += DRAW_COMMAND_STRIDE) {
+      const op = data[at];
+      if (op !== DrawOp.Clip) this.submittedQuads++;
+      if (op === DrawOp.Image || op === DrawOp.Glyph) {
+        // The same resource can occupy a different slot after a partial repaint.
+        data[at + 13] = this.#resource(this.#previousResources[data[at + 13]!]!);
+      }
+      if (!dx && !dy) continue;
+      if (op === DrawOp.Clip && (!data[at + 1] || fixed?.every((value, i) => Math.fround(value) === data[at + 2 + i])))
+        continue;
+      // Clip state and native run IDs precede the origin and must never move.
+      const x = at + (op === DrawOp.Clip || op === DrawOp.TextRun ? 2 : 1);
+      data[x]! += dx;
+      data[x + 1]! += dy;
+      if (op === DrawOp.Line) {
+        data[x + 2]! += dx;
+        data[x + 3]! += dy;
+      }
+    }
+    this.#length = limit;
+    return true;
+  }
+
   #resource(texture: TextureResource) {
     let id = this.#ids.get(texture);
     if (id === undefined) {
@@ -85,11 +152,20 @@ export class CommandRenderer implements RenderContext {
   end() {
     if (!this.#open) return;
     this.#open = false;
-    this.submit({ ...this.#frame, commands: this.#data.subarray(0, this.#length), resources: this.#resources });
+    try {
+      this.submit({ ...this.#frame, commands: this.#data.subarray(0, this.#length), resources: this.#resources });
+    } catch (error) {
+      this.#length = 0;
+      this.#generation++;
+      throw error;
+    }
     this.drawCalls = this.#length ? 1 : 0;
   }
   dispose() {
     this.destroyed = true;
+    this.#previousResources = [];
+    this.#previous = new Float32Array(0);
+    this.#length = this.#previousLength = 0;
     this.#open = false;
     this.#resources = [];
     this.#ids.clear();

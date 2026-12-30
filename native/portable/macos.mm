@@ -199,7 +199,12 @@ static NSString *role(NSString *value) {
     @"buttons" : @(NSEvent.pressedMouseButtons),
     @"button" : @(event.buttonNumber),
     @"pointerId" : @1,
-    @"pointerType" : @"mouse"
+    @"pointerType" : @"mouse",
+    @"timeStamp" : @(event.timestamp * 1000.0),
+    @"shiftKey" : @((event.modifierFlags & NSEventModifierFlagShift) != 0),
+    @"ctrlKey" : @((event.modifierFlags & NSEventModifierFlagControl) != 0),
+    @"altKey" : @((event.modifierFlags & NSEventModifierFlagOption) != 0),
+    @"metaKey" : @((event.modifierFlags & NSEventModifierFlagCommand) != 0)
   };
 }
 - (void)mouseDown:(NSEvent *)e {
@@ -787,6 +792,8 @@ int main(int argc, const char **argv) {
           const auto name = args[1].asString(rt).utf8(rt);
           [(name == "pointer" ? NSCursor.pointingHandCursor
             : name == "text"  ? NSCursor.IBeamCursor
+            : name == "col-resize" ? NSCursor.resizeLeftRightCursor
+            : name == "row-resize" ? NSCursor.resizeUpDownCursor
                               : NSCursor.arrowCursor) set];
           return jsi::Value::undefined();
         });

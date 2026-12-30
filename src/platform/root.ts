@@ -28,6 +28,7 @@ export interface PortableUIOptions {
   reducedMotion?: boolean;
   autoStart?: boolean;
   profile?: boolean;
+  presentation?: import('../runtime/presentation.ts').ScrollPresentation;
   onError?: (error: unknown) => void;
 }
 
@@ -54,6 +55,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     runtime = new UiRuntime({
       nativeText: options.nativeText,
       layout,
+      ...(options.presentation ? { presentation: options.presentation } : {}),
       fonts,
       scheduler: host.scheduler,
       input: (painter, commit) => new PlatformInput(painter, host, commit),
@@ -113,16 +115,24 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
         textureBytes: images.bytes,
       };
       if (!width || !height) {
+        options.presentation?.setEnabled(false);
         runtime.input.setEnabled(false);
         last = undefined;
         return frame;
       }
+      options.presentation?.setEnabled(true);
       runtime.input.setEnabled(true);
       images.tick();
       const dt = last === undefined ? 0 : Math.min(0.1, Math.max(0, now - last) / 1000);
       last = now;
       const profile = runtime.frame(renderer, images, fonts, frame, now, dt, options.profile);
-      return { ...frame, drawCalls: renderer.drawCalls, textureBytes: images.bytes, ...(profile ? { profile } : {}) };
+      return {
+        ...frame,
+        ...(options.presentation ? { nativeScroll: { ...options.presentation.info } } : {}),
+        drawCalls: renderer.drawCalls,
+        textureBytes: images.bytes,
+        ...(profile ? { profile } : {}),
+      };
     },
     start() {
       alive();
