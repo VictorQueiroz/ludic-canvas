@@ -127,7 +127,19 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       }
     | undefined;
   if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
+  const timelines =
+    renderer.timeline && renderer.openLayer && renderer.closeLayer && host.presentedTransforms
+      ? runtime.ctx.timelines
+      : undefined;
+  timelines?.enableHost();
   const root: PortableUIRoot = {
+    ...(timelines
+      ? {
+          timelineEvent(event: import('../motion/timeline.ts').TimelineEvent) {
+            if (!destroyed) timelines.event(event);
+          },
+        }
+      : {}),
     render(element) {
       alive();
       runtime.render(createElement(UIRootContext.Provider, { value: root }, element));

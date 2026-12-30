@@ -32,7 +32,10 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   listen(
     surface: number,
     callback:
-      ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' | 'motion' }) => boolean) | null,
+      | ((
+          event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' | 'motion' | 'timeline' },
+        ) => boolean)
+      | null,
   ): void;
   semantics(surface: number, json: string): void;
   focus(surface: number, key: number): boolean;
@@ -92,6 +95,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
     ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
+        if (raw.type === 'timeline') {
+          root?.timelineEvent?.(raw as unknown as import('../motion/timeline.ts').TimelineEvent);
+          return true;
+        }
         if (raw.type === 'close') {
           root?.destroy();
           return true;
