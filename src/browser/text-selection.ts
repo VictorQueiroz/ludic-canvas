@@ -1,3 +1,4 @@
+import type { TextSelectionOptions } from '../root.ts';
 import type { TextSelectionLayout } from '../gfx/font.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -41,6 +42,8 @@ export class TextSelectionManager {
     (/Macintosh.*AppleWebKit.*Version\/.*Safari\//.test(navigator.userAgent) && !/Mobile\//.test(navigator.userAgent));
   #lastFrame = 0;
   #enabled = true;
+  readonly #allowed: boolean;
+  readonly #style: TextSelectionOptions;
   #modal?: HostNode;
   #longPress?: ReturnType<typeof setTimeout>;
   #touch?: { id: number; x: number; y: number; node?: HostNode; text?: string };
@@ -53,7 +56,10 @@ export class TextSelectionManager {
     painter: Painter,
     accepts: (node: HostNode, x: number, y: number) => boolean,
     activity: () => void,
+    config?: boolean | TextSelectionOptions,
   ) {
+    this.#allowed = this.#enabled = config !== false;
+    this.#style = typeof config === 'object' ? { ...config } : {};
     this.canvas = canvas;
     this.container = container;
     this.painter = painter;
@@ -154,10 +160,11 @@ export class TextSelectionManager {
     return 'text';
   }
   setEnabled(enabled: boolean) {
-    this.#enabled = enabled;
+    this.#enabled = enabled && this.#allowed;
     if (!enabled) this.clear();
   }
   sync(enabled: boolean, modal: HostNode | undefined) {
+    if (!this.#allowed) return;
     this.setEnabled(enabled);
     if (modal !== this.#modal) this.clear();
     this.#modal = modal;
@@ -450,15 +457,51 @@ export class TextSelectionManager {
     const bounds = this.canvas.getBoundingClientRect();
     return this.#enabled && x >= 0 && y >= 0 && x < bounds.width && y < bounds.height && Boolean(this.#at(x, y));
   }
+  #selectAll() {
+    if (!this.#enabled || this.#events.signal.aborted) return false;
+    const first = this.#runs[0],
+      last = this.#runs.at(-1);
+    if (!first || !last) return false;
+    this.#made = undefined;
+    this.#anchor = { node: first.node, offset: 0 };
+    this.#focus = { node: last.node, offset: last.layout.text.length };
+    this.cancel();
+    this.#hideMenu();
+    if (!this.#ownsSelection()) this.#text = '';
+    return true;
+  }
+  readonly controls = {
+    text: () => (this.#ownsSelection() ? this.#text : ''),
+    selectAll: () => {
+      if (!this.#selectAll()) return;
+      this.#paint();
+      this.#placeHandles();
+      this.activity();
+    },
+    clear: () => {
+      if (this.#events.signal.aborted) return;
+      this.clear();
+      this.activity();
+    },
+    copy: async () => {
+      const text = this.controls.text();
+      if (!text) return;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+      } catch {
+        // The browser may still permit a user-initiated document copy.
+      }
+      // Never copy a different root or editor after an asynchronous denial.
+      if (this.controls.text() === text && !this.#editing(document.activeElement)) document.execCommand?.('copy');
+    },
+  };
   key(event: KeyboardEvent): boolean {
     if (!this.#enabled || this.#editing(event.target) || event.isComposing) return false;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
-      const first = this.#runs[0],
-        last = this.#runs.at(-1);
-      if (!first || !last) return false;
-      this.#made = undefined;
-      this.#anchor = { node: first.node, offset: 0 };
-      this.#focus = { node: last.node, offset: last.layout.text.length };
+      if (!this.#selectAll()) return false;
     } else if (event.key === 'Escape' && this.#anchor && this.#focus && this.#compare(this.#anchor, this.#focus) !== 0)
       this.clear();
     else return false;
@@ -532,6 +575,9 @@ export class TextSelectionManager {
       handle.dataset.ludicSelectionHandle = endpoint;
       handle.style.cssText =
         'position:absolute;width:22px;height:22px;padding:0;margin:0;border:2px solid white;border-radius:50%;background:#295cc0;pointer-events:auto;touch-action:none;transform:translate(-50%,0);z-index:2147483647';
+      if (this.#style.handleColor) handle.style.backgroundColor = this.#style.handleColor;
+      if (this.#style.platform === 'android') handle.style.borderTopLeftRadius = '0';
+      if (this.#style.platform === 'ios') handle.style.borderWidth = '4px';
       handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -608,6 +654,8 @@ export class TextSelectionManager {
     menu.setAttribute('aria-label', 'Text selection');
     const rect = this.canvas.getBoundingClientRect();
     menu.style.cssText = `position:absolute;left:${Math.max(0, Math.min(x, rect.width - 170))}px;top:${Math.max(0, Math.min(y, rect.height - 44))}px;display:flex;gap:4px;padding:4px;background:#18253c;border:1px solid #61718f;border-radius:6px;pointer-events:auto;user-select:none;z-index:2147483647`;
+    if (this.#style.platform === 'ios') menu.style.borderRadius = '12px';
+    if (this.#style.platform === 'android') menu.style.borderRadius = '2px';
     const button = (label: string, action: () => void) => {
       const control = document.createElement('button');
       control.type = 'button';
@@ -620,26 +668,12 @@ export class TextSelectionManager {
       menu.append(control);
     };
     button('Copy', () => {
-      // The DOM selection proxy also supports the browser's own Copy command.
-      const copy = navigator.clipboard?.writeText(this.#text);
-      if (copy)
-        void copy.catch(() => {
-          document.execCommand('copy');
-        });
-      else document.execCommand('copy');
+      void this.controls.copy().catch(() => {});
       this.#hideMenu();
       this.canvas.focus({ preventScroll: true });
     });
     button('Select all', () => {
-      const first = this.#runs[0],
-        last = this.#runs.at(-1);
-      if (first && last) {
-        this.#made = undefined;
-        this.#anchor = { node: first.node, offset: 0 };
-        this.#focus = { node: last.node, offset: last.layout.text.length };
-        this.#paint();
-        this.activity();
-      }
+      this.controls.selectAll();
       this.#hideMenu();
       this.canvas.focus({ preventScroll: true });
     });
