@@ -43,6 +43,18 @@ test('WebGPU paints batched primitives, clips, updates live images and releases 
   expect((await renderedColors(page, { x: 100, y: 0, width: 100, height: 100 }, [[0, 255, 255]])).counts[0]).toBe(
     10000,
   );
+  await page.evaluate(() => (window as any).gpuDemo.invalidate());
+  expect((await frame()).textureBytes).toBe(16 * 8 * 4);
+  expect((await renderedColors(page, { x: 100, y: 0, width: 100, height: 100 }, [[0, 0, 255]])).counts[0]).toBe(10000);
+  await page.evaluate(() => (window as any).gpuDemo.showScroll());
+  await expect
+    .poll(async () => {
+      await frame();
+      return page.evaluate(() => (window as any).gpuDemo.diagnostics());
+    })
+    .toMatchObject([
+      { label: 'Canvas rows', presentation: 'canvas', tiles: 0, canvasReason: expect.stringContaining('WebGL') },
+    ]);
   await page.evaluate(() => (window as any).gpuDemo.lose());
   await expect.poll(() => page.evaluate(() => (window as any).gpuDemo.losses())).toBe(1);
   expect(await frame()).toMatchObject({ contextLost: true, drawCalls: 0, textureBytes: 0 });

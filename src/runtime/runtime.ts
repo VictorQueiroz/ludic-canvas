@@ -42,6 +42,7 @@ export class UiRuntime {
       layout: options.layout,
       fonts: options.fonts,
       textScale: 1,
+      epoch: 0,
       scheduler: options.scheduler,
       invalidate: (change) => {
         if (change) this.#layoutDirty = true;
@@ -58,6 +59,11 @@ export class UiRuntime {
       this.#root.destroy();
       throw error;
     }
+  }
+
+  /** Nodes visited in paint order, starting with the root viewport. */
+  get paintedNodes(): readonly HostNode[] {
+    return this.#painter.visible;
   }
 
   /** Development aid: the host tree with computed boxes. */
@@ -122,6 +128,7 @@ export class UiRuntime {
   setTextScale(scale: number) {
     if (this.ctx.textScale === scale) return;
     this.ctx.textScale = scale;
+    this.ctx.epoch = (this.ctx.epoch ?? 0) + 1;
     this.ctx.invalidate('layout');
     // Every text leaf must re-measure.
     const walk = (n: HostNode) => {
@@ -222,7 +229,7 @@ export class UiRuntime {
             this.#painter,
             { ...paintFrame, dt: measured ? 0 : dt },
             size,
-            this.#revision,
+            this.ctx.epoch ?? 0,
           ) || measured;
       // A final commit may only consume the last snapshot. Verify it without
       // publishing another round or losing an unreported change on failure.

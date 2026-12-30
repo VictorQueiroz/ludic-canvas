@@ -5,6 +5,7 @@
 <a href="#UITheme">UITheme</a>
 <a href="#FrameInfo">FrameInfo</a>
 <a href="#NativeScrollInfo">NativeScrollInfo</a>
+<a href="#ScrollDiagnostics">ScrollDiagnostics</a>
 <a href="#LiveImage">LiveImage</a>
 <a href="#UIRoot">UIRoot</a>
 <a href="#SurfacePoint">SurfacePoint</a>
@@ -194,6 +195,43 @@
 <span class="line"><span style="color:#FFA657">    submittedQuads</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
+<section id="ScrollDiagnostics" class="api-entry">
+<h2>ScrollDiagnostics<a class="anchor" href="#ScrollDiagnostics" aria-label="Link to ScrollDiagnostics">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-7cddc649be00b617-1-caption" class="code-title">ScrollDiagnostics</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-7cddc649be00b617-1" aria-label="Copy ScrollDiagnostics code" hidden>Copy</button></span></figcaption><pre id="code-7cddc649be00b617-1" aria-labelledby="code-7cddc649be00b617-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** One scroll region on screen: how it scrolls, what it costs, and advice that would serve the user better. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> ScrollDiagnostics</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    id</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    label</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** "native": the browser scrolls it (momentum, iOS bounce); "canvas": the root scrolls it. */</span></span>
+<span class="line"><span style="color:#FFA657">    presentation</span><span style="color:#FF7B72">:</span><span style="color:#A5D6FF"> 'native'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'canvas'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Why a scrolling region is not native (what native scrolling needs). */</span></span>
+<span class="line"><span style="color:#FFA657">    canvasReason</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** The node that keeps it off native scrolling (an overlapping view, a slider, an editor), when one does. */</span></span>
+<span class="line"><span style="color:#FFA657">    culprit</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    viewport</span><span style="color:#FF7B72">:</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">        width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">    };</span></span>
+<span class="line"><span style="color:#FFA657">    contentHeight</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Content height in viewports. */</span></span>
+<span class="line"><span style="color:#FFA657">    viewports</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Host nodes mounted inside (a VirtualList mounts only the visible rows). */</span></span>
+<span class="line"><span style="color:#FFA657">    nodes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    images</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Nodes that change their pixels every frame (pulses, tweens, flowing lines). */</span></span>
+<span class="line"><span style="color:#FFA657">    animatedNodes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    tiles</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    rasterBytes</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Re-rasterization over the last second: full (content changed), partial (a node changed), tiles drawn. */</span></span>
+<span class="line"><span style="color:#FFA657">    rasterPerSecond</span><span style="color:#FF7B72">:</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">        full</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        partial</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        tiles</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        causes</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Record</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">string</span><span style="color:#E6EDF3">, </span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
+<span class="line"><span style="color:#E6EDF3">    };</span></span>
+<span class="line"><span style="color:#8B949E">    /** What to change, in words; empty when the region serves the user well. */</span></span>
+<span class="line"><span style="color:#FFA657">    advice</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">[];</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
 <section id="LiveImage" class="api-entry">
 <h2>LiveImage<a class="anchor" href="#LiveImage" aria-label="Link to LiveImage">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-a7734386a373b671-1-caption" class="code-title">LiveImage</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-a7734386a373b671-1" aria-label="Copy LiveImage code" hidden>Copy</button></span></figcaption><pre id="code-a7734386a373b671-1" aria-labelledby="code-a7734386a373b671-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** An application-drawn canvas shown by `&#x3C;Image src={image.id} />`. */</span></span>
@@ -208,7 +246,7 @@
 </section>
 <section id="UIRoot" class="api-entry">
 <h2>UIRoot<a class="anchor" href="#UIRoot" aria-label="Link to UIRoot">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-5ee5ec6b319d419f-1-caption" class="code-title">UIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-5ee5ec6b319d419f-1" aria-label="Copy UIRoot code" hidden>Copy</button></span></figcaption><pre id="code-5ee5ec6b319d419f-1" aria-labelledby="code-5ee5ec6b319d419f-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A mounted React interface and its layout, input and GPU resources. */</span></span>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-e77095cf0d508ffc-1-caption" class="code-title">UIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-e77095cf0d508ffc-1" aria-label="Copy UIRoot code" hidden>Copy</button></span></figcaption><pre id="code-e77095cf0d508ffc-1" aria-labelledby="code-e77095cf0d508ffc-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A mounted React interface and its layout, input and GPU resources. */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> UIRoot</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#8B949E">    /** Schedule an update. State, context and ordinary React hooks work inside the tree. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    render</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">element</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ReactNode</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
@@ -236,6 +274,8 @@
 <span class="line"><span style="color:#FFA657">            prototype</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> infer</span><span style="color:#FFA657"> Canvas</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">        };</span></span>
 <span class="line"><span style="color:#E6EDF3">    } </span><span style="color:#FF7B72">?</span><span style="color:#FFA657"> Canvas</span><span style="color:#FF7B72"> :</span><span style="color:#79C0FF"> never</span><span style="color:#E6EDF3">))</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> LiveImage</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Inspect visible scroll regions and raster costs. Browser roots only. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    scrollDiagnostics</span><span style="color:#FF7B72">?</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ScrollDiagnostics</span><span style="color:#E6EDF3">[];</span></span>
 <span class="line"><span style="color:#8B949E">    /** Focus a named pressable, or navigate spatially from a gamepad adapter. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    focus</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">id</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Navigate mounted geometry or an owning collection's logical items. Accepted collection focus settles in a frame. */</span></span>
