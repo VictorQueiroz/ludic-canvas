@@ -1,3 +1,4 @@
+import { layerBounds, projectLayers } from './layer-geometry.ts';
 import { setScrollPosition } from '../scroll.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -35,6 +36,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #announced = '';
   #textCaret?: TextCaretRect;
   #destroyed = false;
+  #projected: ReturnType<typeof projectLayers> | undefined;
+  #present(node: HostNode) {
+    return !this.#projected || node.hitLayer === undefined || this.#projected.has(node);
+  }
   constructor(painter: Painter, host: PlatformHost, commit: (callback: () => void) => void) {
     super(painter, host);
     this.#host = host;
@@ -95,6 +100,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     return Boolean(
       this.enabled &&
       node &&
+      this.#present(node) &&
       !node.destroyed &&
       !node.props.disabled &&
       inside(node, this.modal) &&
@@ -280,20 +286,21 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     while (parent && !group(parent)) parent = parent.parent;
     const p = n.props,
       editor = p.editor;
+    const { abs, clip } = this.#projected?.get(n) ?? n;
     const result: SemanticNode = {
       key: n.id,
       parent: parent?.id,
       id: p.id,
       role: editor ? 'textbox' : (p.role ?? (n.type === 'text' ? 'text' : 'button')),
       label: labelOf(n),
-      x: n.abs.x,
-      y: n.abs.y,
-      width: n.abs.w,
-      height: n.abs.h,
-      clip: n.clip,
+      x: abs.x,
+      y: abs.y,
+      width: abs.w,
+      height: abs.h,
+      clip,
       opacity: n.paintedOpacity,
       disabled: !this.enabled || Boolean(p.disabled),
-      hidden,
+      hidden: hidden || !this.#present(n),
       tabIndex: p.tabIndex ?? 0,
       checked: p.checked,
       selected: p.selected,
@@ -317,9 +324,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         foreground: parseColor(editor.textStyle?.color ?? '#edf2ff'),
         textStyle: {
           ...editor.textStyle,
-          fontSize: (editor.textStyle?.fontSize ?? 16) * n.ctx.textScale * (n.abs.w / n.box.w || 1),
-          letterSpacing: (editor.textStyle?.letterSpacing ?? 0) * n.ctx.textScale * (n.abs.w / n.box.w || 1),
-          padding: (editor.textStyle?.padding ?? 10) * (n.abs.w / n.box.w || 1),
+          fontSize: (editor.textStyle?.fontSize ?? 16) * n.ctx.textScale * (abs.w / n.box.w || 1),
+          letterSpacing: (editor.textStyle?.letterSpacing ?? 0) * n.ctx.textScale * (abs.w / n.box.w || 1),
+          padding: (editor.textStyle?.padding ?? 10) * (abs.w / n.box.w || 1),
         },
       };
       if (!composition) this.#reported.set(n.id, editor.value);
@@ -333,14 +340,13 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       caret = typeof place === 'function' ? place() : place;
     let next: TextCaretRect | undefined;
     if (node && caret && this.#eligible(node)) {
-      const scaleX = node.abs.w / node.box.w || 1,
-        scaleY = node.abs.h / node.box.h || 1;
-      next = {
-        x: node.abs.x + caret.x * scaleX,
-        y: node.abs.y + caret.y * scaleY,
-        width: scaleX,
-        height: caret.height * scaleY,
-      };
+      const projected = this.#projected?.get(node);
+      const box = projected ? node.layerBox! : node.abs;
+      const scaleX = box.w / node.box.w || 1,
+        scaleY = box.h / node.box.h || 1;
+      const local = { x: box.x + caret.x * scaleX, y: box.y + caret.y * scaleY, w: scaleX, h: caret.height * scaleY };
+      const { x, y, w, h } = projected ? layerBounds(projected.matrix, local) : local;
+      next = { x, y, width: w, height: h };
     }
     const last = this.#textCaret;
     if (last?.x === next?.x && last?.y === next?.y && last?.width === next?.width && last?.height === next?.height)
@@ -349,7 +355,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#host.syncTextCaret?.(next);
   }
   afterPaint() {
-    const modal = this.painter.visible.findLast((n) => Boolean(n.props.modal));
+    const transforms = this.#host.presentedTransforms?.();
+    this.#projected = transforms ? projectLayers(this.painter.visible, transforms) : undefined;
+    const modal = this.painter.visible.findLast((n) => this.#present(n) && Boolean(n.props.modal));
     const changed = modal !== this.modal;
     const restore: number[] = [];
     if (changed) {
@@ -441,6 +449,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#unsubscribe();
     this.#host.syncSemantics([]);
     for (const n of this.#editors.values()) if (n.props.editor) n.props.editor.binding.current = null;
+    this.#projected = undefined;
     this.#editors.clear();
     this.#nodes.clear();
     this.#returns.clear();

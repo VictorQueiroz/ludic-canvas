@@ -840,3 +840,173 @@ describe('virtual row focus feedback', () => {
     }
   });
 });
+
+describe('retained View placement', () => {
+  it('draws nested local content and reuses it as ancestors move, then folds back inline', async () => {
+    const owned = await services();
+    const { host } = owned;
+    const renderer = new RecordingRenderer({ version: 2 });
+    const ui = createPortableUI({ ...owned, renderer });
+    async function paint(layer: boolean, x: number) {
+      ui.render(
+        <View layer={layer} style={{ width: 80, height: 40, translateX: x, translateY: 18, overflow: 'hidden' }}>
+          <View layer={layer} style={{ width: 30, height: 22, translateX: 3, translateY: 5 }}>
+            <View
+              id="leaf"
+              role="button"
+              label="Nested"
+              onPress={() => {}}
+              style={{ width: 20, height: 10, translateX: 2, background: '#fff' }}
+            />
+          </View>
+        </View>,
+      );
+      await settle();
+      ui.frame();
+      expect(host.semantics.find((n) => n.id === 'leaf')).toMatchObject({
+        x: x + 5,
+        y: 23,
+        width: 20,
+        height: 10,
+        clip: { x, y: 18, w: 80, h: 40 },
+      });
+      const ops = [];
+      for (let i = 0; i < renderer.frame.commands.length; i += DRAW_COMMAND_STRIDE)
+        ops.push([...renderer.frame.commands.slice(i, i + DRAW_COMMAND_STRIDE)]);
+      return ops;
+    }
+    const first = await paint(true, 17);
+    expect(first.filter((op) => op[0] === DrawOp.LayerOpen).map((op) => op.slice(2, 6))).toEqual([
+      [17, 18, 80, 40],
+      [3, 5, 30, 22],
+    ]);
+    expect(first.find((op) => op[0] === DrawOp.Rect)?.slice(1, 5)).toEqual([2, 0, 20, 10]);
+    const moved = await paint(true, 30);
+    expect(moved.map((op) => op[0])).toEqual([DrawOp.LayerReuse]);
+    expect(moved[0]?.[2]).toBe(30);
+    const inline = await paint(false, 30);
+    expect(inline.find((op) => op[0] === DrawOp.Rect)?.slice(1, 5)).toEqual([35, 23, 20, 10]);
+    expect(inline.some((op) => op[0] === DrawOp.LayerOpen || op[0] === DrawOp.LayerReuse)).toBe(false);
+    ui.destroy();
+  });
+
+  it('uses the presented transform for hit testing, pointer and wheel coordinates and ancestor clips', async () => {
+    const owned = await services();
+    const { host } = owned;
+    const renderer = new RecordingRenderer({ version: 2 });
+    const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+    Object.assign(host, { presentedTransforms: () => transforms });
+    const ui = createPortableUI({ ...owned, renderer });
+    const down = vi.fn(),
+      wheel = vi.fn();
+    ui.render(
+      <View layer style={{ width: 20, height: 20, translateX: 10, translateY: 10, overflow: 'hidden' }}>
+        <View
+          layer
+          label="Moving"
+          focusable
+          onPointerDown={down}
+          onWheel={wheel}
+          style={{ width: 30, height: 20, translateX: 5, translateY: 5, background: '#fff' }}
+        />
+      </View>,
+    );
+    await settle();
+    ui.frame();
+    const ids = [];
+    for (let i = 0; i < renderer.frame.commands.length; i += DRAW_COMMAND_STRIDE)
+      if (renderer.frame.commands[i] === DrawOp.LayerOpen) ids.push(renderer.frame.commands[i + 1]!);
+    expect(ids).toHaveLength(2);
+    transforms[ids[0]!] = [0, 2, -2, 0, 100, 10];
+    transforms[ids[1]!] = [0, 2, -2, 0, 90, 20];
+    const scroll = (x: number, y: number) =>
+      host.dispatch({ ...key(''), type: 'wheel', x, y, deltaX: 0, deltaY: 1, deltaZ: 0, deltaMode: 0 });
+    ui.frame();
+    expect(host.semantics.find((n) => n.label === 'Moving')).toMatchObject({
+      x: 50,
+      y: 20,
+      width: 40,
+      height: 60,
+      clip: { x: 60, y: 10, w: 40, h: 40 },
+      hidden: false,
+    });
+    expect(ui.isPointerOverUI({ x: 84, y: 28 })).toBe(true);
+    expect(ui.isPointerOverUI({ x: 84, y: 60 })).toBe(false);
+    scroll(18, 18);
+    scroll(84, 60);
+    expect(wheel).not.toHaveBeenCalled();
+    scroll(84, 28);
+    host.dispatch({
+      ...key(''),
+      type: 'pointerdown',
+      x: 84,
+      y: 28,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      buttons: 1,
+    });
+    for (const callback of [down, wheel])
+      expect(callback).toHaveBeenCalledWith(expect.objectContaining({ localX: 4, localY: 3 }));
+    delete transforms[ids[0]!];
+    ui.frame();
+    expect(host.semantics.find((n) => n.label === 'Moving')?.hidden).toBe(true);
+    scroll(84, 28);
+    transforms[ids[0]!] = [1, 0, 1, 0, 0, 0];
+    scroll(84, 28);
+    expect(wheel).toHaveBeenCalledTimes(1);
+    ui.destroy();
+  });
+
+  it('keeps explicit layers inline for original draw hosts', async () => {
+    const { ui, renderer } = await fixture();
+    ui.render(<View layer style={{ width: 20, height: 12, translateX: 32, background: '#fff' }} />);
+    await settle();
+    ui.frame();
+    expect([...renderer.frame.commands.slice(0, 5)]).toEqual([DrawOp.Rect, 32, 0, 20, 12]);
+    ui.destroy();
+  });
+});
+
+it('tracks captured touch deltas in the rotated scroll axis of the presented layer', async () => {
+  const owned = await services();
+  const { host } = owned;
+  const renderer = new RecordingRenderer({ version: 2 });
+  const scroll = createScrollHandle();
+  const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+  Object.assign(host, { presentedTransforms: () => transforms });
+  const ui = createPortableUI({ ...owned, renderer });
+  ui.render(
+    <View layer scrollHandle={scroll} style={{ width: 80, height: 80, overflow: 'scroll' }}>
+      <View style={{ height: 400, flexShrink: 0 }} />
+    </View>,
+  );
+  await settle();
+  ui.frame(0);
+  transforms[renderer.frame.commands[1]!] = [0, 2, -2, 0, 200, 10];
+  const pointer = { ...key(''), x: 100, y: 30, pointerId: 1, pointerType: 'touch', button: 0, buttons: 1 };
+  host.dispatch({ ...pointer, type: 'pointerdown' });
+  host.dispatch({ ...pointer, type: 'pointermove', x: 160 });
+  host.dispatch({ ...pointer, type: 'pointerup', x: 160, buttons: 0 });
+  ui.frame(16);
+  expect(scroll.getSnapshot().offset).toBe(30);
+  ui.destroy();
+});
+
+it('places an editor in surface units even on a high-density retained layer', async () => {
+  const owned = await services();
+  const { host } = owned;
+  host.resize(300, 200, 2);
+  const renderer = new RecordingRenderer({ version: 2 });
+  const ui = createPortableUI({ ...owned, renderer });
+  ui.render(
+    <View layer style={{ width: 150, height: 80, translateX: 24, translateY: 17 }}>
+      <TextInput label="Edit" id="field" value="abc" onValueChange={() => {}} style={{ width: 110, height: 30 }} />
+    </View>,
+  );
+  await settle();
+  ui.frame();
+  expect([...renderer.frame.commands.slice(2, 6)]).toEqual([48, 34, 300, 160]);
+  expect(host.semantics.find((n) => n.id === 'field')).toMatchObject({ x: 24, y: 17, width: 110, height: 30 });
+  ui.destroy();
+});

@@ -260,6 +260,8 @@ export interface CommonProps extends Interactive {
 }
 
 export interface ViewProps extends CommonProps {
+  /** Keep this subtree in its own local display list on retained-layer hosts. Inline otherwise. */
+  layer?: boolean;
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;

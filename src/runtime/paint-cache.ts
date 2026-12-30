@@ -36,6 +36,7 @@ interface Snapshot extends Lists {
   root: object;
 }
 interface Space {
+  layer?: object | undefined;
   x: number;
   y: number;
   opacity: number;
@@ -90,6 +91,7 @@ function canMove(nodes: HostNode[], start: number, count: number, clip: Box | un
     const n = nodes[i]!,
       s = n.props.style;
     if (
+      n.hitLayer !== undefined ||
       n.type !== 'view' ||
       s?.overflow === 'hidden' ||
       s?.glow ||
@@ -234,6 +236,8 @@ export class PaintCache {
   #copy(span: Span, next: Space, from: Position) {
     const { space: old, length } = span;
     if (
+      // A freshly placed layer may have identical local coordinates but new world geometry.
+      old.layer !== next.layer ||
       old.opacity !== next.opacity ||
       old.scale !== next.scale ||
       old.input !== next.input ||
