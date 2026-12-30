@@ -498,6 +498,28 @@ the canvas. Explicit native scrolling rejects them. Renderers may implement
 The recording and native Skia adapters omit this decoration and keep the
 background, border and hit geometry. No draw command or ABI change is required.
 
+### Frosted backdrops
+
+Set `style={{ backdropBlur: 6, background: '#ffffff40' }}` to soften earlier
+pixels on the same canvas. The radius is in local points. A pane composites
+the blurred premultiplied pixels through its corner and flare mask, then
+paints its normal background and children. An opaque fill hides the effect.
+This does not blur the DOM, capture a shared engine context or replace the
+destination alpha as a CSS filter might.
+
+On root-owned WebGL and WebGPU canvases each pane splits the batch and copies
+its sampling area into one root-local scratch texture. The shader approximates
+a Gaussian with a fixed grid of 7 × 7 bilinear samples reaching two radii.
+Large radii can show discrete steps. The texture matches the backing canvas
+and is reused between frames; its budget is separate from the image cache.
+Above 64 MiB of scratch storage or the device texture-size limit the effect
+is omitted. Recording, native Skia and shared WebGL renderers also omit it
+without changing fill or border commands.
+
+Browser automatic scroll presentation falls back to canvas for a region
+containing a pane or sampled by a later pane, even when their layout boxes
+do not intersect. Explicit native scroll mode rejects these arrangements.
+
 ### Paint clipping
 
 The shared painter tests draw bounds against inherited clips. It checks

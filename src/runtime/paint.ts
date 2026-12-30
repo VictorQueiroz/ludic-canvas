@@ -541,6 +541,11 @@ export class Painter {
         );
     }
 
+    const sigma = (style.backdropBlur ?? 0) * d * scale;
+    if (b.backdrop && Number.isFinite(sigma) && sigma > 0 && w > 0 && h > 0 && opacity > 0) {
+      b.backdrop(ax * d, ay * d, w * d, h * d, treatment ?? roundedBox(w * d, h * d, radius), sigma, opacity);
+    }
+
     // Background (solid or gradient) and border.
     if (Array.isArray(style.background)) {
       const top = fade(this.#color(style.background[0]));

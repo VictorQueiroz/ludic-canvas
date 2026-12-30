@@ -107,6 +107,9 @@ function App() {
               : kind === 'offset-pulse'
                 ? { color: '#ffffff', spread: 4, offsetY: -60, pulse: 1 }
                 : undefined,
+        backdropBlur: kind === 'invalid-blur' ? Infinity : kind === 'blur' && index === 0 ? 4 : undefined,
+        innerGlow:
+          kind === 'pointer-light' && index === 0 ? { color: '#fff', sigma: 10, followPointer: true } : undefined,
         background: kind.startsWith('transition-')
           ? kind === 'transition-green'
             ? '#00ff00'
@@ -320,6 +323,8 @@ function App() {
                 <Line label="Overlay stroke" from={[0, -100]} to={[100, -100]} width={4} />
               </View>
             </View>
+          ) : kind === 'overlay-blur' ? (
+            <View style={{ position: 'absolute', left: 324, top: 20, width: 60, height: 72, backdropBlur: 6 }} />
           ) : kind === 'overlay-flare' ? (
             <View
               style={{

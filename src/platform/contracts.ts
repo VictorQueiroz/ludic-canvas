@@ -201,6 +201,8 @@ export interface RenderContext {
     treatment: Treatments,
     stroke: number,
   ): void;
+  /** Sample previously painted pixels through the surface mask, before its background. */
+  backdrop?(x: number, y: number, w: number, h: number, shape: Treatments, sigma: number, opacity: number): void;
   /** Submit once with this frame. Present only on a timeline-capable layer host. */
   timeline?(command: TimelineCommand): void;
   /** Set this submission's complete animated-value bindings, even on layer reuse. */

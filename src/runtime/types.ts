@@ -124,6 +124,9 @@ export interface VisualStyle<T = number | import('./motion/animated-value.ts').A
   /** Edge flares extend outside the layout box; horizontal ends take precedence. */
   edges?: Partial<Record<'top' | 'right' | 'bottom' | 'left', EdgeTreatment>>;
   glow?: GlowStyle;
+  /** Blur earlier canvas pixels under the background. Positive radius in local points.
+   * Use a translucent fill. Unsupported renderers omit the blur. */
+  backdropBlur?: number;
   /** Gaussian tint under the border. Center, sigma and plain-box edge fade are
    * local points. Without a tracked pointer only the floor remains. */
   innerGlow?: { sigma: number; color: string; floor?: number; edgeFade?: number } & (
