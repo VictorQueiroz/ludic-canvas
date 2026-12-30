@@ -113,7 +113,14 @@ export function prepareScroll(node: HostNode) {
       throw new Error('scrollContent requires a finite nonnegative height and finite origin');
     if (node.props.scrollMode === 'native') throw new Error('scrollContent requires canvas scrolling');
     // Detach before issuing commands: the previous host extent may truncate the logical offset.
-    if (node.scrollDriver) node.scrollY = node.scrollDriver.getOffset();
+    if (node.scrollDriver)
+      node.scrollY = Math.max(
+        0,
+        Math.min(
+          node.scrollDriver.getOffset(),
+          node.scrollSnapshot?.maxOffset ?? Math.max(0, node.contentHeight - node.box.h),
+        ),
+      );
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
   }
