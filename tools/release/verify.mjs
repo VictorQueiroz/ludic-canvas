@@ -39,6 +39,12 @@ export function verifyPage(html, version) {
   if (badge?.[3].trim() !== version) throw new Error(`Website version badge does not match ${version}`);
 }
 
+export async function verifySitePage(url, response, version) {
+  if (new URL(response.url).origin !== url.origin) throw new Error('Public site redirected to another origin');
+  verifyPage(await response.text(), version);
+  return { url: url.href, status: response.status, version };
+}
+
 async function request(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(60000), cache: 'no-store' });
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
@@ -177,10 +183,7 @@ This command does not publish. Run through npm using the repository's Node versi
           ['', 'guide/', 'api/', 'play/', 'performance/', '3d/'].map(async (path) => {
             const url = new URL(path, site);
             const response = await request(url);
-            if (new URL(response.url).origin !== site.origin)
-              throw new Error('Public site redirected to another origin');
-            verifyPage(await response.text(), version);
-            return { url: url.href, status: response.status, version };
+            return verifySitePage(url, response, version);
           }),
         );
         return { pages, deploymentSourceVerified: false };
