@@ -74,7 +74,7 @@ export class PointerRouter {
   readonly #tracker = new VelocityTracker();
   #lastEvent: HostPointerEvent | undefined;
   // Cancellation still belongs to the captured route if its layer vanishes.
-  readonly #lastLocal = new Map<HostNode, { localX: number; localY: number }>();
+  readonly #lastLocal = new Map<HostNode, { localX: number; localY: number; scaleX: number }>();
   #drag: { node: HostNode; startX: number; startY: number; scroll: number; moved: boolean } | undefined;
   #pointer: [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void = () => {};
@@ -132,14 +132,15 @@ export class PointerRouter {
   }
   #point(n: HostNode, x: number, y: number) {
     let box = n.abs;
+    const matrix = n.hitLayer === undefined ? undefined : this.#transforms?.[n.hitLayer];
     if (this.#transforms && n.hitLayer !== undefined) {
-      const point = unproject(this.#transforms[n.hitLayer], x, y);
+      const point = unproject(matrix, x, y);
       if (!point || !n.layerBox) return;
       box = n.layerBox;
       x = point.x;
       y = point.y;
     }
-    return { x: x - box.x, y: y - box.y, box };
+    return { x: x - box.x, y: y - box.y, box, matrix };
   }
   #insideBox(n: HostNode, x: number, y: number) {
     const point = this.#point(n, x, y);
@@ -245,6 +246,10 @@ export class PointerRouter {
       const point = this.#point(n, x, y);
       const local = point
         ? {
+            // Measure the presented local X axis, even after rotation.
+            scaleX:
+              (n.box.w ? point.box.w / n.box.w || 1 : 1) *
+              (point.matrix ? Math.hypot(point.matrix[0], point.matrix[1]) : 1),
             localX: point.x / (point.box.w / n.box.w || 1),
             localY: point.y / (point.box.h / n.box.h || 1),
           }
@@ -255,7 +260,7 @@ export class PointerRouter {
       // A captured inline node may be promoted before the next event.
       if (target === this.#capture && type !== 'onPointerCancel') this.#lastLocal.set(n, local);
       const event: UIPointerEvent = {
-        scaleX: n.box.w ? n.abs.w / n.box.w || 1 : 1,
+        scaleX: local.scaleX,
         x,
         y,
         localX: local.localX,

@@ -222,13 +222,13 @@ describe('retained View placement', () => {
       transforms[id] = [0, 2, -2, 0, 200, 10];
       const pointer = { ...key(''), x: 100, y: 30, pointerId: 1, pointerType: 'touch', button: 0, buttons: 1 };
       host.dispatch({ ...pointer, type: 'pointerdown' });
-      expect(down).toHaveBeenCalledWith(expect.objectContaining({ localX: 10, localY: 50 }));
+      expect(down).toHaveBeenCalledWith(expect.objectContaining({ scaleX: 2, localX: 10, localY: 50 }));
       host.dispatch({ ...pointer, type: 'pointermove', x: 102 });
       if (type === 'pointercancel') delete transforms[id];
       else transforms[id] = [0, 0, 0, 0, 0, 0];
       if (type === 'frame') ui.frame();
       else host.dispatch({ ...pointer, type, x: 160 });
-      expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ localX: 10, localY: 49 }));
+      expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ scaleX: 2, localX: 10, localY: 49 }));
       expect(host.hasPointerCapture(1)).toBe(false);
       host.dispatch({ ...pointer, type: 'pointercancel' });
       expect(cancel).toHaveBeenCalledTimes(1);
