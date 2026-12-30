@@ -35,8 +35,10 @@ export class TextSelectionManager {
   #marked = new Set<HostNode>();
   #text = '';
   readonly #graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  // Chromium selects the following word from the trailing caret of a space.
-  readonly #nextWord = /(Chrome|Chromium|Edg)\//.test(navigator.userAgent) && !/CriOS|EdgiOS/.test(navigator.userAgent);
+  // Chromium and desktop Safari select the following word from the trailing caret of a space.
+  readonly #nextWord =
+    /(Chrome|Chromium|Edg)\//.test(navigator.userAgent) ||
+    (/Macintosh.*AppleWebKit.*Version\/.*Safari\//.test(navigator.userAgent) && !/Mobile\//.test(navigator.userAgent));
   #lastFrame = 0;
   #enabled = true;
   #modal?: HostNode;
