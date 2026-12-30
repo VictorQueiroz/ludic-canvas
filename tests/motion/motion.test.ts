@@ -165,3 +165,10 @@ test('stationary linear Bézier handles keep the velocity at the midpoint', () =
     100,
   );
 });
+
+test('the reported duration finishes a stepped animation at fractional playback speeds', () => {
+  const spec = { type: 'timing', duration: 1000, speed: 2.7, curve: { steps: 1 } } as const;
+  const end = activeDuration(spec, [0], [1]);
+  assert.equal(sample<number>(spec, 0, 1, end - 0.001).settled, false);
+  assert.deepEqual(sample<number>(spec, 0, 1, end), { value: 1, velocity: 0, settled: true });
+});

@@ -169,6 +169,8 @@ export function sampleVector(
     return { value, velocity: velocity.map((v) => v * speed), settled: false };
   }
   if (!(motion.length > 0)) return runs === Infinity ? { ...finish(), settled: false } : finish();
+  // Compare on the same clock as activeDuration before rounding elapsed back to local time.
+  if (speed > 0 && runs !== Infinity && elapsed >= (spec.delay ?? 0) + (runs * motion.length) / speed) return finish();
   const index = Math.floor(t / motion.length);
   if (index >= runs) return finish();
   const local = t - index * motion.length;
