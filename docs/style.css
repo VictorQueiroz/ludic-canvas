@@ -1,3 +1,4 @@
+@import './reader/print.css';
 :root {
   color-scheme: dark;
   --bg: #0a101a;
@@ -1128,5 +1129,211 @@ aside a:hover {
     flex-wrap: wrap;
     column-gap: 14px;
     row-gap: 10px;
+  }
+}
+
+:root {
+  --bg: #101213;
+  --surface: #171a1b;
+  --line: #2d3132;
+  --text: #f3f4ed;
+  --muted: #a5aaa9;
+  --blue: #c3f185;
+  --mint: #a1e6cd;
+}
+header {
+  background: #101213f5;
+}
+.brand,
+.home h1,
+.document h1 {
+  letter-spacing: -0.045em;
+}
+.mark {
+  background: var(--blue);
+  color: var(--bg);
+  border: 0;
+  border-radius: 50%;
+}
+header nav a[aria-current] {
+  color: var(--blue);
+}
+header nav a,
+main :is(h1, h2, h3, h4, p, li, td, th),
+.learning-path a,
+footer > span {
+  font-family: Reader, sans-serif;
+}
+aside a,
+main .eyebrow,
+.code-block pre code,
+main p code,
+main li code,
+main td code,
+.learning-path a span {
+  font-family: ReaderMono, monospace;
+}
+.code-block pre code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+main .lead,
+.document p,
+.document li,
+.document td {
+  color: #bec4c3;
+}
+.document p,
+.document li {
+  font-size: 16px;
+  line-height: 1.75;
+}
+.document .lead {
+  font-size: 19px;
+  line-height: 1.6;
+}
+.document h2 {
+  letter-spacing: -0.035em;
+  font-weight: 500;
+}
+.document h1,
+.hero h1 {
+  font-weight: 450;
+}
+.document section {
+  border-top: 1px solid var(--line);
+  padding-top: 32px;
+}
+.document .eyebrow,
+.home .eyebrow,
+.document p a,
+.document td a,
+.document h2 .anchor,
+.aside-title {
+  color: var(--blue);
+}
+aside a {
+  color: #b7bfbe;
+  font-size: 12px;
+}
+.document td code,
+li code,
+p code,
+.document th,
+.scope-note,
+.doc-callout,
+.learning-path a,
+.code-block figcaption {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--line);
+}
+.learning-path a:hover {
+  border-color: var(--blue);
+  background: #1c211d;
+}
+.primary,
+.primary:hover {
+  background: var(--blue);
+  color: var(--bg);
+}
+.secondary {
+  color: var(--text);
+  border-color: var(--line);
+}
+.code-block,
+.document th,
+.document td {
+  border-color: var(--line);
+}
+.document pre,
+.code-block pre {
+  background: #0c0e0f !important;
+}
+.api-entry h2,
+.hero-note,
+.document .eyebrow {
+  font-family: ReaderMono, monospace;
+}
+.document .eyebrow {
+  font-size: 11px;
+}
+.document p,
+.document li,
+.lead,
+header nav a,
+.document h1,
+.home h1 {
+  word-spacing: 0.1em;
+}
+main h1,
+.home .hero h1,
+.document h1 {
+  letter-spacing: -0.035em;
+}
+.hero:has(.motion-study:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  padding-block: 48px;
+}
+.motion-study:not([hidden]) + .hero-system {
+  display: none;
+}
+.motion-study {
+  margin: 0;
+  min-width: 0;
+}
+.motion-study canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8/7;
+  background: radial-gradient(ellipse at center, #8cbf7612, transparent 67%);
+}
+.motion-study figcaption {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  color: var(--text);
+  font:
+    11px ui-monospace,
+    monospace;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.motion-study figcaption span {
+  color: var(--muted);
+  padding-left: 6px;
+}
+.motion-study button {
+  cursor: pointer;
+  padding: 10px 7px;
+  min-height: 36px;
+  background: none;
+  color: var(--muted);
+  border: none;
+}
+.motion-study button:hover,
+.hero-note a {
+  color: var(--blue);
+}
+.motion-study [data-play] {
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding-inline: 12px;
+  margin-left: 6px;
+  min-width: 112px;
+}
+@media (max-width: 760px) {
+  .hero:has(.motion-study:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 36px;
+    gap: 12px;
+  }
+  .hero h1 {
+    font-size: clamp(43px, 12vw, 70px);
   }
 }

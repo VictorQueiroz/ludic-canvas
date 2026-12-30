@@ -4,16 +4,27 @@ import { createElement, type ReactNode } from 'react';
 import { UIRootContext } from './context.ts';
 import { createAssetResolver, type AssetResolver, type ImageAssets } from './assets.ts';
 import { defaultAssets } from './defaults.ts';
+import { acquireWebGL, isWebGL2 } from './gfx/webgl.ts';
 import { UiBatch } from './gfx/batch.ts';
 import { Font, FontBook, validateFontMetrics, type AtlasJson, type FontDiagnostic } from './gfx/font.ts';
-import { createTexture, parseColor } from './gfx/gl.ts';
-import { TextureStore } from './gfx/textures.ts';
+import { parseColor } from './gfx/gl.ts';
+import type { GpuBatch } from './gfx/webgpu/batch.ts';
+import { TextureStore, type TextureUploader, webGLTextures } from './gfx/textures.ts';
 import { UiRuntime } from './runtime/runtime.ts';
 import type { UIRoot, UITheme, FrameInfo, FontSource } from './platform/root-types.ts';
-export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImage } from './platform/root-types.ts';
+export type {
+  UIRoot,
+  UITheme,
+  FrameInfo,
+  FontSource,
+  NativeScrollInfo,
+  LiveImage,
+  ScrollDiagnostics,
+} from './platform/root-types.ts';
 import { InputSystem } from './runtime/input.ts';
+import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
-import { NativeScrollManager } from './browser/native-scroll.ts';
+import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
 import type { ScrollMode } from './scroll.ts';
 import { defaultResourceLimits, fetchBytes, throwIfAborted, type ResourceLimits } from './resources.ts';
@@ -31,8 +42,10 @@ export interface UIOptions {
 
   /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */
   nativeScrollBudgetBytes?: number;
-  /** Existing WebGL 1 context. Draw UI last and restore engine state before its next pass. */
-  context?: WebGLRenderingContext;
+  /** WebGL 1 by default. 'auto' tries WebGL 2 before WebGL 1, preferring WebGPU first with explicit canvas scrolling and no shared context. */
+  renderer?: 'auto' | 'webgl1' | 'webgl2' | 'webgpu';
+  /** Existing WebGL 1 or WebGL 2 context. Draw UI last and restore engine state before its next pass. */
+  context?: WebGLRenderingContext | WebGL2RenderingContext;
   /** WebAssembly URL or bytes. Defaults to the bundled Yoga reactor. */
   layout?: string | ArrayBuffer | Uint8Array;
   /** First face is the default. Omit to use bundled Barlow Condensed. */
@@ -92,7 +105,7 @@ function positionParent(parent: OwnedParent): () => void {
   };
 }
 
-/** Create a React → Yoga WebAssembly → WebGL interface on a browser canvas. */
+/** Create a React → Yoga WebAssembly → GPU interface on a browser canvas. */
 export async function createUI(options: UIOptions): Promise<UIRoot> {
   const canvas = options.canvas as OwnedCanvas;
   if (canvas[ownerKey]) throw new Error('This canvas already has a UI root');
@@ -147,7 +160,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   );
   const loaded: { name: string; metrics: AtlasJson; blob: Blob }[] = [];
   let layout: YogaLayout | undefined,
-    batch: UiBatch | undefined,
+    batch: UiBatch | GpuBatch | undefined,
+    uploader: TextureUploader | undefined,
     textures: TextureStore | undefined,
     runtime: UiRuntime | undefined;
   let ownedA11y: HTMLElement | undefined;
@@ -176,8 +190,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     } finally {
       if (!runtime) layout?.dispose();
       textures?.dispose();
+      for (const font of fonts.all()) uploader?.release(font.texture.handle);
       batch?.dispose();
-      for (const font of fonts.all()) gl?.deleteTexture(font.texture.handle as WebGLTexture);
       ownedA11y?.remove();
       restoreParent();
       if (originalTabIndex === null) canvas.removeAttribute('tabindex');
@@ -196,12 +210,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         const bitmap = await createImageBitmap(source.blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
         try {
           throwIfAborted(signal);
-          if (gl!.isContextLost()) throw new Error('WebGL context lost while loading fonts');
-          const texture = createTexture(gl!, bitmap, { premultiply: false, maxSize: limits.maxTextureSize });
+          if (gl?.isContextLost()) throw new Error('WebGL context lost while loading fonts');
+          if (!gl && lost) throw new Error('WebGPU device lost while loading fonts');
+          const texture = uploader!.upload(bitmap, { premultiply: false, maxSize: limits.maxTextureSize });
           try {
             created.push(new Font(source.name, index, source.metrics, texture));
           } catch (error) {
-            gl!.deleteTexture(texture.handle);
+            uploader!.release(texture.handle);
             throw error;
           }
         } finally {
@@ -210,70 +225,89 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       }
       return created;
     } catch (error) {
-      for (const font of created) gl!.deleteTexture(font.texture.handle as WebGLTexture);
+      for (const font of created) uploader!.release(font.texture.handle);
       throw error;
     }
   };
   try {
-    gl =
-      options.context ??
-      canvas.getContext('webgl', {
-        alpha: true,
-        antialias: false,
-        depth: false,
-        stencil: false,
-        premultipliedAlpha: true,
-      }) ??
-      undefined;
-    if (!gl) throw new Error('WebGL 1 is unavailable');
-    if (gl.canvas !== canvas) throw new Error('The context must belong to the supplied canvas');
-    // GLSL 1.00 and OES vertex arrays are a WebGL 1 contract.
-    if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)
-      throw new Error('Supply a WebGL 1 context');
-    canvas.addEventListener(
-      'webglcontextlost',
-      (event) => {
-        event.preventDefault();
-        lost = true;
-        generation++;
-        runtime?.input.setEnabled(false);
-        textures?.invalidate();
-        notify(options.onContextLost);
-      },
-      { signal },
-    );
-    canvas.addEventListener(
-      'webglcontextrestored',
-      () => {
-        if (!runtime || destroyed) return;
-        const attempt = ++generation;
-        void (async () => {
-          const replacement = await uploadFonts();
-          if (destroyed || attempt !== generation) {
-            for (const font of replacement) gl!.deleteTexture(font.texture.handle as WebGLTexture);
-            return;
-          }
-          let next: UiBatch;
-          try {
-            next = new UiBatch(gl!);
-            next.setFonts(replacement);
-          } catch (error) {
-            for (const font of replacement) gl!.deleteTexture(font.texture.handle as WebGLTexture);
-            throw error;
-          }
-          batch?.dispose();
-          for (const font of fonts.all()) gl!.deleteTexture(font.texture.handle as WebGLTexture);
-          for (const font of replacement) fonts.replace(font);
-          batch = next;
-          lost = false;
-          last = 0;
-          notify(options.onContextRestored);
-        })().catch((error) => {
-          if (!destroyed) report(error);
-        });
-      },
-      { signal },
-    );
+    const clear = options.clearColor === undefined ? undefined : parseColor(options.clearColor);
+    const preferGPU =
+      options.renderer === 'auto' && options.scrollMode === 'canvas' && !options.context && !!navigator.gpu;
+    if (options.renderer === 'webgpu' || preferGPU) {
+      if (options.context) throw new Error('WebGPU cannot share a WebGL context');
+      if (options.scrollMode === 'native') throw new Error('WebGPU requires canvas scroll presentation');
+      const { createWebGPU } = await import('./gfx/webgpu/device.ts');
+      const gpu = await createWebGPU(
+        canvas,
+        signal,
+        report,
+        () => {
+          lost = true;
+          runtime?.input.setEnabled(false);
+          textures?.invalidate();
+          notify(options.onContextLost);
+        },
+        preferGPU,
+      );
+      if (signal.aborted) {
+        gpu?.batch.dispose();
+        throwIfAborted(signal);
+      }
+      if (gpu) {
+        uploader = gpu.uploader;
+        if (clear) gpu.batch.clearColor = clear;
+        batch = gpu.batch;
+      }
+    }
+    if (!uploader) {
+      if (options.renderer === 'webgpu') throw new Error('WebGPU unavailable');
+      gl = acquireWebGL(canvas, options.renderer, options.context);
+      uploader = webGLTextures(gl);
+      canvas.addEventListener(
+        'webglcontextlost',
+        (event) => {
+          event.preventDefault();
+          lost = true;
+          generation++;
+          runtime?.input.setEnabled(false);
+          textures?.invalidate();
+          notify(options.onContextLost);
+        },
+        { signal },
+      );
+      canvas.addEventListener(
+        'webglcontextrestored',
+        () => {
+          if (!runtime || destroyed) return;
+          const attempt = ++generation;
+          void (async () => {
+            const replacement = await uploadFonts();
+            if (destroyed || attempt !== generation) {
+              for (const font of replacement) uploader!.release(font.texture.handle);
+              return;
+            }
+            let next: UiBatch;
+            try {
+              next = new UiBatch(gl!);
+              next.setFonts(replacement);
+            } catch (error) {
+              for (const font of replacement) uploader!.release(font.texture.handle);
+              throw error;
+            }
+            batch?.dispose();
+            for (const font of fonts.all()) uploader!.release(font.texture.handle);
+            for (const font of replacement) fonts.replace(font);
+            batch = next;
+            lost = false;
+            last = 0;
+            notify(options.onContextRestored);
+          })().catch((error) => {
+            if (!destroyed) report(error);
+          });
+        },
+        { signal },
+      );
+    }
     layout = await YogaLayout.load(options.layout ?? defaultAssets.layout, { signal, maxBytes: limits.maxBytes });
     for (const source of sources) {
       const metrics = validateFontMetrics(
@@ -304,27 +338,49 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     }
     if (originalTabIndex === null) canvas.tabIndex = 0;
     canvas.style.touchAction = 'none';
-    textures = new TextureStore(gl, createAssetResolver(options.assets), options.textureBudgetBytes, report, limits);
-    batch = new UiBatch(gl);
-    batch.setFonts(fonts.all());
-    const clear = options.clearColor === undefined ? undefined : parseColor(options.clearColor);
-    const nativeScrolling = new NativeScrollManager(canvas, a11y, gl, {
-      mode: options.scrollMode ?? 'auto',
-      budget: options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET,
-      ownedContext: !options.context,
-      clear: () => {
-        gl!.clearColor(...(clear ?? ([0, 0, 0, 0] as const)));
-        gl!.clear(gl!.COLOR_BUFFER_BIT);
+    textures = new TextureStore(
+      uploader,
+      createAssetResolver(options.assets),
+      options.textureBudgetBytes,
+      report,
+      limits,
+    );
+    if (gl) batch = new UiBatch(gl);
+    batch!.setFonts(fonts.all());
+    const nativeScrolling =
+      gl &&
+      new NativeScrollManager(canvas, a11y, gl, {
+        mode: options.scrollMode ?? 'auto',
+        budget: options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET,
+        ownedContext: !options.context,
+        clear: () => {
+          gl!.clearColor(...(clear ?? ([0, 0, 0, 0] as const)));
+          gl!.clear(gl!.COLOR_BUFFER_BIT);
+        },
+      });
+    const keyboard = new KeyboardInset(canvas);
+    let revealFrame = 0;
+    signal.addEventListener(
+      'abort',
+      () => {
+        cancelAnimationFrame(revealFrame);
+        keyboard.destroy();
       },
-    });
+      { once: true },
+    );
     runtime = new UiRuntime({
       layout,
       fonts,
       onError: report,
       input: (painter, commit) => {
-        const system = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
-        if (options.elasticScroll !== undefined) system.elasticWheel = options.elasticScroll;
-        return system;
+        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
+        if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
+        input.keyboardTop = keyboard.top;
+        keyboard.subscribe(() => {
+          cancelAnimationFrame(revealFrame);
+          if (keyboard.get()) revealFrame = requestAnimationFrame(() => input.revealFocused());
+        });
+        return input;
       },
       presentation: nativeScrolling,
       scheduler: {
@@ -348,6 +404,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (destroyed) throw new Error('UI has been destroyed');
     };
     const root: UIRoot = {
+      keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {
         ensureAlive();
         ui.render(createElement(UIRootContext.Provider, { value: root }, element));
@@ -355,6 +412,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       frame(now = performance.now()) {
         ensureAlive();
         const rect = canvas.getBoundingClientRect();
+        keyboard.update(rect);
         if (options.manageCanvasSize ?? !options.context) {
           const scale = Math.min(options.maxDpr ?? 2, window.devicePixelRatio || 1);
           const width = Math.max(1, Math.round(rect.width * scale)),
@@ -366,7 +424,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           height = canvas.height,
           dpr = rect.width > 0 ? width / rect.width : 1;
         const suspended =
-          lost || context.isContextLost() || rect.width <= 0 || rect.height <= 0 || width <= 0 || height <= 0;
+          lost || Boolean(context?.isContextLost()) || rect.width <= 0 || rect.height <= 0 || width <= 0 || height <= 0;
         ui.input.setEnabled(!suspended);
         if (ownedA11y) {
           // Later DOM order places native tiles and editors above their canvas
@@ -384,26 +442,34 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           cssWidth: rect.width,
           cssHeight: rect.height,
           drawCalls: 0,
-          contextLost: lost || context.isContextLost(),
+          contextLost: lost || Boolean(context?.isContextLost()),
           textureBytes: cache.bytes,
         };
         if (suspended) {
           last = 0;
           return info;
         }
-        context.bindFramebuffer(context.FRAMEBUFFER, null);
-        context.viewport(0, 0, width, height);
-        context.disable(context.DEPTH_TEST);
-        context.disable(context.CULL_FACE);
-        context.disable(context.STENCIL_TEST);
-        context.disable(context.SCISSOR_TEST);
-        context.colorMask(true, true, true, true);
-        if (clear) {
-          context.clearColor(...clear);
-          context.clear(context.COLOR_BUFFER_BIT);
-        } else if (!options.context) {
-          context.clearColor(0, 0, 0, 0);
-          context.clear(context.COLOR_BUFFER_BIT);
+        if (context) {
+          context.bindFramebuffer(context.FRAMEBUFFER, null);
+          if (options.context && isWebGL2(context)) {
+            context.disable(context.RASTERIZER_DISCARD);
+            context.drawBuffers([context.BACK]);
+            // A bound engine sampler overrides atlas filtering and mipmap completeness.
+            for (let unit = 0; unit <= fonts.all().length; unit++) context.bindSampler(unit, null);
+          }
+          context.viewport(0, 0, width, height);
+          context.disable(context.DEPTH_TEST);
+          context.disable(context.CULL_FACE);
+          context.disable(context.STENCIL_TEST);
+          context.disable(context.SCISSOR_TEST);
+          context.colorMask(true, true, true, true);
+          if (clear) {
+            context.clearColor(...clear);
+            context.clear(context.COLOR_BUFFER_BIT);
+          } else if (!options.context) {
+            context.clearColor(0, 0, 0, 0);
+            context.clear(context.COLOR_BUFFER_BIT);
+          }
         }
         cache.tick();
         const dt = last ? Math.max(0, Math.min(0.1, (now - last) / 1000)) : 1 / 60;
@@ -419,9 +485,9 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         );
         return {
           ...info,
-          drawCalls: batch!.drawCalls + nativeScrolling.info.drawCalls,
+          drawCalls: batch!.drawCalls + (nativeScrolling?.info.drawCalls ?? 0),
           textureBytes: cache.bytes,
-          nativeScroll: { ...nativeScrolling.info },
+          nativeScroll: nativeScrolling && { ...nativeScrolling.info },
           ...(profile ? { profile } : {}),
         };
       },
@@ -471,6 +537,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         ensureAlive();
         cache.invalidate(ids);
       },
+      scrollDiagnostics() {
+        ensureAlive();
+        return nativeScrolling?.diagnostics() ?? webGPUScrollDiagnostics(ui.paintedNodes);
+      },
       createLiveImage(source) {
         ensureAlive();
         const id = `ludic-live:${++liveImages}`;
@@ -480,9 +550,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           id,
           update() {
             if (disposed || destroyed) return;
+            // The canvas repaints every frame; native scroll tiles watch the image's version.
             cache.touchLive(id);
-            // Native scroll tiles cache painted content by revision: repaint them too.
-            ui.ctx.invalidate();
           },
           dispose() {
             if (disposed) return;

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { Activity, useLayoutEffect, useState } from 'react';
 import {
   createUI,
   createScrollHandle,
@@ -8,6 +8,8 @@ import {
   Text,
   View,
   TextInput,
+  Image,
+  Line,
 } from '../../../src/index.ts';
 
 const canvas = document.querySelector('canvas')!;
@@ -28,12 +30,34 @@ const root = await createUI({
   ...(params.has('shared') ? { context: canvas.getContext('webgl')! } : {}),
 });
 let change = (_kind: string) => {};
+let bump = () => {};
+// A live image (kind=live): a canvas redrawn on demand, shown in the first row.
+const liveCanvas = document.createElement('canvas');
+liveCanvas.width = liveCanvas.height = 32;
+let liveColor = 0;
+const live = root.createLiveImage!(liveCanvas);
+const draw = () => {
+  const c = liveCanvas.getContext('2d')!;
+  c.fillStyle = `hsl(${(liveColor += 40) % 360} 80% 50%)`;
+  c.fillRect(0, 0, 32, 32);
+};
+const redraw = () => {
+  draw();
+  live.update();
+};
+redraw();
+// A static raster image (kind=image): a 4 x 4 green PNG.
+const STATIC_IMAGE =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNg+M+AghEEGBgAAP0GAf8w4XqVAAAAAElFTkSuQmCC';
 let committed = 0;
+const marker = <View style={{ height: 32, flexShrink: 0, background: '#ff0000' }} />;
 function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
   const [selected, select] = useState(-1);
+  const [outside, setOutside] = useState(0);
   useLayoutEffect(() => {
     change = setKind;
+    bump = () => setOutside((n) => n + 1);
     committed++;
   });
   const mode = kind === 'canvas' ? 'canvas' : kind === 'required' ? 'native' : 'auto';
@@ -56,6 +80,7 @@ function App() {
         height: 40,
         flexShrink: 0,
         opacity: kind === 'transition-hidden' ? 0 : 1,
+        glow: kind === 'pulse' && index === 7 ? { color: '#ffffff', spread: 64, pulse: 1 } : undefined,
         background: kind.startsWith('transition-')
           ? kind === 'transition-green'
             ? '#00ff00'
@@ -67,11 +92,59 @@ function App() {
               : '#203040',
       }}
     >
+      {index === 0 && kind === 'counter' ? <Text>{outside}</Text> : null}
       <Text>{`Row ${index}${selected === index ? ' selected' : ''}`}</Text>
+      {index === 0 && kind === 'live' ? <Image src={live.id} style={{ width: 32, height: 32 }} /> : null}
+      {index === 0 && kind === 'image' ? <Image src={STATIC_IMAGE} style={{ width: 32, height: 32 }} /> : null}
     </View>
   ));
+  if (kind === 'clipped-regions') {
+    const region = (label: string, top: number) => (
+      <ScrollArea label={label} scrollMode="canvas" style={{ position: 'absolute', width: 100, height: 80, top }}>
+        <View style={{ height: 600, flexShrink: 0 }} />
+      </ScrollArea>
+    );
+    return (
+      <View style={{ flex: 1 }}>
+        <View style={{ height: 100, overflow: 'hidden' }}>
+          {region('Partial clip', 80)}
+          {region('Hidden by clip', 100)}
+        </View>
+        {region('Partial viewport', 220)}
+        {region('Off screen', 260)}
+      </View>
+    );
+  }
+  if (kind.startsWith('visibility-')) {
+    const hidden = outside % 2 === 1;
+    return (
+      <Activity mode={kind === 'visibility-activity' && hidden ? 'hidden' : 'visible'}>
+        <View
+          style={{
+            flex: 1,
+            display: kind === 'visibility-display' && hidden ? 'none' : 'flex',
+            opacity: kind === 'visibility-opacity' && hidden ? 0 : 1,
+          }}
+        >
+          <ScrollArea
+            label="Rows"
+            scrollMode={params.has('canvas') ? 'canvas' : 'auto'}
+            scrollHandle={scroll}
+            style={{ flex: 1 }}
+          >
+            {rows}
+          </ScrollArea>
+        </View>
+      </Activity>
+    );
+  }
   return (
     <View style={{ flex: 1 }} onPointerDown={kind === 'gesture' ? () => {} : undefined}>
+      {kind === 'outside' ? (
+        <View style={{ height: 24, flexShrink: 0 }}>
+          <Text>{`Outside ${outside}`}</Text>
+        </View>
+      ) : null}
       {kind === 'virtual' ? (
         <VirtualList
           label="Native virtual"
@@ -86,6 +159,7 @@ function App() {
       ) : (
         <ScrollArea
           label="Native rows"
+          scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
           scrollHandle={scroll}
           style={{
@@ -94,6 +168,24 @@ function App() {
             scale: kind === 'scale' ? 0.9 : 1,
           }}
         >
+          {kind === 'jump' ? (
+            <View
+              enter={{ translateY: 410, duration: 60000 }}
+              style={{ height: 40, flexShrink: 0, background: '#ff0000' }}
+            />
+          ) : null}
+          {kind === 'spill' ? (
+            <View style={{ height: 40, flexShrink: 0, breathe: 1 }}>
+              <View style={{ position: 'absolute', top: 410, width: 40, height: 40, background: '#ff0000' }} />
+            </View>
+          ) : null}
+          {kind === 'activity' ? <Activity mode={outside % 2 ? 'hidden' : 'visible'}>{marker}</Activity> : null}
+          {kind === 'glyphs' ? (
+            <Text style={{ fontSize: 80, height: 40, flexShrink: 0, breathe: 1 }}>{'A\nB\nC\nD'}</Text>
+          ) : null}
+          {kind === 'focus-line' ? <Line id="line" label="Path" focusable from={[0, 500]} to={[120, 800]} /> : null}
+          {kind === 'distant-flow' ? <Line from={[0, 310]} to={[120, 330]} dash={8} speed={30} /> : null}
+          {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
             <View
               label="Hover target"
@@ -130,6 +222,73 @@ function App() {
           ) : null}
         </ScrollArea>
       )}
+      {kind === 'border' || kind === 'meter' ? (
+        <View
+          pointerEvents="none"
+          fill={kind === 'meter' ? 0.5 : undefined}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: 80,
+            height: 50,
+            borderColor: kind === 'border' ? '#ffffff' : undefined,
+          }}
+        />
+      ) : null}
+      {kind === 'overlap-scroll' ? (
+        <ScrollArea
+          label="Front"
+          scrollMode="canvas"
+          style={{ position: 'absolute', left: 0, top: 0, width: 160, height: 100 }}
+        >
+          <View style={{ height: 600, flexShrink: 0 }} />
+        </ScrollArea>
+      ) : null}
+      {kind === 'cursor' || kind === 'pass-cursor' || kind === 'region' ? (
+        <View
+          label="Overlay target"
+          cursor={kind === 'region' ? undefined : 'pointer'}
+          role={kind === 'region' ? 'region' : undefined}
+          pointerEvents={kind === 'pass-cursor' ? 'none' : 'auto'}
+          style={{ position: 'absolute', top: 0, left: 0, width: 160, height: 100 }}
+        />
+      ) : null}
+      {kind.startsWith('overlay-') ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: 200,
+            height: kind === 'overlay-clipped' ? 50 : 200,
+            overflow: kind === 'overlay-clipped' ? 'hidden' : 'visible',
+          }}
+        >
+          {kind === 'overlay-scaled' ? (
+            <View style={{ position: 'absolute', top: 350, width: 0, height: 0, scale: 2 }}>
+              <View style={{ width: 0, height: 0 }}>
+                <Line label="Overlay stroke" from={[0, -100]} to={[100, -100]} width={4} />
+              </View>
+            </View>
+          ) : kind === 'overlay-glow' ? (
+            <View
+              style={{ position: 'absolute', top: 250, width: 40, height: 20, glow: { color: '#fff', spread: 48 } }}
+            />
+          ) : kind === 'overlay-glyphs' ? (
+            <Text style={{ position: 'absolute', top: -55, height: 20, fontSize: 48 }}>{'A\nB'}</Text>
+          ) : (
+            <Line label="Overlay stroke" from={[0, 100]} to={[200, 100]} width={4} />
+          )}
+        </View>
+      ) : null}
+      {kind === 'veil' ? (
+        <View
+          pointerEvents="box-none"
+          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }}
+        />
+      ) : null}
       {kind === 'overlap' ? (
         <View
           label="Overlay"
@@ -172,6 +331,12 @@ Object.assign(window, {
     contextLoss: canvas.getContext('webgl')!.getExtension('WEBGL_lose_context'),
     destroy,
     change: (kind: string) => change(kind),
+    bump: () => bump(),
+    redraw,
+    invalidateLive() {
+      draw();
+      root.invalidateImages([live.id]);
+    },
     second: async () => {
       const surface = document.createElement('canvas');
       surface.style.cssText = 'display:block;width:240px;height:160px';

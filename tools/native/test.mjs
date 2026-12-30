@@ -7,6 +7,7 @@ import { build } from 'vite';
 
 const root = fileURLToPath(new URL('../..', import.meta.url)),
   output = join(root, 'build/native/contracts');
+execFileSync(join(root, 'build/native/app/ludic-layer-test'), [], { stdio: 'inherit' });
 execFileSync(join(root, 'build/native/app/ludic-renderer-test'), [], { stdio: 'inherit' });
 const failedStartup = spawnSync(
   join(root, 'build/native/app/ludic-contract'),

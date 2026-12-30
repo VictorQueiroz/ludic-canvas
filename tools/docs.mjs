@@ -1,4 +1,5 @@
 import { editingGuide } from './docs-editing.mjs';
+import { selectionPage } from './docs-selection.mjs';
 import { portabilityGuide } from './docs-portability.mjs';
 import { inputGuide, inputPage } from './docs-input.mjs';
 import { typographyGuide } from './docs-typography.mjs';
@@ -27,6 +28,7 @@ const routes = {
   guide: { path: 'guide/' },
   api: { path: 'api/' },
   input: { path: 'input/', script: '/input/main.ts' },
+  selection: { path: 'selection/', script: '/selection/main.tsx', nav: 'guide' },
   components: {
     path: 'components/',
     main: 'components-document',
@@ -86,7 +88,12 @@ const surveyCallout =
   '<section class="three-example-callout"><div><p class="eyebrow">NEW / THREE.JS + LUDIC CANVAS</p><h3>A small rover. A whole new dimension.</h3><p>Explore Kestrel Survey: a procedural 3D world with a completely custom interface.</p></div><a class="button secondary" href="/play/?example=kestrel-survey">Play the 3D example →</a></section>';
 const gameShowcase =
   '<section class="game-showcase" id="game"><div class="section-heading"><div><p class="eyebrow">A complete game. A small integration.</p><h2>Your cargo. Your call.</h2></div><p>Fly a courier through a drifting debris belt.<br>Every HUD panel, label and control uses Ludic Canvas.</p></div><div class="game-embed"><iframe src="/play/orbital-relay/?embed=1" title="Orbital Relay: a playable Ludic Canvas mini game" loading="lazy"></iframe></div><div class="game-showcase-foot"><p>Canvas 2D world + WebGL UI. Two font families. Responsive panels.</p><a class="text-link" href="/play/">Open the game &amp; integration notes →</a></div></section>';
-const home = `<section class="hero"><div class="hero-copy"><p class="eyebrow"><span class="status-dot"></span> An interface layer for your next world</p><h1>React in.<br><span>Game UI out.</span></h1><p class="lead">Build menus, inventories and HUDs with familiar components. Let Yoga handle layout and WebGL handle the pixels.</p><div class="actions"><a class="button primary" href="/guide/">Start building <span>→</span></a><a class="button secondary" href="/api/">Explore the API</a></div><p class="hero-note">TypeScript first. Engine independent. Yours to style.</p></div><div class="hero-system" aria-label="Architecture: React components flow into Yoga WASM layout, then WebGL rendering"><div class="orbit"></div><div class="system-title">THE RENDERING PIPELINE <span>01—03</span></div><div class="pipeline-step"><span class="step-number">01</span><div><strong>Compose</strong><span>React components & hooks</span></div><b>tsx</b></div><div class="pipeline-wire"></div><div class="pipeline-step"><span class="step-number">02</span><div><strong>Arrange</strong><span>Yoga flexbox in WebAssembly</span></div><b>wasm</b></div><div class="pipeline-wire"></div><div class="pipeline-step"><span class="step-number">03</span><div><strong>Draw</strong><span>Batched primitives & MSDF text</span></div><b>gl</b></div><div class="system-foot"><span>Retained tree</span><span>One root. Your loop.</span></div></div></section><div class="feature-strip"><span><b>04</b> typed primitives</span><span><b>CSS-like</b> flex layout</span><span><b>MSDF</b> crisp text</span><span><b>DOM</b> keyboard mirror</span></div>${gameShowcase}${surveyCallout}<section class="playground" id="playground"><div class="section-heading"><div><p class="eyebrow">A working interface, not a screenshot</p><h2>Give it a try.</h2></div><p>Every panel below is rendered by the library.<br>Click the canvas, or Tab into its controls.</p></div><div class="demo-shell"><div class="demo-toolbar"><div role="group" aria-label="Example"><button class="example-tab active" data-example="hud" aria-pressed="true">Tactical HUD</button><button class="example-tab" data-example="menu" aria-pressed="false">Pause menu</button><button class="example-tab" data-example="inventory" aria-pressed="false">Inventory</button></div><span class="demo-indicator"><span class="status-dot"></span> LIVE WEBGL</span></div><div class="canvas-wrap"><canvas id="demo" aria-label="Interactive UI example"></canvas><p id="demo-status" role="status">Loading the renderer…</p></div><div class="demo-bottom"><span>React → Yoga → WebGL</span><label><input id="motion" type="checkbox"> Reduce motion</label><span id="frame-stats">Initializing</span></div></div></section><section class="principles"><article><span class="card-number">01 / COMPOSITION</span><h3>The React you know.</h3><p>State, effects, context and reusable components. Four primitives become the building blocks of your visual language.</p></article><article><span class="card-number">02 / CONTROL</span><h3>Make it your own.</h3><p>Supply image URLs or an asset catalog. Register your own font atlases, change theme tokens, and drive frames from your game loop.</p></article><article><span class="card-number">03 / INTEGRATION</span><h3>A small boundary.</h3><p>Your simulation owns game state. The interface reads snapshots and calls actions. Use a transparent canvas overlay or draw into a WebGL 1 context.</p></article></section><section class="start-section"><div><p class="eyebrow">From a canvas to an interface</p><h2>A few lines.<br>A world of possibilities.</h2><p>Start with the included font and layout module. Add your game’s identity through composition, assets and style.</p><a class="text-link" href="/guide/">Read the integration guide →</a></div>${code(quickstart)}</section><section class="scope-note"><h3>A focused browser interface layer.</h3><p>Version ${version} targets browser games with React 19.3.1 and WebGL 1. It supports menus, HUDs and inventories. Text uses pre-baked glyph atlases and greedy wrapping; complex-script shaping, editable canvas text and native engine bindings remain outside the current renderer. Controller adapters can use the root’s focus navigation methods. The accessibility mirror covers pressable controls and live announcements, not full document semantics. Read the <a href="/guide/#production">production support matrix</a> before choosing it for a project.</p></section>`;
+const motionStudy = `<figure class="motion-study" hidden>
+<canvas id="motion-study" width="768" height="672" role="img" aria-label="A ring of thin blades folds into a wave and a trefoil knot."></canvas>
+<figcaption><div>Motion study <span>256 layers</span></div>
+<div role="group" aria-label="Motion controls"><button data-pose="0">Orbit</button><button data-pose="1">Wave</button><button data-pose="2">Knot</button><button data-play>Play motion</button></div></figcaption>
+</figure>`;
+const home = `<section class="hero"><div class="hero-copy"><p class="eyebrow"><span class="status-dot"></span> Ludic Canvas / Interface toolkit</p><h1>React in.<br><span>Game UI out.</span></h1><p class="lead">Build menus, inventories and HUDs with React. Compose with Yoga and animate retained layers on a separate thread.</p><div class="actions"><a class="button primary" href="/guide/">Start building <span>→</span></a><a class="button secondary" href="/api/">Explore the API</a></div><p class="hero-note"><a href="/guide/#motion-study">How the motion study works ↗</a></p></div>${motionStudy}<div class="hero-system" aria-label="Architecture: React components flow into Yoga WASM layout, then WebGL rendering"><div class="orbit"></div><div class="system-title">THE RENDERING PIPELINE <span>01—03</span></div><div class="pipeline-step"><span class="step-number">01</span><div><strong>Compose</strong><span>React components & hooks</span></div><b>tsx</b></div><div class="pipeline-wire"></div><div class="pipeline-step"><span class="step-number">02</span><div><strong>Arrange</strong><span>Yoga flexbox in WebAssembly</span></div><b>wasm</b></div><div class="pipeline-wire"></div><div class="pipeline-step"><span class="step-number">03</span><div><strong>Draw</strong><span>Batched primitives & MSDF text</span></div><b>gl</b></div><div class="system-foot"><span>Retained tree</span><span>One root. Your loop.</span></div></div></section><div class="feature-strip"><span><b>04</b> typed primitives</span><span><b>CSS-like</b> flex layout</span><span><b>MSDF</b> crisp text</span><span><b>DOM</b> keyboard mirror</span></div>${gameShowcase}${surveyCallout}<section class="playground" id="playground"><div class="section-heading"><div><p class="eyebrow">A working interface, not a screenshot</p><h2>Give it a try.</h2></div><p>Every panel below is rendered by the library.<br>Click the canvas, or Tab into its controls.</p></div><div class="demo-shell"><div class="demo-toolbar"><div role="group" aria-label="Example"><button class="example-tab active" data-example="hud" aria-pressed="true">Tactical HUD</button><button class="example-tab" data-example="menu" aria-pressed="false">Pause menu</button><button class="example-tab" data-example="inventory" aria-pressed="false">Inventory</button></div><span class="demo-indicator"><span class="status-dot"></span> LIVE WEBGL</span></div><div class="canvas-wrap"><canvas id="demo" aria-label="Interactive UI example"></canvas><p id="demo-status" role="status">Loading the renderer…</p></div><div class="demo-bottom"><span>React → Yoga → WebGL</span><label><input id="motion" type="checkbox"> Reduce motion</label><span id="frame-stats">Initializing</span></div></div></section><section class="principles"><article><span class="card-number">01 / COMPOSITION</span><h3>The React you know.</h3><p>State, effects, context and reusable components. Four primitives become the building blocks of your visual language.</p></article><article><span class="card-number">02 / CONTROL</span><h3>Make it your own.</h3><p>Supply image URLs or an asset catalog. Register your own font atlases, change theme tokens, and drive frames from your game loop.</p></article><article><span class="card-number">03 / INTEGRATION</span><h3>A small boundary.</h3><p>Your simulation owns game state. The interface reads snapshots and calls actions. Use a transparent canvas overlay or draw into a WebGL 1 or 2 context.</p></article></section><section class="start-section"><div><p class="eyebrow">From a canvas to an interface</p><h2>A few lines.<br>A world of possibilities.</h2><p>Start with the included font and layout module. Add your game’s identity through composition, assets and style.</p><a class="text-link" href="/guide/">Read the integration guide →</a></div>${code(quickstart)}</section><section class="scope-note"><h3>A focused browser interface layer.</h3><p>Version ${version} targets browser games with React 19.3.1 and WebGL 1 or 2. It supports menus, HUDs and inventories. Text uses pre-baked glyph atlases and greedy wrapping; complex-script shaping, editable canvas text and native engine bindings remain outside the current renderer. Controller adapters can use the root’s focus navigation methods. The accessibility mirror covers pressable controls and live announcements, not full document semantics. Read the <a href="/guide/#production">production support matrix</a> before choosing it for a project.</p></section>`;
 const guideSections = [
   ['project-init', 'Generate a game project', projectInit(code, version)],
   ['start', 'Your first interface', gettingStarted(code, version)],
@@ -94,6 +101,29 @@ const guideSections = [
     'architecture',
     'Architecture',
     `<div class="architecture-line"><b>React</b><span>→</span><b>Retained nodes</b><span>→</span><b>Yoga WASM</b><span>→</span><b>WebGL</b></div><p>The React reconciler owns a retained host tree. Each host node owns a Yoga layout node. After layout, boxes are read in one batch from WebAssembly memory. The painter traverses the tree, animates visual values and sends primitive quads to a WebGL batch. Pointer input hit-tests the most recently painted frame. A separate DOM mirror provides keyboard controls.</p><p>The package owns UI infrastructure. Applications own domain models, state, persistence, audio, scene effects and asset catalogs. Feed immutable view data into components and pass actions back to the simulation. The library has no game-state schema or ECS dependency.</p><p>The native layout ABI is versioned and checked at load. The custom React host config is kept internal and paired with an exact supported React version because <a href="https://github.com/facebook/react/tree/main/packages/react-reconciler">react-reconciler has an unstable API</a>.</p>`,
+  ],
+  [
+    'motion-study',
+    'Inside the motion study',
+    `<p>On the <a href="/">overview</a>, choose Orbit, Wave or Knot to pause on a shape. Each blade is a rounded rectangle. A single timeline moves all 256 by interpolating translation, scale and rotation. Staggered holds ripple through each change of shape.</p>
+    <p>Give the compositor a fresh canvas, separate from your UI root. It uses a dedicated worker when supported and presents locally otherwise. Resize the surface with its container, pause offscreen, and destroy it on teardown. A transferred canvas cannot be reused.</p>
+    ${code(
+      `import { createMotionCompositor } from 'ludic-canvas';
+
+const player = createMotionCompositor(canvas, {
+  width: 240, height: 180, loop: true,
+  layers: [{ id: 0, x: 120, y: 90, width: 128, height: 3, background: '#c3f185' }],
+  timeline: { type: 'step', tracks: [{
+    layer: 0, property: 'rotation', from: 0, to: Math.PI,
+    spec: { type: 'timing', curve: 'linear', duration: 3000 },
+  }] },
+});
+player.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+// On teardown: player.destroy();`,
+      'typescript',
+      'One blade',
+    )}
+    <p><a href="https://github.com/VictorQueiroz/ludic-canvas/blob/main/docs/study.ts">Read the full timeline source ↗</a></p>`,
   ],
   ['portability', 'Experimental native hosts', portabilityGuide(code)],
   [
@@ -205,7 +235,7 @@ function tick(now: number) {
 requestAnimationFrame(tick);`,
       'tsx',
       'Game-loop recipe',
-    )}<p>A transparent overlay canvas is the simplest integration with any browser rendering engine: give the world and UI separate canvases in the same positioned container. For shared rendering, pass a WebGL 1 <code>context</code> and call <code>frame()</code> after the game pass. Canvas dimensions remain engine-owned by default when a context is supplied.</p><p>The UI binds the default framebuffer and changes viewport, buffers, shaders, texture bindings, vertex attributes, blending and depth/cull/scissor state. It does not snapshot or restore the engine's GL state. Reset or invalidate your engine's state cache before its next draw. Shared WebGL 2 contexts and rendering to an engine framebuffer are not supported. An overlay canvas is the supported route for engines using WebGL 2, WebGPU or other renderers.</p><p>New React renders commit asynchronously. Re-render after game state changes; do not re-render solely to advance animations. Call <code>stop()</code> to pause automatic frames and <code>destroy()</code> when leaving a scene. Destroying is idempotent and allows the same canvas to be mounted again.</p>`,
+    )}<p>A transparent overlay canvas is the simplest integration with any browser rendering engine: give the world and UI separate canvases in the same positioned container. With default scroll settings use <code>renderer: 'auto'</code> to try WebGL 2 before WebGL 1, or request <code>'webgl2'</code> or <code>'webgl1'</code> to require that version. Omit this option to keep WebGL 1 or use the version of a supplied context. The batcher uses core vertex arrays on WebGL 2 and detects <code>OES_vertex_array_object</code> on WebGL 1. Without it, the batcher rebinds attributes and resets instancing divisors when available. For shared rendering, pass a WebGL 1 or 2 <code>context</code> and call <code>frame()</code> after the game pass. Canvas dimensions remain engine-owned by default when a context is supplied.</p><p>The UI binds the default framebuffer and changes viewport, buffers, shaders, texture bindings, vertex attributes, blending and depth/cull/scissor state. It does not snapshot or restore the engine's GL state. Reset or invalidate your engine's state cache before its next draw. End transform feedback before the UI pass. The UI draws to the default framebuffer only. Use an overlay with non-WebGL renderers.</p><p>New React renders commit asynchronously. Re-render after game state changes; do not re-render solely to advance animations. Call <code>stop()</code> to pause automatic frames and <code>destroy()</code> when leaving a scene. Destroying is idempotent and allows the same canvas to be mounted again.</p>`,
   ],
   [
     'motion',
@@ -219,6 +249,44 @@ const next = sample(spring(), midway.value, 150, 16, midway.velocity);`,
       'typescript',
       'Retarget a moving value',
     )}<p>Use the returned <code>value</code> in the next frame. Stop sampling when <code>settled</code> is true. For sequences and parallel tracks, resolve the description with <code>resolveTimeline</code> and pass the result to <code>sampleTimeline</code>.</p>`,
+  ],
+  [
+    'webgpu',
+    'WebGPU rendering',
+    `${code(
+      `const ui = await createUI({
+  canvas,
+  renderer: 'webgpu',
+  scrollMode: 'canvas',
+  onContextLost: () => showRestartPrompt(),
+});`,
+      'tsx',
+      'Dedicated WebGPU canvas',
+    )}<p>Use a secure context with an available WebGPU adapter. The root requests a dedicated device, loads its shader on demand and uses the preferred canvas format. Each instance carries a single primitive; changes of clip and image share a vertex upload within a batch. Adapters with <code>shader-f16</code> interpolate colors at half precision. Positions and distance fields remain full precision.</p><p>This opt-in renderer uses canvas scrolling, not native scroll tiles. Do not provide a shared WebGL context or force native scrolling. To choose at runtime, pair <code>renderer: 'auto'</code> with <code>scrollMode: 'canvas'</code> on a dedicated surface. The renderer attempts WebGPU first, then WebGL 2 and WebGL 1 if no WebGPU context was claimed. Shared WebGL contexts and native scrolling never request a device. If initialization fails, use a fresh canvas to retry with WebGL: a canvas cannot switch context type. Device loss suspends drawing and input. Destroy and recreate the root; automatic context restoration is WebGL-only.</p>`,
+  ],
+  [
+    'motion-compositor',
+    'Composing a motion scene',
+    `<p>Use a separate, uninitialized canvas for a retained animation. The compositor transfers it to a module worker when supported. The worker samples the timeline and draws its layers with OffscreenCanvas 2D, without a per-frame trip through React or the main thread. If workers are blocked or unsupported at startup the same renderer runs locally. Check <code>threaded</code> after initialization. This is separate from the UI root: it does not move Yoga, React, input or the UI renderer to the worker.</p>${code(
+      `import { createMotionCompositor } from 'ludic-canvas';
+
+const player = createMotionCompositor(canvas, {
+  width: 320, height: 180, loop: true,
+  layers: [{ id: 1, x: 160, y: 90, width: 108, height: 4,
+             cornerRadius: 2, background: '#77e0ca' }],
+  timeline: {
+    type: 'step',
+    tracks: [{
+      layer: 1, property: 'rotation', from: 0, to: 2 * Math.PI,
+      spec: { type: 'timing', duration: 3500, curve: 'linear' },
+    }],
+  },
+});
+player.resize(320, 180, devicePixelRatio);
+// At unmount: player.destroy();`,
+      'typescript',
+      'One rotating stroke',
+    )}<p>Layers have unique IDs and center coordinates. Use numeric channels for translation, scale, opacity, corner radius and rotation in radians; normalized anchors default to the center. Individual transform tracks override the corresponding fields of a combined transform track. Animated backgrounds use premultiplied RGBA tuples. Scenes are snapshotted once. Use <code>pause()</code>, <code>seek(ms)</code> and <code>play()</code> for playback. Reduced motion at creation suppresses playback, but not explicit seeks. Set CSS dimensions separately and call <code>resize</code> on size or pixel-ratio changes. Always call <code>destroy</code> on teardown. A transferred canvas cannot be reused; replace it to restart, including after a worker failure.</p>`,
   ],
   ['text-entry', 'Native text entry', editingGuide(code, version)],
   [
@@ -251,7 +319,7 @@ npm run fontgen:wasm
 npm pack`,
       'bash',
       'Terminal',
-    )}<p>Node 24 or newer is required for repository tooling. The native build needs CMake 3.28+, LLVM with wasm32 and wasm-ld. The bootstrap downloads SHA-256-pinned WASI sysroot and compiler-rt inputs. Yoga sources are pinned by version and hash. The committed layout module lets consumers and Vercel build without the native toolchain.</p><p>The public repository uses a fresh history and contains the library, generic examples, font notices and reproducible build sources. The API reference is generated from emitted TypeScript declarations during every documentation build. Run <code>npm run check</code> before a release. The Vercel project builds <code>npm run docs:build</code> and serves <code>site/</code> from the repository root.</p><p>Compatibility: React 19.3.1 is the tested peer version; react-reconciler 0.34.0 is pinned. Browser requirements include WebAssembly SIMD/bulk-memory, WebGL 1, createImageBitmap and Pointer Events. CI exercises Chromium, Firefox and WebKit with desktop and mobile-emulated viewports. Physical device certification remains application-owned; see <a href="#production">Production support &amp; limits</a>.</p>`,
+    )}<p>Node 24 or newer is required for repository tooling. The native build needs CMake 3.28+, LLVM with wasm32 and wasm-ld. The bootstrap downloads SHA-256-pinned WASI sysroot and compiler-rt inputs. Yoga sources are pinned by version and hash. The committed layout module lets consumers and Vercel build without the native toolchain.</p><p>The public repository uses a fresh history and contains the library, generic examples, font notices and reproducible build sources. The API reference is generated from emitted TypeScript declarations during every documentation build. Run <code>npm run check</code> before a release. The Vercel project builds <code>npm run docs:build</code> and serves <code>site/</code> from the repository root.</p><p>Compatibility: React 19.3.1 is the tested peer version; react-reconciler 0.34.0 is pinned. Browser requirements include WebAssembly SIMD/bulk-memory, WebGL 1 or 2, createImageBitmap and Pointer Events. CI exercises Chromium, Firefox and WebKit with desktop and mobile-emulated viewports. Physical device certification remains application-owned; see <a href="#production">Production support &amp; limits</a>.</p>`,
   ],
 ];
 const guide =
@@ -267,6 +335,7 @@ for (const file of [
   'platform/contracts',
   'context',
   'live-image',
+  'browser/motion-compositor',
   'controls',
   'primitives',
   'assets',
@@ -307,7 +376,7 @@ for (const file of [
 }
 for (const name of publicNames)
   if (!entries.some((entry) => entry.name === name)) throw new Error(`Undocumented public export: ${name}`);
-const api = `<p class="eyebrow">REFERENCE / GENERATED FROM TYPESCRIPT</p><h1>The public API.</h1><p class="lead">Exact signatures, types and property documentation for version ${version}.</p><p>Generated from package declarations. Optional properties use <code>?</code>. Dimensions use CSS pixels unless stated otherwise. Import these symbols from <code>ludic-canvas</code>. ReactNode and ComponentType refer to the standard React types. FontName is a string identifying one of your registered faces. Internal renderer, layout and GPU classes are intentionally private.</p>${entries.map(({ name, declaration }) => `<section id="${name}" class="api-entry"><h2>${name}<a class="anchor" href="#${name}" aria-label="Link to ${name}">#</a></h2>${code(declaration, 'typescript', name)}</section>`).join('')}`;
+const api = `<p class="eyebrow">REFERENCE / GENERATED FROM TYPESCRIPT</p><h1>The public API.</h1><p class="lead">Exact signatures, types and property documentation for version ${version}.</p><p>Generated from package declarations. Optional properties use <code>?</code>. Dimensions use CSS pixels unless stated otherwise. Import these symbols from <code>ludic-canvas</code>. ReactNode and ComponentType refer to the standard React types. FontName is a string identifying one of your registered faces. Internal renderer, layout and GPU classes are intentionally private.</p>${entries.map(({ name, declaration }) => `\n<section id="${name}" class="api-entry">\n<h2>${name}<a class="anchor" href="#${name}" aria-label="Link to ${name}">#</a></h2>\n${code(declaration, 'typescript', name)}\n</section>`).join('')}`;
 const play =
   '<div class="game-heading"><div><p class="eyebrow"><span class="status-dot"></span> PLAYABLE INTEGRATION EXAMPLE</p><h1>Orbital Relay</h1><p>Collect three cargo pods, cross the debris belt, and deliver them to Relay. Select a beacon to fly there. Boost to cross faster. Dock to repair.</p></div><a class="text-link" href="https://github.com/VictorQueiroz/ludic-canvas/tree/main/examples/orbital-relay">Explore the source ↗</a></div><section class="game-frame" aria-label="Orbital Relay mini game"><div class="game-toolbar"><div><span class="status-dot"></span><span>LIVE GAME / LUDIC CANVAS UI</span></div><div><label><input id="game-motion" type="checkbox"> Reduce motion</label><button id="game-size" type="button" aria-pressed="false">Compact layout</button></div></div><div id="game-stage"><canvas id="game-world" aria-hidden="true"></canvas><canvas id="game-ui" aria-label="Orbital Relay game interface. Select Launch courier to begin. Use Tab and Enter for controls, 1 to 4 for destinations, B to boost, and Escape to pause."></canvas><p id="game-loading" role="status">Loading game and two MSDF font atlases...</p></div><div class="game-toolbar"><span>YOUR WORLD + YOUR REACT COMPONENTS</span><span id="game-stats">Initializing renderer</span></div></section><section class="game-notes" aria-label="How the integration works"><article><h2>One game loop. Two canvases.</h2><p>The application owns flight, cargo, collisions, and the Canvas 2D world. A transparent Ludic Canvas overlay owns the React HUD. The loop advances the simulation, draws the world, then calls <code>ui.frame(now)</code>. React reads snapshots at 10 Hz; the ship keeps moving at the display refresh rate.</p></article><article><h2>Two fonts. Separate modules.</h2><p>The interface module defines Oxanium for headings and controls. The mission module defines Space Mono for telemetry and cargo. Each has its own font configuration and generated atlas. The root combines their <code>FontSource</code> exports. Run <code>npm run fonts:game</code> to regenerate both with the bundled CLI.</p></article><article><h2>Resize the mission.</h2><p>Try Compact layout or resize your window. Nested flex rows, progress bars and tabbed cargo panels become a narrow HUD with an on-demand manifest. <code>ResizeObserver</code> gives the game camera and UI the same dimensions. Pause menus block background controls, and Tab/Enter use the library\'s accessibility mirror.</p></article></section>';
 for (const [path, html] of [
@@ -319,6 +388,7 @@ for (const [path, html] of [
   ['docs/native-scroll/index.html', layout('Native scrolling experiment', 'nativeScroll', nativeScrollPage())],
   ['docs/index.html', layout('React interfaces for browser games', 'home', home)],
   ['docs/input/index.html', layout('Map and sidebar input', 'input', inputPage())],
+  ['docs/selection/index.html', layout('Text selection', 'selection', selectionPage())],
   [
     'docs/guide/index.html',
     layout(
@@ -336,7 +406,8 @@ for (const [path, html] of [
       'api',
       api,
       '<span class="aside-title">PUBLIC EXPORTS</span>' +
-        entries.map(({ name }) => `<a href="#${name}">${name}</a>`).join(''),
+        entries.map(({ name }) => `\n<a href="#${name}">${name}</a>`).join('') +
+        '\n',
     ),
   ],
 ]) {
@@ -357,7 +428,7 @@ writeFileSync(
 );
 writeFileSync(
   'docs/public/llms.txt',
-  `# Ludic Canvas\n\nReact UI for browser games, using Yoga WASM and WebGL 1.\n\n- [Guide](https://libraries.ludic-canvas.victorqueiroz.dev/guide/)\n- [Components](https://libraries.ludic-canvas.victorqueiroz.dev/components/)\n- [API](https://libraries.ludic-canvas.victorqueiroz.dev/api/)\n- [Performance](https://libraries.ludic-canvas.victorqueiroz.dev/performance/)\n- [Playable example](https://libraries.ludic-canvas.victorqueiroz.dev/play/)\n- [Source](https://github.com/VictorQueiroz/ludic-canvas)\n`,
+  `# Ludic Canvas\n\nReact UI for browser games, using Yoga WASM and WebGL 1, WebGL 2 or WebGPU.\n\n- [Guide](https://libraries.ludic-canvas.victorqueiroz.dev/guide/)\n- [Components](https://libraries.ludic-canvas.victorqueiroz.dev/components/)\n- [API](https://libraries.ludic-canvas.victorqueiroz.dev/api/)\n- [Performance](https://libraries.ludic-canvas.victorqueiroz.dev/performance/)\n- [Playable example](https://libraries.ludic-canvas.victorqueiroz.dev/play/)\n- [Source](https://github.com/VictorQueiroz/ludic-canvas)\n`,
 );
 dispose();
 console.log(`Generated documentation for ${entries.length} public exports`);

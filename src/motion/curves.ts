@@ -54,15 +54,27 @@ export function cubicBezier([x1, y1, x2, y2]: readonly [number, number, number, 
   };
 }
 
+/** Compare discrete edges on the caller's clock instead of flooring a rounded progress. */
+export function stepProgress(
+  count: number,
+  jump: 'start' | 'end' | undefined,
+  reached: (step: number, count: number) => boolean,
+) {
+  const n = Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(count)));
+  let low = 0,
+    high = n;
+  while (low < high) {
+    const mid = low + Math.ceil((high - low) / 2);
+    if (reached(mid, n)) low = mid;
+    else high = mid - 1;
+  }
+  return Math.min(1, (low + (jump === 'start' ? 1 : 0)) / n);
+}
+
 /** CSS steps(count, jump-end) or steps(count, jump-start). */
 export function steps(count: number, jump: 'start' | 'end' = 'end'): Easing {
-  const n = Math.max(1, Math.floor(count));
   return {
-    at: (t) => {
-      if (t >= 1) return 1;
-      if (t <= 0) return jump === 'start' ? 1 / n : 0;
-      return Math.min(1, (Math.floor(t * n) + (jump === 'start' ? 1 : 0)) / n);
-    },
+    at: (t) => stepProgress(count, jump, (step, n) => t >= step / n),
     slope: () => 0,
   };
 }

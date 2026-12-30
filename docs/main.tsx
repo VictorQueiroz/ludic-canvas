@@ -1,5 +1,8 @@
+import { mountStudy } from './study.ts';
 import { useState } from 'react';
 import { createUI, View, Text, Image, Line, type ViewStyle } from 'ludic-canvas';
+
+mountStudy();
 
 type Example = 'hud' | 'menu' | 'inventory';
 const canvas = document.querySelector<HTMLCanvasElement>('#demo')!;

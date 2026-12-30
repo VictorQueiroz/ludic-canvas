@@ -1,13 +1,17 @@
 import type { Font } from '../gfx/font.ts';
-import type { RenderContext, Rgba, TextureResource } from './contracts.ts';
+import type { LayerProperties, Recording, RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
 
-/** Fixed-width records make one native submission possible without per-glyph bridge calls. */
-export const DRAW_COMMAND_VERSION = 1;
-export const DRAW_COMMAND_STRIDE = 24;
-export const DrawOp = { Rect: 0, Ring: 1, Gradient: 2, Image: 3, Glyph: 4, Glow: 5, Line: 6, Clip: 7 } as const;
+import { DRAW_COMMAND_STRIDE, DrawOp, textured } from './draw-ops.ts';
+import { LayerCache } from './layer-cache.ts';
+export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
+
+export interface CommandRendererOptions {
+  /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
+  version?: 1 | 2;
+}
 
 export interface DrawFrame {
-  version: typeof DRAW_COMMAND_VERSION;
+  version: 1 | 2;
   width: number;
   height: number;
   physicalWidth: number;
@@ -22,6 +26,11 @@ export interface DrawFrame {
 export class CommandRenderer implements RenderContext {
   #data = new Float32Array(DRAW_COMMAND_STRIDE * 256);
   #length = 0;
+  #previous = new Float32Array(0);
+  #previousLength = 0;
+  #previousResources: TextureResource[] = [];
+  #generation = 0;
+  readonly recording: Recording;
   #resources: TextureResource[] = [];
   #ids = new Map<TextureResource, number>();
   #open = false;
@@ -37,32 +46,132 @@ export class CommandRenderer implements RenderContext {
     time: 0,
   };
   readonly submit: (frame: DrawFrame) => void;
-  constructor(submit: (frame: DrawFrame) => void) {
+  readonly #layers?: LayerCache;
+  readonly openLayer?: (id: number, layer: LayerProperties) => void;
+  readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
+  constructor(submit: (frame: DrawFrame) => void, options: CommandRendererOptions = {}) {
+    if (options.version === 2) {
+      const layers = (this.#layers = new LayerCache());
+      this.openLayer = (id, p) => {
+        if (!this.#open) throw new Error('Draw outside a frame');
+        const values = [
+          id,
+          p.x,
+          p.y,
+          p.w,
+          p.h,
+          p.anchorX,
+          p.anchorY,
+          p.opacity,
+          p.translateX,
+          p.translateY,
+          p.scaleX,
+          p.scaleY,
+          p.rotation,
+          p.cornerRadius,
+          p.clip ? 1 : 0,
+        ];
+        if (!values.every((value) => Number.isFinite(Math.fround(value)))) throw new Error('Non-finite layer property');
+        layers.open(id, this.#length);
+        this.#write(DrawOp.LayerOpen, values);
+      };
+      this.closeLayer = (omitIfEmpty = false) => {
+        if (!this.#open) throw new Error('Draw outside a frame');
+        const reuse = layers.close(this.#data, this.#resources, this.#length, omitIfEmpty);
+        if (reuse === undefined) this.#length -= DRAW_COMMAND_STRIDE;
+        else this.#write(DrawOp.LayerClose, []);
+        return reuse ?? false;
+      };
+    }
     this.submit = submit;
+    const renderer = this;
+    this.recording = {
+      get position() {
+        return renderer.#length;
+      },
+      get frame() {
+        return renderer.#generation;
+      },
+      replay: (start, end) => this.#replay(start, end, 0, 0),
+      replayMoved: (start, end, dx, dy, fixed) => this.#replay(start, end, dx, dy, fixed),
+    };
   }
   begin(width: number, height: number, time: number, physicalWidth = width, physicalHeight = height) {
     if (this.destroyed || this.#open) throw new Error('Render context is destroyed or already in a frame');
     this.#open = true;
+    this.#generation++;
+    this.#previousLength = this.#length;
+    this.#previousResources = this.#resources;
+    [this.#previous, this.#data] = [
+      this.#data,
+      this.#previous.length ? this.#previous : new Float32Array(this.#data.length),
+    ];
     this.#length = 0;
     this.#resources = [];
     this.#ids.clear();
     this.drawCalls = this.submittedQuads = 0;
-    this.#frame = { version: 1, width, height, physicalWidth, physicalHeight, time };
+    this.#frame = { version: this.#layers ? 2 : 1, width, height, physicalWidth, physicalHeight, time };
   }
   #write(op: number, values: readonly number[]) {
     if (!this.#open) throw new Error('Draw outside a frame');
     const end = this.#length + DRAW_COMMAND_STRIDE;
-    if (end > this.#data.length) {
-      const next = new Float32Array(this.#data.length * 2);
-      next.set(this.#data);
-      this.#data = next;
-    }
+    this.#reserve(end);
     this.#data.fill(0, this.#length, end);
     this.#data[this.#length] = op;
     this.#data.set(values, this.#length + 1);
     this.#length = end;
-    if (op !== DrawOp.Clip) this.submittedQuads++;
+    if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
   }
+  #reserve(end: number) {
+    if (end <= this.#data.length) return;
+    const next = new Float32Array(Math.max(end, this.#data.length * 2));
+    next.set(this.#data.subarray(0, this.#length));
+    this.#data = next;
+  }
+
+  #replay(start: number, end: number, dx: number, dy: number, fixed?: readonly [number, number, number, number]) {
+    if (
+      !this.#open ||
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start < 0 ||
+      end < start ||
+      end > this.#previousLength ||
+      start % DRAW_COMMAND_STRIDE ||
+      end % DRAW_COMMAND_STRIDE ||
+      !Number.isFinite(dx) ||
+      !Number.isFinite(dy)
+    )
+      return false;
+    if (this.#layers && !this.#layers.canReplay(this.#previous, start, end, dx !== 0 || dy !== 0)) return false;
+    const limit = this.#length + end - start;
+    this.#reserve(limit);
+    const data = this.#data;
+    data.set(this.#previous.subarray(start, end), this.#length);
+    for (let at = this.#length; at < limit; at += DRAW_COMMAND_STRIDE) {
+      const op = data[at]!;
+      if (op === DrawOp.LayerOpen) this.#layers!.open(data[at + 1]!, at);
+      else if (op === DrawOp.LayerClose) this.#layers!.close(data, this.#resources, at);
+      if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
+      if (textured(op)) {
+        // The same resource can occupy a different slot after a partial repaint.
+        data[at + 13] = this.#resource(this.#previousResources[data[at + 13]!]!);
+      }
+      if (!dx && !dy) continue;
+      if (op === DrawOp.Clip && (!data[at + 1] || fixed?.every((value, i) => Math.fround(value) === data[at + 2 + i])))
+        continue;
+      const x = at + (op === DrawOp.Clip ? 2 : 1);
+      data[x]! += dx;
+      data[x + 1]! += dy;
+      if (op === DrawOp.Line) {
+        data[x + 2]! += dx;
+        data[x + 3]! += dy;
+      }
+    }
+    this.#length = limit;
+    return true;
+  }
+
   #resource(texture: TextureResource) {
     let id = this.#ids.get(texture);
     if (id === undefined) {
@@ -75,11 +184,24 @@ export class CommandRenderer implements RenderContext {
   end() {
     if (!this.#open) return;
     this.#open = false;
-    this.submit({ ...this.#frame, commands: this.#data.subarray(0, this.#length), resources: this.#resources });
+    try {
+      const full = this.#data.subarray(0, this.#length);
+      const commands = this.#layers?.submit(full, this.#resources) ?? full;
+      this.submit({ ...this.#frame, commands, resources: this.#resources });
+    } catch (error) {
+      this.#layers?.clear();
+      this.#length = 0;
+      this.#generation++;
+      throw error;
+    }
     this.drawCalls = this.#length ? 1 : 0;
   }
   dispose() {
     this.destroyed = true;
+    this.#layers?.clear();
+    this.#previousResources = [];
+    this.#previous = new Float32Array(0);
+    this.#length = this.#previousLength = 0;
     this.#open = false;
     this.#resources = [];
     this.#ids.clear();
@@ -87,6 +209,26 @@ export class CommandRenderer implements RenderContext {
   }
   setClip(rect: [number, number, number, number] | undefined) {
     this.#write(DrawOp.Clip, rect ? [1, ...rect] : [0]);
+  }
+  rects(run: RectRun) {
+    if (!this.#open) throw new Error('Draw outside a frame');
+    // Reserve once for the run. Write packed records without per-rectangle arrays.
+    const needed = this.#length + run.count * DRAW_COMMAND_STRIDE;
+    this.#reserve(needed);
+    const data = this.#data;
+    data.fill(0, this.#length, needed);
+    eachRect(run, (x, y, w, h, c, radius) => {
+      const at = this.#length;
+      data[at] = DrawOp.Rect;
+      data[at + 1] = x;
+      data[at + 2] = y;
+      data[at + 3] = w;
+      data[at + 4] = h;
+      data.set(c, at + 5);
+      data[at + 9] = radius;
+      this.#length += DRAW_COMMAND_STRIDE;
+      this.submittedQuads++;
+    });
   }
   rect(x: number, y: number, w: number, h: number, c: Rgba, radius = 0) {
     this.#write(DrawOp.Rect, [x, y, w, h, ...c, radius]);
@@ -109,7 +251,18 @@ export class CommandRenderer implements RenderContext {
     desaturate = 0,
     darken = 0,
   ) {
-    this.#write(DrawOp.Image, [x, y, w, h, ...tint, ...uv, this.#resource(texture), radius, desaturate, darken]);
+    this.#write(DrawOp.Image, [
+      x,
+      y,
+      w,
+      h,
+      ...tint,
+      ...uv,
+      this.#resource(texture),
+      radius,
+      desaturate,
+      texture.mask ? -1 : darken,
+    ]);
   }
   glyph(
     font: Font,
@@ -155,13 +308,46 @@ export class RecordingRenderer extends CommandRenderer {
     resources: [],
   };
   declare destroyed: boolean;
-  constructor() {
+  constructor(options: CommandRendererOptions = {}) {
     super((frame) => {
       this.frame = { ...frame, commands: frame.commands.slice(), resources: [...frame.resources] };
-    });
+    }, options);
   }
   override dispose() {
     super.dispose();
     this.frame = { ...this.frame, commands: new Float32Array(), resources: [] };
+  }
+}
+
+/** A RectRun as one `rect` call per rectangle that shows, for contexts without `rects`. */
+export function rectsOneByOne(context: Pick<RenderContext, 'rect'>, run: RectRun) {
+  eachRect(run, context.rect.bind(context));
+}
+function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: number, c: Rgba, radius: number) => void) {
+  const { x, y, width, height, colorIndex, colors, count, originX, originY, scale, right, bottom, radius } = run;
+  const cut = radius === 0;
+  for (let i = 0; i < count; i++) {
+    const c = colors[colorIndex[i]!];
+    if (c === undefined) continue;
+    const r0 = x[i]! + width[i]!;
+    const b0 = y[i]! + height[i]!;
+    if (
+      !Number.isFinite(r0) ||
+      !Number.isFinite(b0) ||
+      !Number.isFinite(x[i]) ||
+      !Number.isFinite(y[i]) ||
+      r0 <= 0 ||
+      b0 <= 0 ||
+      x[i]! >= right ||
+      y[i]! >= bottom ||
+      r0 <= x[i]! ||
+      b0 <= y[i]!
+    )
+      continue;
+    const l = cut ? Math.max(x[i]!, 0) : x[i]!;
+    const t = cut ? Math.max(y[i]!, 0) : y[i]!;
+    const r = cut ? Math.min(r0, right) : r0;
+    const b = cut ? Math.min(b0, bottom) : b0;
+    draw(originX + l * scale, originY + t * scale, (r - l) * scale, (b - t) * scale, c, radius);
   }
 }
