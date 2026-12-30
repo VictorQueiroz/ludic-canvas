@@ -47,3 +47,20 @@ test('root Yoga adapter counts measured leaves and releases them on removal', as
   console.log('engine Yoga CPU call probe', report);
   expect(report).toMatchObject({ nodes: 34, measured: 35, released: 34 });
 });
+
+test('sparse geometry matches forced full Yoga through identity reuse', async ({ page }) => {
+  const artifact = process.env.LUDIC_ENGINE_WASM;
+  test.skip(!artifact, 'Requires the optional native/engine build');
+  await page.goto('/tests/browser/');
+  const trace = await page.evaluate(
+    async (bytes) => {
+      const path = '/native/engine/geometry-probe.ts';
+      const { geometryProbe } = (await import(path)) as typeof import('../../native/engine/geometry-probe.ts');
+      return geometryProbe(new WebAssembly.Module(new Uint8Array(bytes)));
+    },
+    Array.from(readFileSync(artifact!)),
+  );
+  console.log('geometry trace', trace);
+  expect(trace.map((s) => s.changed)).toEqual([513, 0, 0, 1, 1, 1, 1, 1, 2]);
+  expect(trace.map((s) => s.passes)).toEqual([1, 1, 1, 2, 3, 4, 5, 6, 7]);
+});

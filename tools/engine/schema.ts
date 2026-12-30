@@ -1,6 +1,8 @@
 // Append record kinds; never renumber. All fixed fields are little-endian u32.
 export const version = 1;
 export const layouts = {
+  Geometry: ['version', 'bytes', 'count', 'passes'],
+  Box: ['id', 'generation', 'parent', 'xBits', 'yBits', 'widthBits', 'heightBits', 'removed'],
   Batch: ['version', 'bytes', 'count'],
   Request: ['id', 'key'],
   Record: ['bytes', 'kind', 'id', 'key', 'value'],

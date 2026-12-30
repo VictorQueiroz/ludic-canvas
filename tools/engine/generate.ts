@@ -45,6 +45,8 @@ inline void write(std::uint8_t* out, ${fields.map((f) => 'std::uint32_t ' + f).j
   cpp += '}\n';
   for (const [i, field] of fields.entries()) {
     ts += `  ${field}: (view: DataView, at: number) => view.getUint32(at + ${4 * i}, true),\n`;
+    if (field.endsWith('Bits'))
+      ts += `  ${field.slice(0, -4)}: (view: DataView, at: number) => view.getFloat32(at + ${4 * i}, true),\n`;
     cpp += `inline std::uint32_t ${field}(const std::uint8_t* in) {
   return ${[0, 1, 2, 3].map((j) => '(std::uint32_t(in[' + (4 * i + j) + ']) << ' + 8 * j + ')').join(' | ')};
 }

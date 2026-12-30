@@ -118,6 +118,100 @@ inline constexpr std::uint32_t hidden = 201;
 inline constexpr std::uint32_t measuredWidth = 202;
 inline constexpr std::uint32_t measuredHeight = 203;
 }
+namespace Geometry {
+inline constexpr unsigned size = 16;
+inline void write(std::uint8_t* out, std::uint32_t version, std::uint32_t bytes, std::uint32_t count, std::uint32_t passes) {
+  out[0] = static_cast<std::uint8_t>(version >> 0);
+  out[1] = static_cast<std::uint8_t>(version >> 8);
+  out[2] = static_cast<std::uint8_t>(version >> 16);
+  out[3] = static_cast<std::uint8_t>(version >> 24);
+  out[4] = static_cast<std::uint8_t>(bytes >> 0);
+  out[5] = static_cast<std::uint8_t>(bytes >> 8);
+  out[6] = static_cast<std::uint8_t>(bytes >> 16);
+  out[7] = static_cast<std::uint8_t>(bytes >> 24);
+  out[8] = static_cast<std::uint8_t>(count >> 0);
+  out[9] = static_cast<std::uint8_t>(count >> 8);
+  out[10] = static_cast<std::uint8_t>(count >> 16);
+  out[11] = static_cast<std::uint8_t>(count >> 24);
+  out[12] = static_cast<std::uint8_t>(passes >> 0);
+  out[13] = static_cast<std::uint8_t>(passes >> 8);
+  out[14] = static_cast<std::uint8_t>(passes >> 16);
+  out[15] = static_cast<std::uint8_t>(passes >> 24);
+}
+inline std::uint32_t version(const std::uint8_t* in) {
+  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+}
+inline std::uint32_t bytes(const std::uint8_t* in) {
+  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+}
+inline std::uint32_t count(const std::uint8_t* in) {
+  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+}
+inline std::uint32_t passes(const std::uint8_t* in) {
+  return (std::uint32_t(in[12]) << 0) | (std::uint32_t(in[13]) << 8) | (std::uint32_t(in[14]) << 16) | (std::uint32_t(in[15]) << 24);
+}
+}
+namespace Box {
+inline constexpr unsigned size = 32;
+inline void write(std::uint8_t* out, std::uint32_t id, std::uint32_t generation, std::uint32_t parent, std::uint32_t xBits, std::uint32_t yBits, std::uint32_t widthBits, std::uint32_t heightBits, std::uint32_t removed) {
+  out[0] = static_cast<std::uint8_t>(id >> 0);
+  out[1] = static_cast<std::uint8_t>(id >> 8);
+  out[2] = static_cast<std::uint8_t>(id >> 16);
+  out[3] = static_cast<std::uint8_t>(id >> 24);
+  out[4] = static_cast<std::uint8_t>(generation >> 0);
+  out[5] = static_cast<std::uint8_t>(generation >> 8);
+  out[6] = static_cast<std::uint8_t>(generation >> 16);
+  out[7] = static_cast<std::uint8_t>(generation >> 24);
+  out[8] = static_cast<std::uint8_t>(parent >> 0);
+  out[9] = static_cast<std::uint8_t>(parent >> 8);
+  out[10] = static_cast<std::uint8_t>(parent >> 16);
+  out[11] = static_cast<std::uint8_t>(parent >> 24);
+  out[12] = static_cast<std::uint8_t>(xBits >> 0);
+  out[13] = static_cast<std::uint8_t>(xBits >> 8);
+  out[14] = static_cast<std::uint8_t>(xBits >> 16);
+  out[15] = static_cast<std::uint8_t>(xBits >> 24);
+  out[16] = static_cast<std::uint8_t>(yBits >> 0);
+  out[17] = static_cast<std::uint8_t>(yBits >> 8);
+  out[18] = static_cast<std::uint8_t>(yBits >> 16);
+  out[19] = static_cast<std::uint8_t>(yBits >> 24);
+  out[20] = static_cast<std::uint8_t>(widthBits >> 0);
+  out[21] = static_cast<std::uint8_t>(widthBits >> 8);
+  out[22] = static_cast<std::uint8_t>(widthBits >> 16);
+  out[23] = static_cast<std::uint8_t>(widthBits >> 24);
+  out[24] = static_cast<std::uint8_t>(heightBits >> 0);
+  out[25] = static_cast<std::uint8_t>(heightBits >> 8);
+  out[26] = static_cast<std::uint8_t>(heightBits >> 16);
+  out[27] = static_cast<std::uint8_t>(heightBits >> 24);
+  out[28] = static_cast<std::uint8_t>(removed >> 0);
+  out[29] = static_cast<std::uint8_t>(removed >> 8);
+  out[30] = static_cast<std::uint8_t>(removed >> 16);
+  out[31] = static_cast<std::uint8_t>(removed >> 24);
+}
+inline std::uint32_t id(const std::uint8_t* in) {
+  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+}
+inline std::uint32_t generation(const std::uint8_t* in) {
+  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+}
+inline std::uint32_t parent(const std::uint8_t* in) {
+  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+}
+inline std::uint32_t xBits(const std::uint8_t* in) {
+  return (std::uint32_t(in[12]) << 0) | (std::uint32_t(in[13]) << 8) | (std::uint32_t(in[14]) << 16) | (std::uint32_t(in[15]) << 24);
+}
+inline std::uint32_t yBits(const std::uint8_t* in) {
+  return (std::uint32_t(in[16]) << 0) | (std::uint32_t(in[17]) << 8) | (std::uint32_t(in[18]) << 16) | (std::uint32_t(in[19]) << 24);
+}
+inline std::uint32_t widthBits(const std::uint8_t* in) {
+  return (std::uint32_t(in[20]) << 0) | (std::uint32_t(in[21]) << 8) | (std::uint32_t(in[22]) << 16) | (std::uint32_t(in[23]) << 24);
+}
+inline std::uint32_t heightBits(const std::uint8_t* in) {
+  return (std::uint32_t(in[24]) << 0) | (std::uint32_t(in[25]) << 8) | (std::uint32_t(in[26]) << 16) | (std::uint32_t(in[27]) << 24);
+}
+inline std::uint32_t removed(const std::uint8_t* in) {
+  return (std::uint32_t(in[28]) << 0) | (std::uint32_t(in[29]) << 8) | (std::uint32_t(in[30]) << 16) | (std::uint32_t(in[31]) << 24);
+}
+}
 namespace Batch {
 inline constexpr unsigned size = 12;
 inline void write(std::uint8_t* out, std::uint32_t version, std::uint32_t bytes, std::uint32_t count) {

@@ -160,6 +160,8 @@ void Layout::clear() noexcept {
 }
 
 Layout::~Layout() {
+  std::free(previous);
+  std::free(output);
   clear();
   if (config) YGConfigFree(config);
 }
@@ -175,6 +177,7 @@ bool Layout::solve(float width, float height, float scale, Measure measure,
   if (!std::isfinite(width) || !std::isfinite(height) || !std::isfinite(scale) || width < 0 || height < 0 ||
       scale < 0)
     return false;
+  ++passes;
   if (!config) config = YGConfigNew();
   YGConfigSetPointScaleFactor(config, scale);
   // Keep the tree through viewport changes. A provider context is borrowed
@@ -240,5 +243,71 @@ bool Layout::solve(float width, float height, float scale, Measure measure,
     }
   }
   return true;
+}
+
+struct Layout::Row {
+  unsigned id, generation, parent;
+  float x, y, width, height;
+  bool operator==(const Row&) const = default;
+};
+
+const std::uint8_t* Layout::geometry(float width, float height, float scale, bool force) noexcept {
+  if (!force && output && viewport && delivered == model.revision() && lastPass == passes &&
+      width == lastWidth && height == lastHeight && scale == lastScale) {
+    Geometry::write(output, version, Geometry::size, 0, passes);
+    return output;
+  }
+  if (force) clear();
+  if (!solve(width, height, scale)) return nullptr;
+  static_assert(sizeof(Row) <= Box::size);
+  const auto capacity = (UINT32_MAX - Geometry::size) / Box::size;
+  if (count > capacity || previousCount > capacity - count) return nullptr;
+  auto* current = static_cast<Row*>(std::malloc(count * sizeof(Row)));
+  if (!current) return nullptr;
+  auto* batch = static_cast<std::uint8_t*>(std::realloc(output, Geometry::size + (count + previousCount) * Box::size));
+  if (!batch) {
+    std::free(current);
+    return nullptr;
+  }
+  output = batch;
+  unsigned i = 0;
+  for (auto* e = entries; e; e = e->next) {
+    auto* n = e->yoga;
+    auto* parent = YGNodeGetOwner(n);
+    current[i++] = {e->id, model.generation(e->id), parent ? static_cast<Entry*>(YGNodeGetContext(parent))->id : 0,
+                    YGNodeLayoutGetLeft(n), YGNodeLayoutGetTop(n), YGNodeLayoutGetWidth(n), YGNodeLayoutGetHeight(n)};
+  }
+  // Monotonic IDs are sparse. Merge sorted rows rather than indexing by
+  // the largest ID, and distinguish a recycled ID from the old generation.
+  std::qsort(current, count, sizeof(Row), [](const void* a, const void* b) {
+    const auto x = static_cast<const Row*>(a)->id, y = static_cast<const Row*>(b)->id;
+    return (x > y) - (x < y);
+  });
+  unsigned rows = 0;
+  auto emit = [&](const Row& row, bool removed) {
+    Box::write(batch + Geometry::size + rows++ * Box::size, row.id, row.generation, row.parent,
+               std::bit_cast<unsigned>(row.x), std::bit_cast<unsigned>(row.y),
+               std::bit_cast<unsigned>(row.width), std::bit_cast<unsigned>(row.height), removed);
+  };
+  unsigned old = 0;
+  for (i = 0; i < count; ++i) {
+    const auto& row = current[i];
+    while (old < previousCount && previous[old].id < row.id) emit(previous[old++], true);
+    if (old < previousCount && previous[old].id == row.id) {
+      if (previous[old++] == row && !force) continue;
+    }
+    emit(row, false);
+  }
+  while (old < previousCount) emit(previous[old++], true);
+  Geometry::write(batch, version, Geometry::size + rows * Box::size, rows, passes);
+  std::free(previous);
+  previous = current;
+  previousCount = count;
+  lastWidth = width;
+  lastHeight = height;
+  lastScale = scale;
+  lastPass = passes;
+  delivered = model.revision();
+  return batch;
 }
 }  // namespace lc::engine
