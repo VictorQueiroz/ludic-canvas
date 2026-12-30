@@ -38,6 +38,39 @@ public:
   size_t marker() { return next_++; }
 };
 
+// A nearly cancelled advance can force one native probe per character.
+// Index a shaped paragraph on demand instead. The suffix minima are
+// sorted even if the tracked advances themselves change sign; the last
+// affordable minimum identifies the rightmost fitting cluster.
+class TrackingIndex {
+  size_t origin_ = 0;
+  std::vector<double> prefix_, minima_;
+
+public:
+  void reset(size_t origin, const std::vector<double> &advances, double spacing) {
+    origin_ = origin;
+    prefix_.resize(advances.size() + 1);
+    prefix_[0] = 0;
+    double width = 0;
+    for (size_t i = 0; i < advances.size(); ++i) {
+      width += advances[i];
+      prefix_[i + 1] = width + spacing * (i + 1);
+    }
+    minima_ = prefix_;
+    for (size_t i = advances.size(); i; --i)
+      minima_[i - 1] = std::min(minima_[i - 1], minima_[i]);
+  }
+  bool contains(size_t start) const {
+    return start >= origin_ && start - origin_ + 1 < prefix_.size();
+  }
+  size_t fit(size_t start, double width) const {
+    const auto offset = start - origin_;
+    const auto target = prefix_.at(offset) + width;
+    const auto first = minima_.begin() + offset + 1;
+    return std::upper_bound(first, minima_.end(), target) - first;
+  }
+};
+
 // Tracked prefixes need not grow: narrow glyphs can contribute a negative
 // advance. Start with all remaining clusters, then discard only impossible
 // suffixes. If at most m clusters fit even with n clusters' spacing credit,
@@ -46,7 +79,7 @@ public:
 template <class Count>
 size_t trackingLimit(double width, double spacing, size_t remaining, Count clusters) {
   if (spacing < 0) {
-    while (remaining) {
+    for (int i = 0; i < 4 && remaining; ++i) {
       const auto n = clusters(width - spacing * remaining);
       if (n >= remaining)
         break;
@@ -58,13 +91,21 @@ size_t trackingLimit(double width, double spacing, size_t remaining, Count clust
 
 // Reserve space for each cluster without changing the native break rules.
 // A probe returns the native advance and cluster count for the suggested line.
-template <class Measure> double trackingBudget(double width, double spacing, size_t limit, Measure measure) {
+template <class Measure, class Fit>
+double trackingBudget(double width, double spacing, size_t limit, Measure measure, Fit fit) {
   if (!spacing || !limit)
     return width;
   if (spacing < 0) {
     // Truncation probes also include a marker. A shorter word or marker
     // can cost more after tracking; tighten the bound rather than bisecting.
-    while (limit) {
+    // After the first unsuccessful measurement, jump to the indexed
+    // candidate. Verify with the breaker: word boundaries and contextual
+    // shaping can still shorten the line. Never retry without a bound.
+    for (int i = 0; i < 8 && limit; ++i) {
+      if (i == 1)
+        limit = std::min(limit, fit());
+      if (!limit)
+        break;
       const auto budget = width - spacing * limit;
       const auto [advance, count] = measure(budget);
       if (advance + spacing * count <= width)

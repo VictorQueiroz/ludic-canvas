@@ -55,7 +55,7 @@ static void checkTracking() {
     return std::pair{n * 10., n};
   };
   for (int width : {41, 42, 45}) {
-    const auto available = lc::trackingBudget(width, -4, 7, words);
+    const auto available = lc::trackingBudget(width, -4, 7, words, [&] { return size_t(width / 6); });
     check(words(available).second == (width < 42 ? 2 : 7));
   }
 
@@ -63,28 +63,65 @@ static void checkTracking() {
   // ones contract from 32 points to 18. Adding another wide glyph after
   // that makes the longest fitting break an interior one.
   for (size_t trailing : {0u, 1u, 8u}) {
-    std::vector<double> prefix = {0};
-    for (size_t i = 0; i < 18 + trailing; ++i)
-      prefix.push_back(prefix.back() + (i < 4 || i >= 18 ? 12 : 3));
+    std::vector<double> prefix = {0}, advances;
+    for (size_t i = 0; i < 18 + trailing; ++i) {
+      advances.push_back(i < 4 || i >= 18 ? 12 : 3);
+      prefix.push_back(prefix.back() + advances.back());
+    }
     auto mixed = [&](double width) {
       const size_t count = std::upper_bound(prefix.begin(), prefix.end(), width) - prefix.begin() - 1;
       return std::pair{prefix[count], count};
     };
     for (double gap : {-11., -4., -3., -0.5, 0., 2.})
       for (int width = 0; width < 200; ++width) {
+        lc::TrackingIndex index;
+        index.reset(17, advances, gap);
         size_t expected = 0;
         for (size_t i = 1; i < prefix.size(); ++i)
           if (prefix[i] + gap * i <= width)
             expected = i;
+        check(index.fit(17, width) == expected);
+        size_t afterBreak = 0;
+        for (size_t i = 3; i < prefix.size(); ++i)
+          if (prefix[i] - prefix[2] + gap * (i - 2) <= width)
+            afterBreak = i - 2;
+        check(index.fit(19, width) == afterBreak);
         const auto limit =
             lc::trackingLimit(width, gap, prefix.size() - 1, [&](double w) { return mixed(w).second; });
         // Truncation measures the full tail directly, without a count probe.
         for (auto bound : {limit, prefix.size() - 1}) {
-          const auto budget = lc::trackingBudget(width, gap, bound, mixed);
+          const auto budget =
+              lc::trackingBudget(width, gap, bound, mixed, [&] { return index.fit(17, width); });
           if (mixed(budget).second != expected)
             throw std::runtime_error("Missed a fitting mixed-width prefix");
         }
       }
+  }
+
+  // Nearly cancelled advances used to discard only one cluster per
+  // native call. Check the result as well as a length-independent limit.
+  for (size_t length : {10000u, 1000000u}) {
+    size_t calls = 0;
+    const auto gap = -10. + 10. / length;
+    auto count = [&](double width) {
+      ++calls;
+      return std::min(length, size_t(width / 10));
+    };
+    auto measure = [&](double width) {
+      auto n = count(width);
+      return std::pair{n * 10., n};
+    };
+    lc::TrackingIndex index;
+    index.reset(0, std::vector<double>(length, 10), gap);
+    check(index.contains(length - 1) && !index.contains(length));
+    check(index.fit(length - 5, 1) == 5);
+    const auto limit = lc::trackingLimit(1, gap, length, count);
+    for (auto bound : {limit, length}) {
+      const auto budget = lc::trackingBudget(1, gap, bound, measure, [&] { return index.fit(0, 1); });
+      check(count(budget) == length / 10);
+      if (calls > 32)
+        throw std::runtime_error("Too many native tracking probes: " + std::to_string(calls));
+    }
   }
 
   // Exercise the native width solver on every break boundary, both with
@@ -98,7 +135,8 @@ static void checkTracking() {
       const auto limit = lc::trackingLimit(width, gap, 1000000, [&](double w) { return measure(w).second; });
       if (gap < 0)
         check(limit <= 32);
-      const auto available = lc::trackingBudget(width, gap, limit, measure);
+      const auto available =
+          lc::trackingBudget(width, gap, limit, measure, [&] { return size_t(width / (10 + gap)); });
       check(measure(available).second == std::min<size_t>(16, width / (10 + gap)));
     }
 }

@@ -312,6 +312,15 @@ int main() {
     words.width = 4.1 * cell;
     check(lc::shapeText(words)->height == 2 * words.size);
 
+    // The breaker must not drop the remainder of a nearly cancelled
+    // monospace prefix just because the untracked width is enormous.
+    words.text = std::string(10000, 'i');
+    words.tracking = (-cell + 0.01) / words.size;
+    words.width = 10.005;
+    words.maxLines = 1;
+    words.ellipsis = false;
+    check(positions(lc::shapeText(words)).size() == 1000);
+
     // Use this host's actual advances. Negative tracking makes the tail
     // contract enough that the whole line fits but its wide prefix does not.
     lc::TextRequest mixed;

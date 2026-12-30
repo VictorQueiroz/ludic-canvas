@@ -134,6 +134,33 @@ std::pair<size_t, size_t> clusterSpan(CTRunRef run, const std::vector<size_t> &c
   return {clusters.at(range.location), clusters.at(range.location + range.length)};
 }
 
+// Aggregate logical advances, not visual positions: RTL runs can arrive
+// in reverse order and fallback faces can split a single grapheme.
+std::vector<double> clusterAdvances(CTLineRef line, const std::vector<size_t> &clusters, CFIndex start,
+                                    CFIndex end) {
+  const auto origin = clusters.at(start);
+  std::vector<double> widths(clusters.at(end) - origin);
+  const auto runs = CTLineGetGlyphRuns(line);
+  for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
+    auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
+    const auto count = CTRunGetGlyphCount(run);
+    if (!count)
+      continue;
+    std::vector<CFIndex> indices(count);
+    std::vector<CGSize> advances(count);
+    CTRunGetStringIndices(run, CFRangeMake(0, count), indices.data());
+    CTRunGetAdvances(run, CFRangeMake(0, count), advances.data());
+    for (CFIndex j = 0; j < count; ++j) {
+      if (indices[j] < start || indices[j] >= end)
+        continue;
+      const auto slot = clusters.at(indices[j]) - origin;
+      if (slot < widths.size())
+        widths[slot] += advances[j].width;
+    }
+  }
+  return widths;
+}
+
 using Measure = std::pair<double, size_t>;
 Measure measureLine(CTLineRef line, const std::vector<size_t> &clusters) {
   if (!line)
@@ -215,6 +242,7 @@ RunPtr shapeText(const TextRequest &request) {
     const bool bounded = std::isfinite(request.width);
     const auto spacing = request.tracking * request.size;
     const auto clusters = spacing ? clusterMap(text.string) : std::vector<size_t>{};
+    TrackingIndex index;
     CFIndex start = 0;
     for (uint32_t row = 0;; ++row) {
       @autoreleasepool {
@@ -226,20 +254,38 @@ RunPtr shapeText(const TextRequest &request) {
         };
         const auto gap = bounded ? spacing : 0;
         const auto remaining = gap < 0 ? clusters.back() - clusters.at(start) : size_t(length - start);
-        const auto limit = trackingLimit(request.width, gap, remaining, [&](double width) {
-          const auto n = suggest(width);
-          return clusters.at(start + n) - clusters.at(start);
-        });
-        const auto budget = trackingBudget(request.width, gap, limit, [&](double width) {
-          const auto n = suggest(width);
-          if (!n)
-            return Measure{};
-          Owned<CTLineRef> probe(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, n)));
-          if (!probe)
-            throw std::runtime_error("Cannot measure text line");
-          return Measure{CTLineGetTypographicBounds(probe.get(), nullptr, nullptr, nullptr),
-                         clusters.at(start + n) - clusters.at(start)};
-        });
+        const auto fit = [&](double width) -> size_t {
+          const auto origin = clusters.at(start);
+          if (!index.contains(origin)) {
+            const auto n = suggest(1e15);
+            if (!n)
+              return 0;
+            Owned<CTLineRef> paragraph(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, n)));
+            if (!paragraph)
+              throw std::runtime_error("Cannot measure tracked paragraph");
+            index.reset(origin, clusterAdvances(paragraph.get(), clusters, start, start + n), gap);
+          }
+          return index.fit(origin, width);
+        };
+        const auto countAt = [&](double width) {
+          return clusters.at(start + suggest(width)) - clusters.at(start);
+        };
+        const auto limit = gap < 0 && index.contains(clusters.at(start))
+                               ? fit(request.width)
+                               : trackingLimit(request.width, gap, remaining, countAt);
+        const auto budget = trackingBudget(
+            request.width, gap, limit,
+            [&](double width) {
+              const auto n = suggest(width);
+              if (!n)
+                return Measure{};
+              Owned<CTLineRef> probe(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, n)));
+              if (!probe)
+                throw std::runtime_error("Cannot measure text line");
+              return Measure{CTLineGetTypographicBounds(probe.get(), nullptr, nullptr, nullptr),
+                             clusters.at(start + n) - clusters.at(start)};
+            },
+            [&] { return fit(request.width); });
         CFIndex count = suggest(bounded ? budget : 1e15);
         if (!count && start < length)
           count = [text.string rangeOfComposedCharacterSequenceAtIndex:start].length;
@@ -272,9 +318,18 @@ RunPtr shapeText(const TextRequest &request) {
               return Owned<CTLineRef>(
                   CTLineCreateTruncatedLine(full.get(), width, kCTLineTruncationEnd, dots.get()));
             };
-            const auto available = trackingBudget(request.width, spacing, tail.length, [&](double width) {
-              return measureLine(truncate(width).get(), tailClusters);
-            });
+            const auto available = trackingBudget(
+                request.width, spacing, tail.length,
+                [&](double width) { return measureLine(truncate(width).get(), tailClusters); },
+                [&] {
+                  const auto marker =
+                      CTLineGetTypographicBounds(dots.get(), nullptr, nullptr, nullptr) + spacing;
+                  // Only the copied prefix can precede the marker. A later
+                  // shrinking suffix of the paragraph is not a candidate.
+                  TrackingIndex tailIndex;
+                  tailIndex.reset(0, clusterAdvances(full.get(), tailClusters, 0, tail.length - 1), spacing);
+                  return 1 + tailIndex.fit(0, request.width - marker);
+                });
             line = truncate(available);
           }
         }
