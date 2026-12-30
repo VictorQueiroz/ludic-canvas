@@ -2,7 +2,7 @@ import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import { wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
-import type { UIPointerEvent, UIWheelEvent } from '../runtime/types.ts';
+import type { UIPointerEvent, UIWheelEvent, WheelPhase } from '../runtime/types.ts';
 
 export interface HostEvent {
   defaultPrevented: boolean;
@@ -30,6 +30,8 @@ export interface HostWheelEvent extends HostEvent {
   deltaY: number;
   deltaZ: number;
   deltaMode: number;
+  phase?: WheelPhase;
+  momentumPhase?: WheelPhase;
   shiftKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
@@ -324,6 +326,8 @@ export class PointerRouter {
         deltaY: e.deltaY,
         deltaZ: e.deltaZ,
         deltaMode,
+        phase: e.phase ?? 'none',
+        momentumPhase: e.momentumPhase ?? 'none',
         shiftKey: e.shiftKey,
         ctrlKey: e.ctrlKey,
         altKey: e.altKey,

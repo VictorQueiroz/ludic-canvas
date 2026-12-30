@@ -80,6 +80,7 @@
 <a href="#Interactive">Interactive</a>
 <a href="#UIEvent">UIEvent</a>
 <a href="#UIPointerEvent">UIPointerEvent</a>
+<a href="#WheelPhase">WheelPhase</a>
 <a href="#UIWheelEvent">UIWheelEvent</a>
 <a href="#TextCaretPlace">TextCaretPlace</a>
 <a href="#UICompositionEvent">UICompositionEvent</a>
@@ -1045,9 +1046,13 @@
 <span class="line"><span style="color:#FFA657">    buttons</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
+<section id="WheelPhase" class="api-entry">
+<h2>WheelPhase<a class="anchor" href="#WheelPhase" aria-label="Link to WheelPhase">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-d512541adc358e9c-1-caption" class="code-title">WheelPhase</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-d512541adc358e9c-1" aria-label="Copy WheelPhase code" hidden>Copy</button></span></figcaption><pre id="code-d512541adc358e9c-1" aria-labelledby="code-d512541adc358e9c-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> WheelPhase</span><span style="color:#FF7B72"> =</span><span style="color:#A5D6FF"> 'none'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'mayBegin'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'began'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'changed'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'ended'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'cancelled'</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
 <section id="UIWheelEvent" class="api-entry">
 <h2>UIWheelEvent<a class="anchor" href="#UIWheelEvent" aria-label="Link to UIWheelEvent">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-86e01ad4b6ad93e2-1-caption" class="code-title">UIWheelEvent</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-86e01ad4b6ad93e2-1" aria-label="Copy UIWheelEvent code" hidden>Copy</button></span></figcaption><pre id="code-86e01ad4b6ad93e2-1" aria-labelledby="code-86e01ad4b6ad93e2-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Wheel input; deltas retain browser units. This is input, not a notification of a changed scroll offset. */</span></span>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-b33c40bb5506374a-1-caption" class="code-title">UIWheelEvent</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-b33c40bb5506374a-1" aria-label="Copy UIWheelEvent code" hidden>Copy</button></span></figcaption><pre id="code-b33c40bb5506374a-1" aria-labelledby="code-b33c40bb5506374a-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Wheel input; deltas retain browser units. This is input, not a notification of a changed scroll offset. */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> UIWheelEvent</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> UIEvent</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#8B949E">    /** Coordinates relative to the canvas, in CSS pixels. */</span></span>
 <span class="line"><span style="color:#FFA657">    x</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
@@ -1060,6 +1065,9 @@
 <span class="line"><span style="color:#FFA657">    deltaZ</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** 0 = pixels, 1 = lines, 2 = pages. No normalization is applied. */</span></span>
 <span class="line"><span style="color:#FFA657">    deltaMode</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Direct and inertial gestures can overlap, and phase changes may have zero delta. */</span></span>
+<span class="line"><span style="color:#FFA657">    phase</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> WheelPhase</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    momentumPhase</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> WheelPhase</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    shiftKey</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    ctrlKey</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    altKey</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>

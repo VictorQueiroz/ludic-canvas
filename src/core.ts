@@ -60,6 +60,7 @@ export type {
   Interactive,
   UIPointerEvent,
   UIWheelEvent,
+  WheelPhase,
   UIKeyEvent,
   UICompositionEvent,
   TextCaretPlace,

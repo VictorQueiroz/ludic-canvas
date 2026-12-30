@@ -227,6 +227,8 @@ export interface UIPointerEvent extends UIEvent {
   button: number;
   buttons: number;
 }
+export type WheelPhase = 'none' | 'mayBegin' | 'began' | 'changed' | 'ended' | 'cancelled';
+
 /** Wheel input; deltas retain browser units. This is input, not a notification of a changed scroll offset. */
 export interface UIWheelEvent extends UIEvent {
   /** Coordinates relative to the canvas, in CSS pixels. */
@@ -240,6 +242,9 @@ export interface UIWheelEvent extends UIEvent {
   deltaZ: number;
   /** 0 = pixels, 1 = lines, 2 = pages. No normalization is applied. */
   deltaMode: number;
+  /** Direct and inertial gestures can overlap, and phase changes may have zero delta. */
+  phase: WheelPhase;
+  momentumPhase: WheelPhase;
   shiftKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
