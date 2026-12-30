@@ -521,6 +521,40 @@ it('never rewinds the manual clock or accepts nonfinite steps', () => {
   expect(clock.now()).toBe(18);
 });
 
+it('preserves focus, current handlers and selection across replay', async ({ onTestFinished }) => {
+  const owned = await services();
+  const ui = createPortableUI({ ...owned, reducedMotion: true, profile: true });
+  onTestFinished(() => ui.destroy());
+  const original = vi.fn(),
+    next = vi.fn();
+  const show = async (selected: boolean, onPress: () => void) => {
+    ui.render(
+      <View>
+        <View
+          id="item"
+          label="Item"
+          selected={selected}
+          onPress={onPress}
+          style={{ width: 70, height: 40, background: '#118833' }}
+        />
+      </View>,
+    );
+    await vi.waitFor(() => {
+      ui.frame();
+      expect(owned.host.semantics.find((n) => n.id === 'item')?.selected).toBe(selected);
+    });
+  };
+  await show(false, original);
+  expect(ui.frame().profile?.walkedNodes).toBe(1);
+  expect(ui.focus('item')).toBe(true);
+  expect(ui.frame().profile?.walkedNodes).toBe(3);
+  await show(true, next);
+  expect(ui.frame().profile?.walkedNodes).toBe(1);
+  expect(ui.activateFocused()).toBe(true);
+  expect(next).toHaveBeenCalledOnce();
+  expect(original).not.toHaveBeenCalled();
+});
+
 describe('layout invalidation', () => {
   it('reuses layout across equivalent renders and paint-only changes while updating hit geometry', async ({
     onTestFinished,
@@ -551,7 +585,13 @@ describe('layout invalidation', () => {
     }
     expect((await paint(0, 0, '#111111')).layoutPasses).toBe(1);
     expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(true);
-    expect(await paint(0, 0, '#111111')).toMatchObject({ layoutPasses: 0, layoutMs: 0, readLayoutMs: 0 });
+    expect(await paint(0, 0, '#111111')).toMatchObject({
+      layoutPasses: 0,
+      layoutMs: 0,
+      readLayoutMs: 0,
+      walkedNodes: 1,
+      paintedNodes: 3,
+    });
     expect((await paint(0, 100, '#ff0000')).layoutPasses).toBe(0);
     expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(false);
     expect(ui.isPointerOverUI({ x: 110, y: 10 })).toBe(true);

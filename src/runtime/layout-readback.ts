@@ -43,6 +43,7 @@ export class LayoutReadback {
         h = boxes[i * 4 + 3]!;
       if (n.box.x === x && n.box.y === y && n.box.w === w && n.box.h === h) continue;
       if (n.props.onLayout) changed.add(n);
+      n.repaint();
       n.box.x = x;
       n.box.y = y;
       n.box.w = w;
