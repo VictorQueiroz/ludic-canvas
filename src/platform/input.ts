@@ -25,6 +25,7 @@ interface Request {
   id: string;
   within: boolean;
   remaining: number;
+  fallback?: number;
 }
 const control = (n: HostNode) => Boolean(n.props.onPress || n.props.focusable);
 function labelOf(n: HostNode): string {
@@ -136,7 +137,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #setFocus(key: number | undefined) {
     const next = key === undefined ? undefined : this.#nodes.get(key);
     if (key !== undefined && !this.#canFocus(next)) return;
-    if (next) this.#pending = undefined;
+    if (next && this.#pending) {
+      if (this.#pending.fallback === key) delete this.#pending.fallback;
+      else this.#pending = undefined;
+    }
     if (next === this.#focused) return;
     const before = this.#focused;
     this.#focused = next;
@@ -206,6 +210,13 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         this.#host.focus(this.#canFocus(node) && node.props.id === id ? node.id : undefined);
       },
     };
+  }
+  #paintFocus(key: number | undefined) {
+    // A modal fallback or autoFocus can take focus while the requested control
+    // mounts. Only its own host acknowledgement may keep that request alive.
+    const pending = this.#pending;
+    if (pending && key !== undefined) pending.fallback = key;
+    if (!this.#host.focus(key) && pending) delete pending.fallback;
   }
   #requested(auto: HostNode | undefined) {
     if (this.#pending) {
@@ -487,10 +498,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     }
     this.#host.syncSemantics(semantics);
     const requested = painted ? this.#requested(auto) : undefined;
-    if (requested) this.#host.focus(requested.id);
+    if (requested) this.#paintFocus(requested.id);
     else if (changed || (this.#focused && !this.#canFocus(this.#focused)) || (modal && !this.#focused)) {
       const target = restore.map((id) => this.#nodes.get(id)).find((n) => this.#canFocus(n));
-      this.#host.focus(
+      this.#paintFocus(
         this.#eligible(target)
           ? target.id
           : modal

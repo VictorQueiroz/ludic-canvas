@@ -306,3 +306,27 @@ test('unrelated focus and suspension revoke a waiting request', async () => {
   await show(item('other'));
   expect(root.focused().none).toBe(true);
 });
+
+test.each(['modal', 'autoFocus'])('a %s fallback does not consume a delayed explicit request', async (policy) => {
+  const { root, show, focused } = await setup();
+  const scene = (ready: boolean) =>
+    show(
+      <View modal={policy === 'modal'}>
+        {item('fallback', { autoFocus: policy === 'autoFocus' })}
+        {ready && item('late')}
+      </View>,
+    );
+  root.focus('late');
+  await scene(false);
+  expect(focused()).toBe('fallback');
+  await scene(true);
+  expect(focused()).toBe('late');
+});
+
+test('a fallback callback can cancel a waiting request', async () => {
+  const { root, show, focused } = await setup();
+  root.focus('late');
+  await show(item('early', { autoFocus: true, onFocus: () => root.cancelFocus('late') }));
+  await show([item('early'), item('late')]);
+  expect(focused()).toBe('early');
+});
