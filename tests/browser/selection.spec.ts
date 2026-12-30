@@ -384,3 +384,24 @@ test('native buttons allow explicit label selection and preserve ordinary activa
   await page.getByRole('button', { name: 'Default', exact: true }).click();
   expect(await page.evaluate(() => (window as any).presses)).toBe(1);
 });
+
+for (const mode of ['canvas', 'native'] as const)
+  test(mode + ' long press selects a label without activating its control', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+    await page.evaluate((mode) => (window as any).nativeLabels((window as any).selectionDemo.roots[0], mode), mode);
+    await expect(page.getByRole('button', { name: 'Selectable' })).toBeAttached();
+    const cdp = await page.context().newCDPSession(page);
+    const p = await point(page, 'one', 12, 10);
+    try {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 21 }] });
+      await expect(page.locator('[data-ludic-selection-handle]')).toHaveCount(2);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
+      expect(await selected(page)).toBe('Target');
+      expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
+    } finally {
+      await cdp.detach();
+    }
+  });

@@ -139,7 +139,8 @@ export class InputSystem extends PointerRouter {
       }
     });
     listen(canvas, 'pointerdown', (e) => {
-      if (!this.#selection.pointerDown(e)) this.pointerDown(this.#pointerEvent(e));
+      if (!this.#selection.pointerDown(e, () => this.pointerCancel(this.#pointerEvent(e))))
+        this.pointerDown(this.#pointerEvent(e));
     });
     listen(canvas, 'pointerup', (e) => {
       if (!this.#selection.pointerUp(e)) this.pointerUp(this.#pointerEvent(e));

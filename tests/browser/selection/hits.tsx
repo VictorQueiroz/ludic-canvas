@@ -60,12 +60,12 @@ Object.assign(window, {
 });
 
 Object.assign(window, {
-  nativeLabels(root: UIRoot) {
+  nativeLabels(root: UIRoot, mode: 'native' | 'canvas' = 'native') {
     const press = () => {
       (window as any).presses = ((window as any).presses ?? 0) + 1;
     };
     root.render(
-      <ScrollArea label="Labels" scrollMode="native" style={{ height: 150, width: 300 }}>
+      <ScrollArea label="Labels" scrollMode={mode} style={{ height: 150, width: 300 }}>
         <Button label="Selectable" onPress={press} style={{ height: 50, flexShrink: 0 }}>
           <Text userSelect="text" style={{ fontSize: 20 }}>
             Target
