@@ -98,6 +98,8 @@ export interface GlowStyle {
   spread?: number; // px beyond the box
   /** Vertical glow displacement in logical units, positive down. Does not move the box. */
   offsetY?: number;
+  /** Linear fades from full strength at the center to zero at the ellipse edge, ignoring falloff. Defaults to Gaussian. */
+  profile?: 'gaussian' | 'linear';
   falloff?: number; // 2 (wide) … 6 (tight)
   pulse?: number; // 0..1 breathing amplitude
 }

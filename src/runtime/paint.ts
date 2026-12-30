@@ -576,6 +576,7 @@ export class Painter {
           !glow.pulse || this.#decorationTime === undefined
             ? node.id
             : pulsePhase(node.id, f, this.#decorationTime, this.#scale),
+          glow.profile === 'linear',
         );
     }
 

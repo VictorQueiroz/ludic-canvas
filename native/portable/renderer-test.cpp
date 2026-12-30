@@ -78,6 +78,18 @@ int main() {
       check(SkColorGetA(pixel(24, 24)) == 0);
     }
     surface->getCanvas()->clear(SK_ColorTRANSPARENT);
+    std::vector<float> ellipse(24);
+    ellipse[0] = 5;
+    ellipse[1] = ellipse[2] = 16.5f;
+    ellipse[3] = 12;
+    ellipse[4] = 6;
+    ellipse[5] = ellipse[8] = ellipse[12] = 1;
+    draw(ellipse, {});
+    check(SkColorGetA(pixel(16, 16)) == 255);
+    check(std::abs(int(SkColorGetA(pixel(22, 16))) - 128) <= 1);
+    check(std::abs(int(SkColorGetA(pixel(16, 19))) - 128) <= 1);
+    check(SkColorGetA(pixel(26, 21)) == 0);
+    surface->getCanvas()->clear(SK_ColorTRANSPARENT);
     std::vector<float> clipped(48);
     clipped[0] = 7;
     clipped[1] = 1;

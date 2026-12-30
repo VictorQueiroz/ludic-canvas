@@ -74,3 +74,17 @@ it('allows retained surfaces to rest under reduction and scale zero, then resume
   expect(glow(active)[10]).toBeCloseTo(0.7);
   expect(ui.at(2040)).not.toBe(active);
 });
+
+it('encodes a linear glow separately from pulse, phase and numeric falloff', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const linear = glow(
+    await ui.render(
+      <View style={{ width: 80, height: 40, glow: { color: '#ffffff', profile: 'linear', spread: 0, pulse: 0.5 } }} />,
+    ),
+  );
+  expect([...linear.slice(3, 5)]).toEqual([40, 20]);
+  expect(linear[10]).toBe(0.5);
+  expect(linear[12]).toBe(1);
+  expect(glow(await ui.render(card))[12]).toBe(0);
+});

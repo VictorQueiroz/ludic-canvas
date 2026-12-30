@@ -34,6 +34,10 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
             pixels[(Math.floor(y * scale) * width + Math.floor(x * scale)) * channels + c]!;
         };
         const pixel = await paint();
+        expect(pixel(50, 138)).toBeGreaterThan(245);
+        expect(Math.abs(pixel(70, 138) - 128)).toBeLessThan(9);
+        expect(Math.abs(pixel(50, 148) - 128)).toBeLessThan(9);
+        expect(pixel(84, 155)).toBe(0);
         expect(pixel(50, 46)).toBeGreaterThan(246);
         expect(pixel(60, 46)).toBeGreaterThan(175);
         expect(pixel(60, 46)).toBeLessThan(205);

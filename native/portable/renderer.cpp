@@ -23,8 +23,8 @@ half4 main(float2 p) { float3 s = atlas.eval(p).rgb; float median = max(min(s.r,
       effect(R"SK(uniform shader image; uniform float4 tint; uniform float desaturate; uniform float darken;
 half4 main(float2 p) { half4 c = image.eval(p); float gray = dot(c.rgb, float3(0.299,0.587,0.114)); c.rgb = mix(c.rgb, half3(gray), desaturate) * (1.0 - darken); return c * half4(tint); })SK");
   glow_ = effect(
-      R"SK(uniform float2 center; uniform float2 radius; uniform float4 color; uniform float falloff; uniform float pulse;
-half4 main(float2 p) { float2 q = (p-center)/radius; float r2 = dot(q,q); float a = exp(-r2*falloff)*(1.0-smoothstep(0.7,1.0,sqrt(r2))); return half4(color*a*pulse); })SK");
+      R"SK(uniform float2 center; uniform float2 radius; uniform float4 color; uniform float falloff; uniform float linearProfile; uniform float pulse;
+half4 main(float2 p) { float2 q = (p-center)/radius; float r2 = dot(q,q); float a = linearProfile > 0.5 ? max(0.0,1.0-sqrt(r2)) : exp(-r2*falloff)*(1.0-smoothstep(0.7,1.0,sqrt(r2))); return half4(color*a*pulse); })SK");
   // Same mirror, distance and inside-stroke rules as the browser batches.
   surface_ = effect(R"SK(
 uniform float2 center;
@@ -221,6 +221,7 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       builder.uniform("radius") = SkV2{p[2], p[3]};
       builder.uniform("color") = SkV4{p[4], p[5], p[6], p[7]};
       builder.uniform("falloff") = p[8];
+      builder.uniform("linearProfile") = p[11];
       builder.uniform("pulse") = float(1 + p[9] * std::sin(time * 2.2 + p[10]));
       paint.setColor(SK_ColorWHITE);
       paint.setShader(builder.makeShader());

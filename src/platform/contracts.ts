@@ -271,6 +271,7 @@ export interface RenderContext {
     falloff?: number,
     pulse?: number,
     phase?: number,
+    linear?: boolean,
   ): void;
   line(x1: number, y1: number, x2: number, y2: number, width: number, color: Rgba, dash?: number, speed?: number): void;
 }

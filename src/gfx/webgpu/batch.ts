@@ -310,8 +310,8 @@ export class GpuBatch implements RenderContext {
   ) {
     this.#quad(x0, y0, x1 - x0, y1 - y0, color, [3, font.index, pxRange, weight], [0, 0, 0, 0], uv);
   }
-  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0) {
-    this.#quad(cx - rx, cy - ry, rx * 2, ry * 2, color, [4, phase, 0, 0], [rx, ry, falloff, pulse]);
+  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0, linear = false) {
+    this.#quad(cx - rx, cy - ry, rx * 2, ry * 2, color, [4, phase, Number(linear), 0], [rx, ry, falloff, pulse]);
   }
   line(x1: number, y1: number, x2: number, y2: number, width: number, color: Rgba, dash = 0, speed = 0) {
     const dx = x2 - x1,

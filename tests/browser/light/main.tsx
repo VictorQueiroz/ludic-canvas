@@ -70,6 +70,16 @@ function Scene() {
           )}
         </View>
       </View>
+      <View
+        style={{
+          position: 'absolute',
+          left: 10,
+          top: 118,
+          width: 80,
+          height: 40,
+          glow: { color: '#ffffff', profile: 'linear', spread: 0 },
+        }}
+      />
     </View>
   );
 }

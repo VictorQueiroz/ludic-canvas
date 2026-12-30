@@ -432,8 +432,8 @@ export class CommandRenderer implements RenderContext {
       weight,
     ]);
   }
-  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0) {
-    this.#write(DrawOp.Glow, [cx, cy, rx, ry, ...color, falloff, pulse, phase]);
+  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0, linear = false) {
+    this.#write(DrawOp.Glow, [cx, cy, rx, ry, ...color, falloff, pulse, phase, Number(linear)]);
   }
   line(x1: number, y1: number, x2: number, y2: number, width: number, color: Rgba, dash = 0, speed = 0) {
     this.#write(DrawOp.Line, [x1, y1, x2, y2, ...color, width, dash, speed]);
