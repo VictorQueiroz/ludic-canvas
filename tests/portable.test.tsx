@@ -124,6 +124,76 @@ describe('clipped paint', () => {
   });
 });
 describe('portable UI contract', () => {
+  it.each([
+    [240, undefined, 240],
+    [440, undefined, 400],
+    [-45, undefined, 0],
+    [440, 650, 650],
+  ] as const)(
+    'carries host motion into logical windows from raw offset %s with pending offset %s',
+    async (raw, pending, expected) => {
+      const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
+      let offset = 20;
+      const presentation = new NativeScrollPresentation(
+        () => {},
+        () => offset,
+        () => {},
+      );
+      const ui = createPortableUI({ ...(await services()), presentation });
+      const handle = createScrollHandle();
+      const list = (logical: boolean) => (
+        <ScrollArea
+          label="List"
+          scrollHandle={handle}
+          style={{ height: 100, width: 200 }}
+          scrollContent={logical ? { height: 1000, origin: 0 } : undefined}
+        >
+          <View style={{ height: 500, flexShrink: 0 }} />
+        </ScrollArea>
+      );
+      ui.render(list(false));
+      await settle();
+      ui.frame();
+      ui.frame();
+      expect(handle.getSnapshot()).toMatchObject({ offset: 20, mode: 'native' });
+      offset = raw;
+      ui.render(list(true));
+      await settle();
+      if (pending !== undefined) handle.scrollTo(pending);
+      ui.frame();
+      expect(handle.getSnapshot()).toMatchObject({ offset: expected, mode: 'canvas' });
+      ui.destroy();
+    },
+  );
+
+  it('keeps the final logical row pixel-aligned beyond layout precision', async () => {
+    const { ui, host } = await fixture();
+    const handle = createScrollHandle();
+    const height = 880_000_006,
+      origin = 839 * 2 ** 20;
+    ui.render(
+      <ScrollArea
+        label="Window"
+        scrollHandle={handle}
+        scrollContent={{ height, origin }}
+        style={{ width: 100, height: 100 }}
+      >
+        <Button
+          id="last"
+          label="Last"
+          style={{ position: 'absolute', top: height - origin - 22, width: 100, height: 22 }}
+          onPress={() => {}}
+        />
+      </ScrollArea>,
+    );
+    await settle();
+    handle.scrollTo(height);
+    ui.frame(0);
+    expect(handle.getSnapshot()).toMatchObject({ contentHeight: height, offset: height - 100, mode: 'canvas' });
+    expect(host.semantics.find((n) => n.id === 'last')).toMatchObject({ y: 78, height: 22 });
+    ui.destroy();
+  });
+
   it('initializes a scroll region once from its viewport unless a command was queued', async () => {
     const { ui } = await fixture();
     const a = createScrollHandle(),
@@ -521,6 +591,40 @@ it('never rewinds the manual clock or accepts nonfinite steps', () => {
   expect(clock.now()).toBe(18);
 });
 
+it('preserves focus, current handlers and selection across replay', async ({ onTestFinished }) => {
+  const owned = await services();
+  const ui = createPortableUI({ ...owned, reducedMotion: true, profile: true });
+  onTestFinished(() => ui.destroy());
+  const original = vi.fn(),
+    next = vi.fn();
+  const show = async (selected: boolean, onPress: () => void) => {
+    ui.render(
+      <View>
+        <View
+          id="item"
+          label="Item"
+          selected={selected}
+          onPress={onPress}
+          style={{ width: 70, height: 40, background: '#118833' }}
+        />
+      </View>,
+    );
+    await vi.waitFor(() => {
+      ui.frame();
+      expect(owned.host.semantics.find((n) => n.id === 'item')?.selected).toBe(selected);
+    });
+  };
+  await show(false, original);
+  expect(ui.frame().profile?.walkedNodes).toBe(1);
+  expect(ui.focus('item')).toBe(true);
+  expect(ui.frame().profile?.walkedNodes).toBe(3);
+  await show(true, next);
+  expect(ui.frame().profile?.walkedNodes).toBe(1);
+  expect(ui.activateFocused()).toBe(true);
+  expect(next).toHaveBeenCalledOnce();
+  expect(original).not.toHaveBeenCalled();
+});
+
 describe('layout invalidation', () => {
   it('reuses layout across equivalent renders and paint-only changes while updating hit geometry', async ({
     onTestFinished,
@@ -551,7 +655,13 @@ describe('layout invalidation', () => {
     }
     expect((await paint(0, 0, '#111111')).layoutPasses).toBe(1);
     expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(true);
-    expect(await paint(0, 0, '#111111')).toMatchObject({ layoutPasses: 0, layoutMs: 0, readLayoutMs: 0 });
+    expect(await paint(0, 0, '#111111')).toMatchObject({
+      layoutPasses: 0,
+      layoutMs: 0,
+      readLayoutMs: 0,
+      walkedNodes: 1,
+      paintedNodes: 3,
+    });
     expect((await paint(0, 100, '#ff0000')).layoutPasses).toBe(0);
     expect(ui.isPointerOverUI({ x: 10, y: 10 })).toBe(false);
     expect(ui.isPointerOverUI({ x: 110, y: 10 })).toBe(true);

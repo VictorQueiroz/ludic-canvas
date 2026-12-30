@@ -7,6 +7,7 @@ import { parseColor } from '../platform/color.ts';
 import type { FontBook } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -50,13 +51,19 @@ export class Painter {
     return result;
   }
   #f!: PaintFrame;
+  readonly #cache = new PaintCache();
+  #recording = false;
+  walked = 0;
 
   paint(root: HostNode, frame: PaintFrame) {
     this.#f = frame;
     this.imageBounds.clear();
     this.hitList = [];
     this.visible = [];
+    this.walked = 0;
+    this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
+    if (this.#recording) this.#cache.finish();
   }
 
   measure(root: HostNode, frame: PaintFrame) {
@@ -65,6 +72,7 @@ export class Painter {
 
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
   paintScrollContent(node: HostNode, frame: PaintFrame, offset: number, height: number) {
+    this.#recording = false;
     this.#f = { ...frame, dt: 0, nativeScrolling: undefined };
     this.imageBounds.clear();
     this.hitList = [];
@@ -109,8 +117,13 @@ export class Painter {
 
   #blend(node: HostNode) {
     const dt = this.#f.dt;
-    const step = (cur: number, on: boolean, speed: number) =>
-      cur + ((on ? 1 : 0) - cur) * (this.#f.reducedMotion ? 1 : Math.min(1, dt * speed));
+    const step = (cur: number, on: boolean, speed: number) => {
+      const target = Number(on);
+      const next = cur + (target - cur) * (this.#f.reducedMotion ? 1 : Math.min(1, dt * speed));
+      // Exponential blending can stall a few ulps short of the target. Settle
+      // in the painter so full and replayed branches use identical geometry.
+      return Math.abs(target - next) < 1e-12 ? target : next;
+    };
     node.hoverT = step(node.hoverT, node.hovered && !node.props.disabled, 14);
     node.pressT = step(node.pressT, node.pressed && !node.props.disabled, 22);
     node.focusT = step(node.focusT, node.focused, 14);
@@ -132,6 +145,25 @@ export class Painter {
   }
 
   #node(
+    node: HostNode,
+    px: number,
+    py: number,
+    parentOpacity: number,
+    clip: Box | undefined,
+    parentScale: number,
+    inputEnabled: boolean,
+  ) {
+    if (
+      this.#recording &&
+      this.#cache.enter(node, { x: px, y: py, opacity: parentOpacity, scale: parentScale, clip, input: inputEnabled })
+    )
+      return;
+    this.walked++;
+    this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
+    if (this.#recording) this.#cache.leave(node);
+  }
+
+  #draw(
     node: HostNode,
     px: number,
     py: number,
@@ -294,7 +326,7 @@ export class Painter {
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
-    const oy = style.overflow === 'scroll' ? -node.paintedScrollY : 0;
+    const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
     if (native) this.#f = { ...this.#f, batch: emptyRenderer };
@@ -421,7 +453,7 @@ export class Painter {
     const tint = hoverColor('tint', style.tint ?? '#ffffff');
     const draw = (src: string | undefined, alpha: number) => {
       if (!src || alpha <= 0.001) return;
-      const tex = f.textures.get(src, w * d, h * d);
+      const tex = this.#recording ? this.#cache.image(src, w * d, h * d) : f.textures.get(src, w * d, h * d);
       if (!tex) return;
       const fit = style.fit ?? 'cover';
       let uv: [number, number, number, number] = [0, 0, 1, 1];
