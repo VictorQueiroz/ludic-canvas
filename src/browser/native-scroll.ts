@@ -219,7 +219,10 @@ export class NativeScrollManager implements ScrollPresentation {
     revision: number,
   ) {
     const candidates = nodes.filter(
-      (node) => node.props.style?.overflow === 'scroll' && (node.props.scrollMode ?? this.options.mode) !== 'canvas',
+      (node) =>
+        !node.props.scrollContent &&
+        node.props.style?.overflow === 'scroll' &&
+        (node.props.scrollMode ?? this.options.mode) !== 'canvas',
     );
     if (!candidates.length) {
       for (const node of this.#entries.keys()) this.#retire(node);
