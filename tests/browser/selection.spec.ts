@@ -532,6 +532,42 @@ test('Escape passes through a collapsed range but dismisses a word', async ({ pa
   await expect.poll(() => selected(page)).toBe('');
 });
 
+for (const owner of ['Text', 'Container']) {
+  test('a selection press dismisses the ' + owner + ' tooltip until exit', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Mouse selection gesture');
+    await page.evaluate((ancestor) => {
+      const w = window as any;
+      w.renderHint(w.selectionDemo.roots[0], ancestor);
+    }, owner === 'Container');
+    await page.waitForFunction(() => (window as any).hintReady);
+    const hint = () => page.evaluate(() => (window as any).selectionDemo.roots[0].tooltips.getSnapshot()?.text);
+    const p = await point(page, 'one', 4, 12);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(hint).toBe(owner);
+    await page.mouse.down();
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 65, p.y, { steps: 5 });
+    await expect.poll(() => selected(page)).not.toBe('');
+    expect(await hint()).toBeUndefined();
+    await page.mouse.up();
+    await page.mouse.move(p.x + 40, p.y);
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 300, p.y);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(hint).toBe(owner);
+
+    // Captured selection movement exits the owner without leaving the canvas.
+    await page.mouse.down();
+    await page.mouse.move(p.x + 300, p.y, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => selected(page)).not.toBe('');
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 40, p.y);
+    await expect.poll(hint).toBe(owner);
+    expect(await page.evaluate(() => (window as any).hintGestures)).toEqual([]);
+  });
+}
+
 test('a collapsed canvas press relinquishes external page text', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Mouse gesture');
   await page.evaluate(() => {
@@ -799,41 +835,5 @@ for (const state of ['visible', 'hidden', 'box-none', 'blurred', 'background']) 
       expect(offset).toBe(0);
       expect(await selected(page)).not.toBe('');
     }
-  });
-}
-
-for (const owner of ['Text', 'Container']) {
-  test('a selection press dismisses the ' + owner + ' tooltip until exit', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'Mouse selection gesture');
-    await page.evaluate((ancestor) => {
-      const w = window as any;
-      w.renderHint(w.selectionDemo.roots[0], ancestor);
-    }, owner === 'Container');
-    await page.waitForFunction(() => (window as any).hintReady);
-    const hint = () => page.evaluate(() => (window as any).selectionDemo.roots[0].tooltips.getSnapshot()?.text);
-    const p = await point(page, 'one', 4, 12);
-    await page.mouse.move(p.x, p.y);
-    await expect.poll(hint).toBe(owner);
-    await page.mouse.down();
-    expect(await hint()).toBeUndefined();
-    await page.mouse.move(p.x + 65, p.y, { steps: 5 });
-    await expect.poll(() => selected(page)).not.toBe('');
-    expect(await hint()).toBeUndefined();
-    await page.mouse.up();
-    await page.mouse.move(p.x + 40, p.y);
-    expect(await hint()).toBeUndefined();
-    await page.mouse.move(p.x + 300, p.y);
-    await page.mouse.move(p.x, p.y);
-    await expect.poll(hint).toBe(owner);
-
-    // Captured selection movement exits the owner without leaving the canvas.
-    await page.mouse.down();
-    await page.mouse.move(p.x + 300, p.y, { steps: 6 });
-    await page.mouse.up();
-    await expect.poll(() => selected(page)).not.toBe('');
-    expect(await hint()).toBeUndefined();
-    await page.mouse.move(p.x + 40, p.y);
-    await expect.poll(hint).toBe(owner);
-    expect(await page.evaluate(() => (window as any).hintGestures)).toEqual([]);
   });
 }
