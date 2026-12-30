@@ -10,6 +10,7 @@ import {
   ScrollArea,
   View,
   type ScrollHandle,
+  type ViewStyle,
 } from '../src/core.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 
@@ -154,3 +155,46 @@ it.each([true, false])(
     expect(detached.getSnapshot().connected).toBe(false);
   },
 );
+
+it('includes trailing in-flow spacing without hiding content or counting absolute margins', async () => {
+  const { ui, render } = await fixture();
+  const handle = createScrollHandle();
+  const measure = async (style: ViewStyle) => {
+    await render(
+      <ScrollArea label="Content" scrollHandle={handle} style={{ width: 200, height: 100, paddingBottom: 12 }}>
+        <View style={{ height: 300, flexShrink: 0, ...style }} />
+        <View style={{ display: 'none', height: 900, marginBottom: 900 }} />
+      </ScrollArea>,
+    );
+    handle.scrollTo(1000);
+    ui.frame();
+    return handle.getSnapshot().offset;
+  };
+  expect(await measure({ marginBottom: 16 })).toBe(228);
+  expect(await measure({ margin: 12, marginY: 8, marginTop: 0 })).toBe(220);
+  expect(await measure({ margin: 10, marginY: 6, marginBottom: 0 })).toBe(218);
+  expect(await measure({ margin: 10, marginBottom: 'auto' })).toBe(222);
+  expect(await measure({ marginBottom: -20 })).toBe(212);
+  expect(await measure({ position: 'absolute', top: 20, marginBottom: 100 })).toBe(232);
+});
+
+it('resolves percentage margins against the inner width without changing logical extents', async () => {
+  const { ui, render } = await fixture();
+  const handle = createScrollHandle();
+  for (const logical of [false, true]) {
+    await render(
+      <View style={{ width: 360, paddingX: 20 }}>
+        <ScrollArea
+          label="Content"
+          scrollHandle={handle}
+          scrollContent={logical ? { height: 500, origin: 0 } : undefined}
+          style={{ height: 100, width: 200, paddingX: '10%', paddingRight: 8 }}
+        >
+          <View style={{ height: 300, flexShrink: 0, marginBottom: '10%' }} />
+        </ScrollArea>
+      </View>,
+    );
+    ui.frame();
+    expect(handle.getSnapshot().contentHeight).toBe(logical ? 500 : 316);
+  }
+});

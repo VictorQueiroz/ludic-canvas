@@ -1,4 +1,5 @@
 import type { HostNode } from './runtime/nodes.ts';
+import type { Dim } from './runtime/types.ts';
 
 /** auto uses browser-native scrolling where supported, with canvas fallback. */
 export type ScrollMode = 'auto' | 'canvas' | 'native';
@@ -98,6 +99,45 @@ function emit(state: Store, node: HostNode) {
     }
   }
 }
+function spacing(value: Dim | undefined, width: number) {
+  if (value === undefined || value === 'auto') return 0;
+  const points = typeof value === 'number' ? value : (parseFloat(value) * width) / 100;
+  return Number.isFinite(points) ? Math.max(0, points) : 0;
+}
+
+// Yoga resolves percentage margins, including vertical ones, against the
+// containing block's inner width. Only percentage padding needs its parent.
+function innerWidth(node: HostNode): number {
+  const style = node.props.style;
+  const horizontal = style?.paddingX ?? style?.padding;
+  const left = style?.paddingLeft ?? horizontal;
+  const right = style?.paddingRight ?? horizontal;
+  const owner =
+    node.parent && (typeof left === 'string' || typeof right === 'string')
+      ? style?.position === 'absolute'
+        ? node.parent.box.w
+        : innerWidth(node.parent)
+      : 0;
+  return Math.max(0, node.box.w - spacing(left, owner) - spacing(right, owner));
+}
+
+function contentBottom(node: HostNode) {
+  let bottom = 0;
+  let width: number | undefined;
+  for (const child of node.children) {
+    if (!('box' in child)) continue;
+    const style = child.props.style;
+    if (style?.display === 'none') continue;
+    const margin = style?.marginBottom ?? style?.marginY ?? style?.margin;
+    let edge = child.box.y + child.box.h;
+    // Negative margins can overlap siblings, but must not clip the child's own box.
+    if (margin !== undefined && margin !== 'auto' && style?.position !== 'absolute' && child.type !== 'line')
+      edge += spacing(margin, typeof margin === 'string' ? (width ??= innerWidth(node)) : 0);
+    bottom = Math.max(bottom, edge);
+  }
+  return bottom;
+}
+
 /** @internal Publish after layout, before paint. */
 export function prepareScroll(node: HostNode) {
   if (node.props.style?.overflow !== 'scroll') return;
@@ -105,8 +145,6 @@ export function prepareScroll(node: HostNode) {
     throw new Error('Unknown scrollMode');
   if (node.props.scrollMode === 'native' && !node.ctx.nativeScrollSupported)
     throw new Error('Native scrolling requires a supported browser root');
-  let bottom = 0;
-  for (const child of node.children) if ('box' in child) bottom = Math.max(bottom, child.box.y + child.box.h);
   const content = node.props.scrollContent;
   if (content) {
     if (!Number.isFinite(content.height) || content.height < 0 || !Number.isFinite(content.origin))
@@ -124,7 +162,7 @@ export function prepareScroll(node: HostNode) {
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
   }
-  node.contentHeight = content?.height ?? Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
+  node.contentHeight = content?.height ?? Math.max(0, contentBottom(node) + node.ctx.layout.paddingBottom(node.yoga));
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
   node.scrollDriver?.setExtent(node.contentHeight, node.box.h);
