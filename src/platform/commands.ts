@@ -482,7 +482,10 @@ export class RecordingRenderer extends CommandRenderer {
 export function rectsOneByOne(context: Pick<RenderContext, 'rect'>, run: RectRun) {
   eachRect(run, context.rect.bind(context));
 }
-function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: number, c: Rgba, radius: number) => void) {
+export function eachRect(
+  run: RectRun,
+  draw: (x: number, y: number, w: number, h: number, c: Rgba, radius: number) => void,
+) {
   const { x, y, width, height, colorIndex, colors, count, originX, originY, scale, right, bottom, radius } = run;
   const cut = radius === 0;
   const snap = cut && run.pixelSnap;
