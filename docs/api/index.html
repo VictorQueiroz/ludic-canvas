@@ -25,6 +25,9 @@
 <a href="#MaskStroke">MaskStroke</a>
 <a href="#StrokeMask">StrokeMask</a>
 <a href="#rasterizeStrokeMask">rasterizeStrokeMask</a>
+<a href="#SystemTextMaskOptions">SystemTextMaskOptions</a>
+<a href="#SystemTextMask">SystemTextMask</a>
+<a href="#createSystemTextMask">createSystemTextMask</a>
 <a href="#TimelineTarget">TimelineTarget</a>
 <a href="#TimelineChannel">TimelineChannel</a>
 <a href="#TimelineValues">TimelineValues</a>
@@ -540,6 +543,43 @@
 <span class="line"><span style="color:#8B949E"> * geometry and raster work. Generate on size or path changes, not every frame.</span></span>
 <span class="line"><span style="color:#8B949E"> */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> rasterizeStrokeMask</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">mask</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> StrokeMask</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Uint8Array</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="SystemTextMaskOptions" class="api-entry">
+<h2>SystemTextMaskOptions<a class="anchor" href="#SystemTextMaskOptions" aria-label="Link to SystemTextMaskOptions">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-SystemTextMaskOptions-caption" class="code-title">SystemTextMaskOptions</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-SystemTextMaskOptions" aria-label="Copy SystemTextMaskOptions code" hidden>Copy</button></span></figcaption><pre id="code-api-SystemTextMaskOptions" aria-labelledby="code-api-SystemTextMaskOptions-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Fixed logical box for a browser system-font paragraph. Dimensions are in CSS pixels. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> SystemTextMaskOptions</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Logical width, 1–8192 pixels. */</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** System font size, 1–1024 pixels. */</span></span>
+<span class="line"><span style="color:#FFA657">    fontSize</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** One to 256 lines, at most 8192 pixels in total. */</span></span>
+<span class="line"><span style="color:#FFA657">    maxLines</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Line height in pixels, at least the font size. Defaults to 1.38 times fontSize. */</span></span>
+<span class="line"><span style="color:#FFA657">    lineHeight</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    bold</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Requested pixels per CSS pixel. Defaults to one. */</span></span>
+<span class="line"><span style="color:#FFA657">    pixelRatio</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="SystemTextMask" class="api-entry">
+<h2>SystemTextMask<a class="anchor" href="#SystemTextMask" aria-label="Link to SystemTextMask">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-SystemTextMask-caption" class="code-title">SystemTextMask</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-SystemTextMask" aria-label="Copy SystemTextMask code" hidden>Copy</button></span></figcaption><pre id="code-api-SystemTextMask" aria-labelledby="code-api-SystemTextMask-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Caller-owned white alpha mask, ready for createLiveImage and Image tint. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> SystemTextMask</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    canvas</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> HTMLCanvasElement</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    lineCount</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    truncated</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="createSystemTextMask" class="api-entry">
+<h2>createSystemTextMask<a class="anchor" href="#createSystemTextMask" aria-label="Link to createSystemTextMask">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-createSystemTextMask-caption" class="code-title">createSystemTextMask</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-createSystemTextMask" aria-label="Copy createSystemTextMask code" hidden>Copy</button></span></figcaption><pre id="code-api-createSystemTextMask" aria-labelledby="code-api-createSystemTextMask-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Rasterize up to 8192 UTF-16 units with browser system fonts and Intl.Segmenter.</span></span>
+<span class="line"><span style="color:#8B949E"> * No root registration, shared cache or changes to the default atlas path.</span></span>
+<span class="line"><span style="color:#8B949E"> * Wraps at grapheme boundaries, clips to maxLines and caps each bitmap edge at 1024 pixels.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> createSystemTextMask</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">text</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">options</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> SystemTextMaskOptions</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> SystemTextMask</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="TimelineTarget" class="api-entry">
 <h2>TimelineTarget<a class="anchor" href="#TimelineTarget" aria-label="Link to TimelineTarget">#</a></h2>

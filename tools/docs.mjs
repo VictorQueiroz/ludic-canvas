@@ -402,6 +402,7 @@ for (const file of [
   'context',
   'live-image',
   'stroke-mask',
+  'browser/system-text-mask',
   'timeline',
   'browser/motion-compositor',
   'controls',

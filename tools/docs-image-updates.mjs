@@ -46,5 +46,23 @@ ${code(
   'tsx',
   'Draw a meter',
 )}
-<p>Import <code>useLiveImage</code> and <code>Image</code> from <code>ludic-canvas</code>. The hook releases the texture on unmount. For an existing canvas use <code>ui.createLiveImage?.(canvas)</code>, render its <code>id</code>, call <code>update()</code> after drawing and <code>dispose()</code> when finished. Live textures remain resident until invalidated or disposed.</p>`;
+<p>Import <code>useLiveImage</code> and <code>Image</code> from <code>ludic-canvas</code>. The hook releases the texture on unmount. For an existing canvas use <code>ui.createLiveImage?.(canvas)</code>, render its <code>id</code>, call <code>update()</code> after drawing and <code>dispose()</code> when finished. Live textures remain resident until invalidated or disposed.</p>
+<h3>System font fallback for a missing paragraph</h3>
+<p>Keep using Text for paragraphs covered by your font chain. Check your atlas metrics for missing codepoints or collect <code>onFontDiagnostic</code> reports. Diagnostics are asynchronous and deduplicated: match the reported codepoint and font chain against your own content rather than assuming one event per label. When a paragraph needs another face, import <code>createSystemTextMask</code> from <code>ludic-canvas</code> and rasterize only that paragraph.</p>
+${code(
+  `const mask = createSystemTextMask(paragraph, {
+  width: 260, fontSize: 18, maxLines: 3, pixelRatio: devicePixelRatio,
+});
+const image = ui.createLiveImage!(mask.canvas);
+ui.render(
+  <Image src={image.id} style={{
+    width: mask.width, height: mask.height, fit: 'fill', tint: '#287ac2',
+  }} />,
+);
+// After removing the image, call image.dispose().`,
+  'tsx',
+  'Tint a browser system font mask',
+)}
+<p>The logical height is the ceiling of <code>maxLines × lineHeight</code>. The backing canvas scales down to at most 1024 pixels per edge. Explicit newlines count, including blank lines. Text wraps between graphemes, fitting an oversized cluster on its own line. Check <code>mask.truncated</code> for omitted lines. Each call creates a fresh canvas; reuse it across frames and recreate it when the content, size or font environment changes.</p>
+<p>This is a browser-only bitmap, not selectable text. It needs Canvas 2D and <code>Intl.Segmenter</code>. Installed glyph coverage and metrics vary, and even color emoji use the same tint. Provide an accessible text equivalent separately. The helper neither changes default Text rendering nor registers or caches any texture.</p>`;
 }
