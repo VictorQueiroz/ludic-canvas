@@ -607,6 +607,14 @@ export class InputSystem extends PointerRouter {
   }
   #trackFocus(n: HostNode, element: HTMLElement) {
     if (this.#controlNodes.has(element)) return;
+    if (element instanceof HTMLDivElement) {
+      // Assistive technology can activate the mirror without a keydown.
+      // Clicks from a nested control belong to that control alone.
+      element.addEventListener('click', (event) => {
+        if (event.target !== element || this.#controls.get(n) !== element || !keyboardRegion(n)) return;
+        if (this.enabled && !n.destroyed && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
+      });
+    }
     element.addEventListener('focus', () => {
       if (n.destroyed) return;
       n.focused = true;

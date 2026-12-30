@@ -58,3 +58,15 @@ test('a pressable region keeps activation and relinquishes focus when the opt-in
   await expect(region).not.toBeFocused();
   await expect(region.getByRole('button', { name: 'Row 0 selected' })).toBeAttached();
 });
+
+for (const mode of ['auto', 'canvas']) {
+  test(`accessible clicks on a ${mode} scroll region ignore nested activations`, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?keys&press-region&kind=' + mode);
+    const region = page.getByRole('region', { name: 'Native rows' });
+    await expect(region).toHaveAttribute('tabindex', '0');
+    await region.getByRole('button', { name: 'Row 1', exact: true }).evaluate((el: HTMLElement) => el.click());
+    await expect(region.getByRole('button', { name: 'Row 1 selected' })).toBeAttached();
+    await region.evaluate((el: HTMLElement) => el.click());
+    await expect(region.getByRole('button', { name: 'Row 0 selected' })).toBeAttached();
+  });
+}
