@@ -40,6 +40,7 @@ using namespace lc;
 - (void)present;
 - (void)sync:(NSArray *)nodes;
 - (BOOL)focusKey:(NSInteger)key;
+- (void)observeEditorPress:(NSPoint)windowPoint;
 - (void)editChanged:(id)sender;
 - (void)dispose;
 @end
