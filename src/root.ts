@@ -432,11 +432,6 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     const pixels = (length: number, scale: number) => Math.max(1, Math.round(length * scale));
     const ratio = (width: number, cssWidth: number) => (cssWidth > 0 ? width / cssWidth : 1);
     const root: UIRoot = {
-      get deviceScale() {
-        ensureAlive();
-        const { width } = canvas.getBoundingClientRect();
-        return ratio(managed() ? pixels(width, targetScale()) : canvas.width, width);
-      },
       selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {
@@ -550,6 +545,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         last = 0;
       },
       destroy: cleanup,
+      get deviceScale() {
+        ensureAlive();
+        const { width } = canvas.getBoundingClientRect();
+        return ratio(managed() ? pixels(width, targetScale()) : canvas.width, width);
+      },
       setTextScale(scale) {
         ensureAlive();
         positive(scale, 'textScale');

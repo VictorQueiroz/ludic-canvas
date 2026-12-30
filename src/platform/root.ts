@@ -114,10 +114,6 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     | undefined;
   if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
   const root: UIRoot = {
-    get deviceScale() {
-      alive();
-      return host.size().scale;
-    },
     render(element) {
       alive();
       runtime.render(createElement(UIRootContext.Provider, { value: root }, element));
@@ -262,6 +258,10 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
           }
         }
       }
+    },
+    get deviceScale() {
+      alive();
+      return host.size().scale;
     },
     setTextScale(scale) {
       alive();
