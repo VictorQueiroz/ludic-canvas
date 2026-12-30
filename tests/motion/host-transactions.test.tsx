@@ -87,7 +87,7 @@ async function fixture(
     frames,
     card,
     player,
-    change(props: ViewProps, transaction = 0) {
+    change(props: ViewProps, transaction: Parameters<typeof withAnimation>[0] = 0) {
       withAnimation(transaction, () => update(props));
     },
     reject(value: boolean) {
@@ -365,4 +365,30 @@ test.each([0.2, 1])('hands a hosted fade to local interaction styling with targe
   } finally {
     f.ui.destroy();
   }
+});
+
+test('a rejected local takeover preserves the pending retarget policy', async ({ onTestFinished }) => {
+  const f = await fixture({});
+  onTestFinished(f.ui.destroy);
+  f.change({ style: { opacity: 0.2 } }, linear);
+  f.frame(0);
+  expectLayer(f.present(50), { opacity: 0.6 });
+  f.change({ style: { opacity: 1 }, hoverStyle: { opacity: 0.8 } }, linear);
+  f.reject(true);
+  expect(() => f.frame(50)).toThrow('Rejected frame');
+  f.reject(false);
+  expect(f.frame(60).commands[8]).toBeCloseTo(0.52);
+  expect(f.frame(110).commands[8]).toBeCloseTo(0.76);
+});
+
+test('an unrelated commit preserves the accepted reduced-motion keep policy', async ({ onTestFinished }) => {
+  const f = await fixture({}, { reducedMotion: true });
+  onTestFinished(f.ui.destroy);
+  const style = { opacity: 0.2 };
+  f.change({ style }, { ...linear, reducedMotion: 'keep' });
+  f.frame(0);
+  expectLayer(f.present(50), { opacity: 0.6 });
+  f.change({ style, label: 'Updated' });
+  expect(f.frame(50).animations).toBeUndefined();
+  expectLayer(f.present(75), { opacity: 0.4 });
 });

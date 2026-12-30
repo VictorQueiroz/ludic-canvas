@@ -55,6 +55,7 @@ export class HostedTransitions {
   #next = 0;
   #changes: LayerAnimation[] = [];
   #commit: (() => void)[] = [];
+  #rollback: (() => void)[] = [];
   #moving = new Set<number>();
   #frame!: PaintFrame;
   #dpr = 0;
@@ -64,6 +65,7 @@ export class HostedTransitions {
     this.#frame = frame;
     this.#changes = [];
     this.#commit = [];
+    this.#rollback = [];
     this.#moving.clear();
   }
   #safeScale(node: HostNode, held?: Held) {
@@ -134,6 +136,15 @@ export class HostedTransitions {
       this.#safeScale(node, held) &&
       (!held || this.#dpr === this.#frame.dpr);
     if (!eligible && held) {
+      // The local painter consumes pending policies and replaces tweens in
+      // place. Only a successful handoff may publish that new state.
+      const { tweens, transactions } = node;
+      node.tweens = new Map(tweens);
+      if (transactions) node.transactions = new Map(transactions);
+      this.#rollback.push(() => {
+        node.tweens = tweens;
+        node.transactions = transactions;
+      });
       // Restore the accepted clock only on handoff. A retarget in this same
       // paint must sample the presentation, not the settled model header.
       for (const { property, target, key, tween } of held.channels.values()) {
@@ -173,16 +184,25 @@ export class HostedTransitions {
     const scale = motion ? animationScale(motion) : 1;
     const held = this.#held.get(node.id);
     const same = before?.every((v, i) => v === target[i]);
-    if (same && (!held || (scale && !reducedMotion))) return;
+    if (same) {
+      if (!held || (scale && !reducedMotion)) return;
+      // An unchanged target belongs to the running policy, even when it
+      // came from a one-shot transaction no longer present on the node.
+      for (const property of properties(key)) {
+        const previous = held.channels.get(property);
+        if (previous?.key === key && !(scale && previous.spec?.reducedMotion === 'keep'))
+          this.#stage(node, { layer: node.id, property, target: previous.target });
+      }
+      return;
+    }
     const policy =
       pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
     const defaults = motionDefaults(motion);
-    if (!same) this.#commit.push(() => node.tweens.set(key, settledTween(target, now)));
+    this.#commit.push(() => node.tweens.set(key, settledTween(target, now)));
     if (!before) return;
     let spec: AnimationSpec | undefined;
     if (scale && (!reducedMotion || (typeof policy === 'object' && policy.reducedMotion === 'keep')))
       spec = resolveSpec(policy, { defaults, scale, reducedMotion });
-    if (same && spec) return;
     const unit = key === 'translateX' || key === 'translateY' || key === 'borderRadius' ? dpr : 1;
     if (spec?.type === 'timing')
       spec = {
@@ -198,7 +218,6 @@ export class HostedTransitions {
       };
     for (const property of properties(key)) {
       const previous = held?.channels.get(property);
-      if (same && previous?.key !== key) continue;
       const origin = previous?.key === key ? { ...previous.tween } : settledTween(before, now);
       this.#stage(
         node,
@@ -228,13 +247,16 @@ export class HostedTransitions {
     for (const commit of this.#commit) commit();
     this.#dpr = this.#frame.dpr;
     this.#commit = [];
+    this.#rollback = [];
     this.#changes = [];
     for (const [layer, held] of this.#held) if (held.node.destroyed) this.#held.delete(layer);
     this.#flush();
   }
   rejected() {
+    for (const restore of this.#rollback) restore();
     this.#changes = [];
     this.#commit = [];
+    this.#rollback = [];
     this.#flush();
   }
   #flush() {
@@ -267,5 +289,6 @@ export class HostedTransitions {
     this.#deferred = undefined;
     this.#changes = [];
     this.#commit = [];
+    this.#rollback = [];
   }
 }
