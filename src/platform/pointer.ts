@@ -72,7 +72,14 @@ export class PointerRouter {
     // ancestor on this hit path covers any inner indicators.
     let top: HostNode | undefined;
     for (let n = this.surfaceAt(x, y); n; n = n.parent) {
-      if (!n.thumb?.visible || n.scrollDriver || n.props.disabled || !this.contains(n, x, y)) continue;
+      if (
+        !n.thumb?.visible ||
+        (n.props.pointerEvents ?? 'auto') !== 'auto' ||
+        n.scrollDriver ||
+        n.props.disabled ||
+        !this.contains(n, x, y)
+      )
+        continue;
       const { travel, extent, track } = geometry(n);
       if (travel > 0 && extent > 0 && x >= n.abs.x + n.abs.w - track) top = n;
     }

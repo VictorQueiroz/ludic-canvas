@@ -62,7 +62,7 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
 });
 
 describe('canvas scroll thumb', () => {
-  async function region(prevent = false) {
+  async function region(prevent = false, boxNone = false) {
     const { ui, renderer, host } = await fixture();
     const scroll = createScrollHandle();
     let presses = 0;
@@ -70,7 +70,12 @@ describe('canvas scroll thumb', () => {
     vi.spyOn(host.scheduler, 'now').mockImplementation(() => clock);
     const resize = (width: number) =>
       ui.render(
-        <ScrollArea label="Rows" scrollHandle={scroll} style={{ width, height: 100 }}>
+        <ScrollArea
+          pointerEvents={boxNone ? 'box-none' : undefined}
+          label="Rows"
+          scrollHandle={scroll}
+          style={{ width, height: 100 }}
+        >
           <View
             onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
             onPress={() => presses++}
@@ -182,6 +187,15 @@ describe('canvas scroll thumb', () => {
     ui.frame(1200);
     ui.frame(2400);
     expect(alpha()).toBe(0);
+    ui.destroy();
+  });
+  it('respects a box-none scroll region above an interactive child', async () => {
+    const { ui, pointer, scroll, presses } = await region(false, true);
+    pointer('pointerdown', 62.5);
+    pointer('pointerup', 62.5);
+    ui.frame(16);
+    expect(scroll.getSnapshot().offset).toBe(0);
+    expect(presses()).toBe(1);
     ui.destroy();
   });
   it('fades after rest and restores opacity on a new offset', async () => {
