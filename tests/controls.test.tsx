@@ -215,9 +215,11 @@ for (const trailing of [false, true]) {
     nodes('region')[0]!.props.onLayout!({ x: 0, y: 0, width: 600, height: 300 });
     const handle = nodes('slider')[0]!;
     await vi.waitFor(() => expect(handle.props.valueMax).toBe(330));
-    handle.props.onPointerDown!(pointer(200));
-    handle.props.onPointerMove!(pointer(trailing ? 150 : 250));
+    handle.props.onPointerDown!({ ...pointer(200), localX: 2 });
+    handle.props.onPointerMove!({ ...pointer(trailing ? 100 : 300), localX: trailing ? -48 : 52 });
     await vi.waitFor(() => expect(handle.props.valueNow).toBe(230));
+    handle.props.onPointerMove!({ ...pointer(trailing ? 80 : 320), localX: trailing ? -8 : 12 });
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(240));
     handle.props.onPointerCancel!(pointer(200));
     handle.props.onPointerMove!(pointer(300));
     handle.props.onKeyDown!(key('End'));

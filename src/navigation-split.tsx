@@ -39,7 +39,7 @@ export function NavigationSplitView({
   const maximum = available ? Math.max(0, Math.min(available * 0.55, 480)) : sidebarWidth;
   const minimum = Math.min(130, maximum);
   const extent = Math.min(maximum, Math.max(minimum, width));
-  const drag = useRef<{ x: number; width: number } | null>(null);
+  const drag = useRef<{ offset: number } | null>(null);
   useEffect(() => {
     setWidth(sidebarWidth);
   }, [sidebarWidth]);
@@ -68,13 +68,14 @@ export function NavigationSplitView({
       onPointerDown={(event) => {
         if (event.button === 0) {
           event.preventDefault();
-          drag.current = { x: event.x, width: extent };
+          drag.current = { offset: event.localX };
         }
       }}
       onPointerMove={(event) => {
         if (!drag.current) return;
-        const delta = (event.x - drag.current.x) * (trailing ? -1 : 1);
-        setWidth(Math.min(maximum, Math.max(minimum, drag.current.width + delta)));
+        // Local coordinates track the moving divider and remove inherited scale.
+        const delta = (event.localX - drag.current.offset) * (trailing ? -1 : 1);
+        setWidth(Math.min(maximum, Math.max(minimum, extent + delta)));
       }}
       onPointerUp={() => {
         drag.current = null;
