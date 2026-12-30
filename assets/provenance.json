@@ -3,9 +3,13 @@
     "source": "native/layout/yoga_bridge.cpp",
     "yogaVersion": "3.2.1",
     "yogaArchiveSha256": "86b399ac31fd820d8ffa823c3fae31bb690b6fc45301b2a8a966c09b5a088b55",
-    "compiler": "Homebrew clang version 23.1.4",
+    "compiler": "clang version 23.1.7",
     "wasiSdk": "wasi-sdk-34",
-    "abiVersion": 2
+    "abiVersion": 2,
+    "optimizer": {
+      "tool": "binaryen@134.0.0",
+      "flags": "-O3 --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-multivalue --enable-reference-types"
+    }
   },
   "font": {
     "family": "Barlow Condensed",
@@ -15,8 +19,8 @@
   },
   "artifacts": {
     "assets/layout.wasm": {
-      "sha256": "0ec4dff86cf72d01b175f3db73a03522a82e9c237e57626c2c2dce7402660de8",
-      "bytes": 102000
+      "sha256": "57feef29db7fbbaef55e5e9412c16ef3c50f67b9a605b68f44b8f3e985ba2d97",
+      "bytes": 90047
     },
     "assets/default-font.png": {
       "sha256": "0171440b170166963d88a823ad3f0a10b6c9a3a0a274ae7810074afbab777b9f",

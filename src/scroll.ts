@@ -105,8 +105,9 @@ function spacing(value: Dim | undefined, width: number) {
   return Number.isFinite(points) ? Math.max(0, points) : 0;
 }
 
-// Yoga resolves percentage margins, including vertical ones, against the
-// containing block's inner width. Only percentage padding needs its parent.
+// Compatibility estimate for earlier reactors and custom layout adapters
+// without margin readback. A shrink-wrapped box can be narrower than the
+// space Yoga used, so always prefer the resolved margin when available.
 function innerWidth(node: HostNode): number {
   const style = node.props.style;
   const horizontal = style?.paddingX ?? style?.padding;
@@ -132,14 +133,17 @@ function contentBottom(node: HostNode) {
     let edge = child.box.y + child.box.h;
     // Negative margins can overlap siblings, but must not clip the child's own box.
     if (margin !== undefined && margin !== 'auto' && style?.position !== 'absolute' && child.type !== 'line')
-      edge += spacing(margin, typeof margin === 'string' ? (width ??= innerWidth(node)) : 0);
+      edge +=
+        typeof margin === 'number'
+          ? spacing(margin, 0)
+          : Math.max(0, node.ctx.layout.marginBottom?.(child.yoga) ?? spacing(margin, (width ??= innerWidth(node))));
     bottom = Math.max(bottom, edge);
   }
   return bottom;
 }
 
 /** @internal Publish after layout, before paint. */
-export function prepareScroll(node: HostNode) {
+export function prepareScroll(node: HostNode, layoutVersion: number) {
   if (node.props.style?.overflow !== 'scroll') return;
   if (node.props.scrollMode !== undefined && !['auto', 'canvas', 'native'].includes(node.props.scrollMode))
     throw new Error('Unknown scrollMode');
@@ -162,7 +166,15 @@ export function prepareScroll(node: HostNode) {
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
   }
-  node.contentHeight = content?.height ?? Math.max(0, contentBottom(node) + node.ctx.layout.paddingBottom(node.yoga));
+  // Resolved margins can change even if a shrink-wrapped box does not.
+  // Re-read on calculation, never on a scroll-only frame or command retry.
+  if (content) {
+    node.contentHeight = content.height;
+    node.scrollExtentVersion = undefined;
+  } else if (node.scrollExtentVersion !== layoutVersion) {
+    node.contentHeight = Math.max(0, contentBottom(node) + node.ctx.layout.paddingBottom(node.yoga));
+    node.scrollExtentVersion = layoutVersion;
+  }
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
   node.scrollDriver?.setExtent(node.contentHeight, node.box.h);

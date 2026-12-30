@@ -199,6 +199,11 @@ Rebuild the optional native tools:
 ```sh
 npm run toolchain -- --llvm /path/to/llvm
 npm run wasm
+# Optimize the reactor to remove unused WASI imports before testing or packaging:
+npm exec --yes --ignore-scripts --package=binaryen@134.0.0 -- wasm-opt -O3 \
+  --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int \
+  --enable-sign-ext --enable-mutable-globals --enable-multivalue --enable-reference-types \
+  assets/layout.wasm -o assets/layout.wasm
 npm run fontgen:wasm
 npm run fonts:example
 ```

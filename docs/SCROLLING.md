@@ -18,7 +18,10 @@ focus reveal and programmatic commands all use the same layout and clamping.
 
 The content extent includes the furthest child bottom edge plus the region's
 bottom padding. An in-flow child also contributes its positive bottom margin
-(percentage margins use the region's inner width). Absolute children contribute
+(percentage margins use Yoga's resolved value, including when the available
+width exceeds a shrink-wrapped region's final width). Custom layout backends
+can supply `marginBottom(node)`; older backends and layout modules fall back
+to an estimate based on the region's inner width. Absolute children contribute
 their box, not extra margin. Negative margins can move siblings but never shorten
 the scroll range below a child's bottom edge. An explicit `scrollContent.height`
 still owns the extent of a logical window.

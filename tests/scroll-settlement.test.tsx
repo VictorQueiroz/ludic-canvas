@@ -198,3 +198,58 @@ it('resolves percentage margins against the inner width without changing logical
     expect(handle.getSnapshot().contentHeight).toBe(logical ? 500 : 316);
   }
 });
+
+it('uses Yoga’s available width for percentage margins even when the viewport shrink-wraps', async () => {
+  const { ui, render } = await fixture();
+  const handle = createScrollHandle();
+  for (const width of [400, 300]) {
+    await render(
+      <View style={{ width, alignItems: 'flex-start' }}>
+        <ScrollArea label="Shrink" scrollHandle={handle} style={{ height: 100 }}>
+          <View style={{ width: 50, height: 300, flexShrink: 0, marginBottom: '10%' }} />
+        </ScrollArea>
+      </View>,
+    );
+    handle.scrollTo(999);
+    ui.frame();
+    expect(handle.getSnapshot()).toMatchObject({
+      viewportWidth: 50,
+      contentHeight: 300 + width / 10,
+      offset: 200 + width / 10,
+    });
+  }
+});
+
+it('reads margins only for percentage flow edges on a fresh calculation', async () => {
+  const { ui, render, layout } = await fixture();
+  const margin = vi.spyOn(layout, 'marginBottom');
+  const handle = createScrollHandle();
+  const scene = (width: number, logical = false) => (
+    <ScrollArea
+      label="Content"
+      scrollHandle={handle}
+      style={{ width, height: 100 }}
+      scrollContent={logical ? { height: 500, origin: 0 } : undefined}
+    >
+      <View style={{ height: 20, flexShrink: 0, marginBottom: 10 }} />
+      <View style={{ height: 300, flexShrink: 0, marginBottom: '10%' }} />
+      <View style={{ height: 900, display: 'none', marginBottom: '20%' }} />
+      <View style={{ height: 10, position: 'absolute', marginBottom: '30%' }} />
+    </ScrollArea>
+  );
+  await render(scene(250));
+  ui.frame();
+  expect(margin).toHaveBeenCalledTimes(1);
+  handle.scrollBy(10);
+  ui.frame();
+  ui.frame();
+  expect(margin).toHaveBeenCalledTimes(1);
+  await render(scene(300, true));
+  ui.frame();
+  expect(handle.getSnapshot().contentHeight).toBe(500);
+  expect(margin).toHaveBeenCalledTimes(1);
+  await render(scene(300));
+  ui.frame();
+  expect(handle.getSnapshot().contentHeight).toBe(360);
+  expect(margin).toHaveBeenCalledTimes(2);
+});
