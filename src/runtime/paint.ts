@@ -473,6 +473,9 @@ export class Painter {
             width * d,
             ringValue,
             time,
+            // Quantize fallback spans on the surface grid, not the layer's local grid.
+            (this.#layer?.matrix[4] ?? 0) * d,
+            (this.#layer?.matrix[5] ?? 0) * d,
           );
         }
         if (progressBar)

@@ -1,3 +1,4 @@
+import { nativeCommands } from '../src/platform/native-commands.ts';
 import { useState } from 'react';
 import { drawProgressRing } from '../src/runtime/progress.ts';
 import { expect, it } from 'vitest';
@@ -219,4 +220,32 @@ it('bounds portable work and rejects non-finite device geometry', async ({ onTes
       expect(batch.frame.commands.every(Number.isFinite)).toBe(true);
     } else expect(batch.submittedQuads).toBe(0);
   }
+});
+
+it('negotiates a single round-capped stroke without touching shape or patch tags', () => {
+  for (const drawVersion of [1, 2])
+    for (const arcVersion of [undefined, 0, 1, 2]) {
+      let data!: Float32Array;
+      const writer = nativeCommands(
+        {
+          drawVersion,
+          arcVersion,
+          submit(_surface, commands) {
+            data = commands;
+          },
+        },
+        1,
+      );
+      const supported = drawVersion === 2 && arcVersion === 1;
+      expect(!!writer.arc).toBe(supported);
+      writer.begin(32, 32, 0);
+      drawProgressRing(writer, { x: 0, y: 0, w: 32, h: 32 }, [0.5, 0, 0, 0.5], [0, 0, 0, 0], 4, 0.25, 0);
+      writer.end();
+      if (supported) {
+        expect(data.length).toBe(24);
+        expect([...data.slice(0, 14)]).toEqual([DrawOp.Ring, 0, 0, 32, 32, 0.5, 0, 0, 0.5, 16, 4, 0, -90, 90]);
+        expect(data.slice(14).every((v) => v === 0)).toBe(true);
+      } else expect(data[0]).toBe(DrawOp.Rect);
+      writer.dispose();
+    }
 });

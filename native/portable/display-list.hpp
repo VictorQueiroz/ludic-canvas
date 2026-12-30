@@ -19,6 +19,7 @@ template <class Image> class DisplayList {
     size_t start, end;
   };
   struct Frame {
+    int version = 1;
     std::vector<float> commands;
     std::vector<Image> images;
     std::unordered_map<uint32_t, Range> layers;
@@ -26,6 +27,7 @@ template <class Image> class DisplayList {
   Frame current_;
 
 public:
+  int version() const { return current_.version; }
   const auto &commands() const { return current_.commands; }
   const auto &images() const { return current_.images; }
   void clear() { current_ = Frame{}; }
@@ -38,6 +40,7 @@ public:
     if ((version != 1 && version != 2) || data.size() % stride || data.size() > maxFloats)
       throw std::runtime_error("Invalid drawing protocol or command length");
     Frame next;
+    next.version = version;
     next.commands.reserve(data.size());
     std::unordered_map<const void *, size_t> slots;
     std::vector<uint32_t> stack;

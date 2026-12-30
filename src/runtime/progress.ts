@@ -48,6 +48,8 @@ export function drawProgressRing(
   width: number,
   value: number | undefined,
   time: number | undefined,
+  offsetX = 0,
+  offsetY = 0,
 ) {
   const size = Math.min(box.w, box.h),
     stroke = Math.min(width, size / 2);
@@ -66,7 +68,7 @@ export function drawProgressRing(
     const half = fraction * Math.PI;
     const direction = [Math.cos(start + half), Math.sin(start + half), Math.cos(half), Math.sin(half)] as const;
     if (batch.arc) batch.arc(cx, cy, radius, stroke, rgba, direction);
-    else rasterArc(batch, cx, cy, radius, stroke, rgba, direction);
+    else rasterArc(batch, cx + offsetX, cy + offsetY, radius, stroke, rgba, direction, offsetX, offsetY);
   }
   const top = -Math.PI / 2;
   arc(top, 1, track ?? dim(color, 0.25));
@@ -85,6 +87,8 @@ function rasterArc(
   width: number,
   color: Rgba,
   [ux, uy, ex, ey]: readonly [number, number, number, number],
+  offsetX: number,
+  offsetY: number,
 ) {
   const size = 2 * radius + width;
   const limit = 256;
@@ -109,7 +113,13 @@ function rasterArc(
       const next = col === count ? 0 : Math.max(0, Math.min(1, width / step, 0.5 + (width / 2 - dist) / step));
       if (next === coverage) continue;
       if (coverage > 0)
-        batch.rect(left + begin * step, y, (col - begin) * step, step, coverage === 1 ? color : dim(color, coverage));
+        batch.rect(
+          left + begin * step - offsetX,
+          y - offsetY,
+          (col - begin) * step,
+          step,
+          coverage === 1 ? color : dim(color, coverage),
+        );
       coverage = next;
       begin = col;
     }

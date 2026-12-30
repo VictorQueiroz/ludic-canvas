@@ -732,6 +732,7 @@ int main(int argc, const char **argv) {
         auto &rt = engine.runtime();
         auto bridge = rt.global().getPropertyAsObject(rt, "__ludicNative");
         bridge.setProperty(rt, "version", 1);
+        bridge.setProperty(rt, "arcVersion", 1);
         bridge.setProperty(rt, "drawVersion", 2);
         uint32_t nextSurface = 0;
         auto view = [&](const jsi::Value &id) -> LCView * {
