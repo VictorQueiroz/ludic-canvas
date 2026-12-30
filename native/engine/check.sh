@@ -12,6 +12,7 @@ fi
 echo "$digest  .toolchain/downloads/$archive" | sha256sum -c -
 tar -xzf ".toolchain/downloads/$archive" -C .toolchain
 
+node tools/engine/generate.ts --check
 cmake --version
 node --version
 "${CXX:-clang++-18}" --version

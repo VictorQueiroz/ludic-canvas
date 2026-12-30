@@ -1,3 +1,4 @@
+import { interop } from './interop.ts';
 import { openEngine } from './adapter.ts';
 import { readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
@@ -17,6 +18,7 @@ assert.equal(openEngine(module, 1, 2), undefined);
 assert.equal(lc_open(1, 1), 1);
 assert.equal(lc_close(1), 0);
 assert.equal(contract(), 0);
+interop(instance.exports);
 const a = openEngine(module)!;
 assert.equal(threadInstance(module), instance);
 const b = openEngine(module)!;

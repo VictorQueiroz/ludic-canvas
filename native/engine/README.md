@@ -67,3 +67,39 @@ returns the same four bytes in place; the result pointer aliases scratch
 and is meaningful only after successful submission. Never share it across
 roots. The adapter reads synchronously into a scalar before calling the
 receiver. There are no retained JS callbacks or per-node imports.
+
+## Mutation records v1
+
+Run `node tools/engine/generate.ts` at the checkout root after editing
+`tools/engine/schema.ts`. The engine check regenerates in memory and fails
+on drift. Never reuse tags. A new required record or incompatible layout
+requires a version bump. All v1 records are required.
+
+All integers are unsigned little-endian 32-bit values unless noted. A batch
+starts with version, total byte count and record count. Every record has
+its own inclusive byte count, kind, node ID, key, value and then exactly the
+specified payload. Records have no padding. IDs are stable nonzero tokens
+scoped to the receiving root, not pointers or indexes into JS objects.
+
+| Kind     | Key                 | Value and payload                                                                            |
+| -------- | ------------------- | -------------------------------------------------------------------------------------------- |
+| Create   | Host tag            | Zero; detached until insertion                                                               |
+| Insert   | Parent (0 for root) | Before sibling (0 for append); also moves an existing node                                   |
+| Update   | Nonzero field       | Clear: no payload; String: UTF-16LE; Number: finite binary64 LE; Boolean: single byte 0 or 1 |
+| Text     | Zero                | String tag and UTF-16LE payload                                                              |
+| Remove   | Zero                | Zero; removes subtree                                                                        |
+| Resource | Nonzero field       | Opaque external token (0 clears); resource resolution stays with the host                    |
+
+No record means unchanged; empty text is a present zero-length string,
+not a clear. UTF-16 preserves JavaScript code units including unpaired
+surrogates. Numeric and resource fields share one namespace per node.
+The consumer checks framing, tags, payloads, parentage and sibling references
+in order. It stages a private copy and swaps only after the entire batch
+validates. This reference model favors rollback simplicity over performance:
+linear searches and copying the live model are not a proposed production
+fast path. Field views expire on successful application or destruction.
+
+The Wasm test compares every byte of independent C++ and TypeScript writers,
+then reads each other's records. The native contract also checks malformed
+lengths, unknown versions and kinds, rollback, reordering, deletion and
+omitted versus cleared fields. The fixture exports are test-only.
