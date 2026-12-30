@@ -1,6 +1,6 @@
 # Ludic Canvas
 
-React UI for browser games, using Yoga WASM and WebGL 1 or 2.
+React UI for browser games, using Yoga WASM and WebGL 1, WebGL 2 or WebGPU.
 
 - [Guide](https://libraries.ludic-canvas.victorqueiroz.dev/guide/)
 - [Components](https://libraries.ludic-canvas.victorqueiroz.dev/components/)
