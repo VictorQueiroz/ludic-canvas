@@ -61,6 +61,17 @@ async function fixture() {
   return { ...owned, ui: createPortableUI(owned) };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// A timer can run before React commits the new tree. Wait for that exact
+// render without advancing the host clock or painting an extra frame.
+function Committed({ children, ready }: { children: React.ReactNode; ready: () => void }) {
+  useLayoutEffect(ready, [ready]);
+  return children;
+}
+function renderCommitted(ui: ReturnType<typeof createPortableUI>, element: React.ReactNode) {
+  return new Promise<void>((ready) => ui.render(<Committed ready={ready}>{element}</Committed>));
+}
+
 const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
   type: 'keydown',
   key: value,
@@ -82,7 +93,8 @@ describe('retained View placement', () => {
     const owned = await services();
     const renderer = new RecordingRenderer({ version: 2 });
     const ui = createPortableUI({ ...owned, renderer, reducedMotion: true });
-    ui.render(
+    await renderCommitted(
+      ui,
       <View
         style={{ width: 80, height: 80, background: '#fff' }}
         hoverStyle={{ scaleX: 2, rotate: 0.25, anchorX: 0.25 }}
@@ -90,7 +102,6 @@ describe('retained View placement', () => {
         onPress={() => {}}
       />,
     );
-    await settle();
     ui.frame();
     expect(renderer.frame.commands[0]).toBe(DrawOp.LayerOpen);
     const pointer = { ...key(''), x: 40, y: 40, pointerId: 1, pointerType: 'mouse', button: 0 } as const;
@@ -926,14 +937,12 @@ describe('portable UI contract', () => {
           <View style={{ height: 500, flexShrink: 0 }} />
         </ScrollArea>
       );
-      ui.render(list(false));
-      await settle();
+      await renderCommitted(ui, list(false));
       ui.frame();
       ui.frame();
       expect(handle.getSnapshot()).toMatchObject({ offset: 20, mode: 'native' });
       offset = raw;
-      ui.render(list(true));
-      await settle();
+      await renderCommitted(ui, list(true));
       if (pending !== undefined) handle.scrollTo(pending);
       ui.frame();
       expect(handle.getSnapshot()).toMatchObject({ offset: expected, mode: 'canvas' });
