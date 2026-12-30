@@ -318,3 +318,30 @@ for (const kind of ['stroke', 'clipped', 'glow', 'glyphs', 'scaled']) {
     if (kind === 'stroke' || kind === 'scaled') expect(report.culprit).toContain('Overlay stroke');
   });
 }
+
+for (const pending of [false, true]) {
+  test(
+    'logical windows inherit pending ' + (pending ? 'commands' : 'host motion') + ' on detachment',
+    async ({ page }) => {
+      await open(page, 'simple');
+      const before = await page.evaluate(() => {
+        const c = (window as any).nativeScrolling;
+        const previous = c.committed;
+        document.querySelector<HTMLElement>('[data-ludic-scroll]')!.scrollTop = 128;
+        c.change('logical');
+        return previous;
+      });
+      await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(before);
+      const result = await page.evaluate((pending) => {
+        const c = (window as any).nativeScrolling;
+        if (pending) c.scroll.scrollTo(880_000_006);
+        c.frame();
+        return { state: c.scroll.getSnapshot(), report: c.root.scrollDiagnostics()[0], errors: c.errors };
+      }, pending);
+      expect(result.errors).toEqual([]);
+      expect(result.state).toMatchObject({ mode: 'canvas', offset: pending ? 880_000_006 - 240 : 128 });
+      expect(result.report.canvasReason).toContain('scrollContent');
+      await expect(page.locator('[data-ludic-scroll-host]')).toHaveCount(0);
+    },
+  );
+}

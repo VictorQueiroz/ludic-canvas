@@ -89,11 +89,9 @@ const hostConfig = {
   },
   hideInstance(node: HostNode) {
     node.hidden = true;
-    node.touch();
   },
   unhideInstance(node: HostNode) {
     node.hidden = false;
-    node.touch();
   },
   hideTextInstance(text: TextInstance) {
     text.setText('');

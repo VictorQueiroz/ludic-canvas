@@ -263,6 +263,8 @@ export interface ViewProps extends CommonProps {
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
+  /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */
+  scrollContent?: { height: number; origin: number };
   /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
   initialScrollOffset?: (viewportHeight: number) => number;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */

@@ -321,11 +321,18 @@ export class NativeScrollManager implements ScrollPresentation {
     for (const node of nodes)
       if (node.props.style?.overflow === 'scroll' && !node.destroyed && !node.hidden)
         this.#seen.set(node, {
-          reason: (node.props.scrollMode ?? this.options.mode) === 'canvas' ? 'scrollMode "canvas"' : undefined,
+          reason: node.props.scrollContent
+            ? 'a layout extent without scrollContent'
+            : (node.props.scrollMode ?? this.options.mode) === 'canvas'
+              ? 'scrollMode "canvas"'
+              : undefined,
           budget: false,
         });
     const candidates = nodes.filter(
-      (node) => node.props.style?.overflow === 'scroll' && (node.props.scrollMode ?? this.options.mode) !== 'canvas',
+      (node) =>
+        !node.props.scrollContent &&
+        node.props.style?.overflow === 'scroll' &&
+        (node.props.scrollMode ?? this.options.mode) !== 'canvas',
     );
     if (!candidates.length) {
       for (const node of this.#entries.keys()) this.#retire(node);
@@ -735,7 +742,9 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   const parent = node.parent;
   if (node.type === 'line' && parent && from && to) {
     const parentScale = parent.paintedScale;
-    const origin = parent.abs.y - parent.paintedScrollY * parentScale;
+    const offset =
+      parent.props.style?.overflow === 'scroll' ? (parent.props.scrollContent?.origin ?? 0) - parent.paintedScrollY : 0;
+    const origin = parent.abs.y + offset * parentScale;
     const unit = relative ? parent.abs.h : parentScale;
     const unitX = relative ? parent.abs.w : parentScale;
     const radius = ((width ?? 1.5) * parentScale) / 2 + pixelSize;

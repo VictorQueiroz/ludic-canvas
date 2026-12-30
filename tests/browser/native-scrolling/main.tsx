@@ -152,6 +152,7 @@ function App() {
       ) : (
         <ScrollArea
           label="Native rows"
+          scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
           scrollHandle={scroll}
           style={{
