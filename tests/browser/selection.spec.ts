@@ -708,6 +708,83 @@ test('tapping a selected word toggles the touch menu without clearing the range'
   }
 });
 
+test('native handles travel with the selected tile before the next application frame', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  await page.goto('/tests/browser/selection/?scroll=native');
+  await page.waitForFunction(
+    () =>
+      (window as any).selectionDemo?.ready && (window as any).selectionDemo.scrolls.one.getSnapshot().mode === 'native',
+  );
+  const geometry = await page.evaluate(() => (window as any).selectionDemo.boxes['one:scroll']);
+  const p = await point(page, 'one', geometry.x + 25, geometry.y + 20);
+  const cdp = await page.context().newCDPSession(page);
+  const handles = page.locator('section:has(#one) [data-ludic-scroll] [data-ludic-selection-handle]');
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 31 }] });
+    await expect(menu).toBeVisible();
+    await expect(handles).toHaveCount(2);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(await selected(page)).toBe('Log');
+    await expect(page.locator('#one')).toBeFocused();
+    const shift = await handles.evaluateAll((controls) => {
+      const viewport = controls[0]!.closest('[data-ludic-scroll]')!;
+      const before = controls.map((c) => c.getBoundingClientRect().top);
+      viewport.scrollTop = 12;
+      return {
+        offset: viewport.scrollTop,
+        drift: controls.map((c, i) => before[i]! - c.getBoundingClientRect().top - viewport.scrollTop),
+      };
+    });
+    expect(shift.offset).toBeGreaterThan(10);
+    for (const drift of shift.drift) expect(Math.abs(drift)).toBeLessThan(0.1);
+    const scroll = (offset: number) =>
+      page.evaluate((offset) => (window as any).selectionDemo.scrolls.one.scrollTo(offset), offset);
+    await scroll(72);
+    await expect(handles.first()).toBeHidden();
+    await expect(menu).toBeHidden();
+    await scroll(12);
+    await expect(handles.first()).toBeVisible();
+    await expect(menu).toBeVisible();
+    expect((await menu.boundingBox())!.y).toBeGreaterThan(p.y - 100);
+    await page.evaluate(() => (window as any).selectionDemo.roots[0].selection.clear());
+    await expect(handles).toHaveCount(0);
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('a touch handle grows by words and shrinks by characters', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const cdp = await page.context().newCDPSession(page);
+  const p = await textPoint(page, 'first');
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 9 }] });
+    await expect.poll(() => selected(page)).toBe('Alpha');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const handle = await page.locator('[data-ludic-selection-handle="focus"]').boundingBox();
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: handle!.x + 10, y: handle!.y + 10, id: 7 }],
+    });
+    const move = (x: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: p.x + x, y: p.y + 10, id: 7 }],
+      });
+    await move(65);
+    await expect.poll(() => selected(page)).toBe('Alpha bravo');
+    await move(54);
+    await expect.poll(() => selected(page)).toMatch(/^Alpha b(?:r(?:av?)?)?$/);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+});
+
 test('scrolling the selected word out of view hides its menu until the handles settle back', async ({
   page,
   browserName,

@@ -2,6 +2,7 @@ import type { LightingPointers } from '../runtime/lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 import type { TextSelectionLayout } from '../gfx/font.ts';
 import { HostNode } from '../runtime/nodes.ts';
+import type { NativeScrollManager } from './native-scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import { inside } from '../platform/pointer.ts';
 import { isNativeScrollCallback, setScrollPosition } from '../scroll.ts';
@@ -58,7 +59,8 @@ export class TextSelectionManager {
     menuOpen?: boolean;
     onSelection?: () => void;
   };
-  #handles: HTMLButtonElement[] = [];
+  #handles: { handle: HTMLButtonElement; x: number; y: number }[] = [];
+  readonly #native?: NativeScrollManager;
   readonly #handleDrags = new Map<number, HTMLButtonElement>();
   readonly #lighting: LightingPointers;
   #menu?: HTMLDivElement;
@@ -73,6 +75,7 @@ export class TextSelectionManager {
     activity: () => void,
     lighting: LightingPointers,
     config?: boolean | TextSelectionOptions,
+    native?: NativeScrollManager,
   ) {
     this.#allowed = this.#enabled = config !== false;
     this.#style = typeof config === 'object' ? { ...config } : {};
@@ -82,6 +85,7 @@ export class TextSelectionManager {
     this.accepts = accepts;
     this.activity = activity;
     this.#lighting = lighting;
+    this.#native = native;
     // Keep the browser callout off the drawing surface, not the clipboard
     // proxy or native editors. Restore the host's inline rules on teardown.
     if (this.#allowed)
@@ -704,8 +708,7 @@ export class TextSelectionManager {
           this.activity();
         }
       });
-      this.container.append(handle);
-      this.#handles.push(handle);
+      this.#handles.push({ handle, x: 0, y: 0 });
     }
     this.#placeHandles();
   }
@@ -731,17 +734,30 @@ export class TextSelectionManager {
       const y = run.node.abs.y + (line.y + line.height) * run.scale;
       const clip = run.node.clip;
       const visible = !clip || (x >= clip.x && x <= clip.x + clip.w && y >= clip.y && y <= clip.y + clip.h);
-      const style = this.#handles[i]!.style;
+      // Native scroll can advance between application frames. Parent each endpoint
+      // with its own tiles, but settle and position the menu in surface coordinates.
+      const endpoint = this.#handles[i]!;
+      const { handle } = endpoint;
+      const region = this.#native?.ancestor(run.node);
+      const content = region && this.#native?.content(region);
+      const parent = content ?? this.container;
+      if (handle.parentElement !== parent) {
+        parent.append(handle);
+        for (const [id, target] of this.#handleDrags) if (handle === target) handle.setPointerCapture(id);
+      }
+      const style = handle.style;
       if (
         this.#followSelection &&
-        (Math.abs(parseFloat(style.left) - x) > 0.05 ||
-          Math.abs(parseFloat(style.top) - y) > 0.05 ||
+        (Math.abs(endpoint.x - x) > 0.05 ||
+          Math.abs(endpoint.y - y) > 0.05 ||
           (style.visibility === 'visible') !== visible)
       )
         this.#settleMenu();
+      endpoint.x = x;
+      endpoint.y = y;
       Object.assign(style, {
-        left: `${x}px`,
-        top: `${y}px`,
+        left: `${content ? x - region.abs.x : x}px`,
+        top: `${content ? y - region.abs.y + region.paintedScrollY : y}px`,
         visibility: visible ? 'visible' : 'hidden',
       });
     }
@@ -759,17 +775,17 @@ export class TextSelectionManager {
         !this.#followSelection ||
         !this.#text ||
         !this.#handles.length ||
-        this.#handles.some((h) => h.style.visibility !== 'visible')
+        this.#handles.some(({ handle }) => handle.style.visibility !== 'visible')
       )
         return;
-      const start = this.#handles[0]!.style;
-      this.#showTouchMenu(parseFloat(start.left), parseFloat(start.top) - 12);
+      const start = this.#handles[0]!;
+      this.#showTouchMenu(start.x, start.y - 12);
     }, settleMs);
   }
   #hideHandles() {
     this.#cancelHandles();
     if (this.#followSelection) this.#hideMenu();
-    for (const handle of this.#handles) handle.remove();
+    for (const { handle } of this.#handles) handle.remove();
     this.#handles = [];
   }
   #showMenu(x: number, y: number) {
