@@ -67,7 +67,12 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
     },
   };
   const sendValues =
-    renderer.openLayer && renderer.closeLayer && renderer.bind && host.presentedTransforms && !options.presentation
+    renderer.openLayer &&
+    renderer.closeLayer &&
+    renderer.bind &&
+    host.presentedTransforms &&
+    host.presentedValues &&
+    !options.presentation
       ? renderer.animatedValues?.bind(renderer)
       : undefined;
   let runtime: UiRuntime;
@@ -133,6 +138,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
         faces: ReturnType<FontBook['all']>;
       }
     | undefined;
+  if (sendValues) runtime.ctx.presentedValues = () => host.presentedValues!();
   runtime.ctx.scrollPlaced = input.scrollPlaced;
   if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
   if (renderer.animate && renderer.blend && !options.presentation) runtime.blends = new HostedBlends();

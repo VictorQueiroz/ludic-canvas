@@ -86,7 +86,7 @@ velocity. A pause of at least 40 ms between samples starts a new history.
 ### Delegate bindings to a host
 
 A portable root delegates when the renderer provides layers, `bind` and
-`animatedValues`, and the host provides `presentedTransforms`. Otherwise
+`animatedValues`, and the host provides `presentedTransforms` and `presentedValues`. Otherwise
 values use the root frame clock. On a delegated root, pass each value
 report to `ui.animatedValueEvent?.(report)` in order. This updates the
 component's mirror and settles the promises returned by `animateTo`. A
@@ -104,7 +104,13 @@ multiply the bound value. Timeline tracks take precedence on the channels
 they own. Keep simultaneous interaction effects on a wrapper to avoid
 competing with a live binding on the same channel.
 
+Return the last displayed scalar samples by handle through `presentedValues`
+when a branch retires. A host using `LayerValuePlayer` can use its
+`snapshot()` immediately after sampling. This includes derived handles;
+do not substitute a pending command or the last lifecycle event.
+
 The root sends source creation on mount and registers expressions only
 when a layer first needs them. Expressions omitted by an accepted frame
-are released and can be used again. Removing the owner releases its
+are released and can be used again. Removing an owner disposes the hook immediately. The previous graph stays
+alive until a replacement frame succeeds or the root is destroyed. Release
 dependent expressions before destroying the source.
