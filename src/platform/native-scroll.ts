@@ -81,15 +81,15 @@ export class NativeScrollPresentation implements ScrollPresentation {
           (x < clip.x - 0.01 || y < clip.y - 0.01 || x + w > clip.x + clip.w + 0.01 || y + h > clip.y + clip.h + 0.01))
       )
         continue;
-      let nested = false;
+      let ancestorClaimsWheel = false;
       for (let parent = node.parent; parent; parent = parent.parent) {
-        if (parent.props.style?.overflow === 'scroll') {
-          nested = true;
+        if (parent.props.style?.overflow === 'scroll' || parent.props.onWheel) {
+          ancestorClaimsWheel = true;
           break;
         }
       }
       if (
-        nested ||
+        ancestorClaimsWheel ||
         candidates.some((other, z) => {
           if (other === node || !overlaps(node, other)) return false;
           if (descends(other, node)) return Boolean(other.props.onWheel || other.props.style?.overflow === 'scroll');

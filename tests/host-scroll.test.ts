@@ -81,3 +81,17 @@ test('opening a non-overlapping modal detaches background host scrolling', () =>
   assert.equal(list.scrollDriver, undefined);
   assert.ok(modal.scrollDriver);
 });
+
+test('an ancestor wheel listener can veto scrolling even when outside the region', () => {
+  const parent = new HostNode('view', { onWheel: (event) => event.preventDefault() }, ctx);
+  const list = scroller({}, 0);
+  parent.append(list);
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => undefined,
+    () => {},
+  );
+  presentation.prepare(parent, [], { visible: [parent, list], hitList: [parent, list] } as unknown as Painter);
+  presentation.afterPaint();
+  assert.equal(list.scrollDriver, undefined);
+});
