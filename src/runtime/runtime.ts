@@ -6,6 +6,8 @@ import { ReactTrace } from './react-profile.ts';
 import * as React from 'react';
 import { TimelineRegistry } from './timelines.ts';
 import type { ReactNode } from 'react';
+import { animationScale, motionDefaults } from './motion/transition-spec.ts';
+import { AnimatedValueSystem } from './motion/values.ts';
 import type {
   RenderContext,
   ImageProvider,
@@ -33,6 +35,7 @@ export class UiRuntime {
   #size = [0, 0];
   #scale = 0;
   #revision = 0;
+  readonly #values: AnimatedValueSystem;
   #layoutDirty = true;
   #treeDirty = true;
   #nodes: HostNode[] = [];
@@ -48,7 +51,12 @@ export class UiRuntime {
     this.#profilesReact = options.observer?.react ?? false;
     this.#layout = options.layout;
     this.#presentation = options.presentation;
+    this.#values = new AnimatedValueSystem(() => options.scheduler.now());
+    this.#values.reducedMotion = () => this.reducedMotion;
+    this.#values.defaults = () => motionDefaults(this.motion);
+    this.#values.animationScale = () => (this.motion ? animationScale(this.motion) : 1);
     this.ctx = {
+      animatedValues: this.#values,
       layout: options.layout,
       fonts: options.fonts,
       textScale: 1,
@@ -114,6 +122,7 @@ export class UiRuntime {
       !this.#layout.canReuseLayout ||
       this.#layoutDirty ||
       this.#root.root.needsPaint ||
+      this.#values.animating ||
       !this.#painter.canRetain(stableImages)
     )
       return false;
@@ -224,6 +233,7 @@ export class UiRuntime {
     const timed = profile || !!observer;
     const startedAt = timed ? this.ctx.scheduler!.now() : 0;
     const { width, height, dpr } = size;
+    if (this.#values.animating) this.#values.tick(now);
     if (this.#scale !== dpr) {
       this.#layout.setPointScale(dpr);
       this.#scale = dpr;

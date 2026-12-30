@@ -1,6 +1,6 @@
 import { TextBatch, TextBatchHandle, type NativeTextProvider } from '../src/core.ts';
 import { readFile } from 'node:fs/promises';
-import { createElement, createRef, useState } from 'react';
+import { createElement, createRef, useState, StrictMode } from 'react';
 import assert from 'node:assert/strict';
 import { describe, expect, it, vi, test } from 'vitest';
 import {
@@ -18,6 +18,7 @@ import {
   RectBatch,
   DRAW_COMMAND_STRIDE,
   createPortableUI,
+  useAnimatedValue,
   ManualClock,
   withAnimation,
   createHeadlessHost,
@@ -626,6 +627,123 @@ describe('portable UI contract', () => {
   });
 });
 
+it('binds animation to transforms and opacity without rendering React per frame', async () => {
+  const { ui, renderer, host } = await fixture();
+  let now = 0;
+  vi.spyOn(host.scheduler, 'now').mockImplementation(() => now);
+  let position!: import('../src/motion/index.ts').AnimatedValue;
+  let renders = 0;
+  function Row() {
+    renders++;
+    position = useAnimatedValue(0);
+    return (
+      <View
+        transition={500}
+        style={{ width: 20, height: 20, background: '#fff', translateX: position, opacity: position.linear(-0.005, 1) }}
+      />
+    );
+  }
+  ui.render(
+    <StrictMode>
+      <Row />
+    </StrictMode>,
+  );
+  await settle();
+  ui.frame(0);
+  const count = renders;
+  const done = position.animateTo(100, { type: 'timing', duration: 100, curve: 'linear' });
+  ui.frame((now = 50));
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.75);
+  ui.frame((now = 100));
+  await done;
+  expect(renderer.frame.commands[1]).toBe(100);
+  expect(renders).toBe(count);
+  position.snapTo(10);
+  ui.frame((now = 120));
+  expect(renderer.frame.commands[1]).toBe(10);
+  ui.destroy();
+  expect(() => position.snapTo(5)).toThrow(/destroyed/);
+});
+
+it('takes the last bound sample as the starting point for a later transaction', async () => {
+  const { ui, renderer } = await fixture();
+  let bind!: (enabled: boolean) => void;
+  let offset!: ReturnType<typeof useAnimatedValue>;
+  function Item() {
+    const [bound, set] = useState(false);
+    bind = set;
+    offset = useAnimatedValue(20);
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: bound ? offset : 100 }} />;
+  }
+  ui.render(<Item />);
+  await vi.waitFor(() => expect(bind).toBeDefined(), { interval: 5 });
+  ui.frame(0);
+  withAnimation(500, () => bind(true));
+  ui.frame(10);
+  expect(renderer.frame.commands[1]).toBe(20);
+  offset.snapTo(40);
+  ui.frame(20);
+  expect(renderer.frame.commands[1]).toBe(40);
+  withAnimation({ duration: 100, curve: 'linear' }, () => bind(false));
+  ui.frame(30);
+  expect(renderer.frame.commands[1]).toBe(40);
+  ui.frame(80);
+  expect(renderer.frame.commands[1]).toBeCloseTo(70);
+  ui.frame(130);
+  expect(renderer.frame.commands[1]).toBe(100);
+  ui.destroy();
+});
+
+it.each([0, 2])('uses platform timing and motion scale %i for a bound value', async (animationScale) => {
+  const owned = await services();
+  const ui = createPortableUI({
+    ...owned,
+    motion: { duration: 100, curve: [0, 0, 1, 1], reducedMotion: false, animationScale },
+  });
+  vi.spyOn(owned.host.scheduler, 'now').mockReturnValue(0);
+  let value!: ReturnType<typeof useAnimatedValue>;
+  function Item() {
+    value = useAnimatedValue(0);
+    return (
+      <View transition={{ translateX: 200 }} style={{ width: 10, height: 10, background: '#fff', translateX: value }} />
+    );
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  const done = value.animateTo(100, { type: 'timing', duration: 'platform', curve: 'platform' });
+  ui.frame(100);
+  expect(owned.renderer.frame.commands[1]).toBeCloseTo(animationScale ? 50 : 100);
+  ui.frame(200);
+  await done;
+  expect(owned.renderer.frame.commands[1]).toBe(100);
+  ui.destroy();
+});
+
+it('interrupts animations on unmount and honors root-local motion preferences', async () => {
+  const { ui, renderer } = await fixture();
+  let value!: import('../src/motion/index.ts').AnimatedValue;
+  function Item() {
+    value = useAnimatedValue(2);
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: value }} />;
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  ui.setReducedMotion(true);
+  await value.animateTo(12, { type: 'timing', duration: 200, reducedMotion: 'instant' });
+  ui.frame(1);
+  expect(renderer.frame.commands[1]).toBe(12);
+  ui.setReducedMotion(false);
+  const aborted = expect(value.animateTo(90, { type: 'timing', duration: 200 })).rejects.toMatchObject({
+    name: 'AnimationInterrupted',
+  });
+  ui.render(null);
+  await settle();
+  await aborted;
+  ui.destroy();
+});
 async function batchFixture(scale = 1) {
   const { ui, host, renderer } = await fixture();
   host.resize(400, 300, scale);

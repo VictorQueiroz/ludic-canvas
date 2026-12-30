@@ -4,6 +4,8 @@ import { expect, it, vi } from 'vitest';
 import { Font, FontBook } from '../src/gfx/font.ts';
 import { RecordingRenderer } from '../src/platform/commands.ts';
 import type { TextureResource } from '../src/platform/contracts.ts';
+import { AnimatedValue } from '../src/runtime/motion/animated-value.ts';
+import { AnimatedValueSystem } from '../src/runtime/motion/values.ts';
 import { HostNode, type RuntimeContext, type Box } from '../src/runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../src/runtime/paint.ts';
 import type { AnyProps, HostType } from '../src/runtime/types.ts';
@@ -215,6 +217,42 @@ it('does not reuse when a glyph, clip, theme, font, text scale or input space ch
   }
   expect(a.painter.hitList).toHaveLength(0);
 });
+
+it.each(['opacity', 'translateX', 'translateY', 'scale'] as const)(
+  'refreshes nested %s bindings without replaying stale geometry or rewalking still siblings',
+  (channel) => {
+    const scene = (cached: boolean) => {
+      const s = surface(cached);
+      const system = new AnimatedValueSystem(() => 0);
+      s.root.ctx.animatedValues = system;
+      const source = new AnimatedValue(system, 1);
+      const group = s.add(s.root);
+      const node = s.add(group, { style: { [channel]: source.linear(0.5) } });
+      const target = s.add(node, button());
+      s.add(s.root, button('#00ff00'));
+      const sample = () => {
+        const { commands } = s.paint(10);
+        return {
+          commands,
+          box: { ...target.abs },
+          opacity: target.paintedOpacity,
+          hit: s.painter.hitList.includes(target),
+        };
+      };
+      return { sample, source, painter: s.painter };
+    };
+    const cached = scene(true),
+      full = scene(false);
+    const before = cached.sample();
+    expect(before).toEqual(full.sample());
+    cached.source.snapTo(2);
+    full.source.snapTo(2);
+    const after = cached.sample();
+    expect(after).not.toEqual(before);
+    expect(after).toEqual(full.sample());
+    expect(cached.painter.walked).toBe(4);
+  },
+);
 
 it('keeps focus and hover settling after input stops and does not freeze effects', () => {
   function scene(cached: boolean) {

@@ -11,6 +11,7 @@ import { rememberPaint, reusablePaint } from './reusable-paint.ts';
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import type { AnimatedNode } from './motion/animated-value.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
@@ -113,7 +114,22 @@ export class Painter {
   // ── Animation ──────────────────────────────────────────────────────────────
 
   /** Returns the displayed value for a channel, starting a tween when the target changes. */
-  #value(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition): number[] {
+  #value(node: HostNode, key: AnimatableProperty, target: (number | AnimatedNode)[], transition: Transition): number[] {
+    if (!target.every((value) => typeof value === 'number')) {
+      const bound = target[0];
+      const system = node.ctx.animatedValues;
+      if (target.length !== 1 || typeof bound !== 'object' || !system || !bound.belongsTo(system))
+        throw new Error('Expected a live animated value from this root');
+      // The binding owns this change, including any pending transaction. Keep
+      // its last sample as the origin of a future switch to a numeric style.
+      node.transactions?.delete(key);
+      const previous = node.tweens.get(key);
+      const value = bound.value;
+      if (previous && !previous.spec && previous.from[0] === value && previous.to[0] === value) return previous.from;
+      const sample = settledTween([value], this.#f.now);
+      node.tweens.set(key, sample);
+      return sample.from;
+    }
     // Eligible cells have no transitions. The walk clears this hint before
     // sampling a changed node, so its next transition can retarget normally.
     if (node.reusablePaint) return target;

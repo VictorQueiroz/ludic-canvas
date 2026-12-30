@@ -4,7 +4,8 @@ import type { Transition } from './motion/transition-spec.ts';
 // A React 19 custom renderer: React components → host nodes backed by Yoga,
 // painted by WebGL. Mutation mode, no hydration, no portals to the DOM.
 
-import { createContext, type ReactNode } from 'react';
+import { AnimatedContext } from '../context.ts';
+import { createContext, createElement, type ReactNode } from 'react';
 import Reconciler from 'react-reconciler';
 import { ConcurrentRoot, DefaultEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
 import { HostNode, TextInstance, type RuntimeContext } from './nodes.ts';
@@ -190,7 +191,10 @@ export function createUiRoot(ctx: RuntimeContext): UiRoot {
       root.destroy();
     },
     render(element: ReactNode) {
-      reconciler.updateContainer(element, fiberRoot, null, null);
+      const tree = ctx.animatedValues
+        ? createElement(AnimatedContext.Provider, { value: ctx.animatedValues }, element)
+        : element;
+      reconciler.updateContainer(tree, fiberRoot, null, null);
     },
   };
 }

@@ -88,7 +88,7 @@ export type {
 export { createAssetResolver } from './assets.ts';
 export type { ImageAsset, ImageAssets, AssetResolver } from './assets.ts';
 export type { AtlasJson, FontFamily, FontDiagnostic } from './gfx/font.ts';
-export { useKeyboardInset, useUIRoot } from './context.ts';
+export { useAnimatedValue, useKeyboardInset, useUIRoot } from './context.ts';
 export { TextInput, TextArea } from './text-input.tsx';
 export type { TextInputProps, TextAreaProps, TextInputHandle, NativeTextStyle } from './text-input.tsx';
 export { Button, Switch, Slider, Tab, Tabs, Dialog, ScrollArea } from './controls.tsx';

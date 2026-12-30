@@ -13,6 +13,7 @@ import {
   type PlatformMotion,
   type TimelineHandle,
   useTimeline,
+  useAnimatedValue,
   createTimeline,
   animate,
   step,
@@ -103,6 +104,28 @@ test('a state-driven entrance reverses into its exit with staggered steps and a 
   expect(done).toEqual([1, -1]);
   ui.destroy();
 });
+test('timeline steps sample animated style values and return to their bindings on cancellation', async () => {
+  const { ui, frame } = await fixture();
+  const target = createRef<NodeHandle>();
+  function Bound() {
+    const offset = useAnimatedValue(10);
+    const opacity = useAnimatedValue(0.5);
+    return <View ref={target} style={{ ...style, translateX: offset, opacity }} />;
+  }
+  ui.render(<Bound />);
+  await mounted(target);
+  const handle = createTimeline(animate(target, { translateX: 50, opacity: 1 }, linear));
+  handle.seek(50);
+  const mid = frame(0);
+  expect(mid[1]).toBe(30);
+  expect(mid[8]).toBe(0.75);
+  handle.cancel();
+  const rest = frame(10);
+  expect(rest[1]).toBe(10);
+  expect(rest[8]).toBe(0.5);
+  ui.destroy();
+});
+
 test('label seeks, speed changes, pauses, cancellation and scale preserve the model', async () => {
   const { ui, frame } = await fixture();
   const target = createRef<NodeHandle>();
