@@ -477,7 +477,12 @@ export class NativeScrollManager implements ScrollPresentation {
           const before = entry.states.get(n);
           if (before?.state === after.state) continue;
           const state = after.state || before?.state || '';
-          const cause = state.startsWith('t') ? 'animation' : state.startsWith('i') ? 'image' : 'interaction';
+          const cause =
+            state.startsWith('t') || state.startsWith('v')
+              ? 'animation'
+              : state.startsWith('i')
+                ? 'image'
+                : 'interaction';
           const cleared = before && this.#clearRange(entry, before.top, before.bottom);
           if (this.#clearRange(entry, after.top, after.bottom) || cleared) count(stats, 'partial', cause);
         }
@@ -640,6 +645,13 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
     Math.abs(n.focusT - Number(n.focused)) > 0.001 ||
     [...n.tweens.values()].some((tween) => (frame ? tweenRunning(tween, now, defaults) : tween.spec !== undefined));
   let state = moving ? `t${now}` : '';
+  // Track the sampled values, not the clock: snaps can share a timestamp and
+  // idle bindings must not invalidate tiles every frame.
+  const style = n.props.style;
+  if (typeof style?.opacity === 'object') state += `vo${style.opacity.value};`;
+  if (typeof style?.translateX === 'object') state += `vx${style.translateX.value};`;
+  if (typeof style?.translateY === 'object') state += `vy${style.translateY.value};`;
+  if (typeof style?.scale === 'object') state += `vs${style.scale.value};`;
   // Compare samples rather than time: a seek may reuse the current timestamp,
   // and paused timelines should not keep rasterizing unchanged tiles.
   const timeline = n.ctx.timelines?.values(n);

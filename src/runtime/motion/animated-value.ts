@@ -1,3 +1,4 @@
+import { scaled } from './transition-spec.ts';
 import { sampleOnClock } from '../../motion/sample.ts';
 import { carriesVelocity, type AnimationSpec } from '../../motion/spec.ts';
 import { evaluateExpression, validateExpression, type ExpressionStep } from '../../motion/expression.ts';
@@ -145,10 +146,12 @@ export class AnimatedValue extends AnimatedNode {
     this.alive();
     if (initialVelocity !== undefined && !Number.isFinite(initialVelocity)) throw new Error('Expected finite velocity');
     if (!Number.isFinite(target)) throw new Error('An animated value animates to a finite number');
-    if (spec.reducedMotion === 'instant' && this.system.reducedMotion()) {
+    const scale = this.system.animationScale();
+    if (scale === 0 || (spec.reducedMotion === 'instant' && this.system.reducedMotion())) {
       this.snapTo(target);
       return Promise.resolve({ value: target, velocity: 0 });
     }
+    if (scale !== 1) spec = scaled(spec, scale);
     const id = this.system.nextAnimation();
     const promise = new Promise<AnimationResult>((resolve, reject) => this.#pending.set(id, { resolve, reject }));
     // Interrupting an animation nobody awaits is not an error.

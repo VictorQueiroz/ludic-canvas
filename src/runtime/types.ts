@@ -1,3 +1,4 @@
+import type { TextBatchHandle } from './text-batch.ts';
 // Prop types for the four host primitives of the WebGL UI. Styles mix
 // Yoga layout properties with visual ones, React-Native style.
 
@@ -81,11 +82,11 @@ export interface GlowStyle {
   pulse?: number; // 0..1 breathing amplitude
 }
 
-export interface VisualStyle {
-  opacity?: number;
-  translateX?: number;
-  translateY?: number;
-  scale?: number;
+export interface VisualStyle<T = number | import('./motion/animated-value.ts').AnimatedNode> {
+  opacity?: T;
+  translateX?: T;
+  translateY?: T;
+  scale?: T;
   background?: string | [string, string]; // colour or vertical gradient
   borderColor?: string;
   borderWidth?: number;
@@ -191,8 +192,8 @@ export interface Interactive {
   onPress?: () => void;
   onHover?: (hovered: boolean) => void;
   /** Style overrides blended in while hovered / pressed / focused. */
-  hoverStyle?: Partial<VisualStyle & TextVisualStyle & ImageVisualStyle>;
-  pressStyle?: Partial<VisualStyle>;
+  hoverStyle?: Partial<VisualStyle<number> & TextVisualStyle & ImageVisualStyle>;
+  pressStyle?: Partial<VisualStyle<number>>;
   disabled?: boolean;
   /** Accessible name; pressable nodes get an invisible DOM button mirror. */
   label?: string;
@@ -227,6 +228,8 @@ export interface UIPointerEvent extends UIEvent {
   button: number;
   buttons: number;
 }
+export type WheelPhase = 'none' | 'mayBegin' | 'began' | 'changed' | 'ended' | 'cancelled';
+
 /** Wheel input; deltas retain browser units. This is input, not a notification of a changed scroll offset. */
 export interface UIWheelEvent extends UIEvent {
   /** Coordinates relative to the canvas, in CSS pixels. */
@@ -240,6 +243,9 @@ export interface UIWheelEvent extends UIEvent {
   deltaZ: number;
   /** 0 = pixels, 1 = lines, 2 = pages. No normalization is applied. */
   deltaMode: number;
+  /** Direct and inertial gestures can overlap, and phase changes may have zero delta. */
+  phase: WheelPhase;
+  momentumPhase: WheelPhase;
   shiftKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
@@ -311,6 +317,8 @@ export interface ViewProps extends CommonProps {
 }
 
 export interface TextProps extends CommonProps {
+  /** UTF-16 selection or collapsed caret on hosts with native text. */
+  nativeSelection?: { start: number; end: number; color: string; caretColor: string };
   /** Opt into reuse for plain atlas labels. Unsupported styles use normal painting. */
   reusePaint?: boolean;
   style?: TextStyleProp;
@@ -340,6 +348,17 @@ export interface LineProps extends CommonProps {
 }
 
 /**
+ * Rows of text in one style with rectangles under them, drawn without a node per piece: an editor
+ * whose keys must not cost a React render and a layout. The owner fills `batch`, in the batch's own
+ * coordinates, and the next frame draws it. It takes its size from `style`, never from its text, and
+ * does no hit testing. It needs a native text provider.
+ */
+export interface TextBatchProps extends CommonProps {
+  style?: TextStyleProp;
+  batch: TextBatchHandle;
+}
+
+/**
  * Many rectangles from packed columns, drawn as `Rect` records without a node per rectangle: flame
  * graphs, heat maps and timelines. Rectangle `i` is (`x[i]`, `y[i]`, `width[i]`, `height[i]`) in
  * the batch's own coordinates, filled with `palette[colorIndex[i]]`. Rectangles are clipped to the
@@ -365,5 +384,8 @@ export interface RectBatchProps extends CommonProps {
   version?: number;
 }
 
-export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects';
-export type AnyProps = ViewProps & TextProps & Partial<ImageProps> & Partial<LineProps> & { editor?: EditorProps };
+export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects' | 'texts';
+export type AnyProps = ViewProps &
+  TextProps &
+  Partial<ImageProps> &
+  Partial<LineProps> & { editor?: EditorProps; batch?: TextBatchHandle };

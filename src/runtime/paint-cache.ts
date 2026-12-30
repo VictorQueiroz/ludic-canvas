@@ -230,10 +230,18 @@ export class PaintCache {
   leave(node: HostNode) {
     const walk = this.#walk,
       span = this.#spans.get(node)!;
-    // Static clips and scroll regions block subtree replay, but need no new
-    // submission until a scroll offset or other external input changes.
+    // Bindings may snap without a React commit or a change of frame time.
+    // Re-read them on traversal, but let the root retain a fully idle frame.
+    const style = node.props.style;
     if (changing(node)) this.markChanging();
-    else if (this.#current.visible.length === walk.now.visible || node.props.style?.overflow === 'scroll')
+    else if (
+      this.#current.visible.length === walk.now.visible ||
+      style?.overflow === 'scroll' ||
+      typeof style?.opacity === 'object' ||
+      typeof style?.translateX === 'object' ||
+      typeof style?.translateY === 'object' ||
+      typeof style?.scale === 'object'
+    )
       this.#changing++;
     span.still = this.#changing === walk.changing;
     span.length = offset(this.#position(), walk.now, -1);
