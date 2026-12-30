@@ -2,6 +2,8 @@ import { createRef, useState, useLayoutEffect } from 'react';
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { createPortableUI, createHeadlessHost, FontBook, ManualClock, RecordingRenderer } from '../src/core.ts';
+import { updateScroll } from '../src/scroll.ts';
+import type { HostNode } from '../src/runtime/nodes.ts';
 import { FixedLayout } from './support/fixed-layout.ts';
 import { LayerSnapshots } from './support/layer-snapshots.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
@@ -11,6 +13,8 @@ import {
   createTimeline,
   type NodeHandle,
   TextInput,
+  Text,
+  createScrollHandle,
   useAnimatedValue,
   View,
   DrawOp,
@@ -559,4 +563,62 @@ test('separate commits before the next paint sample independent hosted timelines
   await vi.waitFor(() => expect(b.current).toBeNull(), { interval: 2 });
   root.frame();
   expect(commands(renderer.frame, DrawOp.Rect).map((r) => r[1])).toEqual([20, 40]);
+});
+
+test('a mounted control derives its name only from mounted labels while both texts paint', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const button = (name: string) => (
+    <View id="toggle" onPress={() => {}}>
+      <View>
+        <Text key={name} exit={{ opacity: 0, animation: timing }} style={{ width: 100, height: 20 }}>
+          {name}
+        </Text>
+      </View>
+    </View>
+  );
+  const label = () => ui.host.semantics.find((n) => n.id === 'toggle')?.label;
+  await ui.render(button('Start'));
+  expect(label()).toBe('Start');
+  await ui.render(button('Stop'));
+  expect(label()).toBe('Stop');
+  const both = ui.at(50).commands.length;
+  expect(label()).toBe('Stop');
+  expect(ui.at(100).commands.length).toBeLessThan(both);
+});
+
+test('retained scroll content no longer contributes extent or queued callbacks', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const handle = createScrollHandle(),
+    ref = createRef<NodeHandle>(),
+    onScroll = vi.fn();
+  const area = (show: boolean) => (
+    <View scrollHandle={handle} style={{ width: 200, height: 100, overflow: 'scroll' }}>
+      {show && (
+        <View
+          ref={ref}
+          exit={{ opacity: 0, animation: timing }}
+          onScroll={onScroll}
+          style={{ width: 200, height: 300, overflow: 'scroll' }}
+        >
+          <View style={{ width: 100, height: 500, background: '#ff0000' }} />
+        </View>
+      )}
+    </View>
+  );
+  await ui.render(area(true));
+  expect(handle.getSnapshot().maxOffset).toBe(200);
+  const node = ref.current as HostNode;
+  onScroll.mockClear();
+  node.scrollY = 20;
+  updateScroll(node, [], 'publish');
+  expect(node.beginExit()).toBe(true);
+  await Promise.resolve();
+  expect(onScroll).not.toHaveBeenCalled();
+  ui.at(0);
+  expect(handle.getSnapshot().maxOffset).toBe(0);
+  expect(commands(ui.at(50), DrawOp.Rect)[0]![8]).toBeCloseTo(0.5);
 });

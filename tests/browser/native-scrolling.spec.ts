@@ -29,6 +29,33 @@ test('native scroll pixels and pointer targets stay above a positioned canvas la
   expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
 });
 
+test('a fading blocker releases native scrolling while its outgoing pixels remain on the tile', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=leaving-block');
+  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  const commit = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    c.change('simple');
+    return c.committed;
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(commit);
+  const samples = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    const now = performance.now();
+    return [0, 600].map((delta) => {
+      c.root.frame(now + delta);
+      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile]');
+      if (!tile) return null;
+      const dpr = tile.width / 320;
+      return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
+    });
+  });
+  expect(samples).toEqual([
+    [128, 64, 32, 255],
+    [32, 48, 64, 255],
+  ]);
+});
+
 test('native tiles repaint the final animation state after a delayed frame', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=transition-red');
   await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();

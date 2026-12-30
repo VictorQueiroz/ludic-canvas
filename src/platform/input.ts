@@ -35,7 +35,7 @@ function labelOf(n: HostNode): string {
     (n.type === 'text'
       ? n.text.replace(/\*\*/g, '')
       : n.children
-          .filter((child): child is HostNode => child instanceof HostNode)
+          .filter((child): child is HostNode => child instanceof HostNode && !child.unmounted)
           .map(labelOf)
           .join(' ')
           .trim())

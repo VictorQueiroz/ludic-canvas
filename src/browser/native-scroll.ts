@@ -198,20 +198,24 @@ export class NativeScrollManager implements ScrollPresentation {
       const blur = n.props.style?.backdropBlur ?? 0;
       if (blur > 0 && Number.isFinite(blur)) return blame(n, 'canvas presentation for backdrop blur');
       if (n.props.style?.innerGlow?.followPointer) return blame(n, 'canvas presentation for pointer lighting');
-      if (n.props.editor) return blame(n, 'canvas presentation for native editors');
-      if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
-      if (n.props.onHover && !n.props.onPress && !n.props.focusable)
-        return blame(n, 'canvas presentation for hover-only targets without a native event surface');
-      if (
-        (n.props.onPress || n.props.focusable) &&
-        (!(n.props.label ?? labelOf(n)).trim() ||
-          ['region', 'dialog', 'listbox', 'tablist'].includes(n.props.role ?? ''))
-      )
-        return blame(n, 'labeled pressable controls with distinct button/option semantics');
       if (n !== node && n.props.style?.overflow && n.props.style.overflow !== 'visible')
         return blame(n, 'content without nested scrolling or clipping');
-      if (n.props.onWheel || pointerHandlers.some((key) => n.props[key] && !isNativeScrollCallback(n.props[key])))
-        return blame(n, 'browser-owned pointer and wheel gestures');
+      // Retired content can still require a paint fallback, but it no
+      // longer owns an editor, hit surface or native event handlers.
+      if (!n.unmounted) {
+        if (n.props.editor) return blame(n, 'canvas presentation for native editors');
+        if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
+        if (n.props.onHover && !n.props.onPress && !n.props.focusable)
+          return blame(n, 'canvas presentation for hover-only targets without a native event surface');
+        if (
+          (n.props.onPress || n.props.focusable) &&
+          (!(n.props.label ?? labelOf(n)).trim() ||
+            ['region', 'dialog', 'listbox', 'tablist'].includes(n.props.role ?? ''))
+        )
+          return blame(n, 'labeled pressable controls with distinct button/option semantics');
+        if (n.props.onWheel || pointerHandlers.some((key) => n.props[key] && !isNativeScrollCallback(n.props[key])))
+          return blame(n, 'browser-owned pointer and wheel gestures');
+      }
       for (const child of n.children)
         if (child instanceof HostNode) {
           const reason = visit(child);
@@ -342,7 +346,7 @@ export class NativeScrollManager implements ScrollPresentation {
     this.#viewport.h = size.cssHeight ?? size.height / size.dpr;
     this.#seen.clear();
     for (const node of nodes)
-      if (node.props.style?.overflow === 'scroll' && !node.destroyed && !node.hidden)
+      if (node.props.style?.overflow === 'scroll' && !node.unmounted && !node.hidden)
         this.#seen.set(node, {
           reason: node.props.scrollContent
             ? 'a layout extent without scrollContent'
@@ -367,7 +371,7 @@ export class NativeScrollManager implements ScrollPresentation {
     let remaining = this.options.budget;
     for (const node of candidates) {
       if (
-        node.destroyed ||
+        node.unmounted ||
         node.hidden ||
         node.props.disabled ||
         node.paintedOpacity <= 0.003 ||
@@ -615,7 +619,7 @@ export class NativeScrollManager implements ScrollPresentation {
     // measurement. Its visibility list accounts for hidden and transparent ancestors.
     const visible = new Set(this.#rootPainter?.visible);
     for (const [node, seen] of this.#seen) {
-      if (node.destroyed || !visible.has(node) || !overlaps(node, this.#viewport)) continue;
+      if (node.unmounted || !visible.has(node) || !overlaps(node, this.#viewport)) continue;
       out.push(regionDiagnostics(node, seen, this.#entries.get(node)));
     }
     return out;
@@ -657,6 +661,7 @@ export class NativeScrollManager implements ScrollPresentation {
 function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = motionDefaults(frame?.motion)): string {
   const now = frame?.now ?? performance.now();
   const moving =
+    n.retained ||
     (indeterminate(n.props) && frame?.motion?.animationScale !== 0) ||
     movingDecoration(n, frame) ||
     n.phase ||
@@ -674,7 +679,7 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
   let state = moving ? `t${now}` : '';
   // Track the sampled values, not the clock: snaps can share a timestamp and
   // idle bindings must not invalidate tiles every frame.
-  const style = n.props.style;
+  const style = n.retained ? undefined : n.props.style;
   if (typeof style?.opacity === 'object') state += `vo${style.opacity.value};`;
   if (typeof style?.translateX === 'object') state += `vx${style.translateX.value};`;
   if (typeof style?.translateY === 'object') state += `vy${style.translateY.value};`;
@@ -720,6 +725,7 @@ function describe(n: HostNode) {
   let label = (n.props.label ?? labelOf(n) ?? '').trim();
   if (!label) {
     const visit = (m: HostNode): string => {
+      if (m.unmounted) return '';
       if (m.type === 'text') return m.text.trim();
       for (const child of m.children)
         if (child instanceof HostNode) {
@@ -845,7 +851,7 @@ export function webGPUScrollDiagnostics(visible: readonly HostNode[]): ScrollDia
   const viewport = visible[0]?.abs;
   if (!viewport) return [];
   return visible
-    .filter((node) => !node.destroyed && node.props.style?.overflow === 'scroll' && overlaps(node, viewport))
+    .filter((node) => !node.unmounted && node.props.style?.overflow === 'scroll' && overlaps(node, viewport))
     .map((node) => regionDiagnostics(node, { reason: 'a WebGL root (WebGPU uses canvas scrolling)', budget: false }));
 }
 
@@ -854,6 +860,7 @@ function regionDiagnostics(node: HostNode, seen: PresentationReason, entry?: Ent
     images = 0,
     animated = 0;
   const visit = (n: HostNode) => {
+    if (n.unmounted) return;
     nodes++;
     if (n.type === 'image') images++;
     if (rasterState(n, undefined)?.startsWith('t')) animated++;

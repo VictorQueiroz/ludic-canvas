@@ -85,6 +85,7 @@ export class HostNode {
   #retire() {
     if (this.retained) return;
     this.retained = true;
+    this.textSelection = undefined;
     const current = this.ctx.timelines?.remove(this);
     this.retainedTimeline = current;
     if (current && this.shown) {

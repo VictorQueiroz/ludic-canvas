@@ -107,7 +107,7 @@ export function prepareScroll(node: HostNode) {
     throw new Error('Native scrolling requires a supported browser root');
   let bottom = 0;
   for (const child of node.children)
-    if ('box' in child && !child.exiting) bottom = Math.max(bottom, child.box.y + child.box.h);
+    if ('box' in child && !child.unmounted) bottom = Math.max(bottom, child.box.y + child.box.h);
   const content = node.props.scrollContent;
   if (content) {
     if (!Number.isFinite(content.height) || content.height < 0 || !Number.isFinite(content.origin))
@@ -409,7 +409,7 @@ export function updateScroll(node: HostNode, notifications: (() => void)[], publ
     node.scrollEventQueued = true;
     queueMicrotask(() => {
       node.scrollEventQueued = false;
-      if (node.destroyed) return;
+      if (node.unmounted) return;
       try {
         node.props.onScroll?.(node.scrollSnapshot!);
       } catch (error) {

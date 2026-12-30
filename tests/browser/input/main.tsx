@@ -4,6 +4,7 @@ import {
   createScrollHandle,
   View,
   TextArea,
+  Text,
   ScrollArea,
   Dialog,
   type UIWheelEvent,
@@ -60,12 +61,18 @@ const record =
     if (behavior === 'stop') e.stopPropagation();
   };
 const box = { position: 'absolute', left: 40, top: 40, width: 100, height: 100 } as const;
+const labels = { beforePaint: '', previousSelection: '' };
 const retired = { calls: 0, activated: false, focused: false };
 const invoked = () => {
   retired.calls++;
 };
 function Scene({ name, behavior }: { name: string; behavior: string }) {
   useLayoutEffect(() => {
+    if (name === 'Stop') {
+      labels.previousSelection = root.selection?.text() ?? '';
+      root.selection?.selectAll();
+      labels.beforePaint = root.selection?.text() ?? '';
+    }
     if (name === 'removed') {
       const button = document.activeElement as HTMLElement;
       retired.activated = root.activateFocused();
@@ -75,6 +82,14 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
     }
     committed = name + (behavior ? ':' + behavior : '');
   }, [name, behavior]);
+  if (name === 'Start' || name === 'Stop')
+    return (
+      <View focusable style={box}>
+        <Text key={name} userSelect="text" exit={{ opacity: 0, duration: 10000, reducedMotion: 'keep' }}>
+          {name}
+        </Text>
+      </View>
+    );
   if (name === 'removed') return null;
   if (name === 'departing')
     return (
@@ -209,6 +224,7 @@ async function second() {
 Object.assign(window, {
   routing: {
     retired,
+    labels,
     root,
     canvas,
     render,

@@ -273,10 +273,11 @@ function App() {
             </ScrollArea>
           ) : null}
           {rows}
-          {kind === 'block' ? (
+          {kind === 'block' || kind === 'leaving-block' ? (
             <View
               block
               label="Blocking overlay"
+              exit={kind === 'leaving-block' ? { opacity: 0, duration: 500, reducedMotion: 'keep' } : undefined}
               style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: 40, background: '#804020' }}
             />
           ) : null}

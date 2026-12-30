@@ -305,3 +305,20 @@ test('exiting controls reject stale DOM and keyboard events before the next fram
     focused: false,
   });
 });
+
+test('a fading label leaves the button name and selectable text', async ({ page }) => {
+  await scene(page, 'Start');
+  const button = page.getByRole('button');
+  expect(await button.getAttribute('aria-label')).toBe('Start');
+  const selected = () =>
+    page.evaluate(() => {
+      const { selection } = (window as any).routing.root;
+      selection.selectAll();
+      return selection.text();
+    });
+  expect(await selected()).toBe('Start');
+  await scene(page, 'Stop');
+  expect(await button.getAttribute('aria-label')).toBe('Stop');
+  expect(await page.evaluate(() => (window as any).routing.labels)).toEqual({ previousSelection: '', beforePaint: '' });
+  expect(await selected()).toBe('Stop');
+});
