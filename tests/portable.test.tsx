@@ -241,8 +241,12 @@ describe('portable UI contract', () => {
         style={{ height: 100 }}
       />,
     );
-    await settle();
-    ui.frame(0);
+    // A timer tick need not flush the concurrent mount. Observe the initial
+    // viewport before issuing both commands, without a frame between them.
+    await vi.waitFor(() => {
+      ui.frame(0);
+      expect(handle.scroll.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 100 });
+    });
     expect(handle.scrollToIndex(40, 'start')).toBe(true);
     expect(handle.scrollToIndex(41)).toBe(true);
     expect(handle.scroll.getSnapshot().offset).toBe(0);
