@@ -124,6 +124,15 @@ export const Batch = {
   bytes: (view: DataView, at: number) => view.getUint32(at + 4, true),
   count: (view: DataView, at: number) => view.getUint32(at + 8, true),
 };
+export const Request = {
+  size: 8,
+  write(view: DataView, at: number, id: number, key: number) {
+    view.setUint32(at + 0, id, true);
+    view.setUint32(at + 4, key, true);
+  },
+  id: (view: DataView, at: number) => view.getUint32(at + 0, true),
+  key: (view: DataView, at: number) => view.getUint32(at + 4, true),
+};
 export const Record = {
   size: 20,
   write(view: DataView, at: number, bytes: number, kind: number, id: number, key: number, value: number) {

@@ -2,6 +2,7 @@
 export const version = 1;
 export const layouts = {
   Batch: ['version', 'bytes', 'count'],
+  Request: ['id', 'key'],
   Record: ['bytes', 'kind', 'id', 'key', 'value'],
 };
 export const kinds = { Create: 1, Insert: 2, Update: 3, Text: 4, Remove: 5, Resource: 6 };
