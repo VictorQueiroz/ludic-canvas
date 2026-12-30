@@ -97,6 +97,16 @@ export class HostNode {
       this.exiting
     )
       return false;
+    // A delegated timeline can advance without another paint. Sample its
+    // submitted clock once, before retirement cancels ownership of the target.
+    const timelines = this.ctx.timelines;
+    if (timelines?.holds(this)) {
+      const current = timelines.current(this);
+      this.shown.opacity = current?.opacity ?? this.shown.opacity;
+      this.shown.translateX = current?.translateX ?? this.shown.translateX;
+      this.shown.translateY = current?.translateY ?? this.shown.translateY;
+      this.shown.scale = current?.scale ?? this.shown.scale;
+    }
     const parent = this.parent;
     this.ctx.layout.remove(parent.yoga, this.yoga);
     this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin };

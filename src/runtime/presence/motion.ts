@@ -29,6 +29,9 @@ export function present(node: HostNode, pose: Pose, now: number, context: SpecCo
   if (phase && store) phase.start = start;
   let running = false;
   for (const key of ['opacity', 'translateX', 'translateY', 'scale'] as const) {
+    // An exit starts with the painted pose, not the unmounted model. Only
+    // channels that actually run below may replace it (including crossfades).
+    if (phase?.exit) pose[key] = phase.from[key];
     let part = phase?.exit ? node.props.exit : node.props.enter;
     if (phase && !phase.exit && (!part || value(part, key, node) === undefined)) part = node.props.exit;
     if (!part || !context.scale) continue;

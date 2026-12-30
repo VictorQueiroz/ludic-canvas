@@ -1,9 +1,13 @@
-import { useState, useLayoutEffect } from 'react';
+import { createRef, useState, useLayoutEffect } from 'react';
 import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { createPortableUI, createHeadlessHost, FontBook, ManualClock, RecordingRenderer } from '../src/core.ts';
+import { FixedLayout } from './support/fixed-layout.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 import {
+  animate,
+  createTimeline,
+  type NodeHandle,
   useAnimatedValue,
   View,
   DrawOp,
@@ -268,3 +272,66 @@ test('exit retains the last bound pose after its hook owner unmounts', async ({ 
   expect(rect[8]).toBeCloseTo(0.5);
   expect(commands(ui.at(100), DrawOp.Rect)).toHaveLength(0);
 });
+
+test('a fade holds the last translated and scaled entrance pose until removal', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const card = item('card', { enter: { translateX: 80, translateY: 20, scale: 2, animation: timing } });
+  await ui.render(card);
+  const before = commands(ui.at(50), DrawOp.Rect)[0]!;
+  expect([...before.slice(1, 5)]).toEqual([30, 5, 60, 30]);
+  expect(commands(await ui.render(null), DrawOp.Rect)[0]).toEqual(before);
+  const half = commands(ui.at(100), DrawOp.Rect)[0]!;
+  expect(half.slice(1, 5)).toEqual(before.slice(1, 5));
+  expect(half[8]).toBeCloseTo(0.5);
+  expect(commands(ui.at(150), DrawOp.Rect)).toHaveLength(0);
+});
+
+for (const hosted of [false, true])
+  test(`exits from a cancelled timeline presentation (host: ${hosted})`, async ({ onTestFinished }) => {
+    const clock = new ManualClock();
+    const renderer = new RecordingRenderer({ version: 2, timelines: hosted });
+    const host = createHeadlessHost({ width: 400, height: 300, scale: 2 }, { clock });
+    if (hosted) host.presentedTransforms = () => undefined;
+    const root = createPortableUI({
+      host,
+      layout: new FixedLayout(),
+      renderer,
+      fonts: new FontBook(),
+      retainFrame: true,
+    });
+    onTestFinished(root.destroy);
+    const ref = createRef<NodeHandle>();
+    root.render(
+      <View
+        ref={ref}
+        style={{ width: 40, height: 20, background: '#ff0000' }}
+        exit={{ translateY: 20, animation: timing }}
+      />,
+    );
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    root.frame();
+    const action = createTimeline(
+      animate(ref, { translateX: [0, 80], translateY: [0, 8], opacity: [1, 0.5], scale: [1, 2] }, timing),
+    );
+    action.play();
+    root.frame();
+    if (hosted) expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['create', 'play']);
+    clock.set(50);
+    if (!hosted) root.frame();
+    root.render(null);
+    await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
+    root.frame();
+    expect(await action.finished).toBe(false);
+    if (hosted) expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['cancel']);
+    const rect = () => commands(renderer.frame, DrawOp.Rect)[0]!;
+    expect([...rect().slice(1, 5)]).toEqual([60, -2, 120, 60]);
+    expect(rect()[8]).toBeCloseTo(0.75);
+    clock.set(100);
+    root.frame();
+    expect([...rect().slice(1, 5)]).toEqual([60, 14, 120, 60]);
+    expect(rect()[8]).toBeCloseTo(0.75);
+    clock.set(150);
+    root.frame();
+    expect(commands(renderer.frame, DrawOp.Rect)).toHaveLength(0);
+  });
