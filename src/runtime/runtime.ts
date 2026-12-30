@@ -43,6 +43,7 @@ export class UiRuntime {
       layout: options.layout,
       fonts: options.fonts,
       textScale: 1,
+      epoch: 0,
       scheduler: options.scheduler,
       timelines: new TimelineRegistry(
         () => this.reducedMotion,
@@ -65,6 +66,11 @@ export class UiRuntime {
     }
   }
 
+  /** Nodes visited in paint order, starting with the root viewport. */
+  get paintedNodes(): readonly HostNode[] {
+    return this.#painter.visible;
+  }
+
   /** Development aid: the host tree with computed boxes. */
   dump(): unknown {
     const walk = (n: HostNode): unknown => ({
@@ -74,6 +80,32 @@ export class UiRuntime {
       c: n.children.filter((c): c is HostNode => c instanceof HostNode).map(walk),
     });
     return walk(this.#root.root);
+  }
+
+  get revision() {
+    return this.#revision;
+  }
+
+  canRetain(stableImages: boolean) {
+    if (
+      this.ctx.timelines?.busy() ||
+      !this.#layout.canReuseLayout ||
+      this.#layoutDirty ||
+      this.#root.root.needsPaint ||
+      !this.#painter.canRetain(stableImages)
+    )
+      return false;
+    if (this.#presentation && this.#presentation.moved?.() !== false) return false;
+    for (const node of this.#scrollNodes) {
+      if (node.overscrollY || node.scrollY !== node.paintedScrollY) return false;
+      if (node.props.scrollHandle && hasPendingScroll(node.props.scrollHandle)) return false;
+      if (node.scrollSnapshot?.mode !== (node.scrollDriver ? 'native' : 'canvas')) return false;
+    }
+    return true;
+  }
+
+  repaintAll() {
+    this.#painter.invalidateRecording();
   }
 
   render(element: ReactNode) {
@@ -102,6 +134,7 @@ export class UiRuntime {
   setTextScale(scale: number) {
     if (this.ctx.textScale === scale) return;
     this.ctx.textScale = scale;
+    this.ctx.epoch = (this.ctx.epoch ?? 0) + 1;
     this.ctx.invalidate('layout');
     // Every text leaf must re-measure.
     const walk = (n: HostNode) => {
@@ -172,7 +205,7 @@ export class UiRuntime {
     const settlementLimit = 3;
     let commandsOnly = false;
     for (let publications = 0; ; publications++) {
-      if (this.ctx.timelines?.begin(now)) this.#revision++;
+      this.ctx.timelines?.begin(now);
       // Even without cross-frame reuse, a command-only retry uses the boxes
       // calculated in this frame. A React commit restores the backend policy.
       if (this.#layoutDirty || (!commandsOnly && !this.#layout.canReuseLayout)) {
@@ -203,7 +236,7 @@ export class UiRuntime {
             this.#painter,
             { ...paintFrame, dt: measured ? 0 : dt },
             size,
-            this.#revision,
+            this.ctx.epoch ?? 0,
           ) || measured;
       // A final commit may only consume the last snapshot. Verify it without
       // publishing another round or losing an unreported change on failure.

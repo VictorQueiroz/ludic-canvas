@@ -260,6 +260,30 @@ function Reveal({ open }: { open: boolean }) {
       'Reverse from the current position',
     )}<p>Use <code>parallel</code> to start together, <code>stagger</code> to space starts, or <code>step</code> to group targets with individual specs. Animate opacity, translation, uniform scale and solid background color. Reduced motion at construction skips movement unless explicitly kept. The hook rebuilds on dependency changes; include each target’s identity if it can be replaced.</p><p>Leave out <code>active</code> for manual playback or call <code>createTimeline</code> on already mounted refs. The handle starts paused. Use <code>seek</code> with milliseconds or a label, <code>speed</code> with a positive factor, and <code>play</code>, <code>pause</code> or <code>reverse</code>. Its <code>finished</code> promise resolves true at an endpoint, false on cancellation. Removing a target cancels the entire timeline. Until cancelled, a finished timeline holds its values. All targets must share a root.</p>`,
   ],
+  [
+    'motion-compositor',
+    'Composing a motion scene',
+    `<p>Use a separate, uninitialized canvas for a retained animation. The compositor transfers it to a module worker when supported. The worker samples the timeline and draws its layers with OffscreenCanvas 2D, without a per-frame trip through React or the main thread. If workers are blocked or unsupported at startup the same renderer runs locally. Check <code>threaded</code> after initialization. This is separate from the UI root: it does not move Yoga, React, input or the UI renderer to the worker.</p>${code(
+      `import { createMotionCompositor } from 'ludic-canvas';
+
+const player = createMotionCompositor(canvas, {
+  width: 320, height: 180, loop: true,
+  layers: [{ id: 1, x: 160, y: 90, width: 108, height: 4,
+             cornerRadius: 2, background: '#77e0ca' }],
+  timeline: {
+    type: 'step',
+    tracks: [{
+      layer: 1, property: 'rotation', from: 0, to: 2 * Math.PI,
+      spec: { type: 'timing', duration: 3500, curve: 'linear' },
+    }],
+  },
+});
+player.resize(320, 180, devicePixelRatio);
+// At unmount: player.destroy();`,
+      'typescript',
+      'One rotating stroke',
+    )}<p>Layers have unique IDs and center coordinates. Use numeric channels for translation, scale, opacity, corner radius and rotation in radians; normalized anchors default to the center. Individual transform tracks override the corresponding fields of a combined transform track. Animated backgrounds use premultiplied RGBA tuples. Scenes are snapshotted once. Use <code>pause()</code>, <code>seek(ms)</code> and <code>play()</code> for playback. Reduced motion at creation suppresses playback, but not explicit seeks. Set CSS dimensions separately and call <code>resize</code> on size or pixel-ratio changes. Always call <code>destroy</code> on teardown. A transferred canvas cannot be reused; replace it to restart, including after a worker failure.</p>`,
+  ],
   ['text-entry', 'Native text entry', editingGuide(code, version)],
   [
     'input',
@@ -308,6 +332,7 @@ for (const file of [
   'context',
   'live-image',
   'timeline',
+  'browser/motion-compositor',
   'controls',
   'primitives',
   'assets',
@@ -346,7 +371,7 @@ for (const file of [
 }
 for (const name of publicNames)
   if (!entries.some((entry) => entry.name === name)) throw new Error(`Undocumented public export: ${name}`);
-const api = `<p class="eyebrow">REFERENCE / GENERATED FROM TYPESCRIPT</p><h1>The public API.</h1><p class="lead">Exact signatures, types and property documentation for version ${version}.</p><p>Generated from package declarations. Optional properties use <code>?</code>. Dimensions use CSS pixels unless stated otherwise. Import these symbols from <code>ludic-canvas</code>. ReactNode and ComponentType refer to the standard React types. FontName is a string identifying one of your registered faces. Internal renderer, layout and GPU classes are intentionally private.</p>${entries.map(({ name, declaration }) => `<section id="${name}" class="api-entry"><h2>${name}<a class="anchor" href="#${name}" aria-label="Link to ${name}">#</a></h2>${code(declaration, 'typescript', name)}</section>`).join('')}`;
+const api = `<p class="eyebrow">REFERENCE / GENERATED FROM TYPESCRIPT</p><h1>The public API.</h1><p class="lead">Exact signatures, types and property documentation for version ${version}.</p><p>Generated from package declarations. Optional properties use <code>?</code>. Dimensions use CSS pixels unless stated otherwise. Import these symbols from <code>ludic-canvas</code>. ReactNode and ComponentType refer to the standard React types. FontName is a string identifying one of your registered faces. Internal renderer, layout and GPU classes are intentionally private.</p>${entries.map(({ name, declaration }) => `\n<section id="${name}" class="api-entry">\n<h2>${name}<a class="anchor" href="#${name}" aria-label="Link to ${name}">#</a></h2>\n${code(declaration, 'typescript', name)}\n</section>`).join('')}`;
 const play =
   '<div class="game-heading"><div><p class="eyebrow"><span class="status-dot"></span> PLAYABLE INTEGRATION EXAMPLE</p><h1>Orbital Relay</h1><p>Collect three cargo pods, cross the debris belt, and deliver them to Relay. Select a beacon to fly there. Boost to cross faster. Dock to repair.</p></div><a class="text-link" href="https://github.com/VictorQueiroz/ludic-canvas/tree/main/examples/orbital-relay">Explore the source ↗</a></div><section class="game-frame" aria-label="Orbital Relay mini game"><div class="game-toolbar"><div><span class="status-dot"></span><span>LIVE GAME / LUDIC CANVAS UI</span></div><div><label><input id="game-motion" type="checkbox"> Reduce motion</label><button id="game-size" type="button" aria-pressed="false">Compact layout</button></div></div><div id="game-stage"><canvas id="game-world" aria-hidden="true"></canvas><canvas id="game-ui" aria-label="Orbital Relay game interface. Select Launch courier to begin. Use Tab and Enter for controls, 1 to 4 for destinations, B to boost, and Escape to pause."></canvas><p id="game-loading" role="status">Loading game and two MSDF font atlases...</p></div><div class="game-toolbar"><span>YOUR WORLD + YOUR REACT COMPONENTS</span><span id="game-stats">Initializing renderer</span></div></section><section class="game-notes" aria-label="How the integration works"><article><h2>One game loop. Two canvases.</h2><p>The application owns flight, cargo, collisions, and the Canvas 2D world. A transparent Ludic Canvas overlay owns the React HUD. The loop advances the simulation, draws the world, then calls <code>ui.frame(now)</code>. React reads snapshots at 10 Hz; the ship keeps moving at the display refresh rate.</p></article><article><h2>Two fonts. Separate modules.</h2><p>The interface module defines Oxanium for headings and controls. The mission module defines Space Mono for telemetry and cargo. Each has its own font configuration and generated atlas. The root combines their <code>FontSource</code> exports. Run <code>npm run fonts:game</code> to regenerate both with the bundled CLI.</p></article><article><h2>Resize the mission.</h2><p>Try Compact layout or resize your window. Nested flex rows, progress bars and tabbed cargo panels become a narrow HUD with an on-demand manifest. <code>ResizeObserver</code> gives the game camera and UI the same dimensions. Pause menus block background controls, and Tab/Enter use the library\'s accessibility mirror.</p></article></section>';
 for (const [path, html] of [
@@ -376,7 +401,8 @@ for (const [path, html] of [
       'api',
       api,
       '<span class="aside-title">PUBLIC EXPORTS</span>' +
-        entries.map(({ name }) => `<a href="#${name}">${name}</a>`).join(''),
+        entries.map(({ name }) => `\n<a href="#${name}">${name}</a>`).join('') +
+        '\n',
     ),
   ],
 ]) {

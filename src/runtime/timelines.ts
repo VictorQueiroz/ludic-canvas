@@ -55,8 +55,11 @@ export class TimelineRegistry {
   remove(node: HostNode) {
     for (const id of this.#targets.get(node) ?? []) this.command(id, { type: 'cancel' });
   }
+  busy() {
+    return this.#pending.length > 0 || this.#store.running();
+  }
   begin(now: number) {
-    if (!this.#pending.length && !this.#store.running()) return false;
+    if (!this.busy()) return;
     const commands = this.#pending;
     this.#pending = [];
     const applied = this.#store.apply(commands, now);
@@ -71,7 +74,6 @@ export class TimelineRegistry {
     // Invalidate the target paths, not the entire scene. Stable siblings and
     // paused timelines remain eligible for portable command replay.
     if (applied || changed) for (const node of this.#targets.keys()) node.repaint();
-    return applied || changed;
   }
   values(node: HostNode) {
     if (!this.#targets.has(node)) return;

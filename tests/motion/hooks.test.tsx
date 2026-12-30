@@ -21,6 +21,7 @@ import {
   stagger,
 } from '../../src/core.ts';
 import { YogaLayout } from '../../src/wasm/layout.ts';
+import { createMotionHarness } from '../support/motion-harness.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
 async function fixture(reducedMotion = false) {
@@ -461,4 +462,24 @@ test('a cached target wakes on seek and cancellation without relayout or walking
   expect(frame(5)[1]).toBe(0);
   expect(ui.frame(6).profile?.walkedNodes).toBe(1);
   ui.destroy();
+});
+
+test('retaining roots wake on timeline commands and sample until paused or cancelled', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const panel = createRef<NodeHandle>();
+  const idle = await ui.render(<View ref={panel} style={style} />);
+  expect(ui.advance(1)).toBe(idle);
+  const handle = createTimeline(animate(panel, { translateX: [0, 80] }, linear));
+  handle.play();
+  const start = ui.advance(1);
+  expect(start).not.toBe(idle);
+  expect(ui.advance(50).commands[1]).toBe(40);
+  handle.pause();
+  const paused = ui.advance(0);
+  expect(ui.advance(50)).toBe(paused);
+  handle.seek(75);
+  expect(ui.advance(1).commands[1]).toBe(60);
+  handle.cancel();
+  expect(ui.advance(1).commands[1]).toBe(0);
 });
