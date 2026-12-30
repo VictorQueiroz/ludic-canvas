@@ -1769,6 +1769,47 @@ describe('canvas scroll thumb', () => {
     ui.frame(3);
     expect(scroll.getSnapshot().offset).toBe(0);
   });
+  it.for(['opacity', 'ancestor display', 'ancestor input', 'disabled', 'empty track', 'clipped track'])(
+    'cancels a captured thumb when its track becomes unavailable: %s',
+    async (reason, { onTestFinished }) => {
+      const { ui, host, pointer, scroll } = await region(false, false, true);
+      onTestFinished(ui.destroy);
+      const show = async (state: string, now: number) => {
+        ui.render(
+          <View
+            pointerEvents={state === 'ancestor input' ? 'none' : 'auto'}
+            style={{
+              display: state === 'ancestor display' ? 'none' : 'flex',
+              overflow: 'hidden',
+              width: state === 'clipped track' ? 120 : 200,
+              height: 100,
+            }}
+          >
+            <ScrollArea
+              label="Rows"
+              scrollHandle={scroll}
+              disabled={state === 'disabled'}
+              style={{ width: 200, height: state === 'empty track' ? 20 : 100, opacity: state === 'opacity' ? 0 : 1 }}
+            >
+              <View style={{ height: 400, flexShrink: 0 }} />
+            </ScrollArea>
+          </View>,
+        );
+        await settle();
+        ui.frame(now);
+      };
+      await show('', 1);
+      pointer('pointerdown', 10);
+      expect(host.hasPointerCapture(1)).toBe(true);
+      await show(reason, 2);
+      expect(host.hasPointerCapture(1)).toBe(false);
+      pointer('pointermove', 80);
+      await show('', 3);
+      pointer('pointerup', 80);
+      ui.frame(4);
+      expect(scroll.getSnapshot().offset).toBe(0);
+    },
+  );
   it('maps a thumb grip through a rotated layer and cancels on presentation loss', async ({ onTestFinished }) => {
     const owned = await services();
     const { host } = owned;

@@ -1,5 +1,5 @@
 import { geometry, holdThumb } from '../runtime/scroll-thumb.ts';
-import { unproject, type PresentedTransforms } from './layer-geometry.ts';
+import { intersect, unproject, type PresentedTransforms } from './layer-geometry.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import { setScrollPosition, wheelScroll } from '../scroll.ts';
@@ -72,19 +72,20 @@ export class PointerRouter {
   protected modal: HostNode | undefined;
   #thumb?: { node: HostNode; grip: number };
   #held?: HostNode;
+  #activeTrack(node: HostNode) {
+    return (
+      node.thumb?.visible &&
+      (node.props.pointerEvents ?? 'auto') === 'auto' &&
+      !node.scrollDriver &&
+      !node.props.disabled
+    );
+  }
   protected trackAt(x: number, y: number, surface = this.surfaceAt(x, y)) {
     // Each scroll indicator paints after its children, so the last matching
     // ancestor on this hit path covers any inner indicators.
     let top: HostNode | undefined;
     for (let n = surface; n; n = n.parent) {
-      if (
-        !n.thumb?.visible ||
-        (n.props.pointerEvents ?? 'auto') !== 'auto' ||
-        n.scrollDriver ||
-        n.props.disabled ||
-        !this.contains(n, x, y)
-      )
-        continue;
+      if (!this.#activeTrack(n) || !this.contains(n, x, y)) continue;
       const point = this.#point(n, x, y);
       if (!point) continue;
       const { travel, extent, track } = geometry(n, point.box);
@@ -127,8 +128,20 @@ export class PointerRouter {
   #readPresentation() {
     this.#transforms = this.surface.presentedTransforms?.();
   }
+  #paintedTrack(node: HostNode) {
+    // Hidden subtrees keep old thumb state. Consult the latest hit list for
+    // ancestor visibility and pointer policy, not the captured pointer position.
+    if (!inside(node, this.modal) || !this.painter.hitList.includes(node)) return false;
+    const { travel, extent, track } = geometry(node);
+    if (!(travel > 0 && extent > 0 && track > 0)) return false;
+    // A presented layer's clip can differ from its layout-space bounds.
+    if (!node.clip || (this.#transforms && node.hitLayer !== undefined)) return true;
+    const { x, y, w, h } = node.abs;
+    const visible = intersect(node.clip, { x: x + w - track, y, w: track, h });
+    return visible.w > 0 && visible.h > 0;
+  }
   #lostCapture() {
-    if (this.#thumb && (!this.#thumb.node.thumb || this.#thumb.node.scrollDriver)) return true;
+    if (this.#thumb && !this.#activeTrack(this.#thumb.node)) return true;
     const owner = this.#thumb?.node ?? this.#capture;
     if (!this.#transforms || owner?.hitLayer === undefined) return false;
     for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)
@@ -137,7 +150,12 @@ export class PointerRouter {
   }
   protected refreshPointer() {
     this.#readPresentation();
-    if (this.#thumb?.node.destroyed || this.#capture?.destroyed || this.#pressed?.destroyed || this.#lostCapture())
+    if (
+      (this.#thumb && (this.#thumb.node.destroyed || !this.#paintedTrack(this.#thumb.node))) ||
+      this.#capture?.destroyed ||
+      this.#pressed?.destroyed ||
+      this.#lostCapture()
+    )
       this.cancelPointer();
     if (this.enabled && this.#pointer && !this.#drag) this.hover(...this.#pointer);
   }
