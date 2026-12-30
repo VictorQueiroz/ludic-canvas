@@ -212,7 +212,8 @@ expect(commands(end!, DrawOp.Rect)[0]![1]).toBe(0);
 
 Await each render or `ui.flush(() => ui.host.activate('toggle'))` before the
 next React update, even across roots. Pass asynchronous actions to `flush` so
-React can finish their effects before paint. These calls do not advance time.
+React can finish their effects before paint. Layout callbacks settle at that
+same instant, with a limit of 16 paint passes to catch feedback loops.
 Use `at` for absolute milliseconds and `advance` for a relative step. Recorded
 coordinates are in device pixels; colors are premultiplied.
 

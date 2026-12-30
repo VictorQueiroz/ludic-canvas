@@ -185,3 +185,27 @@ test('reports an onLayout failure in the render that caused it', async ({ onTest
     ),
   ).rejects.toThrow('bad box');
 });
+
+test('settles chained layout updates before returning the drawing at the same time', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ start: 125 });
+  onTestFinished(ui.destroy);
+  function Measure() {
+    const [width, setWidth] = useState(40);
+    return <View onLayout={(box) => setWidth(Math.min(80, box.width + 20))} style={{ width, background: '#000000' }} />;
+  }
+  const result = await ui.render(<Measure />);
+  expect(commands(result, DrawOp.Rect)[0]![3]).toBe(80);
+  expect(ui.clock.now()).toBe(125);
+});
+
+test('rejects a layout feedback loop and releases the React flush guard', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  function Loop() {
+    const [width, setWidth] = useState(20);
+    return <View onLayout={(box) => setWidth(box.width === 20 ? 10 : 20)} style={{ width }} />;
+  }
+  await expect(ui.render(<Loop />)).rejects.toThrow(/layout.*settle/i);
+  const result = await ui.render(card(0));
+  expect(commands(result, DrawOp.Rect)).toHaveLength(1);
+});

@@ -57,16 +57,14 @@ interface MotionHarnessOptions {
 
 // React has a single act queue. Keep the testing flag scoped to that queue.
 let flushing = false;
-async function commit(update: () => unknown) {
+async function withReactQueue<T>(run: () => Promise<T>) {
   if (flushing) throw new Error('Await one React flush before starting another');
   const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
   const previous = env.IS_REACT_ACT_ENVIRONMENT;
   flushing = true;
   try {
     env.IS_REACT_ACT_ENVIRONMENT = true;
-    await act(async () => {
-      await update();
-    });
+    return await run();
   } finally {
     if (previous === undefined) delete env.IS_REACT_ACT_ENVIRONMENT;
     else env.IS_REACT_ACT_ENVIRONMENT = previous;
@@ -81,6 +79,14 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
     { width: options.width ?? 400, height: options.height ?? 300, scale: options.scale ?? 1 },
     { clock },
   );
+  // A changed box queues its onLayout notification on the host. Repaint at the
+  // same instant after React processes it, without ticking another host frame.
+  let notified = false;
+  const enqueue = host.scheduler.microtask;
+  host.scheduler.microtask = (callback) => {
+    notified = true;
+    enqueue(callback);
+  };
   const renderer = new RecordingRenderer();
   const layout = new FixedLayout();
   const errors: unknown[] = [];
@@ -98,21 +104,33 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
   function check() {
     if (errors.length) throw errors.shift();
   }
-  function frame() {
+  function paint() {
     check();
-    host.tick();
     const info = root.frame();
     check();
     if (!info.width || !info.height) throw new Error('Cannot sample a suspended surface');
     return renderer.frame;
   }
-  async function flush(update: () => unknown = () => {}) {
-    await commit(update);
-    const drawing = frame();
-    // onLayout callbacks and their error reports are delivered as microtasks.
-    await Promise.resolve();
-    check();
-    return drawing;
+  function frame() {
+    host.tick();
+    return paint();
+  }
+  function flush(update: () => unknown = () => {}) {
+    return withReactQueue(async () => {
+      await act(async () => {
+        await update();
+        host.tick();
+      });
+      for (let pass = 0; pass < 16; pass++) {
+        notified = false;
+        await act(async () => {
+          paint();
+        });
+        check();
+        if (!notified) return renderer.frame;
+      }
+      throw new Error('Layout notifications did not settle in 16 passes');
+    });
   }
   function at(time: number) {
     clock.set(time);
