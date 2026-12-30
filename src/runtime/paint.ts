@@ -186,7 +186,9 @@ export class Painter {
 
     const f = this.#f;
     const d = f.dpr;
-    const b = f.batch;
+    // Keep walking for focus, overflow, and transition sampling. Suppress only
+    // paint that cannot contribute to the inherited clip.
+    const b = overlaps(clip, ax, ay, ax + w, ay + h) ? f.batch : emptyRenderer;
     const radius = (style.borderRadius ?? 0) * d * scale;
     const hoverColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
       let c = this.#color(base);
@@ -202,16 +204,18 @@ export class Painter {
       const spread = (glow.spread ?? 24) * d * scale;
       const g = this.#color(glow.color);
       const strength = style.glow ? 1 : node.hoverT;
-      b.glow(
-        (ax + w / 2) * d,
-        (ay + h / 2) * d,
-        (w / 2) * d + spread,
-        (h / 2) * d + spread,
-        fade(g, opacity * strength),
-        glow.falloff ?? 3,
-        f.reducedMotion ? 0 : (glow.pulse ?? 0),
-        node.id,
-      );
+      const reach = spread / d;
+      if (overlaps(clip, ax - reach, ay - reach, ax + w + reach, ay + h + reach))
+        f.batch.glow(
+          (ax + w / 2) * d,
+          (ay + h / 2) * d,
+          (w / 2) * d + spread,
+          (h / 2) * d + spread,
+          fade(g, opacity * strength),
+          glow.falloff ?? 3,
+          f.reducedMotion ? 0 : (glow.pulse ?? 0),
+          node.id,
+        );
     }
 
     // Background (solid or gradient) and border.
@@ -244,9 +248,9 @@ export class Painter {
     if (bw > 0 && (style.borderColor || hover?.borderColor)) {
       b.ring(ax * d, ay * d, w * d, h * d, fade(hoverColor('borderColor', style.borderColor)), radius, bw * d * scale);
     }
-    if (node.focusT > 0.01) {
+    if (node.focusT > 0.01 && overlaps(clip, ax - 3, ay - 3, ax + w + 3, ay + h + 3)) {
       const pad = 3 * d;
-      b.ring(
+      f.batch.ring(
         ax * d - pad,
         ay * d - pad,
         w * d + pad * 2,
@@ -266,9 +270,9 @@ export class Painter {
     }
     const children = node.paintOrder();
     if (childClip !== clip)
-      b.setClip(childClip ? [childClip.x * d, childClip.y * d, childClip.w * d, childClip.h * d] : undefined);
+      f.batch.setClip(childClip ? [childClip.x * d, childClip.y * d, childClip.w * d, childClip.h * d] : undefined);
     // Content.
-    if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor);
+    if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor, childClip);
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
@@ -282,14 +286,15 @@ export class Painter {
     } finally {
       this.#f = previousFrame;
     }
-    if (childClip !== clip) b.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
+    if (childClip !== clip) f.batch.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
     // Scroll affordance: a thin teal thumb when content overflows.
     if (!native && style.overflow === 'scroll' && node.contentHeight > node.box.h + 1) {
       const ratio = node.box.h / node.contentHeight;
       const th = Math.max(24, h * ratio);
       const tyy = ay + (h - th) * (node.scrollY / (node.contentHeight - node.box.h));
-      b.rect((ax + w - 3) * d, tyy * d, 2 * d, th * d, fade(this.#color('#3be3c655')), d);
+      if (overlaps(clip, ax + w - 3, tyy, ax + w - 1, tyy + th))
+        f.batch.rect((ax + w - 3) * d, tyy * d, 2 * d, th * d, fade(this.#color('#3be3c655')), d);
     }
   }
 
@@ -301,6 +306,7 @@ export class Painter {
     scale: number,
     opacity: number,
     hoverColor: (k: 'color', base: string | undefined) => Rgba,
+    clip: Box | undefined,
   ) {
     const f = this.#f;
     const d = f.dpr;
@@ -318,6 +324,8 @@ export class Painter {
       const sh: Rgba = [0, 0, 0, 0.7 * opacity];
       const off = Math.max(1.5, size * 0.04);
       for (const g of shaped.glyphs) {
+        if (clip && !overlaps(clip, x + g.x0 * scale, y + g.y0 * scale + off, x + g.x1 * scale, y + g.y1 * scale + off))
+          continue;
         const font = f.fonts.get(g.font);
         f.batch.glyph(
           font,
@@ -333,6 +341,7 @@ export class Painter {
       }
     }
     for (const g of shaped.glyphs) {
+      if (clip && !overlaps(clip, x + g.x0 * scale, y + g.y0 * scale, x + g.x1 * scale, y + g.y1 * scale)) continue;
       const font = f.fonts.get(g.font);
       const c = g.emphasis ? emph : base;
       f.batch.glyph(
@@ -406,6 +415,7 @@ export class Painter {
       if (style.flipX) uv = [uv[2], uv[1], uv[0], uv[3]];
       if (style.flipY) uv = [uv[0], uv[3], uv[2], uv[1]];
       const a = opacity * alpha;
+      if (!overlaps(node.clip, dx, dy, dx + dw, dy + dh)) return;
       f.batch.image(
         tex,
         dx * d,
@@ -457,4 +467,11 @@ function intersect(a: Box, b: Box): Box {
     w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x),
     h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y),
   };
+}
+
+function overlaps(clip: Box | undefined, left: number, top: number, right: number, bottom: number) {
+  return (
+    !clip ||
+    (clip.w > 0 && clip.h > 0 && left < clip.x + clip.w && right > clip.x && top < clip.y + clip.h && bottom > clip.y)
+  );
 }
