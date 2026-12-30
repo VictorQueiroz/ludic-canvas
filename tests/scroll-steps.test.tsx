@@ -10,6 +10,7 @@ import {
   FontBook,
   RecordingRenderer,
   ScrollArea,
+  TextInput,
   View,
   type PresentedTransforms,
   type ViewProps,
@@ -20,6 +21,7 @@ async function fixture(
   props: ViewProps = {},
   wrap: (child: ReactNode) => ReactNode = (child) => child,
   placement?: () => PresentedTransforms | undefined,
+  content?: ReactNode,
 ) {
   let now = 0;
   const host = createHeadlessHost({ width: 300, height: 300 }, { clock: { now: () => now } });
@@ -50,6 +52,7 @@ async function fixture(
         style={{ width: 200, height: 100, background: '#123456' }}
       >
         <View style={{ height, flexShrink: 0 }}>
+          {content}
           <View label="Item" id="item" focusable style={{ position: 'absolute', top: 60, width: 100, height: 30 }} />
         </View>
       </ScrollArea>,
@@ -633,3 +636,27 @@ it('keeps a nested discrete wheel step if the outer placement query then fails',
   expect(frame(110)).toBeCloseTo(420 + (500 * (1 - 1 / Math.E) - 420) / Math.E, 6);
   expect(frame(600)).toBe(420);
 });
+
+it.each(['edit', 'composition', 'compositionend', 'ArrowLeft', 'PageDown', 'draft'])(
+  'yields a pending line step to portable editor %s without consuming navigation',
+  async (action) => {
+    const onValueChange = vi.fn();
+    const { ui, host, key, wheel, frame } = await fixture(
+      {},
+      undefined,
+      undefined,
+      <TextInput id="editor" label="Editor" value="" onValueChange={onValueChange} />,
+    );
+    expect(ui.focus('editor')).toBe(true);
+    const id = host.semantics.find((n) => n.id === 'editor')!.key;
+    expect(wheel(2, 1)).toBe(true);
+    const offset = frame(20);
+    expect(offset).toBeGreaterThan(0);
+    if (action === 'composition') host.dispatch({ type: 'composition', text: 'a', start: 0, length: 1 });
+    else if (action === 'compositionend') host.dispatch({ type: 'compositionend', key: id, value: 'a' });
+    else if (action === 'edit' || action === 'draft')
+      host.dispatch({ type: 'edit', key: id, value: 'a', composing: action === 'draft' });
+    else expect(key(action)).toBe(false);
+    expect(frame(1000)).toBe(offset);
+  },
+);

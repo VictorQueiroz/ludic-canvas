@@ -1,5 +1,5 @@
 import type { LightingPointers } from './lighting-pointers.ts';
-import { interruptScrollPath } from '../scroll.ts';
+import { editorTakesScroll, interruptScrollPath } from '../scroll.ts';
 import { attribute, property } from './attributes.ts';
 import type { HostNode } from './nodes.ts';
 
@@ -123,16 +123,7 @@ export class EditorManager {
     target.addEventListener(
       'keydown',
       (event) => {
-        const key = event.key;
-        if (
-          key.startsWith('Arrow') ||
-          key === 'Home' ||
-          key === 'End' ||
-          key === 'PageUp' ||
-          key === 'PageDown' ||
-          ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'a')
-        )
-          interrupt();
+        if (editorTakesScroll(event)) interrupt();
       },
       options,
     );

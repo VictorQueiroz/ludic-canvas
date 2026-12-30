@@ -255,6 +255,27 @@ export function interruptScrollPath(node: HostNode | undefined) {
   }
 }
 
+/** @internal Native editors own these keys even when the caret does not produce an edit event. */
+export function editorTakesScroll({
+  key,
+  ctrlKey,
+  metaKey,
+  isComposing,
+}: Pick<import('./platform/host.ts').HostKeyEvent, 'key' | 'ctrlKey' | 'metaKey' | 'isComposing'>) {
+  return (
+    isComposing ||
+    key.startsWith('Arrow') ||
+    key === 'Home' ||
+    key === 'End' ||
+    key === 'PageUp' ||
+    key === 'PageDown' ||
+    key === 'Backspace' ||
+    key === 'Delete' ||
+    key === 'Enter' ||
+    ((ctrlKey || metaKey) && key.toLowerCase() === 'a')
+  );
+}
+
 /** @internal Commands/focus share one writer; gestures are read without echoing scrollTop. */
 export function setScrollPosition(node: HostNode, offset: number, contact?: object) {
   if (!contact || node.ctx?.pendingGlide !== contact) interruptGlide(node);
