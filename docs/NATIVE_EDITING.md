@@ -205,3 +205,11 @@ passed editing, undo, multiline, submit, modal-remount and binary asset-loading
 checks. See [the 0.7.0 release verification record](RELEASE_0_7_0.md) for exact
 identities, registry-availability attempts and the WebKit diagnostic test that
 passed on retry in the publication run.
+
+### Small text on touch screens
+
+On a coarse primary pointer, the browser editor uses a minimum internal font
+size of 16 CSS pixels to avoid triggering automatic focus zoom. A compensating
+transform keeps the requested visible size, padding, spacing and clipping.
+This does not disable pinch zoom. Browser emulation checks geometry, not a
+physical device's viewport response.

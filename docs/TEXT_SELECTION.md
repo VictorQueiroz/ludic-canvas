@@ -99,8 +99,11 @@ claim is made. Existing performance acquisitions were not changed.
 Run `npm run check` and `npx playwright test selection.spec.ts`. The browser
 fixture exercises selection across roots, clipboard ownership, native scrolling,
 gesture cancellation, clipping and overlapping content. Shift-click extends the
-original word or paragraph unit. A tap on blank canvas clears touch selection;
-a pan does not. Trusted touch gestures use Chromium CDP, not synthetic pointers.
+original word or paragraph unit. A tap inside the selected text toggles the touch menu.
+A tap elsewhere clears touch selection; a pan does not. Moving a handle or
+scrolling hides the menu until both handles are visible and have stayed in
+place for 300 ms. A touch can drift up to 10 CSS pixels before cancelling a
+pending long press. Trusted touch gestures use Chromium CDP, not synthetic pointers.
 Check the per-engine results for skipped tests and use physical devices for
 platform-specific gesture qualification.
 
