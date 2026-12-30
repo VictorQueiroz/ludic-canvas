@@ -1,6 +1,6 @@
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { CommandRenderer } from './commands.ts';
-import type { PlatformEvent, PlatformHost } from './host.ts';
+import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
 import { createPortableUI, type PortableUIOptions } from './root.ts';
 import { nativeImages, type ImageBridge, type NativeAssets } from './native-images.ts';
@@ -74,28 +74,8 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
           root?.destroy();
           return true;
         }
-        const event = {
-          defaultPrevented: false,
-          shiftKey: false,
-          ctrlKey: false,
-          altKey: false,
-          metaKey: false,
-          deltaX: 0,
-          deltaY: 0,
-          deltaZ: 0,
-          deltaMode: 0,
-          repeat: false,
-          pointerId: 1,
-          pointerType: 'mouse',
-          button: 0,
-          buttons: 0,
-          ...raw,
-          preventDefault() {
-            this.defaultPrevented = true;
-          },
-          stopPropagation() {},
-        };
-        callback(event as PlatformEvent);
+        const event = hostEvent(raw);
+        callback(event);
         return event.defaultPrevented;
       });
       return () => bridge.listen(surface, null);

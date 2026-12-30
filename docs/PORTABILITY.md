@@ -134,6 +134,25 @@ Pointer hits and wheel routing share the same paint-order logic on both hosts.
 use `clientX/clientY`, including when they also expose `x/y` aliases. A host
 without browser viewport coordinates treats the compatibility form as root-local.
 
+## Optional native image hooks
+
+A host implementing `loadVector(surface, path, width, height, mask)` can serve
+`vectors: { icon: { path: 'icon.svg', mask: true } }` from `createNativeUI`.
+Supply a matching `assets.icon` raster fallback for hosts without the hook,
+including the bundled proof host. Preloading does not choose a vector size.
+Each paint requests each rounded device-pixel size once. Return `undefined`
+while pending, then a texture with `cachedBytes` for the whole vector cache.
+Manual roots must run another frame when ready. The host owns tile retirement
+and must supply fallback artwork on errors. Mask tiles use image command
+slot 16 set to -1 for tintable coverage instead of darkening.
+
+With the optional `createImage` host hook, call
+`const src = root.createImage(rgba, width, height)`, pass the returned source
+to `Image`, and call `root.releaseImage(src)` after removing it. The host
+copies top-down straight RGBA bytes and uses nearest-neighbor sampling.
+Calls to create pixels on hosts without the hook throw. Releasing a source
+twice is harmless; destroying the root releases any remaining pixel images.
+
 ## Native editing and accessibility boundary
 
 AppKit owns editable text, selection, caret and undo. Yoga supplies the boxes and
@@ -172,21 +191,16 @@ and [Skia headers](https://github.com/google/skia/tree/607de4b035dcf7fdbaafb66c6
 Generated examples were treated as leads: the actual pinned JSI, microtask and
 Skia APIs determine the implementation.
 
-## Optional native image hooks
+### Headless timing and text composition
 
-A host implementing `loadVector(surface, path, width, height, mask)` can serve
-`vectors: { icon: { path: 'icon.svg', mask: true } }` from `createNativeUI`.
-Supply a matching `assets.icon` raster fallback for hosts without the hook,
-including the bundled proof host. Preloading does not choose a vector size.
-Each paint requests each rounded device-pixel size once. Return `undefined`
-while pending, then a texture with `cachedBytes` for the whole vector cache.
-Manual roots must run another frame when ready. The host owns tile retirement
-and must supply fallback artwork on errors. Mask tiles use image command
-slot 16 set to -1 for tintable coverage instead of darkening.
+Pass a `ManualClock` from `ludic-canvas/core` as the second argument
+`{ clock }` to `createHeadlessHost`. Advance it in milliseconds and call
+`host.tick()` to run pending frame callbacks. An explicit tick time overrides
+the clock for that tick. Partial key and pointer events receive the same
+defaults as the native bridge; dispatch returns whether default handling was prevented.
 
-With the optional `createImage` host hook, call
-`const src = root.createImage(rgba, width, height)`, pass the returned source
-to `Image`, and call `root.releaseImage(src)` after removing it. The host
-copies top-down straight RGBA bytes and uses nearest-neighbor sampling.
-Calls to create pixels on hosts without the hook throw. Releasing a source
-twice is harmless; destroying the root releases any remaining pixel images.
+Portable hosts can send a `composition` event to a focused custom control.
+Its `onComposition` handler receives preedit text and a code-point selection,
+not a synthetic key press. Provide `textCaret` in local coordinates for hosts
+implementing `syncTextCaret`. The headless host records the transformed rectangle
+as `host.textCaret`. This does not replace the browser's native editing controls.
