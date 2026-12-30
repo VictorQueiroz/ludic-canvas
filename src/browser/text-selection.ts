@@ -2,6 +2,7 @@ import type { LightingPointers } from '../runtime/lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 import type { TextSelectionLayout } from '../gfx/font.ts';
 import { HostNode } from '../runtime/nodes.ts';
+import type { NativeScrollManager } from './native-scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import { inside } from '../platform/pointer.ts';
 import { isNativeScrollCallback, setScrollPosition } from '../scroll.ts';
@@ -16,6 +17,7 @@ interface Position {
   offset: number;
   hit?: number;
 }
+const gripSize = 22;
 const touchSlop = 10;
 const settleMs = 300;
 type Unit = 'character' | 'word' | 'paragraph';
@@ -58,8 +60,9 @@ export class TextSelectionManager {
     menuOpen?: boolean;
     onSelection?: () => void;
   };
-  #handles: HTMLButtonElement[] = [];
-  readonly #handleDrags = new Map<number, HTMLButtonElement>();
+  #handles: { handle: HTMLButtonElement; x: number; y: number; left: number; top: number }[] = [];
+  readonly #native?: NativeScrollManager;
+  readonly #handleDrags = new Map<number, { handle: HTMLButtonElement; dx: number; dy: number }>();
   readonly #lighting: LightingPointers;
   #menu?: HTMLDivElement;
   #settle?: ReturnType<typeof setTimeout>;
@@ -73,6 +76,7 @@ export class TextSelectionManager {
     activity: () => void,
     lighting: LightingPointers,
     config?: boolean | TextSelectionOptions,
+    native?: NativeScrollManager,
   ) {
     this.#allowed = this.#enabled = config !== false;
     this.#style = typeof config === 'object' ? { ...config } : {};
@@ -82,6 +86,7 @@ export class TextSelectionManager {
     this.accepts = accepts;
     this.activity = activity;
     this.#lighting = lighting;
+    this.#native = native;
     // Keep the browser callout off the drawing surface, not the clipboard
     // proxy or native editors. Restore the host's inline rules on teardown.
     if (this.#allowed)
@@ -608,7 +613,7 @@ export class TextSelectionManager {
     }
   }
   #cancelHandles() {
-    for (const [id, handle] of this.#handleDrags) {
+    for (const [id, { handle }] of this.#handleDrags) {
       this.#lighting.cancelActive(handle, id);
       if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
     }
@@ -651,22 +656,24 @@ export class TextSelectionManager {
       handle.tabIndex = -1;
       handle.setAttribute('aria-label', `Move selection ${endpoint === 'anchor' ? 'start' : 'end'}`);
       handle.dataset.ludicSelectionHandle = endpoint;
-      handle.style.cssText =
-        'position:absolute;width:22px;height:22px;padding:0;margin:0;border:2px solid white;border-radius:50%;background:#295cc0;pointer-events:auto;touch-action:none;transform:translate(-50%,0);z-index:2147483647';
+      handle.style.cssText = `position:absolute;box-sizing:border-box;width:${gripSize}px;height:${gripSize}px;padding:0;margin:0;border:2px solid white;border-radius:50%;background:#295cc0;pointer-events:auto;touch-action:none;transform:translate(-50%,0);z-index:2147483647`;
       if (this.#style.handleColor) handle.style.backgroundColor = this.#style.handleColor;
       if (this.#style.platform === 'android') handle.style.borderTopLeftRadius = '0';
       if (this.#style.platform === 'ios') handle.style.borderWidth = '4px';
+      const grip = { handle, x: 0, y: 0, left: 0, top: 0 };
       handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
         this.#hideMenu();
         handle.setPointerCapture(e.pointerId);
         const rect = this.canvas.getBoundingClientRect();
-        this.#handleDrags.set(e.pointerId, handle);
+        // Keep the initial edge correction through the drag, even if the
+        // endpoint later moves into an unclipped part of the viewport.
+        this.#handleDrags.set(e.pointerId, { handle, dx: grip.x - grip.left, dy: grip.y - grip.top });
         this.#lighting.update(handle, e, [e.clientX - rect.left, e.clientY - rect.top]);
       });
       const release = (e: PointerEvent) => {
-        if (this.#handleDrags.get(e.pointerId) !== handle) return;
+        if (this.#handleDrags.get(e.pointerId)?.handle !== handle) return;
         this.#handleDrags.delete(e.pointerId);
         this.#lighting.release(handle, e);
       };
@@ -678,13 +685,14 @@ export class TextSelectionManager {
         this.#settleMenu();
       });
       handle.addEventListener('pointermove', (e) => {
-        if (!handle.hasPointerCapture(e.pointerId)) return;
+        const drag = this.#handleDrags.get(e.pointerId);
+        if (drag?.handle !== handle || !handle.hasPointerCapture(e.pointerId)) return;
         const rect = this.canvas.getBoundingClientRect();
         const x = e.clientX - rect.left,
           y = e.clientY - rect.top;
         // Place the light under the finger, not the offset text caret.
         this.#lighting.update(handle, e, [x, y]);
-        const point = this.#at(x, y - 10, true);
+        const point = this.#at(x + drag.dx, y + drag.dy - 10, true);
         if (point) {
           this.#made = undefined;
           const other = endpoint === 'anchor' ? this.#focus : this.#anchor;
@@ -704,8 +712,7 @@ export class TextSelectionManager {
           this.activity();
         }
       });
-      this.container.append(handle);
-      this.#handles.push(handle);
+      this.#handles.push(grip);
     }
     this.#placeHandles();
   }
@@ -730,24 +737,69 @@ export class TextSelectionManager {
       const x = run.node.abs.x + (cell ? (position.offset <= cell.start ? cell.x0 : cell.x1) : line.x) * run.scale;
       const y = run.node.abs.y + (line.y + line.height) * run.scale;
       const clip = run.node.clip;
-      const visible = !clip || (x >= clip.x && x <= clip.x + clip.w && y >= clip.y && y <= clip.y + clip.h);
-      const style = this.#handles[i]!.style;
+      // Native scroll can advance between application frames. Parent each endpoint
+      // with its own tiles, but settle and position the menu in surface coordinates.
+      const endpoint = this.#handles[i]!;
+      const { handle } = endpoint;
+      const region = this.#native?.ancestor(run.node);
+      const content = region && this.#native?.content(region);
+      // Accumulated glyph advances and a rounded native scroll offset can
+      // place an edge caret a fraction of a CSS pixel beyond its clip.
+      const epsilon = content ? 0.5 : 0;
+      const visible =
+        !clip ||
+        (x >= clip.x - epsilon && x <= clip.x + clip.w + epsilon && y >= clip.y && y <= clip.y + clip.h + epsilon);
+      const parent = content ?? this.container;
+      if (handle.parentElement !== parent) {
+        parent.append(handle);
+        for (const [id, target] of this.#handleDrags) if (handle === target.handle) handle.setPointerCapture(id);
+      }
+      const style = handle.style;
       if (
         this.#followSelection &&
-        (Math.abs(parseFloat(style.left) - x) > 0.05 ||
-          Math.abs(parseFloat(style.top) - y) > 0.05 ||
+        (Math.abs(endpoint.x - x) > 0.05 ||
+          Math.abs(endpoint.y - y) > 0.05 ||
           (style.visibility === 'visible') !== visible)
       )
         this.#settleMenu();
+      endpoint.x = x;
+      endpoint.y = y;
+      // Both the native viewport and the tile container clip overflow. Inset
+      // only the grip, not the caret, and never pad the scrolling content.
+      endpoint.left = x;
+      endpoint.top = y;
+      if (content && clip) {
+        endpoint.left = Math.max(clip.x + gripSize / 2, Math.min(x, clip.x + clip.w - gripSize / 2));
+        endpoint.top = Math.max(clip.y, Math.min(y, clip.y + clip.h - gripSize));
+        // Clamping can put both ends of a short word at the same point.
+        const anchor = this.#handles[0]!;
+        if (
+          i === 1 &&
+          visible &&
+          anchor.handle.parentElement === content &&
+          anchor.handle.style.visibility === 'visible' &&
+          Math.abs(endpoint.top - anchor.top) < gripSize &&
+          Math.abs(endpoint.left - anchor.left) < gripSize
+        ) {
+          const gap = Math.min(gripSize, Math.max(0, clip.w - gripSize));
+          const margin = (gripSize + gap) / 2;
+          const mid = Math.max(clip.x + margin, Math.min((anchor.x + x) / 2, clip.x + clip.w - margin));
+          const shift = trailing ? gap / 2 : -gap / 2;
+          endpoint.left = mid + shift;
+          anchor.left = mid - shift;
+          anchor.handle.style.left = `${anchor.left - region.abs.x}px`;
+        }
+      }
       Object.assign(style, {
-        left: `${x}px`,
-        top: `${y}px`,
+        left: `${content ? endpoint.left - region.abs.x : x}px`,
+        top: `${content ? endpoint.top - region.abs.y + region.paintedScrollY : y}px`,
         visibility: visible ? 'visible' : 'hidden',
       });
     }
   }
   #showTouchMenu(x: number, y: number) {
-    this.#showMenu(x, y >= 46 ? y - 46 : y + 42);
+    const above = Math.min(y, ...this.#handles.map((grip) => grip.top));
+    this.#showMenu(x, above >= 46 ? above - 46 : y + 42);
     this.#followSelection = true;
   }
   #settleMenu() {
@@ -759,17 +811,17 @@ export class TextSelectionManager {
         !this.#followSelection ||
         !this.#text ||
         !this.#handles.length ||
-        this.#handles.some((h) => h.style.visibility !== 'visible')
+        this.#handles.some(({ handle }) => handle.style.visibility !== 'visible')
       )
         return;
-      const start = this.#handles[0]!.style;
-      this.#showTouchMenu(parseFloat(start.left), parseFloat(start.top) - 12);
+      const start = this.#handles[0]!;
+      this.#showTouchMenu(start.x, start.y - 12);
     }, settleMs);
   }
   #hideHandles() {
     this.#cancelHandles();
     if (this.#followSelection) this.#hideMenu();
-    for (const handle of this.#handles) handle.remove();
+    for (const { handle } of this.#handles) handle.remove();
     this.#handles = [];
   }
   #showMenu(x: number, y: number) {

@@ -79,6 +79,23 @@ Object.assign(window, {
 });
 
 Object.assign(window, {
+  nativeEdges(root: UIRoot) {
+    const scroll = createScrollHandle();
+    root.render(
+      <ScrollArea
+        label="Edge labels"
+        scrollHandle={scroll}
+        scrollMode="native"
+        style={{ marginTop: 80, width: 240, height: 100 }}
+      >
+        <View style={{ height: 300, flexShrink: 0, justifyContent: 'space-between' }}>
+          <Text style={{ fontSize: 20 }}>I</Text>
+          <Text style={{ fontSize: 20, textAlign: 'right' }}>Evening</Text>
+        </View>
+      </ScrollArea>,
+    );
+    Object.assign(window, { edgeScroll: scroll });
+  },
   nativeLabels(root: UIRoot, mode: 'native' | 'canvas' = 'native') {
     const press = () => {
       (window as any).presses = ((window as any).presses ?? 0) + 1;
