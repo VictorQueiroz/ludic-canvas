@@ -44,7 +44,7 @@ than 90 ms, a second contact, cancellation or prevented movement/release
 suppresses the coast. Speed is capped at 8,000 logical pixels/second and
 decays by a factor of 0.998 per millisecond down to 20 pixels/second. The
 root samples travel on its frame clock, before publishing offsets. A new
-press, an explicit scroll command on the active region, or reduced motion
+press, focus moving to a child, a scroll command on the active region, or reduced motion
 interrupts it. Hiding the region or an ancestor stops the coast permanently.
 No timer or application animation loop beyond normal frames is needed.
 

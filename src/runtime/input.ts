@@ -8,6 +8,7 @@ import { PointerRouter, inside, type HostPointerEvent, type HostWheelEvent } fro
 import { EditorManager, type EditorElement } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
 import { revealThroughScrollers } from './reveal.ts';
+import { interruptScrollPath } from '../scroll.ts';
 import { labelOf } from './semantics.ts';
 import { TextSelectionManager } from '../browser/text-selection.ts';
 
@@ -572,6 +573,7 @@ export class InputSystem extends PointerRouter {
   #reveal(node: HostNode) {
     // A region's visible part ends where the keyboard starts: a field under the keyboard is scrolled above it.
     const keyboard = node.props.editor ? (this.keyboardTop?.() ?? Infinity) : Infinity;
+    if (!node.props.modal) interruptScrollPath(node.parent);
     revealThroughScrollers(node, keyboard);
   }
   #syncMirror() {

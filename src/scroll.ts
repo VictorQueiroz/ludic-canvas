@@ -152,6 +152,18 @@ export function prepareScroll(node: HostNode) {
   node.scrollY = Math.max(0, Math.min(node.scrollY, maxOffset));
 }
 
+/**
+ * @internal Even a visible focus target can coast out of view. Interrupt
+ * the owning scroll path without writing an offset back to a native host.
+ */
+export function interruptScrollPath(node: HostNode | undefined) {
+  if (!node?.ctx.touchGlide) return;
+  for (let n: HostNode | undefined = node; n; n = n.parent) {
+    if (n.props.style?.overflow === 'scroll') n.ctx.touchGlide?.interrupt(n);
+    if (n.props.modal) break;
+  }
+}
+
 /** @internal Commands/focus share one writer; gestures are read without echoing scrollTop. */
 export function setScrollPosition(node: HostNode, offset: number) {
   node.ctx?.touchGlide?.interrupt(node);

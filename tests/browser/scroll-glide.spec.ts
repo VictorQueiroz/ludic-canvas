@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { panTouch } from './touch-pan.ts';
 
-for (const kind of ['release', 'stale', 'reduced', 'default', 'native']) {
+for (const kind of ['release', 'focus', 'stale', 'reduced', 'default', 'native']) {
   test(`trusted touch scroll ownership: ${kind}`, async ({ page, browserName, isMobile }) => {
     test.skip(browserName !== 'chromium' || !isMobile, 'Trusted touch drags require the mobile Chromium project.');
     const native = kind === 'native';
@@ -44,6 +44,12 @@ for (const kind of ['release', 'stale', 'reduced', 'default', 'native']) {
       });
     } finally {
       await session.detach();
+    }
+    if (kind === 'focus') {
+      // The live offset is 100, so this row needs no corrective scroll.
+      const item = page.getByRole('button', { name: 'Row 4', exact: true });
+      await item.focus();
+      await expect(item).toBeFocused();
     }
     const result = await page.evaluate(() => {
       const { root, scroll, errors } = (window as any).nativeScrolling;

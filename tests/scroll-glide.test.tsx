@@ -52,7 +52,7 @@ async function fixture(
           scrollHandle={inner}
           style={{ height: 100, width: 200, flexShrink: 0, background: '#123456', ...props.style }}
         >
-          <View style={{ height, flexShrink: 0 }} />
+          <View style={{ height, flexShrink: 0 }}>{props.children}</View>
         </ScrollArea>
       );
       return parent === undefined ? (
@@ -339,4 +339,18 @@ it('follows a host-visible layer even when the base model is transparent', async
   expect(ref.current!.ctx.timelines!.holds(ref.current!)).toBe(true);
   expect(flick()).toBe(50);
   expect(frame(250)).toBeGreaterThan(200);
+});
+
+it('stops momentum when focus moves to an already visible child', async () => {
+  const { ui, event, frame } = await fixture({
+    children: (
+      <View id="item" label="Item" focusable style={{ position: 'absolute', top: 60, width: 100, height: 30 }} />
+    ),
+  });
+  event('pointerdown', 0, 90);
+  event('pointermove', 20, 50);
+  event('pointerup', 20, 50);
+  expect(frame(20)).toBe(40);
+  expect(ui.focus('item')).toBe(true);
+  expect(frame(800)).toBe(40);
 });
