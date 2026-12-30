@@ -23,6 +23,7 @@ export interface Origin {
   suppressed?: boolean;
   correction?: Correction;
   wrappers?: number[];
+  attachment?: { x: number; y: number; scale: number };
   space?: LayerSpace;
   line?: { w: number; h: number };
   scroll?: { y: number; scale: number; layer: number | undefined };
@@ -42,11 +43,39 @@ function scrollDelta(node: HostNode, layer: number | undefined) {
   return delta;
 }
 
+/** Keep a child which started exiting first attached to its retiring parent.
+ * Its last placement can differ from the live parent after a reflow. Store
+ * that difference in content units so the inherited position carries scroll,
+ * tile projection and the parent's own exit exactly once. */
+export function placeExit(
+  node: HostNode,
+  origin: Origin,
+  x: number,
+  y: number,
+  scale: number,
+  space: LayerSpace | undefined,
+  tile?: { x: number; y: number },
+) {
+  if (node.parent?.retained) {
+    const offset = origin.attachment;
+    origin.x = x + (offset?.x ?? 0) * scale;
+    origin.y = y + (offset?.y ?? 0) * scale;
+    origin.scale = (offset?.scale ?? 1) * scale;
+    origin.space = space;
+    return;
+  }
+  rebase(node, origin, space, tile);
+  origin.attachment =
+    scale > 0 && (origin.x !== x || origin.y !== y || origin.scale !== scale)
+      ? { x: (origin.x - x) / scale, y: (origin.y - y) / scale, scale: origin.scale / scale }
+      : undefined;
+}
+
 /** Freeze the exit in the nearest surviving layer, not in surface space:
  * a moving ancestor must still carry it. On promotion/demotion, convert
  * through the old and new ancestor poses, including any change in units
  * when a placement-only layer starts or stops compositing its scale. */
-export function rebase(node: HostNode, origin: Origin, space: LayerSpace | undefined, tile?: { x: number; y: number }) {
+function rebase(node: HostNode, origin: Origin, space: LayerSpace | undefined, tile?: { x: number; y: number }) {
   let previous = origin.space;
   let current = space;
   if (previous?.id !== current?.id || previous?.group !== current?.group) {

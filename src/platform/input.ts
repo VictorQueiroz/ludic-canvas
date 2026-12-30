@@ -456,29 +456,34 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#textCaret = next;
     this.#host.syncTextCaret?.(next);
   }
+  protected override currentModal() {
+    return this.painter.visible.findLast((n) => this.#present(n) && n.props.modal);
+  }
   afterPaint(painted = true) {
     const transforms = this.#host.presentedTransforms?.();
     // A host snapshot is authoritative even when empty: omitted layers may
     // have disappeared. Only use submitted placements without a snapshot.
     const placement = transforms ?? this.painter.transforms;
     this.#projected = placement ? projectLayers(this.painter.visible, placement) : undefined;
-    const modal = this.painter.visible.findLast((n) => this.#present(n) && Boolean(n.props.modal));
-    const changed = modal !== this.modal;
+    const modal = this.currentModal();
+    const previous = this.paintedModal;
+    const changed = modal !== previous;
     const restore: number[] = [];
     if (changed) {
       this.cancelPointer();
+      if (this.#destroyed) return;
       const removed = (n: HostNode) => !this.#present(n) || !this.painter.visible.includes(n);
       if (modal && !this.#returns.has(modal))
         this.#returns.set(
           modal,
-          this.modal && removed(this.modal) ? this.#returns.get(this.modal) : this.#focused?.semanticKey,
+          previous && removed(previous) ? this.#returns.get(previous) : this.#focused?.semanticKey,
         );
       for (const [scope, target] of [...this.#returns].reverse())
         if (removed(scope)) {
           if (target !== undefined) restore.push(target);
           this.#returns.delete(scope);
         }
-      this.modal = modal;
+      this.paintedModal = modal;
     }
     this.#nodes.clear();
     let auto: HostNode | undefined;
@@ -555,7 +560,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.cancelPointer();
       this.resetHover();
       this.#setFocus(undefined);
-      if (!this.#destroyed) this.#host.syncSemantics([...this.#nodes.values()].map((n) => this.#semantic(n, true)));
+      if (!this.#destroyed)
+        this.#host.syncSemantics(
+          [...this.#nodes.values()].filter((n) => !n.unmounted).map((n) => this.#semantic(n, true)),
+        );
     }
   }
   destroy() {

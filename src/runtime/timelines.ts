@@ -8,6 +8,7 @@ import type { Color } from '../motion/spec.ts';
 type Control<C> = C extends TimelineCommand ? Omit<C, 'timeline' | 'sequence'> : never;
 export type TimelineControl = Control<Exclude<TimelineCommand, { type: 'create' }>>;
 interface Live {
+  description: TimelineDescription;
   targets: ReadonlySet<HostNode>;
   listener: (phase: TimelineEvent['phase']) => void;
   last: number;
@@ -78,7 +79,7 @@ export class TimelineRegistry {
   create(description: TimelineDescription, targets: ReadonlySet<HostNode>, listener: Live['listener']) {
     const timeline = ++this.#next;
     const sequence = ++this.#sequence;
-    this.#live.set(timeline, { targets, listener, last: sequence });
+    this.#live.set(timeline, { description, targets, listener, last: sequence });
     for (const node of targets) {
       if (this.#host) node.repaint();
       let ids = this.#targets.get(node);
@@ -95,7 +96,7 @@ export class TimelineRegistry {
     if (control.type !== 'pause' && control.type !== 'speed') live.last = ++this.#sequence;
     this.#pending.push({ ...control, timeline, sequence: live.last });
     if (control.type !== 'cancel') return;
-    this.#capture(live);
+    if (this.#host && this.#submitted.has(timeline)) this.#capture(timeline, live);
     this.#live.delete(timeline);
     for (const node of live.targets) {
       node.repaint();
@@ -114,21 +115,42 @@ export class TimelineRegistry {
   // Only removals before the next frame may consume the last presentation.
   #withdrawnAt?: number;
   #withdrawn?: WeakMap<HostNode, ReturnType<TimelineRegistry['values']>>;
-  #capture(live: Live) {
+  #owners?: Map<string, number>;
+  // Last created wins, just like Timelines.#refresh. Compute only when a
+  // submitted clock is cancelled. An unsubmitted replacement cannot own
+  // any of the pixels currently displayed by the host.
+  #ownersAtWithdrawal() {
+    const owners = new Map<string, number>();
+    const visit = (id: number, item: TimelineDescription) => {
+      if (item.type === 'step') {
+        for (const { layer, property } of item.tracks) owners.set(layer + ':' + property, id);
+      } else for (const child of item.children) visit(id, child);
+    };
+    for (const [id, live] of this.#live) if (this.#submitted.has(id)) visit(id, live.description);
+    return owners;
+  }
+  #capture(id: number, live: Live) {
+    const owners = (this.#owners ??= this.#ownersAtWithdrawal());
     const snapshots = (this.#withdrawn ??= new WeakMap());
     const first = live.targets.values().next().value;
-    if (this.#host && first) {
+    if (first) {
       const now = first.ctx.scheduler!.now();
       if (now !== this.#withdrawnAt) this.#store.sample(now);
       this.#withdrawnAt = now;
     }
     for (const target of live.targets) {
-      if (snapshots.has(target)) continue;
       const sample = this.#values(target);
+      if (!sample) continue;
+      // Independent controllers can withdraw on different ticks, before
+      // the next surface submit. Freeze only this clock's visible channels.
+      const previous = snapshots.get(target);
+      for (const key of ['translateX', 'translateY', 'opacity', 'scale', 'background'] as const) {
+        const property = key === 'scale' ? 'scaleX' : key;
+        if (owners.get(target.id + ':' + property) !== id) Object.assign(sample, { [key]: previous?.[key] });
+      }
       snapshots.set(target, sample);
       const layer = this.#layers.get(target);
-      if (!sample || !layer) continue;
-      this.#layers.delete(target);
+      if (!layer) continue;
       // Descendant exits can be committed before or after their ancestor's
       // clock is withdrawn. Both retain this same submitted coordinate space.
       const { props, dpr } = layer;
@@ -189,8 +211,6 @@ export class TimelineRegistry {
     return true;
   }
   begin(now: number, dpr: number) {
-    this.#withdrawnAt = undefined;
-    this.#withdrawn = undefined;
     let fallback = false;
     if (this.#host) {
       if (this.#eligible(dpr)) {
@@ -241,11 +261,19 @@ export class TimelineRegistry {
     if (this.#host && Number.isFinite(event.time)) this.#report(event, true);
   }
 
+  #clearWithdrawals() {
+    this.#owners = undefined;
+    this.#withdrawnAt = undefined;
+    this.#withdrawn = undefined;
+  }
   // Only retire commands after end() succeeds. A rejected surface submit
   // invalidates the draw cache and must resend the identical control sequence.
   stage(batch: RenderContext, now: number) {
     const queue = this.#host ? this.#pending : this.#retire;
-    if (!queue.length) return;
+    if (!queue.length) {
+      if (this.#withdrawn) return () => this.#clearWithdrawals();
+      return;
+    }
     const commands = queue.slice();
     for (const command of commands) {
       batch.timeline!(
@@ -253,6 +281,7 @@ export class TimelineRegistry {
       );
     }
     return () => {
+      this.#clearWithdrawals();
       queue.splice(0, commands.length);
       if (!this.#host) return;
       this.#store.apply(commands, now);

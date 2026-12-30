@@ -99,6 +99,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
         })
       )
         continue;
+      // The view and its offset belong to a mount, not a revivable paint layer.
       if (!this.attached.has(node)) {
         let raw = node.scrollY;
         // The extent from this frame's layout: AppKit learns it with an offset set before the
@@ -111,14 +112,14 @@ export class NativeScrollPresentation implements ScrollPresentation {
             const previous = limit;
             limit = Math.max(0, extent - viewportHeight);
             // Only a range reduction can turn a valid host offset into stale overscroll.
-            if (limit < previous && (this.read(node.id) ?? node.scrollY) > limit) {
-              this.write(node.id, limit, extent);
+            if (limit < previous && (this.read(node.semanticKey) ?? node.scrollY) > limit) {
+              this.write(node.semanticKey, limit, extent);
             }
           },
-          getOffset: () => (raw = this.read(node.id) ?? node.scrollY),
+          getOffset: () => (raw = this.read(node.semanticKey) ?? node.scrollY),
           setOffset: (offset) => {
             raw = offset;
-            this.write(node.id, offset, extent);
+            this.write(node.semanticKey, offset, extent);
           },
           elasticOffset: (logicalOffset) => raw - logicalOffset,
         };
@@ -126,7 +127,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
       next.add(node);
       // Compare against what was actually painted, not a newer host offset.
       this.offsets.set(node, node.paintedScrollY);
-      geometry.push(node.id, x, y, w, h, node.contentHeight, node.scrollY, node.props.wheelSideways ? 1 : 0);
+      geometry.push(node.semanticKey, x, y, w, h, node.contentHeight, node.scrollY, node.props.wheelSideways ? 1 : 0);
     }
     for (const node of this.attached)
       if (!next.has(node)) {
@@ -147,7 +148,8 @@ export class NativeScrollPresentation implements ScrollPresentation {
   }
 
   moved() {
-    for (const [node, offset] of this.offsets) if ((this.read(node.id) ?? node.scrollY) !== offset) return true;
+    for (const [node, offset] of this.offsets)
+      if ((this.read(node.semanticKey) ?? node.scrollY) !== offset) return true;
     return false;
   }
 

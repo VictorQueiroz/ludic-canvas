@@ -76,13 +76,21 @@ export class PointerRouter {
   protected readonly painter: Painter;
   protected readonly surface: PointerSurface;
   protected enabled = true;
-  protected modal: HostNode | undefined;
+  // Keep the previous scope for focus restoration. A commit can retire a
+  // dialog before the next paint, so only route input to a surviving scope.
+  protected paintedModal: HostNode | undefined;
+  protected currentModal() {
+    return this.painter.visible.findLast((n) => !n.unmounted && n.props.modal);
+  }
+  protected get modal() {
+    return this.paintedModal?.unmounted ? this.currentModal() : this.paintedModal;
+  }
   #thumb?: { node: HostNode; grip: number };
   #held?: HostNode;
   #activeTrack(node: HostNode) {
     return (
       node.thumb?.visible &&
-      !node.retained &&
+      !node.unmounted &&
       (node.props.pointerEvents ?? 'auto') === 'auto' &&
       !node.scrollDriver &&
       !node.props.disabled
@@ -110,7 +118,7 @@ export class PointerRouter {
   #moveThumb(x: number, y: number) {
     if (!this.#thumb) return;
     const { node, grip } = this.#thumb;
-    if (node.destroyed || node.scrollDriver || !node.thumb) return;
+    if (node.unmounted || node.scrollDriver || !node.thumb) return;
     const point = this.#point(node, x, y);
     if (!point) return;
     const { travel, extent, length } = geometry(node, point.box);
@@ -157,7 +165,7 @@ export class PointerRouter {
     return visible.w > 0 && visible.h > 0;
   }
   #lostCapture() {
-    if (this.#capture?.retained || this.#pressed?.retained || this.#drag?.node.retained) return true;
+    if (this.#capture?.unmounted || this.#pressed?.unmounted || this.#drag?.node.unmounted) return true;
     if (this.#thumb && !this.#activeTrack(this.#thumb.node)) return true;
     const owner = this.#thumb?.node ?? this.#capture;
     if (!this.#transforms || owner?.hitLayer === undefined) return false;
@@ -171,13 +179,7 @@ export class PointerRouter {
   }
   protected refreshPointer() {
     this.#readPresentation();
-    if (
-      (this.#thumb && (this.#thumb.node.destroyed || !this.#paintedTrack(this.#thumb.node))) ||
-      this.#capture?.destroyed ||
-      this.#pressed?.destroyed ||
-      this.#lostCapture()
-    )
-      this.cancelPointer();
+    if (this.#lostCapture() || (this.#thumb && !this.#paintedTrack(this.#thumb.node))) this.cancelPointer();
     if (this.enabled && this.#pointer && !this.#drag) this.hover(...this.#pointer);
   }
   pointerCancel(e: HostPointerEvent) {
@@ -201,7 +203,7 @@ export class PointerRouter {
     if (!this.enabled || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= width || y >= height)
       return false;
     this.#readPresentation();
-    return Boolean((this.modal && !this.modal.destroyed) || this.surfaceAt(x, y));
+    return Boolean(this.modal || this.surfaceAt(x, y));
   }
   report(error: unknown) {
     const report = this.painter.hitList[0]?.ctx.onError;
@@ -343,14 +345,20 @@ export class PointerRouter {
       }
     this.#hovered = next;
   }
-  dispatchPointer(type: PointerHandler, target: HostNode | undefined, e: HostPointerEvent): boolean {
+  dispatchPointer(
+    type: PointerHandler,
+    target: HostNode | undefined,
+    e: HostPointerEvent,
+    capturedId = this.#pointerId,
+  ): boolean {
     if (!target || target.destroyed || (target.retained && type !== 'onPointerCancel')) return false;
-    const velocity =
-      type === 'onPointerDown' || this.#pointerId !== e.pointerId ? { x: 0, y: 0 } : this.#tracker.velocity();
+    const velocity = type === 'onPointerDown' || capturedId !== e.pointerId ? { x: 0, y: 0 } : this.#tracker.velocity();
     const [x, y] = [e.x, e.y];
     let stopped = false,
       prevented = false;
-    for (let n: HostNode | undefined = target; n && inside(n, this.modal); n = n.parent) {
+    const scope = type === 'onPointerCancel' ? this.paintedModal : this.modal;
+    for (let n: HostNode | undefined = target; n && inside(n, scope); n = n.parent) {
+      if (n.destroyed || (n.retained && type !== 'onPointerCancel')) break;
       const point = this.#point(n, x, y);
       const local = point
         ? {
@@ -396,7 +404,7 @@ export class PointerRouter {
         const callback = n.props[type];
         this.call(() => callback?.(event));
       }
-      if (stopped || n === this.modal) break;
+      if (stopped || n === scope) break;
     }
     return prevented;
   }
@@ -472,6 +480,7 @@ export class PointerRouter {
     const scroller = this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false);
     this.#pointerId = e.pointerId;
     this.#capture = target;
+    this.#lastLocal.clear();
     this.#tracker.reset();
     this.#sample(e);
     const prevented = this.dispatchPointer('onPointerDown', target, e);
@@ -511,22 +520,22 @@ export class PointerRouter {
     this.#tracker.addPosition(e.timeStamp ?? this.surface.scheduler?.now() ?? 0, e.x, e.y);
   }
   cancelPointer(event = this.#lastEvent, dispatch = true) {
-    if (this.#thumb) {
-      this.#thumb = undefined;
-      this.resetHover();
-      dispatch = false;
-    } else if (event && event.pointerType !== 'mouse') this.resetHover();
-    if (dispatch && event) this.dispatchPointer('onPointerCancel', this.#capture, event);
-    if (this.#pressed) this.#pressed.pressed = false;
+    // Relinquish the old route before a callback can destroy the root,
+    // synchronously cancel again, or take capture for another contact.
     const id = this.#pointerId;
+    const target = this.#capture;
+    const thumb = this.#thumb;
+    this.#thumb = undefined;
     this.#pointerId = undefined;
     this.#capture = undefined;
-    this.#lastLocal.clear();
+    if (this.#pressed) this.#pressed.pressed = false;
     this.#pressed = undefined;
     this.#drag = undefined;
     this.#lastEvent = undefined;
     if (id !== undefined && this.surface.hasPointerCapture(id)) this.surface.releasePointer(id);
-    if (dispatch && event && event.pointerType !== 'mouse') this.resetHover();
+    if (thumb || (event && event.pointerType !== 'mouse')) this.resetHover();
+    if (dispatch && !thumb && event) this.dispatchPointer('onPointerCancel', target, event, id);
+    if (this.#pointerId === undefined) this.#lastLocal.clear();
   }
   wheel(e: HostWheelEvent) {
     this.#readPresentation();

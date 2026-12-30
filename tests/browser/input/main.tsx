@@ -73,6 +73,7 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
       root.selection?.selectAll();
       labels.beforePaint = root.selection?.text() ?? '';
     }
+    if (name === 'editor-external') document.querySelector<HTMLElement>('output')!.focus();
     if (name === 'removed') {
       const button = document.activeElement as HTMLElement;
       retired.activated = root.activateFocused();
@@ -90,6 +91,18 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
         </Text>
       </View>
     );
+  if (name === 'editor-modal' || name === 'editor-removed' || name === 'editor-external') {
+    return (
+      <View modal role="dialog" label="Edit" style={{ width: 240, height: 150 }}>
+        {name === 'editor-modal' && (
+          <View exit={{ opacity: 0, duration: 200 }}>
+            <TextArea label="Comment" value="Saved" onValueChange={() => {}} style={{ width: 200, height: 80 }} />
+          </View>
+        )}
+        <View label="Done" onPress={() => {}} style={{ width: 120, height: 40 }} />
+      </View>
+    );
+  }
   if (name === 'removed') return null;
   if (name === 'departing')
     return (

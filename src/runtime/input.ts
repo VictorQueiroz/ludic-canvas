@@ -362,7 +362,9 @@ export class InputSystem extends PointerRouter {
         this.#nativePressed.node.props.disabled)
     )
       this.#cancelNativePointer();
+    if (this.#events.signal.aborted) return;
     this.#syncMirror();
+    if (this.#events.signal.aborted) return;
     // Hit-test the new frame against its own modal scope, even when the mouse has not moved.
     this.refreshPointer();
     if (this.enabled) this.#selection.sync(this.enabled, this.modal);
@@ -637,18 +639,23 @@ export class InputSystem extends PointerRouter {
   }
   #syncMirror() {
     const focusedBefore = this.#focused(true);
-    const modal = this.painter.visible.findLast((n) => Boolean(n.props.modal));
-    const changedModal = modal !== this.modal;
+    const lostFocus = this.#editors.takeDetachedFocus() || focusedBefore?.unmounted;
+    const modal = this.currentModal();
+    const previousModal = this.paintedModal;
+    const changedModal = modal !== previousModal;
     const returning = Boolean(modal && this.#modalFocus.has(modal));
     const restore: HTMLElement[] = [];
     if (changedModal) {
       this.#cancelNativePointer();
       this.cancelPointer();
+      if (this.#events.signal.aborted) return;
       if (modal && !returning) {
         // A replacement dialog inherits the departing scope's return target.
         // A nested dialog remembers the control that opened that inner scope.
         const previous =
-          this.modal && !this.painter.visible.includes(this.modal) ? this.#modalFocus.get(this.modal) : undefined;
+          previousModal && !this.painter.visible.includes(previousModal)
+            ? this.#modalFocus.get(previousModal)
+            : undefined;
         const active =
           document.activeElement instanceof HTMLElement &&
           document.activeElement !== document.body &&
@@ -657,7 +664,7 @@ export class InputSystem extends PointerRouter {
             : this.#canvas;
         this.#modalFocus.set(modal, previous ?? active);
       }
-      this.modal = modal;
+      this.paintedModal = modal;
     }
     for (const [scope, target] of [...this.#modalFocus].reverse()) {
       if (!this.painter.visible.includes(scope)) {
@@ -865,11 +872,10 @@ export class InputSystem extends PointerRouter {
         this.#pendingModalFocus = false;
         (targets[0] ?? this.#canvas).focus({ preventScroll: true });
       }
-    } else if (modal && (this.#pendingModalFocus || focusedBefore?.unmounted)) {
+    } else if (modal && (this.#pendingModalFocus || lostFocus)) {
       const first = this.#eligible().find(([, button]) => button.tabIndex >= 0)?.[1];
       const canFocus =
-        document.activeElement === this.#canvas ||
-        (focusedBefore?.unmounted && document.activeElement === document.body);
+        document.activeElement === this.#canvas || (lostFocus && document.activeElement === document.body);
       if (first && canFocus) {
         // Enter animations may hide all controls during the first modal frame.
         // Honor a deliberate focus move outside this root while waiting.

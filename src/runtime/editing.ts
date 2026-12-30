@@ -264,11 +264,20 @@ export class EditorManager {
   suspend() {
     for (const [node, entry] of this.#entries) this.#hide(node, entry);
   }
+  #detachedFocus = false;
+  takeDetachedFocus() {
+    const detached = this.#detachedFocus;
+    this.#detachedFocus = false;
+    return detached;
+  }
   remove(node: HostNode) {
     const entry = this.#entries.get(node);
     if (!entry) return;
     this.#lighting.forget(entry.element);
     entry.eligible = false;
+    // Removal happens during the commit, before modal synchronization can
+    // inspect document.activeElement. Remember focus without retaining the node.
+    if (entry.element === document.activeElement) this.#detachedFocus = true;
     entry.events.abort();
     entry.binding.current = null;
     entry.element.remove();

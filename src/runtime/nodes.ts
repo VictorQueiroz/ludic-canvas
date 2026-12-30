@@ -1,3 +1,4 @@
+import { detachContent } from './presence/content.ts';
 import { BatchRuns } from './text-batch.ts';
 import type { NativeTextProvider, NativeTextRun } from '../platform/contracts.ts';
 // Host nodes: what the reconciler creates. Each node owns a Yoga node in
@@ -75,6 +76,52 @@ export class HostNode {
   identity?: Identity;
   phase?: Phase;
   shown?: Pose;
+  declare spareRects?: import('./presence/content.ts').RectSnapshot;
+  declare shownLayout?: {
+    box: Box;
+    props: AnyProps;
+    text: string;
+    tweens: HostNode['tweens'];
+    disabled: boolean;
+    revival?: Phase;
+  };
+  declare retainedDisabled?: boolean;
+  rememberLayout(sample: HostNode = this) {
+    const saved: NonNullable<HostNode['shownLayout']> = (this.shownLayout ??= {
+      box: { ...sample.box },
+      props: sample.props,
+      text: sample.text,
+      tweens: new Map(),
+      disabled: false,
+    });
+    // Measurement can already resume the inherited clocks, before a surface
+    // attempt. Keep the pristine phase until its first accepted submission.
+    saved.revival = sample !== this && this.phase ? { ...this.phase } : undefined;
+    Object.assign(saved.box, sample.box);
+    saved.props = sample.props;
+    saved.text = sample.text;
+    saved.disabled = sample.retainedDisabled ?? !!sample.props.disabled;
+    // Retargets replace the channel. Settling a running tween can also
+    // mutate it in place, even during measurement. Preserve active clocks
+    // by value, but share stable records and their immutable vectors.
+    const backup = saved.tweens;
+    for (const key of backup.keys()) if (!sample.tweens.has(key)) backup.delete(key);
+    for (const [key, tween] of sample.tweens) {
+      const held = backup.get(key);
+      if (
+        held === tween ||
+        (held &&
+          held.spec === tween.spec &&
+          held.start === tween.start &&
+          held.from === tween.from &&
+          held.to === tween.to)
+      )
+        continue;
+      backup.set(key, tween.spec || tween.from !== tween.to ? { ...tween } : tween);
+    }
+  }
+  declare shownRects?: import('./presence/content.ts').RectSnapshot;
+  declare shownLine?: Pick<import('./types.ts').LineProps, 'from' | 'to'>;
   /** Sampled interaction and timeline colors, before inherited opacity. */
   shownColors?: ShownColors;
   retainedTimeline?: ReturnType<TimelineRegistry['values']>;
@@ -100,7 +147,7 @@ export class HostNode {
     this.retained = true;
     this.textSelection = undefined;
     this.props.batch?.detach(this);
-    const current = this.ctx.timelines?.remove(this);
+    const current = this.ctx.timelines?.remove(this) ?? this.retainedTimeline;
     this.retainedTimeline = current;
     if (current?.background) (this.shownColors ??= {}).background = current.background;
     if (current && this.shown) {
@@ -113,6 +160,48 @@ export class HostNode {
     this.releaseEditor?.();
     this.releaseEditor = undefined;
     detachScroll(this.props.scrollHandle, this);
+    // A layout-effect commit can change or even replace the model again
+    // before painting. Detach live resources first, then retain the last
+    // accepted layout and paint inputs under the current exit declaration.
+    if (this.shownLayout) {
+      const { box, props, text, tweens, disabled } = this.shownLayout;
+      this.tweens = tweens;
+      this.retainedDisabled = disabled;
+      if (props !== this.props) {
+        // Never transfer ownership of callbacks or controls between mounts.
+        const paint = { ...this.props };
+        for (const key of [
+          'style',
+          'zIndex',
+          'layer',
+          'scrollContent',
+          'hoverStyle',
+          'pressStyle',
+          'progressBar',
+          'progressRing',
+          'fill',
+          'fillColor',
+          'rich',
+          'src',
+          'src2',
+          'mix',
+          'from',
+          'to',
+          'relative',
+          'width',
+          'color',
+          'dash',
+          'speed',
+        ] as const)
+          Object.assign(paint, { [key]: props[key] });
+        this.props = paint;
+      }
+      this.#textCache = text;
+      this.box = box;
+      this.shownLayout = undefined;
+    }
+    if (this.spareRects) this.spareRects = undefined;
+    detachContent(this);
     for (const c of this.children) if (c instanceof HostNode) c.#retire();
   }
 
@@ -160,11 +249,18 @@ export class HostNode {
     child.phase = { exit: false, from: { ...old.shown } };
     child.shown = old.shown;
     child.shownOrigin = old.shownOrigin;
+    child.shownLine = old.shownLine;
+    child.shownRects = old.shownRects;
+    if (child.batchRuns && old.batchRuns) {
+      child.batchRuns.shown = old.batchRuns.shown;
+      child.batchRuns.owned = old.batchRuns.owned;
+    }
     // The old hover/press/focus clocks belong to controls which have left.
     // Keep model tweens; the first new sample identifies any remaining gap.
     for (const key of ['blend:hover', 'blend:press', 'blend:focus']) child.tweens.delete(key);
     child.shownColors = old.shownColors;
     if (recovery) child.phase.recovery = { owner: recovery, colors: old.shownColors };
+    child.rememberLayout(old);
     old.tweens = empty;
     old.shown = undefined;
     old.shownOrigin = undefined;
@@ -536,13 +632,21 @@ export class HostNode {
     for (const entry of this.#nativeRuns) if (entry) entry.provider.release(entry.run.id);
     this.#nativeRuns.length = 0;
     this.batchRuns?.release(this.ctx.nativeText);
-    this.props.batch?.detach(this);
-
+    if (this.shownRects) this.shownRects = undefined;
+    if (this.spareRects) this.spareRects = undefined;
+    if (this.shownLayout) this.shownLayout = undefined;
+    if (!this.retained) {
+      this.props.batch?.detach(this);
+      detachScroll(this.props.scrollHandle, this);
+    }
     this.ctx.exits?.delete(this);
     this.ctx.timelines?.remove(this);
     this.releaseEditor?.();
-    detachScroll(this.props.scrollHandle, this);
-    for (const c of this.children) if (c instanceof HostNode) c.destroy();
+    for (const c of this.children) {
+      c.parent = undefined;
+      if (c instanceof HostNode) c.destroy();
+    }
+    this.children.length = 0;
     if (this.#measureId) this.ctx.layout.releaseMeasure(this.#measureId);
     this.ctx.layout.free(this.yoga);
   }

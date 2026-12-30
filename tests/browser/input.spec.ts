@@ -322,3 +322,22 @@ test('a fading label leaves the button name and selectable text', async ({ page 
   expect(await page.evaluate(() => (window as any).routing.labels)).toEqual({ previousSelection: '', beforePaint: '' });
   expect(await selected()).toBe('Stop');
 });
+
+for (const moveOutside of [false, true]) {
+  test(`retiring the focused editor respects focus in a surviving modal (external: ${moveOutside})`, async ({
+    page,
+  }) => {
+    await scene(page, 'editor-modal');
+    const editor = page.getByRole('textbox', { name: 'Comment' });
+    await editor.focus();
+    await expect(editor).toBeFocused();
+    const external = page.locator('output');
+    if (moveOutside)
+      await external.evaluate((el) => {
+        el.tabIndex = -1;
+      });
+    await scene(page, moveOutside ? 'editor-external' : 'editor-removed');
+    await expect(editor).toHaveCount(0);
+    await expect(moveOutside ? external : page.getByRole('button', { name: 'Done' })).toBeFocused();
+  });
+}

@@ -57,6 +57,7 @@ export class TextBatchHandle {
 export class BatchRuns {
   /** An outgoing batch can outlive its handle's attachment. */
   shown?: TextBatchContent;
+  owned = false;
   #runs = new Map<string, NativeTextRun>();
   #style: TextStyle | undefined;
   #weight = 0;

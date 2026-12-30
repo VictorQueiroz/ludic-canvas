@@ -1336,3 +1336,95 @@ it('scrolled exits keep their former axes for local slides and release their wra
   const stream = decoder.decode(batch.frame).commands;
   for (let i = 0; i < stream.length; i += stride) expect(stream[i]).not.toBe(DrawOp.LayerOpen);
 });
+
+it.for([1, 2] as const)(
+  'carries an earlier child exit through parent motion without losing its reflow gap (v%s)',
+  (version) => {
+    const { root, add, paint, painter, frame } = surface(false, version);
+    const viewport = add(root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 220, h: 220 });
+    viewport.scrollY = 5;
+    const animation = { type: 'timing', duration: 100, curve: 'linear' } as const;
+    const exit = { translateX: 50, scale: 0.5, animation };
+    const panel = add(viewport, { exit, style: { translateY: 16 } }, { x: 0, y: 40, w: 100, h: 100 });
+    const box = { x: 10, y: 15, w: 20, h: 20 };
+    const first = add(panel, { style: { background: '#fff' }, exit: { opacity: 0, animation } }, box);
+    const second = add(panel, { style: { background: '#00f' } }, box);
+    paint(0);
+    first.beginExit();
+    panel.update({ exit });
+    paint(0);
+    paint(20);
+    expect(first.abs.y - second.abs.y).toBe(16);
+    panel.beginExit();
+    paint(20);
+    viewport.scrollY = 15;
+    frame.now = 70;
+    painter.measure(root, frame);
+    const measured = { ...first.abs };
+    paint(70);
+    // The incoming scroll delta belongs to the panel. Its own slide,
+    // center-pivot zoom and the child's 16-point reflow gap apply once.
+    expect(second.abs).toEqual({ x: 45, y: 48.75, w: 15, h: 15 });
+    expect(first.abs).toEqual({ x: 45, y: 60.75, w: 15, h: 15 });
+    expect(measured).toEqual(first.abs);
+    expect(first.paintedOpacity).toBeCloseTo(0.3);
+  },
+);
+
+it('projects an earlier child exit through a retiring inline parent into a content tile', () => {
+  const { root, add, paint, batch, frame } = surface(false);
+  const viewport = add(root, { style: { overflow: 'scroll' } }, { x: 30, y: 20, w: 200, h: 180 });
+  viewport.scrollY = 30;
+  const animation = { type: 'timing', duration: 100, curve: 'linear' } as const;
+  const parent = add(viewport, { exit: { translateY: 40, animation } }, { x: 20, y: 80, w: 80, h: 80 });
+  const child = add(
+    parent,
+    { style: { background: '#fff' }, exit: { opacity: 0, animation } },
+    { x: 5, y: 5, w: 20, h: 20 },
+  );
+  paint(0);
+  child.beginExit();
+  paint(0);
+  parent.beginExit();
+  paint(10);
+  frame.now = 60;
+  batch.begin(200, 128, 0);
+  new Painter().paintScrollContent(viewport, frame, 50, 128);
+  batch.end();
+  expect(child.abs).toEqual({ x: 25, y: 55, w: 20, h: 20 });
+  paint(60);
+  expect(child.abs).toEqual({ x: 55, y: 95, w: 20, h: 20 });
+});
+
+it('carries the reflow gap in the former axes after an outer layer is removed during nested exits', () => {
+  const { root, add, paint, batch } = surface(false, 2);
+  const box = { x: 0, y: 0, w: 80, h: 80 };
+  const angle = 0.37;
+  const scaleX = 1.8;
+  const group = add(root, { style: { scaleX, scaleY: 0.7, rotate: angle } }, box);
+  const animation = { type: 'timing', duration: 100, curve: 'linear' } as const;
+  const exit = { translateX: 30, animation };
+  const parent = add(group, { exit, style: { translateY: 13 } }, { ...box, x: 20, y: 8 });
+  const child = add(
+    parent,
+    { exit: { opacity: 0, animation }, style: { background: '#fff' } },
+    { ...box, x: 12, y: 30 },
+  );
+  const decoder = new RetainedLayerDecoder();
+  const corners = (time: number) => {
+    paint(time);
+    return projectedRects(decoder.decode(batch.frame).commands);
+  };
+  const before = corners(0);
+  expect(before).toHaveLength(8);
+  child.beginExit();
+  parent.update({ exit });
+  corners(0);
+  parent.beginExit();
+  group.update({});
+  expect(corners(20)).toEqual(before.map((v) => expect.closeTo(v, 3)));
+  const dx = exit.translateX * 0.5 * scaleX;
+  expect(corners(70)).toEqual(
+    before.map((v, i) => expect.closeTo(v + dx * (i % 2 ? Math.sin(angle) : Math.cos(angle)), 3)),
+  );
+});

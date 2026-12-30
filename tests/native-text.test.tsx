@@ -157,6 +157,7 @@ test('a retiring batch releases its handle but keeps its last painted runs until
   );
   set('old');
   const first = commands(await ui.render(scene('a')), DrawOp.TextRun)[0]!;
+  handle.content.texts[0]!.text = 'mutated';
   set('new');
   await ui.render(scene('b'));
   const runs = (time: number) =>
