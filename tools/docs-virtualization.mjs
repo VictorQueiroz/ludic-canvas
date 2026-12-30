@@ -1,5 +1,5 @@
 export function virtualizationGuide(code) {
-  return `<p>Use ordinary components for small HUDs and short menus. Use <code>VirtualList</code> for a large, fixed-height, single-select collection: it mounts the viewport and overscan while your application owns the full dataset and selection.</p>${code(`import { useState } from 'react';
+  return `<p>Use ordinary components for small HUDs and short menus. Use <code>VirtualList</code> for a large, fixed-height collection: it mounts the viewport and overscan while your application owns the full dataset and selection.</p>${code(`import { useState } from 'react';
 import { VirtualList, createVirtualListHandle, Text } from 'ludic-canvas';
 
 interface Item { id: string; name: string; }
@@ -34,6 +34,7 @@ const state = scroll.getSnapshot(); // Cached immutable CSS-pixel state`,
     'tsx',
     'Focus and scrolling',
   )}<p>Focus requests resolve false on missing/disabled targets, modal rejection, supersession, removal or teardown. The last active row remains available for modal focus return. Reordering uses stable keys, and a surviving viewport anchor follows data and explicit height changes.</p>
+<p>For multiple selections, pass <code>isItemSelected</code> to mark each option and set <code>state.selected</code> in the renderer. Keep selection in application state. <code>selectedKey</code> still chooses the initial tab stop. Return true from <code>onItemKeyDown(event, item, index)</code> to consume a key, or false to keep built-in navigation.</p>
 <p>Listbox options contain visual content. Put independent buttons, checkboxes and editors outside options; interactive grids and variable-height rows require a different collection contract. The lower-level <code>createScrollHandle</code> provides viewport/offset observation for custom compositions.</p>
 <p>Try <a href="/play/?example=kestrel-survey">Kestrel Survey</a> → Collection → Regional archive: 4,000 records, custom row layouts, two font families and responsive sizing, inside the existing 3D game loop. The three live mission samples remain a short ordinary list.</p><p>The <a href="/performance/">performance lab</a> compares matched 400/4,000-item collections and a 40,000-item windowed probe. Read the <a href="https://github.com/VictorQueiroz/ludic-canvas/blob/main/docs/VIRTUALIZATION.md">full collection contract</a> and <a href="https://github.com/VictorQueiroz/ludic-canvas/blob/main/docs/PERFORMANCE.md">measurement limits</a>. Browser tests do not replace physical-device and screen-reader qualification.</p>`;
 }
