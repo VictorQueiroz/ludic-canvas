@@ -1,5 +1,5 @@
-import type { TimelineCommand } from '../motion/timeline.ts';
 import type { Font, FontBook } from '../gfx/font.ts';
+import type { TimelineCommand } from '../motion/timeline.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
 
