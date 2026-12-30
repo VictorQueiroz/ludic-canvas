@@ -184,6 +184,80 @@ describe('retained View placement', () => {
     ui.destroy();
   });
 
+  it.each(['pointercancel', 'pointermove', 'pointerup', 'frame'] as const)(
+    'delivers one cancellation on %s after a captured transform vanishes',
+    async (type) => {
+      const owned = await services();
+      const { host } = owned;
+      const renderer = new RecordingRenderer({ version: 2 });
+      const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+      Object.assign(host, { presentedTransforms: () => transforms });
+      const ui = createPortableUI({ ...owned, renderer, retainFrame: true });
+      const cancel = vi.fn(),
+        down = vi.fn(),
+        up = vi.fn();
+      ui.render(
+        <View
+          layer
+          style={{ width: 80, height: 80, overflow: 'scroll' }}
+          onPointerDown={down}
+          onPointerUp={up}
+          onPointerCancel={cancel}
+        >
+          <View style={{ height: 200, flexShrink: 0 }} />
+        </View>,
+      );
+      await settle();
+      ui.frame();
+      const id = renderer.frame.commands[1]!;
+      transforms[id] = [0, 2, -2, 0, 200, 10];
+      const pointer = { ...key(''), x: 100, y: 30, pointerId: 1, pointerType: 'touch', button: 0, buttons: 1 };
+      host.dispatch({ ...pointer, type: 'pointerdown' });
+      expect(down).toHaveBeenCalledWith(expect.objectContaining({ localX: 10, localY: 50 }));
+      host.dispatch({ ...pointer, type: 'pointermove', x: 102 });
+      if (type === 'pointercancel') delete transforms[id];
+      else transforms[id] = [0, 0, 0, 0, 0, 0];
+      if (type === 'frame') ui.frame();
+      else host.dispatch({ ...pointer, type, x: 160 });
+      expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ localX: 10, localY: 49 }));
+      expect(host.hasPointerCapture(1)).toBe(false);
+      host.dispatch({ ...pointer, type: 'pointercancel' });
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(up).not.toHaveBeenCalled();
+      ui.destroy();
+    },
+  );
+
+  it('restores the opener when a retained modal layer leaves presentation', async () => {
+    const owned = await services();
+    const { host } = owned;
+    const renderer = new RecordingRenderer({ version: 2 });
+    const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+    Object.assign(host, { presentedTransforms: () => transforms });
+    const ui = createPortableUI({ ...owned, renderer, retainFrame: true, reducedMotion: true });
+    ui.render(
+      <View>
+        <View id="opener" focusable label="Open" style={{ width: 40, height: 30 }} />
+        <View layer modal role="dialog" label="Dialog" style={{ width: 100, height: 80 }}>
+          <View id="inside" focusable label="Close" style={{ width: 40, height: 30 }} />
+        </View>
+      </View>,
+    );
+    await settle();
+    ui.frame();
+    const id = renderer.frame.commands[1]!;
+    const focused = () => host.semantics.find((n) => n.key === host.focused)?.id;
+    expect(ui.focus('opener')).toBe(true);
+    transforms[id] = [1, 0, 0, 1, 10, 12];
+    ui.frame();
+    expect(focused()).toBe('inside');
+    ui.frame();
+    delete transforms[id];
+    expect(ui.frame().drawCalls).toBe(0);
+    expect(focused()).toBe('opener');
+    ui.destroy();
+  });
+
   it('keeps explicit layers inline for original draw hosts', async () => {
     const { ui, renderer } = await fixture();
     ui.render(<View layer style={{ width: 20, height: 12, translateX: 32, background: '#fff' }} />);

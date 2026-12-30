@@ -362,13 +362,11 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     const restore: number[] = [];
     if (changed) {
       this.cancelPointer();
+      const removed = (n: HostNode) => !this.#present(n) || !this.painter.visible.includes(n);
       if (modal && !this.#returns.has(modal))
-        this.#returns.set(
-          modal,
-          this.modal && !this.painter.visible.includes(this.modal) ? this.#returns.get(this.modal) : this.#focused?.id,
-        );
+        this.#returns.set(modal, this.modal && removed(this.modal) ? this.#returns.get(this.modal) : this.#focused?.id);
       for (const [scope, target] of [...this.#returns].reverse())
-        if (!this.painter.visible.includes(scope)) {
+        if (removed(scope)) {
           if (target !== undefined) restore.push(target);
           this.#returns.delete(scope);
         }

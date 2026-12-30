@@ -73,6 +73,8 @@ export class PointerRouter {
   #pointerId: number | undefined;
   readonly #tracker = new VelocityTracker();
   #lastEvent: HostPointerEvent | undefined;
+  // Cancellation still belongs to the captured route if its layer vanishes.
+  readonly #lastLocal = new Map<HostNode, { localX: number; localY: number }>();
   #drag: { node: HostNode; startX: number; startY: number; scroll: number; moved: boolean } | undefined;
   #pointer: [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void = () => {};
@@ -85,9 +87,15 @@ export class PointerRouter {
   #readPresentation() {
     this.#transforms = this.surface.presentedTransforms?.();
   }
+  #lostCapture() {
+    if (!this.#transforms || this.#capture?.hitLayer === undefined) return false;
+    for (let node: HostNode | undefined = this.#capture; node?.hitLayer !== undefined; node = node.parent)
+      if (node.hitLayer === node.id && !unproject(this.#transforms[node.id], 0, 0)) return true;
+    return false;
+  }
   protected refreshPointer() {
     this.#readPresentation();
-    if (this.#capture?.destroyed || this.#pressed?.destroyed) this.cancelPointer();
+    if (this.#capture?.destroyed || this.#pressed?.destroyed || this.#lostCapture()) this.cancelPointer();
     if (this.enabled && this.#pointer && !this.#drag) this.hover(...this.#pointer);
   }
   pointerCancel(e: HostPointerEvent) {
@@ -235,12 +243,21 @@ export class PointerRouter {
       prevented = false;
     for (let n: HostNode | undefined = target; n && inside(n, this.modal); n = n.parent) {
       const point = this.#point(n, x, y);
-      if (!point) break;
+      const local = point
+        ? {
+            localX: point.x / (point.box.w / n.box.w || 1),
+            localY: point.y / (point.box.h / n.box.h || 1),
+          }
+        : type === 'onPointerCancel'
+          ? this.#lastLocal.get(n)
+          : undefined;
+      if (!local) break;
+      if (target === this.#capture && n.hitLayer !== undefined) this.#lastLocal.set(n, local);
       const event: UIPointerEvent = {
         x,
         y,
-        localX: point.x / (point.box.w / n.box.w || 1),
-        localY: point.y / (point.box.h / n.box.h || 1),
+        localX: local.localX,
+        localY: local.localY,
         pointerId: e.pointerId,
         pointerType: e.pointerType,
         velocityX: velocity.x,
@@ -278,6 +295,7 @@ export class PointerRouter {
       return;
     const [x, y] = [e.x, e.y];
     this.#readPresentation();
+    if (this.#lostCapture()) return this.cancelPointer(e);
     this.#pointer = [x, y];
     this.#lastEvent = e;
     const r = this.surface.size();
@@ -331,6 +349,7 @@ export class PointerRouter {
   pointerUp(e: HostPointerEvent) {
     if (e.pointerId !== this.#pointerId || e.button !== 0) return;
     this.#readPresentation();
+    if (this.#lostCapture()) return this.cancelPointer(e);
     const [x, y] = [e.x, e.y],
       pressed = this.#pressed,
       dragged = this.#drag?.moved;
@@ -353,6 +372,7 @@ export class PointerRouter {
     const id = this.#pointerId;
     this.#pointerId = undefined;
     this.#capture = undefined;
+    this.#lastLocal.clear();
     this.#pressed = undefined;
     this.#drag = undefined;
     this.#lastEvent = undefined;
