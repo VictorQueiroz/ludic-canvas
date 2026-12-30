@@ -30,6 +30,7 @@ export class TextSelectionManager {
   #anchor?: Position;
   #focus?: Position;
   #drag?: { id: number; x: number; y: number; seed: readonly [Position, Position]; unit: Unit };
+  #made?: { seed: readonly [Position, Position]; unit: Unit };
   #click = { time: 0, x: 0, y: 0, count: 0 };
   #marked = new Set<HostNode>();
   #text = '';
@@ -38,7 +39,7 @@ export class TextSelectionManager {
   #enabled = true;
   #modal?: HostNode;
   #longPress?: ReturnType<typeof setTimeout>;
-  #touch?: { id: number; x: number; y: number; node: HostNode; text: string };
+  #touch?: { id: number; x: number; y: number; node?: HostNode; text?: string };
   #handles: HTMLButtonElement[] = [];
   #menu?: HTMLDivElement;
 
@@ -152,7 +153,7 @@ export class TextSelectionManager {
     const root = this.painter.visible[0];
     if (root) visit(root);
     const touch = this.#touch;
-    if (touch && !runs.some((run) => run.node === touch.node && run.layout.text === touch.text)) this.cancel();
+    if (touch?.node && !runs.some((run) => run.node === touch.node && run.layout.text === touch.text)) this.cancel();
     // Only the selected interval must stay identical. Unrelated log or counter
     // updates must not cancel a drag or discard a copied paragraph.
     if (this.#anchor && this.#focus) {
@@ -313,12 +314,16 @@ export class TextSelectionManager {
     const point = this.#at(x, y);
     if (event.pointerType === 'touch') {
       this.cancel();
-      if (!point) return false;
+      if (!point) {
+        if (this.#anchor) this.#touch = { id: event.pointerId, x, y };
+        return false;
+      }
       this.#touch = { id: event.pointerId, x, y, node: point.node, text: this.#hits.get(point.node)!.layout.text };
       this.#longPress = setTimeout(() => {
         this.#longPress = undefined;
         if (!this.#touch || !this.#enabled || !this.#runs.some((run) => run.node === point.node)) return;
         const [start, end] = this.#bounds(point, 'word');
+        this.#made = { seed: [start, end], unit: 'word' };
         this.#anchor = start;
         this.#focus = end;
         this.#paint();
@@ -340,9 +345,12 @@ export class TextSelectionManager {
         ? (this.#click.count % 3) + 1
         : 1;
     this.#click = { time, x, y, count };
-    const unit: Unit = count === 2 ? 'word' : count === 3 ? 'paragraph' : 'character';
+    let unit: Unit = count === 2 ? 'word' : count === 3 ? 'paragraph' : 'character';
     let seed = this.#bounds(point, unit);
-    if (event.shiftKey && this.#anchor) seed = [this.#anchor, this.#anchor];
+    if (event.shiftKey && this.#anchor) {
+      seed = this.#made?.seed ?? [this.#anchor, this.#anchor];
+      unit = this.#made?.unit ?? 'character';
+    } else this.#made = { seed, unit };
     this.#drag = { id: event.pointerId, x, y, seed, unit };
     this.#anchor = seed[0];
     this.#focus = seed[1];
@@ -370,7 +378,14 @@ export class TextSelectionManager {
     return false;
   }
   pointerUp(event: PointerEvent): boolean {
-    if (this.#touch?.id === event.pointerId) this.cancel();
+    const touch = this.#touch;
+    if (touch?.id === event.pointerId) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (!touch.node && Math.hypot(event.clientX - rect.left - touch.x, event.clientY - rect.top - touch.y) <= 8) {
+        this.clear();
+        this.activity();
+      } else this.cancel();
+    }
     if (this.#drag?.id !== event.pointerId) return false;
     this.pointerMove(event);
     this.cancel();
@@ -389,6 +404,7 @@ export class TextSelectionManager {
       const first = this.#runs[0],
         last = this.#runs.at(-1);
       if (!first || !last) return false;
+      this.#made = undefined;
       this.#anchor = { node: first.node, offset: 0 };
       this.#focus = { node: last.node, offset: last.layout.text.length };
     } else if (event.key === 'Escape' && this.#anchor) this.clear();
@@ -444,6 +460,7 @@ export class TextSelectionManager {
     this.#hideHandles();
     this.#hideMenu();
     const owned = this.#ownsSelection();
+    this.#made = undefined;
     this.#anchor = this.#focus = undefined;
     for (const node of this.#marked) node.textSelection = undefined;
     this.#marked.clear();
@@ -471,6 +488,7 @@ export class TextSelectionManager {
         const rect = this.canvas.getBoundingClientRect(),
           point = this.#at(e.clientX - rect.left, e.clientY - rect.top - 10, true);
         if (point) {
+          this.#made = undefined;
           if (endpoint === 'anchor') this.#anchor = point;
           else this.#focus = point;
           this.#paint();
@@ -550,6 +568,7 @@ export class TextSelectionManager {
       const first = this.#runs[0],
         last = this.#runs.at(-1);
       if (first && last) {
+        this.#made = undefined;
         this.#anchor = { node: first.node, offset: 0 };
         this.#focus = { node: last.node, offset: last.layout.text.length };
         this.#paint();

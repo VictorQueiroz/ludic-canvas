@@ -327,3 +327,45 @@ test('a drag scans advance cells only on the winning line', async ({ page, isMob
   expect(visits).toBeLessThanOrEqual(1);
   await page.mouse.up();
 });
+
+test('a blank tap dismisses touch handles but panning from blank space preserves them', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const cdp = await page.context().newCDPSession(page);
+  const start = await textPoint(page, 'first'),
+    blank = await point(page, 'one', 505, 20);
+  const handles = page.locator('[data-ludic-selection-handle]');
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 19 }] });
+    await expect(handles).toHaveCount(2);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...blank, id: 20 }] });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: blank.x, y: blank.y + 40, id: 20 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(handles).toHaveCount(2);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...blank, id: 21 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(handles).toHaveCount(0);
+    expect(await selected(page)).toBe('');
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('shift click extends a word selection by whole words in both directions', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse gestures');
+  const start = await textPoint(page, 'first', 80);
+  await page.mouse.dblclick(start.x, start.y);
+  expect(await selected(page)).toBe('bravo');
+  await page.keyboard.down('Shift');
+  await page.mouse.click(start.x + 35, start.y);
+  expect(await selected(page)).toBe('bravo charlie');
+  await page.mouse.click(start.x - 65, start.y);
+  await page.keyboard.up('Shift');
+  expect(await selected(page)).toBe('Alpha bravo');
+});

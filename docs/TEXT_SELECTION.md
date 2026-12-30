@@ -1,7 +1,6 @@
 # Browser text selection
 
-Prepared 2026-11-14 from source baseline `b00e7098310969874f1769ef020095c5b0e8cb20`
-(0.10.3). This implementation has not been published or deployed. Run
+Run
 `npm run dev` and open `/selection/` for two independent
 interactive roots and a paste target.
 
@@ -95,56 +94,12 @@ Physical touch devices, screen readers, native macOS and other browsers are not
 qualified by a Windows Chrome software-rendering check. No hardware performance
 claim is made. Existing performance acquisitions were not changed.
 
-## Verification record
+## Verification
 
-- The original baseline was reproduced without selectable advance geometry.
-- Focused layout/text tests passed (7 tests); normal and DOM-free type checks
-  passed during implementation.
-- A real browser session confirmed word selection, glyph/background highlights,
-  plain-text copy events, directional dragging and select-all.
-- Initial demo testing caught a shared scroll handle; the fixture now creates
-  one per root and waits for both roots' layout callbacks.
-- Pinned Playwright Chromium downloads repeatedly timed out. Initial runner
-  attempts failed before launch because executables were missing. A local
-  alternate config uses installed Chrome 157.0.8103.51 without changing CI.
-- Initial installed-Chrome attempts failed during fixture readiness and teardown.
-  Traces showed rendered canvases and no SDK exception. The new test waits for its
-  full rendered-state predicate within the normal test budget. Later connection
-  refusals followed a tool-runtime reset that stopped session-owned dev servers;
-  persistent hidden servers were started on the same ports.
-- A broad Windows unit run completed with 130 passes, 23 failures and one skip.
-  Failures were deadlines in font CLI, project initializer, qualification recorder
-  and CI-policy fixtures, with some temporary-directory cleanup failures after
-  deadlines. They have not been attributed to this patch or established as
-  baseline failures. The full repository gate is not claimed to pass.
-
-Final focused checks passed: 16 text/selection/portable unit tests, both typecheck
-targets, package build, documentation generation/build, public-boundary audit,
-formatting of all changed authored files, and `git diff --check`.
-
-Browser acquisition required additional triage. Writing trace HTML inside the
-unignored `.local` directory triggered Vite page reloads and enlarged dependency
-scanning. Those task-owned trace directories were preserved outside the workspace,
-under the Windows temporary directory. Concurrent runners also collided while
-writing trace resources. Pinned Chromium Headless Shell 156.0.8078.4 / Playwright
-1.64.1 was then installed using IPv4-first DNS; no dependency or CI image changed.
-
-An installed-Chrome sweep passed six interaction cases before a trace-resource
-collision during touch-case teardown. Independent browser interaction also
-confirmed the exact word/paragraph/forward/reverse selected strings and copy-event
-payload. Later pinned-browser attempts encountered context-teardown deadlines and
-connection refusals after external test servers exited. The fixture now explicitly
-destroys its roots after each case and the final attempt owned its Vite server.
-That run still exceeded the normal test budget during interpolated mouse movement
-and context teardown; native-editor isolation passed. It was interrupted after
-three cases. SDK behavior, motion settings, browser ports and deadlines were not
-changed to mask these results. Test output remains outside the watched workspace.
-
-The nine-case browser suite is **not qualified as passing**. Trusted touch injection,
-native tile selection, the real system clipboard command and the remaining final
-sweep need a successful controlled rerun. The earlier synthetic-touch attempt
-reported an inactive pointer-capture error; the test now uses trusted Chromium CDP
-touch input rather than changing SDK pointer behavior for synthetic events. The
-full unit gate's tooling failures and browser deadline causes remain unresolved.
-Manual verification is available at the development `/selection/` page; this
-record does not turn those acquisition limits into compatibility or speed claims.
+Run `npm run check` and `npx playwright test selection.spec.ts`. The browser
+fixture exercises selection across roots, clipboard ownership, native scrolling,
+gesture cancellation, clipping and overlapping content. Shift-click extends the
+original word or paragraph unit. A tap on blank canvas clears touch selection;
+a pan does not. Trusted touch gestures use Chromium CDP, not synthetic pointers.
+Check the per-engine results for skipped tests and use physical devices for
+platform-specific gesture qualification.
