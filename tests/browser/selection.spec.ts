@@ -100,6 +100,84 @@ test('context actions offer Select all before a range exists', async ({ page, is
   await expect(menu).toHaveCount(0);
 });
 
+test('Escape is consumed only while an unselected menu is open', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Uses the secondary mouse button.');
+  const p = await textPoint(page, 'first');
+  const canvas = page.locator('#one');
+  await canvas.focus();
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await expect(menu).toBeVisible();
+  await expect(canvas).toBeFocused();
+  const escape = () =>
+    canvas.evaluate((el) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    );
+  expect(await escape()).toBe(false);
+  await expect(menu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  expect(await escape()).toBe(true);
+  expect(await selected(page)).toBe('');
+});
+
+test('context keyboard navigation skips disabled actions and keeps focus local', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Uses the secondary mouse button.');
+  const p = await textPoint(page, 'first');
+  const canvas = page.locator('#one');
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  const all = menu.getByRole('menuitem', { name: 'Select all' });
+  await expect(all).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(all).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  await expect(all).toBeVisible();
+  await page.keyboard.press('ArrowUp');
+  await expect(all).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveCount(0);
+  await expect(canvas).toBeFocused();
+  await expect.poll(() => selected(page)).toContain('Alpha');
+});
+
+test('unselected menus do not outlive focus or page activity', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Uses the secondary mouse button.');
+  const p = await textPoint(page, 'first');
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  for (const dismiss of ['other root', 'blur', 'Tab']) {
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await expect(menu).toBeVisible();
+    if (dismiss === 'other root') await page.locator('#two').focus();
+    else if (dismiss === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else await page.keyboard.press('Tab');
+    await expect(menu).toHaveCount(0);
+  }
+});
+
+test('a tap outside an unselected menu dismisses it without starting a selection', async ({
+  page,
+  isMobile,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium' || isMobile, 'Hybrid mouse and touch input uses Chromium CDP.');
+  const p = await textPoint(page, 'first');
+  await page.mouse.click(p.x + 90, p.y, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await expect(menu).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 8 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(menu).toHaveCount(0);
+    expect(await selected(page)).toBe('');
+  } finally {
+    await cdp.detach();
+  }
+});
+
 test('blank canvas and touch suppress browser callouts only on selection-enabled roots', async ({ page }) => {
   await page.goto('/tests/browser/selection/?customSelection');
   await page.waitForFunction(() => (window as any).selectionDemo?.ready);

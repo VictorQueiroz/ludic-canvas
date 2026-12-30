@@ -114,12 +114,15 @@ export class TextSelectionManager {
           event.preventDefault();
           // Touch owns the long-press menu. Some engines also send a mouse
           // context event before releasing the original touch.
-          if (this.#touch || ('pointerType' in event && event.pointerType === 'touch')) return;
+          if (this.#touch || this.#drag || ('pointerType' in event && event.pointerType === 'touch')) return;
           const rect = canvas.getBoundingClientRect();
           const x = event.clientX - rect.left,
             y = event.clientY - rect.top;
           const point = this.#text ? undefined : this.#at(x, y);
           if (!this.#text && !point) return this.#hideMenu();
+          // Keep keyboard dismissal scoped to this root even if the browser
+          // leaves secondary-click focus on the page or a control mirror.
+          canvas.focus({ preventScroll: true });
           this.#showMenu(x, y);
           if (point) this.#context = { x, y, node: point.node, text: this.#hits.get(point.node)!.layout.text };
         },
@@ -148,23 +151,29 @@ export class TextSelectionManager {
       (event) => {
         if (this.#editing(event.target) || (event.target !== canvas && !container.contains(event.target as Node)))
           this.clear();
-        else if (!this.#menu?.contains(event.target as Node) && this.#touch?.id !== event.pointerId) this.#hideMenu();
+        else if (!this.#menu?.contains(event.target as Node) && (this.#context || this.#touch?.id !== event.pointerId))
+          this.#hideMenu();
       },
       options,
     );
+    const dismiss = () => {
+      this.cancel();
+      this.#hideMenu();
+    };
     document.addEventListener(
       'focusin',
       (event) => {
         if (this.#editing(event.target) || (event.target !== canvas && !container.contains(event.target as Node)))
-          this.cancel();
+          dismiss();
+        else if (event.target !== canvas && !this.#menu?.contains(event.target as Node)) this.#hideMenu();
       },
       options,
     );
-    window.addEventListener('blur', () => this.cancel(), options);
+    window.addEventListener('blur', dismiss, options);
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (document.hidden) this.cancel();
+        if (document.hidden) dismiss();
       },
       options,
     );
@@ -575,10 +584,35 @@ export class TextSelectionManager {
       if (this.controls.text() === text && !this.#editing(document.activeElement)) document.execCommand?.('copy');
     },
   };
+  #menuKey(event: KeyboardEvent) {
+    const menu = this.#menu;
+    if (!menu) return false;
+    if (event.key === 'Tab' || event.key === 'Escape') {
+      // A canvas Escape with a range still clears the selection below.
+      if (event.key === 'Escape' && event.target === this.canvas && this.#text) return false;
+      this.#hideMenu();
+      this.canvas.focus({ preventScroll: true });
+      if (event.key === 'Tab') return false;
+    } else if (['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(event.key)) {
+      const actions = [...menu.querySelectorAll<HTMLButtonElement>('button:enabled')];
+      const current = actions.findIndex((button) => button === document.activeElement);
+      let next = current + 1;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = actions.length - 1;
+      if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = current <= 0 ? actions.length - 1 : current - 1;
+      if (next === actions.length) next = 0;
+      actions[next]?.focus({ preventScroll: true });
+    } else return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
   key(event: KeyboardEvent): boolean {
     if (!this.#enabled || this.#editing(event.target) || event.isComposing) return false;
+    if (this.#menuKey(event)) return true;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
       if (!this.#selectAll()) return false;
+      if (event.target !== this.canvas) this.canvas.focus({ preventScroll: true });
     } else if (event.key === 'Escape' && this.#anchor && this.#focus && this.#compare(this.#anchor, this.#focus) !== 0)
       this.clear();
     else return false;
@@ -807,7 +841,9 @@ export class TextSelectionManager {
       control.disabled = disabled;
       if (disabled) Object.assign(control.style, { opacity: '0.5', cursor: 'default' });
       control.addEventListener('pointerdown', (e) => e.preventDefault());
-      control.addEventListener('click', action);
+      control.addEventListener('click', () => {
+        if (!control.disabled && this.#enabled && this.#menu === menu) action();
+      });
       menu.append(control);
     };
     button(
@@ -825,11 +861,9 @@ export class TextSelectionManager {
       this.canvas.focus({ preventScroll: true });
     });
     menu.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        this.#hideMenu();
-        this.canvas.focus({ preventScroll: true });
-      }
+      if (this.#menu !== menu) return;
+      // Leave Enter and Space to the button, not to application hotkeys.
+      if (!this.key(e) && e.key !== 'Tab') e.stopPropagation();
     });
     this.container.append(menu);
     this.#menu = menu;
