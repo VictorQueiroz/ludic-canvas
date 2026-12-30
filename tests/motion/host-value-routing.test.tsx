@@ -476,14 +476,19 @@ test('negative bound scale collapses rather than reflecting the layer', async ({
   expect([...present(0).slice(11, 13)]).toEqual([0, 0]);
 });
 
-test.each([0, -1])('an axis transitions independently back to a collapsed uniform scale %s', async (initial) => {
+test.each([
+  [0, false],
+  [-1, false],
+  [0, true],
+] as const)('axis takeover with basis %s and recovery %s', async (initial, recover) => {
+  let scale!: ReturnType<typeof useAnimatedValue>;
   const { ui, present, clock } = fixture();
   let changed = false;
   function Card({ numeric = false }) {
     useLayoutEffect(() => {
       changed = numeric;
     }, [numeric]);
-    const scale = useAnimatedValue(initial);
+    scale = useAnimatedValue(initial);
     const x = useAnimatedValue(3);
     return <View transition={linear} style={{ ...style, scale, scaleX: numeric ? 1 : x }} />;
   }
@@ -498,10 +503,13 @@ test.each([0, -1])('an axis transitions independently back to a collapsed unifor
     );
     ui.render(<Card numeric />);
     await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
-    for (const time of [0, 50, 100]) {
+    for (const time of [0, 50, 100, 150]) {
       clock.set(time);
+      if (recover && time === 50) scale.snapTo(2);
       ui.frame();
-      expect([...present(time).slice(11, 13)]).toEqual([3 * (1 - time / 100), 0]);
+      const axes = [...present(time).slice(11, 13)];
+      if (recover && time >= 50) expect(axes).toEqual([1.5 + (0.5 * (time - 50)) / 100, 2]);
+      else expect(axes).toEqual([Math.max(0, 3 * (1 - time / 100)), 0]);
     }
   } finally {
     ui.destroy();

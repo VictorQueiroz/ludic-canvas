@@ -544,11 +544,15 @@ export class Painter {
       ) {
         const amount = this.#value(node, key, [0], duration)[0]!;
         const tween = node.tweens.get(key)!;
-        if (tween.spec) {
+        const basis = bound.sample(node, style.scale.handle) ?? style.scale.value;
+        if (tween.spec && basis <= 0) {
           bound.absoluteAxes.add(tween);
           return pick(key, amount);
         }
-        node.tweens.set(key, settledTween([style[key] ?? fallback], this.#f.now));
+        // As soon as the live uniform basis recovers, rejoin it without
+        // changing the presented width/height on the handoff frame.
+        const origin = tween.spec ? amount / basis : (style[key] ?? fallback);
+        node.tweens.set(key, settledTween([origin], this.#f.now));
       }
       return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
     };
