@@ -390,6 +390,8 @@ for (const mode of ['canvas', 'native'] as const)
     test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
     await page.evaluate((mode) => (window as any).nativeLabels((window as any).selectionDemo.roots[0], mode), mode);
     await expect(page.getByRole('button', { name: 'Selectable' })).toBeAttached();
+    if (mode === 'native')
+      await page.locator('[data-ludic-scroll]').getByRole('button', { name: 'Selectable' }).focus();
     const cdp = await page.context().newCDPSession(page);
     const p = await point(page, 'one', 12, 10);
     try {
@@ -401,6 +403,8 @@ for (const mode of ['canvas', 'native'] as const)
       );
       expect(await selected(page)).toBe('Target');
       expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => selected(page)).toBe('');
     } finally {
       await cdp.detach();
     }
@@ -464,4 +468,37 @@ test('Escape passes through a collapsed range but dismisses a word', async ({ pa
   await expect.poll(() => selected(page)).toBe('Alpha');
   expect(await escape()).toBe(false);
   await expect.poll(() => selected(page)).toBe('');
+});
+
+test('a collapsed canvas press relinquishes external page text', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse gesture');
+  await page.evaluate(() => {
+    const label = document.createElement('p');
+    label.textContent = 'Outside';
+    document.body.append(label);
+    document.getSelection()!.selectAllChildren(label);
+  });
+  expect(await selected(page)).toBe('Outside');
+  const p = await point(page);
+  await page.mouse.click(p.x, p.y);
+  expect(await selected(page)).toBe('');
+});
+
+test('editor focus cancels a pending long press in another root', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const cdp = await page.context().newCDPSession(page);
+  const p = await point(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 15 }] });
+    const editor = page.getByRole('textbox', { name: 'two editor', exact: true });
+    await editor.focus();
+    await expect(editor).toBeFocused();
+    // Keep the finger down beyond the long-press recognizer deadline.
+    await page.waitForTimeout(650);
+    await expect(page.locator('[data-ludic-selection-handle]')).toHaveCount(0);
+    await expect(editor).toBeFocused();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
 });

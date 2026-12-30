@@ -100,6 +100,14 @@ export class TextSelectionManager {
       },
       options,
     );
+    document.addEventListener(
+      'focusin',
+      (event) => {
+        if (this.#editing(event.target) || (event.target !== canvas && !container.contains(event.target as Node)))
+          this.cancel();
+      },
+      options,
+    );
     window.addEventListener('blur', () => this.cancel(), options);
     document.addEventListener(
       'visibilitychange',
@@ -337,6 +345,9 @@ export class TextSelectionManager {
       this.#longPress = setTimeout(() => {
         this.#longPress = undefined;
         if (!this.#touch || !this.#enabled || !this.#runs.some((run) => run.node === point.node)) return;
+        // A label may have focused its accessibility mirror on pointer down.
+        this.canvas.focus({ preventScroll: true });
+        if (!this.#touch) return;
         const [start, end] = this.#bounds(point, 'word', true);
         this.#made = { seed: [start, end], unit: 'word' };
         this.#anchor = start;
@@ -373,6 +384,8 @@ export class TextSelectionManager {
       seed = this.#made?.seed ?? [this.#anchor, this.#anchor];
       unit = this.#made?.unit ?? 'character';
     } else this.#made = { seed, unit };
+    // We prevent the default press, including the browser's selection collapse.
+    if (!this.#ownsSelection()) document.getSelection()?.removeAllRanges();
     this.#drag = { id: event.pointerId, x, y, seed, unit };
     this.#anchor = seed[0];
     this.#focus = seed[1];
@@ -571,6 +584,8 @@ export class TextSelectionManager {
     this.#hideMenu();
     const menu = document.createElement('div');
     menu.dataset.ludicSelectionMenu = '';
+    // A compatibility mouse press after touch release must not blur the canvas.
+    menu.addEventListener('mousedown', (event) => event.preventDefault());
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Text selection');
     const rect = this.canvas.getBoundingClientRect();
