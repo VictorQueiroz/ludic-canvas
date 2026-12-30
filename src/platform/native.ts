@@ -9,7 +9,6 @@ import { nativeImages, type ImageBridge, type NativeAssets } from './native-imag
 import type { UIRoot } from './root-types.ts';
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
-  presentedTransforms?(surface: number): import('./layer-geometry.ts').PresentedTransforms | undefined;
   scrollRegions?(surface: number, geometry: number[]): void;
   scrollOffset?(surface: number, id: number): number | undefined;
   /** `contentHeight`, when given, is the region's extent now, ahead of its next published geometry. */
@@ -20,6 +19,7 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
+  presentedTransforms?(surface: number): import('./layer-geometry.ts').PresentedTransforms | undefined;
   listen(
     surface: number,
     callback: ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' }) => boolean) | null,
