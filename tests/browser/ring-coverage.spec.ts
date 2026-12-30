@@ -16,6 +16,22 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
   for (const scale of [1, 2]) {
     test.describe(backend + ' at ' + scale, () => {
       test.use({ deviceScaleFactor: scale });
+      test('bounds subpixel arc and full-ring opacity by device stroke width', async ({ page }, info) => {
+        test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
+        await page.goto('/tests/browser/progress/?thin&backend=' + backend);
+        await expect(page.locator('output')).toHaveText(backend);
+        const { pixels, width, channels } = decodeScreenshot(
+          await page.screenshot({ clip: { x: 0, y: 0, width: 160, height: 32 }, scale: 'device' }),
+        );
+        for (const [i, stroke] of [0.25, 0.25, 0.01, 0.01, 0.25].entries()) {
+          let peak = 0;
+          for (let y = 0; y < 32 * scale; y++)
+            for (let x = i * 32 * scale; x < (i + 1) * 32 * scale; x++)
+              peak = Math.max(peak, pixels[(y * width + x) * channels]!);
+          expect.soft(peak, 'ring ' + i).toBeLessThanOrEqual(255 * stroke * scale + 2);
+          expect.soft(peak, 'ring ' + i).toBeGreaterThanOrEqual(255 * stroke * scale - 2);
+        }
+      });
       test('composites each translucent track and arc once, including both caps', async ({ page }, info) => {
         test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
         await page.goto('/tests/browser/progress/?backend=' + backend);

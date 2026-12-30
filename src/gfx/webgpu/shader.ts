@@ -100,10 +100,10 @@ fn surfaceCoverage(v: Vertex) -> f32 {
       if (p.w > 0.0) {
         let q = vec2f(dot(v.local,s.xy),abs(dot(v.local,vec2f(-s.y,s.x))));
         let dist = select(abs(length(q)-p.y),length(q-p.y*s.zw),q.y*s.z > q.x*s.w);
-        return c * saturate(0.5 + p.z - dist);
+        return c * min(2.0*p.z,saturate(0.5 + p.z - dist));
       }
       let d = distanceToBox(v.local,s);
-      return c * saturate(0.5-d) * saturate(0.5+d+s.w);
+      return c * min(s.w,saturate(min(0.5-d,0.5+d+s.w)));
     }
     case 2u: {
       let t = textureSampleLevel(image,linearSampler,v.uv,0);

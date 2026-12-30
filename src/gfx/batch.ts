@@ -121,11 +121,12 @@ void main() {
       vec2 q = vec2(dot(v_local,v_shape.xy), abs(dot(v_local,vec2(-v_shape.y,v_shape.x))));
       float dist = q.y*v_shape.z > q.x*v_shape.w
         ? length(q-v_params.y*v_shape.zw) : abs(length(q)-v_params.y);
-      gl_FragColor = v_color * clamp(0.5 + v_params.z - dist,0.0,1.0);
+      // One device pixel can contain both edges of a thin stroke.
+      gl_FragColor = v_color * min(2.0 * v_params.z,clamp(0.5 + v_params.z - dist,0.0,1.0));
       return;
     }
     float d = sdRoundRect(v_local, v_shape.xy, v_shape.z);
-    float a = clamp(0.5 - d, 0.0, 1.0) * clamp(0.5 + d + v_shape.w, 0.0, 1.0);
+    float a = min(v_shape.w,clamp(min(0.5 - d,0.5 + d + v_shape.w),0.0,1.0));
     gl_FragColor = v_color * a;
   } else if (mode < 2.5) {                // image, rounded clip, desaturate
     vec4 t = texture2D(u_image, v_uv);

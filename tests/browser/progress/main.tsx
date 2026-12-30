@@ -14,6 +14,16 @@ function Scene() {
     });
     return () => cancelAnimationFrame(id);
   }, []);
+  if (new URLSearchParams(location.search).has('thin'))
+    return (
+      <View style={{ width: 160, height: 32, flexDirection: 'row' }}>
+        <View style={style} progressRing={{ ...arc, width: 0.25, value: 0.75 }} />
+        <View style={style} progressRing={{ ...arc, width: 0.25, value: 1 }} />
+        <View style={style} progressRing={{ ...arc, width: 0.01, value: 0.75 }} />
+        <View style={style} progressRing={{ ...arc, width: 0.01, value: 1 }} />
+        <View style={{ ...style, scale: 0.5 }} progressRing={{ ...arc, width: 0.5, value: 0.75 }} />
+      </View>
+    );
   return (
     <View style={{ width: 160, height: 32, flexDirection: 'row' }}>
       <View style={style} progressRing={{ width: 4, color: '#ff0000', value: 0 }} />
