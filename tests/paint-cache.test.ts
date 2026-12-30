@@ -411,6 +411,200 @@ it('resumes replay once focus, press and hover settle at ordinary frame interval
   }
 });
 
+function cells(reusePaint: boolean, recording = false) {
+  const s = surface(recording);
+  s.frame.dpr = 1.25;
+  const scroll = s.add(s.root, { style: { overflow: 'scroll' } }, { x: 1.25, y: 6.5, w: 180, h: 80 });
+  scroll.contentHeight = 400;
+  const row = s.add(
+    scroll,
+    { reusePaint, role: 'option', label: 'Row', selected: false, onPress() {} },
+    { x: 3.5, y: 20.25, w: 140, h: 24 },
+  );
+  const wrap = s.add(
+    row,
+    { reusePaint, style: { overflow: 'hidden', paddingX: 6 } },
+    { x: 5, y: 1.25, w: 60, h: 21.5 },
+  );
+  const label = s.add(
+    wrap,
+    { reusePaint, children: 'label', style: { color: '#5588aa' }, pointerEvents: 'none' },
+    { x: 2, y: 0, w: 56, h: 20 },
+    'text',
+  );
+  const toggle = s.add(
+    wrap,
+    { reusePaint, role: 'button', label: 'Open', onPress() {} },
+    { x: 48, y: 0, w: 18, h: 14 },
+  );
+  const child = s.add(toggle, button());
+  return { ...s, scroll, row, wrap, label, toggle, child };
+}
+
+it('reuses atlas shaping and stable wrapper geometry targets while rebuilding clipped row hits', () => {
+  const a = cells(true),
+    b = cells(false);
+  const shape = vi.spyOn(a.frame.fonts, 'shape');
+  const targets = vi.spyOn(a.row.tweens, 'get');
+  for (const offset of [0, 4.5, 23.75, 51, 3]) {
+    a.scroll.scrollY = b.scroll.scrollY = offset;
+    expect(a.paint()).toEqual(b.paint());
+    expect(a.painter.hitList).toEqual([a.scroll, a.row, a.toggle, a.child]);
+  }
+  expect(shape).toHaveBeenCalledTimes(1);
+  expect(targets).toHaveBeenCalledTimes(5);
+});
+
+it('invalidates saved labels for width, text scale, new content, color and selection', () => {
+  const a = cells(true),
+    b = cells(false);
+  const shape = vi.spyOn(a.frame.fonts, 'shape');
+  const check = () => expect(a.paint()).toEqual(b.paint());
+  check();
+  check();
+  expect(shape).toHaveBeenCalledTimes(1);
+  for (const update of [
+    (s: typeof a) => {
+      s.label.box.w = 42;
+    },
+    (s: typeof a) => {
+      s.root.ctx.textScale = 1.5;
+    },
+    (s: typeof a) => {
+      s.label.update({ ...s.label.props, children: 'new words' });
+    },
+    (s: typeof a) => {
+      s.label.update({ ...s.label.props, style: { color: '#aa4411' } });
+    },
+    (s: typeof a) => {
+      s.frame.emphasisColor = '#dddddd';
+    },
+    (s: typeof a) => {
+      s.label.textSelection = [0, 2];
+    },
+    (s: typeof a) => {
+      s.label.textSelection = undefined;
+    },
+  ]) {
+    shape.mockClear();
+    update(a);
+    update(b);
+    check();
+    expect(shape).toHaveBeenCalledOnce();
+    check();
+  }
+});
+
+it('does not pin atlas entries through eviction or replacement', () => {
+  const a = cells(true),
+    b = cells(false);
+  const shape = vi.spyOn(a.frame.fonts, 'shape');
+  expect(a.paint()).toEqual(b.paint());
+  for (let i = 0; i < 2001; i++) a.frame.fonts.shape('value ' + i, a.label.textStyle(), 90);
+  shape.mockClear();
+  expect(a.paint()).toEqual(b.paint());
+  expect(shape).toHaveBeenCalledOnce();
+  for (const s of [a, b])
+    s.frame.fonts.replace(
+      new Font('default', 0, metrics, { ...texture('next'), width: metrics.atlas.width, height: metrics.atlas.height }),
+    );
+  expect(a.paint()).toEqual(b.paint());
+  expect(shape).toHaveBeenCalledTimes(2);
+});
+
+it('does not replay stale selections through the portable command cache', () => {
+  const a = cells(true, true),
+    b = cells(false);
+  expect(a.paint()).toEqual(b.paint());
+  for (const selected of [true, false]) {
+    for (const s of [a, b]) s.label.textSelection = selected ? [0, 2] : undefined;
+    expect(a.paint()).toEqual(b.paint());
+  }
+});
+
+it('keeps positioned labels out of hit testing while following live layout coordinates', () => {
+  const a = cells(true),
+    b = cells(false);
+  for (const s of [a, b])
+    s.label.update({ ...s.label.props, style: { position: 'absolute', left: 4, top: 2, width: 56, color: '#2255aa' } });
+  const shape = vi.spyOn(a.frame.fonts, 'shape');
+  for (const left of [4, 10.25, -8]) {
+    a.label.box.x = b.label.box.x = left;
+    expect(a.paint()).toEqual(b.paint());
+    expect(a.painter.hitList).not.toContain(a.label);
+  }
+  expect(shape).toHaveBeenCalledOnce();
+});
+
+it('rebuilds nested content across independent updates, decoration and input changes', () => {
+  const a = cells(true),
+    b = cells(false);
+  const check = () => expect(a.paint()).toEqual(b.paint());
+  check();
+  check();
+  for (const change of [
+    (s: typeof a) => {
+      s.child.update(button('#44aa88'));
+      s.wrap.box.w = 22;
+    },
+    (s: typeof a) => {
+      s.toggle.hovered = true;
+      s.toggle.focused = true;
+    },
+    (s: typeof a) => {
+      s.toggle.hovered = false;
+      s.toggle.focused = false;
+      s.row.update({
+        ...s.row.props,
+        selected: true,
+        style: { overflow: 'hidden', background: '#776655', borderWidth: 1, borderColor: '#ffffff' },
+      });
+    },
+    (s: typeof a) => {
+      s.scroll.update({ pointerEvents: 'none', style: { overflow: 'scroll', opacity: 0.5, scale: 0.9 } });
+    },
+    (s: typeof a) => {
+      s.toggle.remove(s.child, false);
+    },
+    (s: typeof a) => {
+      s.scroll.update({ style: { overflow: 'scroll' } });
+      s.toggle.append(s.child);
+      s.toggle.box.x = -20;
+      s.child.box.x = 22;
+    },
+    (s: typeof a) => {
+      s.wrap.update({ ...s.wrap.props, transition: 100, style: { opacity: 0.5, translateX: 20 } });
+    },
+  ]) {
+    change(a);
+    change(b);
+    check();
+    check();
+  }
+});
+
+it('rejects native text, custom props and styled or interactive labels', () => {
+  for (const change of [
+    (s: ReturnType<typeof cells>) => {
+      Object.assign(s.root.ctx, { nativeText: {} });
+    },
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, onPress() {} }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, rich: true }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: { color: '#77aa88', shadow: true } }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: { color: '#44aa88', translateY: 4 } }),
+    (s: ReturnType<typeof cells>) =>
+      s.label.update({ ...s.label.props, style: Object.assign(Object.create({ opacity: 0.5 }), { color: '#333333' }) }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: undefined }),
+  ]) {
+    const s = cells(true);
+    change(s);
+    const shape = vi.spyOn(s.frame.fonts, 'shape');
+    const first = s.paint();
+    expect(s.paint()).toEqual(first);
+    expect(shape).toHaveBeenCalledTimes(2);
+  }
+});
+
 it('keeps a retained branch live across fractional step boundaries and reuses its settled frame', () => {
   const { add, root, paint, painter } = surface();
   const scroll = add(root, { style: { overflow: 'scroll' }, scrollContent: { height: 50000000, origin: 40000000 } });
@@ -472,4 +666,37 @@ it('invalidates replay for imperative selection changes without requiring a prop
     expect(cached.paint()).toEqual(direct.paint());
     expect(cached.painter.walked).toBe(1);
   }
+});
+
+it('does not replace an autoreversed cell endpoint with the default target after removing transition props', () => {
+  const a = cells(true),
+    b = cells(false);
+  const check = (time: number) => expect(a.paint(time)).toEqual(b.paint(time));
+  for (const s of [a, b]) s.row.update({ ...s.row.props, style: { translateX: 22 } });
+  check(0);
+  for (const s of [a, b])
+    s.row.update({
+      ...s.row.props,
+      style: { translateX: 0 },
+      transition: {
+        translateX: {
+          duration: 100,
+          curve: 'linear',
+          repeat: 1,
+          autoreverse: true,
+        },
+      },
+    });
+  check(10);
+  check(210);
+  for (const s of [a, b])
+    s.row.update({
+      reusePaint: s === a,
+      role: 'option',
+      label: 'Row',
+      selected: false,
+      onPress() {},
+    });
+  check(220);
+  check(230);
 });

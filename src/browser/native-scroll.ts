@@ -652,6 +652,11 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
   if (typeof style?.translateX === 'object') state += `vx${style.translateX.value};`;
   if (typeof style?.translateY === 'object') state += `vy${style.translateY.value};`;
   if (typeof style?.scale === 'object') state += `vs${style.scale.value};`;
+  // Compare samples rather than time: a seek may reuse the current timestamp,
+  // and paused timelines should not keep rasterizing unchanged tiles.
+  const timeline = n.ctx.timelines?.values(n);
+  if (timeline)
+    state += `t[${timeline.opacity};${timeline.translateX};${timeline.translateY};${timeline.scale};${timeline.background}]`;
   // Selection is owned by input, not React. Its endpoints can change even at a fixed frame time.
   if (n.textSelection) state += `s${n.textSelection[0]}:${n.textSelection[1]};`;
   if (n.type === 'image' && frame) {
@@ -765,11 +770,16 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
     const origin = parent.abs.y + offset * parentScale;
     const unit = relative ? parent.abs.h : parentScale;
     const unitX = relative ? parent.abs.w : parentScale;
-    const radius = ((width ?? 1.5) * parentScale) / 2 + pixelSize;
-    const strokeLeft = parent.abs.x + Math.min(from[0], to[0]) * unitX - radius;
-    const strokeRight = parent.abs.x + Math.max(from[0], to[0]) * unitX + radius;
-    const strokeTop = origin + Math.min(from[1], to[1]) * unit - radius;
-    const strokeBottom = origin + Math.max(from[1], to[1]) * unit + radius;
+    // Match the painter: scale the stroke about its midpoint in parent space.
+    const timeline = node.ctx.timelines?.values(node);
+    const scale = Math.max(0, timeline?.scale ?? 1);
+    const x = parent.abs.x + (timeline?.translateX ?? 0) * parentScale + ((from[0] + to[0]) * unitX * (1 - scale)) / 2;
+    const y = origin + (timeline?.translateY ?? 0) * parentScale + ((from[1] + to[1]) * unit * (1 - scale)) / 2;
+    const radius = ((width ?? 1.5) * parentScale * scale) / 2 + pixelSize;
+    const strokeLeft = x + Math.min(from[0], to[0]) * unitX * scale - radius;
+    const strokeRight = x + Math.max(from[0], to[0]) * unitX * scale + radius;
+    const strokeTop = y + Math.min(from[1], to[1]) * unit * scale - radius;
+    const strokeBottom = y + Math.max(from[1], to[1]) * unit * scale + radius;
     // An undecorated moving stroke should not dirty every tile back to its layout origin.
     const { style, pressStyle, hoverStyle, fill } = node.props;
     if (!style && !pressStyle && !hoverStyle && fill === undefined && !node.focused && node.focusT <= 0.01)

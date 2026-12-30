@@ -1,7 +1,10 @@
-import { Activity, useLayoutEffect, useState } from 'react';
+import { Activity, createRef, useLayoutEffect, useState } from 'react';
 import {
   createUI,
   useAnimatedValue,
+  createTimeline,
+  animate,
+  type NodeHandle,
   createScrollHandle,
   createVirtualListHandle,
   ScrollArea,
@@ -13,6 +16,7 @@ import {
   Line,
 } from '../../../src/index.ts';
 
+const timelineLine = createRef<NodeHandle>();
 const canvas = document.querySelector('canvas')!;
 const scroll = createScrollHandle();
 const virtual = createVirtualListHandle();
@@ -189,6 +193,7 @@ function App() {
             <Text style={{ fontSize: 80, height: 40, flexShrink: 0, breathe: 1 }}>{'A\nB\nC\nD'}</Text>
           ) : null}
           {kind === 'focus-line' ? <Line id="line" label="Path" focusable from={[0, 500]} to={[120, 800]} /> : null}
+          {kind === 'timeline' ? <Line ref={timelineLine} from={[0, 20]} to={[120, 25]} /> : null}
           {kind === 'distant-flow' ? <Line from={[0, 310]} to={[120, 330]} dash={8} speed={30} /> : null}
           {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
@@ -333,6 +338,14 @@ Object.assign(window, {
     hoverEvents,
     snap: () => snap(),
     frame,
+    lineMotion: () =>
+      createTimeline(
+        animate(
+          timelineLine,
+          { translateY: [0, 600] },
+          { type: 'timing', duration: 100, curve: 'linear', reducedMotion: 'keep' },
+        ),
+      ),
     pause: () => cancelAnimationFrame(raf),
     contextLoss: canvas.getContext('webgl')!.getExtension('WEBGL_lose_context'),
     destroy,
