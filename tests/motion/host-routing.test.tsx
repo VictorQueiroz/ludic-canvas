@@ -29,13 +29,14 @@ async function fixture({ transforms = true, timelines = true, hidden = false, in
   const player = new LayerTimelinePlayer();
   const frames: DrawFrame[] = [];
   let reject = false;
+  const blends = interaction === 'color' || interaction === 'opacity';
   const renderer = new CommandRenderer(
     (frame) => {
       if (reject) throw new Error('not accepted');
       player.submit(frame);
       frames.push({ ...frame, commands: frame.commands.slice() });
     },
-    { version: 2, timelines, motion: interaction === 'color', blends: interaction === 'color' },
+    { version: 2, timelines, motion: blends, blends },
   );
   const ui = createPortableUI({ host, layout: new FixedLayout(), renderer, fonts: new FontBook(), retainFrame: true });
   const parent = createRef<NodeHandle>(),
@@ -46,7 +47,13 @@ async function fixture({ transforms = true, timelines = true, hidden = false, in
         ref={child}
         style={style}
         hoverStyle={
-          interaction === 'hover' ? { scaleX: 0.5 } : interaction === 'color' ? { background: '#ffffff' } : undefined
+          interaction === 'hover'
+            ? { scaleX: 0.5 }
+            : interaction === 'color'
+              ? { background: '#ffffff' }
+              : interaction === 'opacity'
+                ? { opacity: 0.5 }
+                : undefined
         }
         pressStyle={interaction === 'press' ? { scaleY: 0.5 } : undefined}
         label="Target"
@@ -431,4 +438,28 @@ test('a host can present a color interaction alongside a timeline and report eac
   f.frame(600);
   f.present(600);
   expectLayer(f.layers.layer(f.child), { color: [1, 1, 1, 1] });
+});
+
+test('leaves opacity to the timeline instead of handing off a second fade', async ({ onTestFinished }) => {
+  const f = await fixture({ interaction: 'opacity' });
+  onTestFinished(f.ui.destroy);
+  f.host.dispatch({
+    type: 'pointermove',
+    pointerId: 1,
+    pointerType: 'mouse',
+    x: 34,
+    y: 20,
+    button: 0,
+    buttons: 0,
+    defaultPrevented: false,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  const action = createTimeline(animate(f.child, { opacity: [1, 0.2] }, linear));
+  action.play();
+  const model = f.frame(0);
+  expect(model.timelines?.map((c) => c.type)).toEqual(['create', 'play']);
+  expect(model.animations?.length ?? 0).toBe(0);
+  f.present(50);
+  expectLayer(f.layers.layer(f.child), { opacity: 0.6 });
 });

@@ -70,7 +70,19 @@ display time and pass `takeAnimationEvents()` reports to
 Completion retires outgoing geometry; interruption of a superseded run
 does not retire the replacement. The root need not submit every display
 frame. Do not advertise this capability without event delivery.
-Numeric interaction styles, overlapping hover and press colors, shaped
+For a single solid View fill, an opacity-only hover or press can use a
+temporary identity layer. Its opacity follows the state curve without
+multiplying the fill twice: the placement layer keeps its transform but
+uses neutral alpha. Its focus ring shares that fade during both focus
+and release. Other multi-primitive views keep the local sampler. The
+same applies to editors, fades crossing the hit threshold, inherited
+painter translucency, competing opacity channels, presence effects and
+geometry changes. A separately animated breathing layer can still wrap
+the fade when their combined minimum stays above the hit threshold.
+If the style becomes ineligible during a fade, the painter resumes the
+same interaction clock rather than snapping to its target.
+
+Other numeric interaction styles, overlapping hover and press colors, shaped
 surface styles and roots with a scroll presentation stay on the local
 sampler. This contract is tested with the portable player; it does not
 imply device compositor support.
