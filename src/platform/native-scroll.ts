@@ -103,9 +103,16 @@ export class NativeScrollPresentation implements ScrollPresentation {
         // The extent from this frame's layout: AppKit learns it with an offset set before the
         // geometry is published after paint, or it would clamp to the previous frame's extent.
         let extent = node.contentHeight;
+        let limit = Math.max(0, extent - node.box.h);
         node.scrollDriver = {
-          setExtent(contentHeight) {
+          setExtent: (contentHeight, viewportHeight) => {
             extent = contentHeight;
+            const previous = limit;
+            limit = Math.max(0, extent - viewportHeight);
+            // Only a range reduction can turn a valid host offset into stale overscroll.
+            if (limit < previous && (this.read(node.id) ?? node.scrollY) > limit) {
+              this.write(node.id, limit, extent);
+            }
           },
           getOffset: () => (raw = this.read(node.id) ?? node.scrollY),
           setOffset: (offset) => {

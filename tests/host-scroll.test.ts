@@ -113,3 +113,27 @@ test('overlapping foreground controls retain wheel routing while background cont
   presentation.afterPaint();
   assert.ok(list.scrollDriver);
 });
+
+test('a shorter range clamps the host before the next paint without losing later elastic movement', () => {
+  const list = scroller({}, 0);
+  let offset = 320;
+  const host = new NativeScrollPresentation(
+    () => {},
+    () => offset,
+    (_id, value) => {
+      offset = value;
+    },
+  );
+  host.prepare(list, [], { visible: [list], hitList: [list] } as unknown as Painter);
+  host.afterPaint();
+  const driver = list.scrollDriver!;
+  driver.setExtent(100, 80);
+  assert.equal(driver.getOffset(), 20);
+  assert.equal(driver.elasticOffset?.(20), 0);
+  offset = 26;
+  driver.setExtent(100, 80);
+  assert.equal(driver.getOffset(), 26);
+  assert.equal(driver.elasticOffset?.(20), 6);
+  driver.setExtent(100, 90);
+  assert.equal(driver.getOffset(), 10);
+});
