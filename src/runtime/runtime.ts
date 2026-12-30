@@ -3,9 +3,7 @@ import type { PlatformMotion } from './types.ts';
 
 import { TimelineRegistry } from './timelines.ts';
 import type { ReactNode } from 'react';
-import { createElement } from 'react';
 import { animationScale, motionDefaults } from './motion/transition-spec.ts';
-import { AnimatedContext } from '../context.ts';
 import { AnimatedValueSystem } from './motion/values.ts';
 import type {
   RenderContext,
@@ -124,7 +122,7 @@ export class UiRuntime {
   }
 
   render(element: ReactNode) {
-    this.#root.render(createElement(AnimatedContext.Provider, { value: this.#values }, element));
+    this.#root.render(element);
   }
 
   destroy() {
