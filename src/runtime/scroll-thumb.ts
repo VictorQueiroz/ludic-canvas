@@ -66,4 +66,6 @@ export function holdThumb(node: HostNode | undefined, held: boolean) {
   const sincePaint =
     thumb.sampledAt === undefined ? 0 : (node?.ctx.scheduler?.now() ?? thumb.sampledAt) - thumb.sampledAt;
   thumb.rested = held ? undefined : Math.max(thumb.paintedAt, thumb.paintedAt + sincePaint);
+  // A post-paint hit test can acquire a fading track without a new input event.
+  node?.ctx.invalidate();
 }

@@ -1688,7 +1688,7 @@ it('uses the host curve and duration scale for platform transitions', async () =
   ui.destroy();
 });
 describe('canvas scroll thumb', () => {
-  async function region(prevent = false, boxNone = false, retainFrame = false) {
+  async function region(prevent = false, boxNone = false, retainFrame = false, passive = false) {
     const owned = await services();
     const { renderer, host } = owned;
     const ui = createPortableUI({ ...owned, retainFrame, deferQuietPaint: () => true });
@@ -1706,7 +1706,7 @@ describe('canvas scroll thumb', () => {
         >
           <View
             onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
-            onPress={() => presses++}
+            onPress={passive ? undefined : () => presses++}
             style={{ height: 400, width: 200, flexShrink: 0 }}
           />
         </ScrollArea>,
@@ -1897,6 +1897,30 @@ describe('canvas scroll thumb', () => {
     } finally {
       ui.destroy();
     }
+  });
+  it('repaints a partially faded held thumb without needing hover handlers or maintenance', async ({
+    onTestFinished,
+  }) => {
+    const { ui, alpha, pointer, setTime, resize } = await region(false, false, true, true);
+    onTestFinished(() => ui.destroy());
+    const full = alpha();
+    // Move the track under a stationary pointer. The hold starts in the
+    // post-paint hit test, without another host event to invalidate the frame.
+    pointer('pointermove', 10, 213);
+    resize(220);
+    await settle();
+    ui.frame(550);
+    expect(alpha()).toBeGreaterThan(0);
+    expect(alpha()).toBeLessThan(full);
+    ui.frame(560);
+    expect(alpha()).toBe(full);
+    setTime(1540);
+    expect(ui.frame(2100).drawCalls).toBe(0);
+    pointer('pointermove', 10, 20);
+    ui.frame(2200);
+    expect(alpha()).toBe(full);
+    ui.frame(3200);
+    expect(alpha()).toBe(0);
   });
   it('retains a resting thumb but wakes for the fade even when maintenance is postponed', async ({
     onTestFinished,
