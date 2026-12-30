@@ -761,7 +761,12 @@ export class PointerRouter {
     }
     if (prevented || target.unmounted || !this.enabled) return;
     // Native textarea scrolling precedes the Yoga default, after custom handlers.
-    if (e.nativeScroll?.()) return;
+    if (e.nativeScroll?.()) {
+      // The editor can scroll without a press or focus change. Leave its
+      // wheel default intact, but do not move the region underneath it.
+      if (!e.ctrlKey) interruptScrollPath(target);
+      return;
+    }
     // Ctrl + wheel is the browser's zoom (a trackpad pinch on macOS), never a scroll, as over a document.
     if (e.ctrlKey) return;
     for (const n of path) {

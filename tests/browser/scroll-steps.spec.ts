@@ -211,3 +211,34 @@ for (const endpoint of ['anchor', 'focus', 'menu', 'long press']) {
     }
   });
 }
+
+test('a native textarea wheel stops the surrounding seek without consuming the gesture', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?steps&kind=editor&multiline');
+  const notes = page.getByRole('textbox', { name: 'Notes' });
+  await expect(notes).toBeVisible();
+  await expect(notes).not.toBeFocused();
+  const result = await notes.evaluate((el) => {
+    const { pause, root, scroll } = (window as any).nativeScrolling;
+    pause();
+    const canvas = document.querySelector('canvas')!;
+    const box = el.getBoundingClientRect();
+    const wheel = (node: Element, mode: number) =>
+      node.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          deltaMode: mode,
+          deltaY: 2,
+          clientX: box.left + 10,
+          clientY: box.top + 10,
+        }),
+      );
+    el.scrollTop = 0;
+    const overflow = el.scrollHeight > el.clientHeight;
+    const queued = !wheel(canvas, 1);
+    const allowed = wheel(el, 0);
+    root.frame(performance.now() + 1000);
+    return { overflow, queued, allowed, offset: scroll.getSnapshot().offset };
+  });
+  expect(result).toEqual({ overflow: true, queued: true, allowed: true, offset: 0 });
+});

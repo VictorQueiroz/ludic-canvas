@@ -12,6 +12,7 @@ import {
   Text,
   View,
   TextInput,
+  TextArea,
   Image,
   Line,
 } from '../../../src/index.ts';
@@ -300,7 +301,14 @@ function App() {
           {params.has('step-selection') ? (
             <Text style={{ fontSize: 20, height: 40, flexShrink: 0 }}>Selectable first line</Text>
           ) : null}
-          {kind === 'editor' ? (
+          {kind === 'editor' && params.has('multiline') ? (
+            <TextArea
+              label="Notes"
+              value={'line\n'.repeat(30)}
+              onValueChange={() => {}}
+              style={{ height: 60, flexShrink: 0 }}
+            />
+          ) : kind === 'editor' ? (
             <TextInput label="Editor" value={draft} onValueChange={setDraft} readOnly={!params.has('editable')} />
           ) : null}
           {kind === 'nested' ? (
