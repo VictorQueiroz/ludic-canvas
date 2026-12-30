@@ -1,6 +1,8 @@
+import { selectedBreakWidth } from '../runtime/selection-break.ts';
 import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
+import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
@@ -193,6 +195,8 @@ export class NativeScrollManager implements ScrollPresentation {
         return blame(ancestor, 'browser-owned pointer and wheel gestures');
     }
     const visit = (n: HostNode): string | undefined => {
+      const blur = n.props.style?.backdropBlur ?? 0;
+      if (blur > 0 && Number.isFinite(blur)) return blame(n, 'canvas presentation for backdrop blur');
       if (n.props.style?.innerGlow?.followPointer) return blame(n, 'canvas presentation for pointer lighting');
       if (n.props.editor) return blame(n, 'canvas presentation for native editors');
       if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
@@ -220,6 +224,18 @@ export class NativeScrollManager implements ScrollPresentation {
     for (let i = at + 1; i < visible.length; i++) {
       const other = visible[i]!;
       if (inside(other, node) || inside(node, other)) continue;
+      // A clipped pane may still sample pixels just outside its own clip.
+      // Expand the source region before intersecting it with the visible mask.
+      const blur = other.props.style?.backdropBlur ?? 0;
+      if (blur > 0 && Number.isFinite(blur)) {
+        const pad = blur * other.paintedScale * 2 + 2 * pixelSize;
+        const { x, y, w, h } = node.abs;
+        if (
+          overlaps(other, { x: x - pad, y: y - pad, w: w + 2 * pad, h: h + 2 * pad }, paintedBounds(other, pixelSize))
+        ) {
+          return blame(other, 'canvas presentation for overlapping backdrop samples');
+        }
+      }
       // Use the router's actual targets, including transparent cursor and role
       // surfaces. An input-disabled ancestor removes its children from this list.
       if (
@@ -535,7 +551,13 @@ export class NativeScrollManager implements ScrollPresentation {
             this.gl.scissor(0, 0, tile.width, tile.height);
             this.gl.clearColor(0, 0, 0, 0);
             this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-            frame.batch.begin(entry.node.box.w * frame.dpr, height * frame.dpr, frame.time, tile.width, tile.height);
+            frame.batch.begin(
+              entry.node.box.w * frame.dpr,
+              height * frame.dpr,
+              drawTime(frame),
+              tile.width,
+              tile.height,
+            );
             try {
               this.#painter.paintScrollContent(entry.node, frame, offset, height);
             } finally {
@@ -636,11 +658,7 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
   const now = frame?.now ?? performance.now();
   const moving =
     (indeterminate(n.props) && frame?.motion?.animationScale !== 0) ||
-    (n.type === 'line' && Boolean(n.props.speed) && Boolean(n.props.dash) && !frame?.reducedMotion) ||
-    n.props.style?.breathe ||
-    n.props.style?.glow?.pulse ||
-    n.props.hoverStyle?.glow?.pulse ||
-    n.props.pressStyle?.glow?.pulse ||
+    movingDecoration(n, frame) ||
     (n.props.enter &&
       now - n.mountedAt <
         ((n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) *
@@ -770,10 +788,11 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
     // Selected spaces and tall line boxes can paint outside the glyph ink.
     if (node.textSelection) {
       const [start, end] = node.textSelection;
-      for (const line of shaped.selection.lines) {
-        if (line.end <= start || line.start >= end) continue;
+      for (const [i, line] of shaped.selection.lines.entries()) {
+        const gap = selectedBreakWidth(shaped.selection.lines, i, start, end);
+        if (!gap && (line.end <= start || line.start >= end)) continue;
         left = Math.min(left, node.abs.x + line.x * scale);
-        right = Math.max(right, node.abs.x + (line.x + line.width) * scale);
+        right = Math.max(right, node.abs.x + (line.x + line.width + gap) * scale);
         top = Math.min(top, node.abs.y + line.y * scale);
         bottom = Math.max(bottom, node.abs.y + (line.y + line.height) * scale);
       }

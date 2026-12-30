@@ -219,6 +219,12 @@ layers keep scale and per-primitive opacity in the draw commands. Nested layers
 retain their own IDs and clips. Removing `layer` folds the content back into its
 parent unless the node is automatically promoted. This is not a bitmap cache.
 
+A settled placement layer outside an ancestor clip may be absent from the
+submission when none of its content reaches the clip. Overflowing children
+still paint, and clipped controls remain available for scroll-to-focus.
+Visible empty layers stay explicit. Hosts that provide `presentedTransforms`
+keep full display lists because they can move layers between submissions.
+
 ### Transform a group
 
 ```tsx
@@ -288,19 +294,18 @@ do not use the cache. No browser swap-chain contents are assumed to persist.
 
 Use `<View reusePaint>` for a layout-only wrapper and
 `<Text reusePaint style={{ color: '#edf2ff' }}>Status</Text>` for a plain
-atlas label. This path also works without command recording. The initial paint
-establishes motion targets; stable cells can then skip blend and transform
-sampling. A label looks up its shaped text in the owning font book, never a
-second glyph cache. Eviction, replacement, width or text-scale changes force
-a fresh lookup. Hit testing, focus, clipping, child traversal and current
-layout positions are still evaluated by the ordinary painter.
+atlas or native label. This path also works without command recording. The
+initial paint establishes motion targets; stable cells can then skip blend
+and transform sampling. Atlas labels look up shaped text in the owning font
+book. Native labels check the node’s current paint slot against the shaping
+provider, content, width and resolved text style. Neither path keeps a second
+cache of glyphs or run IDs. Hit testing, focus, clipping, child traversal and
+current layout positions are still evaluated by the ordinary painter.
 
 The flag is a hint. Changes to props, input, selection, parent scale or opacity,
 unsupported decorations, active transitions and richer text use ordinary
-painting. Supply immutable props and styles. This path does not cache native
-text runs. A native integration must first validate the owning node, current
-measurement and paint slots, shape inputs, selection and release lifetime before
-reusing any handle; a stale or evicted handle must never reach the renderer.
+painting. Eviction, replacement, width or text-scale changes force a fresh
+lookup. Supply immutable props and styles.
 
 ## Portable pixel sources
 
@@ -498,6 +503,28 @@ the canvas. Explicit native scrolling rejects them. Renderers may implement
 The recording and native Skia adapters omit this decoration and keep the
 background, border and hit geometry. No draw command or ABI change is required.
 
+### Frosted backdrops
+
+Set `style={{ backdropBlur: 6, background: '#ffffff40' }}` to soften earlier
+pixels on the same canvas. The radius is in local points. A pane composites
+the blurred premultiplied pixels through its corner and flare mask, then
+paints its normal background and children. An opaque fill hides the effect.
+This does not blur the DOM, capture a shared engine context or replace the
+destination alpha as a CSS filter might.
+
+On root-owned WebGL and WebGPU canvases each pane splits the batch and copies
+its sampling area into one root-local scratch texture. The shader approximates
+a Gaussian with a fixed grid of 7 × 7 bilinear samples reaching two radii.
+Large radii can show discrete steps. The texture matches the backing canvas
+and is reused between frames; its budget is separate from the image cache.
+Above 64 MiB of scratch storage or the device texture-size limit the effect
+is omitted. Recording, native Skia and shared WebGL renderers also omit it
+without changing fill or border commands.
+
+Browser automatic scroll presentation falls back to canvas for a region
+containing a pane or sampled by a later pane, even when their layout boxes
+do not intersect. Explicit native scroll mode rejects these arrangements.
+
 ### Paint clipping
 
 The shared painter tests draw bounds against inherited clips. It checks
@@ -565,8 +592,8 @@ in device pixels, leaving the host ID and draw scale intact.
 
 A native text node shares a matching measurement with its painted run. Later
 width probes cannot evict that run while command replay still needs it.
-`reusePaint` is an atlas-only hint for text; on a shaping host, the provider
-owns the runs. A native selection uses UTF-16 offsets into plain, unwrapped
+`reusePaint` borrows only the live paint slot and never a measurement-only
+run. A native selection uses UTF-16 offsets into plain, unwrapped
 text. Keep rich markup and uppercase transformation off for that text.
 
 On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`

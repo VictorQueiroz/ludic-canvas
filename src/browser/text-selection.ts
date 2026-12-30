@@ -2,6 +2,7 @@ import type { LightingPointers } from '../runtime/lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 import type { TextSelectionLayout } from '../gfx/font.ts';
 import { HostNode } from '../runtime/nodes.ts';
+import type { NativeScrollManager } from './native-scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import { inside } from '../platform/pointer.ts';
 import { isNativeScrollCallback, setScrollPosition } from '../scroll.ts';
@@ -16,6 +17,7 @@ interface Position {
   offset: number;
   hit?: number;
 }
+const gripSize = 22;
 const touchSlop = 10;
 const settleMs = 300;
 type Unit = 'character' | 'word' | 'paragraph';
@@ -59,10 +61,12 @@ export class TextSelectionManager {
     menuOpen?: boolean;
     onSelection?: () => void;
   };
-  #handles: HTMLButtonElement[] = [];
-  readonly #handleDrags = new Map<number, HTMLButtonElement>();
+  #handles: { handle: HTMLButtonElement; x: number; y: number; left: number; top: number }[] = [];
+  readonly #native?: NativeScrollManager;
+  readonly #handleDrags = new Map<number, { handle: HTMLButtonElement; dx: number; dy: number }>();
   readonly #lighting: LightingPointers;
   #menu?: HTMLDivElement;
+  #context?: { x: number; y: number; node: HostNode; text: string };
   #settle?: ReturnType<typeof setTimeout>;
   #followSelection = false;
 
@@ -75,6 +79,7 @@ export class TextSelectionManager {
     activity: () => void,
     lighting: LightingPointers,
     config?: boolean | TextSelectionOptions,
+    native?: NativeScrollManager,
   ) {
     this.#allowed = this.#enabled = config !== false;
     this.#style = typeof config === 'object' ? { ...config } : {};
@@ -85,6 +90,7 @@ export class TextSelectionManager {
     this.accepts = accepts;
     this.activity = activity;
     this.#lighting = lighting;
+    this.#native = native;
     // Keep the browser callout off the drawing surface, not the clipboard
     // proxy or native editors. Restore the host's inline rules on teardown.
     if (this.#allowed)
@@ -112,10 +118,21 @@ export class TextSelectionManager {
       surface.addEventListener(
         'contextmenu',
         (event) => {
-          if (!this.#enabled || !this.#text || this.#editing(event.target)) return;
+          if (!this.#enabled || this.#editing(event.target)) return;
           event.preventDefault();
+          // Touch owns the long-press menu. Some engines also send a mouse
+          // context event before releasing the original touch.
+          if (this.#touch || this.#drag || ('pointerType' in event && event.pointerType === 'touch')) return;
           const rect = canvas.getBoundingClientRect();
-          this.#showMenu(event.clientX - rect.left, event.clientY - rect.top);
+          const x = event.clientX - rect.left,
+            y = event.clientY - rect.top;
+          const point = this.#text ? undefined : this.#at(x, y);
+          if (!this.#text && !point) return this.#hideMenu();
+          // Keep keyboard dismissal scoped to this root even if the browser
+          // leaves secondary-click focus on the page or a control mirror.
+          canvas.focus({ preventScroll: true });
+          this.#showMenu(x, y);
+          if (point) this.#context = { x, y, node: point.node, text: this.#hits.get(point.node)!.layout.text };
         },
         options,
       );
@@ -142,23 +159,29 @@ export class TextSelectionManager {
       (event) => {
         if (this.#editing(event.target) || (event.target !== canvas && !container.contains(event.target as Node)))
           this.clear();
-        else if (!this.#menu?.contains(event.target as Node) && this.#touch?.id !== event.pointerId) this.#hideMenu();
+        else if (!this.#menu?.contains(event.target as Node) && (this.#context || this.#touch?.id !== event.pointerId))
+          this.#hideMenu();
       },
       options,
     );
+    const dismiss = () => {
+      this.cancel();
+      this.#hideMenu();
+    };
     document.addEventListener(
       'focusin',
       (event) => {
         if (this.#editing(event.target) || (event.target !== canvas && !container.contains(event.target as Node)))
-          this.cancel();
+          dismiss();
+        else if (event.target !== canvas && !this.#menu?.contains(event.target as Node)) this.#hideMenu();
       },
       options,
     );
-    window.addEventListener('blur', () => this.cancel(), options);
+    window.addEventListener('blur', dismiss, options);
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (document.hidden) this.cancel();
+        if (document.hidden) dismiss();
       },
       options,
     );
@@ -239,6 +262,10 @@ export class TextSelectionManager {
     this.#runs = runs;
     this.#hits.clear();
     for (const run of runs) this.#hits.set(run.node, run);
+    if (this.#context) {
+      const { x, y, node, text } = this.#context;
+      if (this.#text || this.#hits.get(node)?.layout.text !== text || this.#at(x, y)?.node !== node) this.#hideMenu();
+    }
     const now = performance.now();
     if (this.#drag) {
       const elapsed = Math.min(50, now - (this.#lastFrame || now));
@@ -573,10 +600,35 @@ export class TextSelectionManager {
       if (this.controls.text() === text && !this.#editing(document.activeElement)) document.execCommand?.('copy');
     },
   };
+  #menuKey(event: KeyboardEvent) {
+    const menu = this.#menu;
+    if (!menu) return false;
+    if (event.key === 'Tab' || event.key === 'Escape') {
+      // A canvas Escape with a range still clears the selection below.
+      if (event.key === 'Escape' && event.target === this.canvas && this.#text) return false;
+      this.#hideMenu();
+      this.canvas.focus({ preventScroll: true });
+      if (event.key === 'Tab') return false;
+    } else if (['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(event.key)) {
+      const actions = [...menu.querySelectorAll<HTMLButtonElement>('button:enabled')];
+      const current = actions.findIndex((button) => button === document.activeElement);
+      let next = current + 1;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = actions.length - 1;
+      if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = current <= 0 ? actions.length - 1 : current - 1;
+      if (next === actions.length) next = 0;
+      actions[next]?.focus({ preventScroll: true });
+    } else return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
   key(event: KeyboardEvent): boolean {
     if (!this.#enabled || this.#editing(event.target) || event.isComposing) return false;
+    if (this.#menuKey(event)) return true;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
       if (!this.#selectAll()) return false;
+      if (event.target !== this.canvas) this.canvas.focus({ preventScroll: true });
     } else if (event.key === 'Escape' && this.#anchor && this.#focus && this.#compare(this.#anchor, this.#focus) !== 0)
       this.clear();
     else return false;
@@ -619,7 +671,7 @@ export class TextSelectionManager {
     }
   }
   #cancelHandles() {
-    for (const [id, handle] of this.#handleDrags) {
+    for (const [id, { handle }] of this.#handleDrags) {
       this.#lighting.cancelActive(handle, id);
       if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id);
     }
@@ -662,22 +714,24 @@ export class TextSelectionManager {
       handle.tabIndex = -1;
       handle.setAttribute('aria-label', `Move selection ${endpoint === 'anchor' ? 'start' : 'end'}`);
       handle.dataset.ludicSelectionHandle = endpoint;
-      handle.style.cssText =
-        'position:absolute;width:22px;height:22px;padding:0;margin:0;border:2px solid white;border-radius:50%;background:#295cc0;pointer-events:auto;touch-action:none;transform:translate(-50%,0);z-index:2147483647';
+      handle.style.cssText = `position:absolute;box-sizing:border-box;width:${gripSize}px;height:${gripSize}px;padding:0;margin:0;border:2px solid white;border-radius:50%;background:#295cc0;pointer-events:auto;touch-action:none;transform:translate(-50%,0);z-index:2147483647`;
       if (this.#style.handleColor) handle.style.backgroundColor = this.#style.handleColor;
       if (this.#style.platform === 'android') handle.style.borderTopLeftRadius = '0';
       if (this.#style.platform === 'ios') handle.style.borderWidth = '4px';
+      const grip = { handle, x: 0, y: 0, left: 0, top: 0 };
       handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
         this.#hideMenu();
         handle.setPointerCapture(e.pointerId);
         const rect = this.canvas.getBoundingClientRect();
-        this.#handleDrags.set(e.pointerId, handle);
+        // Keep the initial edge correction through the drag, even if the
+        // endpoint later moves into an unclipped part of the viewport.
+        this.#handleDrags.set(e.pointerId, { handle, dx: grip.x - grip.left, dy: grip.y - grip.top });
         this.#lighting.update(handle, e, [e.clientX - rect.left, e.clientY - rect.top]);
       });
       const release = (e: PointerEvent) => {
-        if (this.#handleDrags.get(e.pointerId) !== handle) return;
+        if (this.#handleDrags.get(e.pointerId)?.handle !== handle) return;
         this.#handleDrags.delete(e.pointerId);
         this.#lighting.release(handle, e);
       };
@@ -689,13 +743,14 @@ export class TextSelectionManager {
         this.#settleMenu();
       });
       handle.addEventListener('pointermove', (e) => {
-        if (!handle.hasPointerCapture(e.pointerId)) return;
+        const drag = this.#handleDrags.get(e.pointerId);
+        if (drag?.handle !== handle || !handle.hasPointerCapture(e.pointerId)) return;
         const rect = this.canvas.getBoundingClientRect();
         const x = e.clientX - rect.left,
           y = e.clientY - rect.top;
         // Place the light under the finger, not the offset text caret.
         this.#lighting.update(handle, e, [x, y]);
-        const point = this.#at(x, y - 10, true);
+        const point = this.#at(x + drag.dx, y + drag.dy - 10, true);
         if (point) {
           this.#made = undefined;
           const other = endpoint === 'anchor' ? this.#focus : this.#anchor;
@@ -715,8 +770,7 @@ export class TextSelectionManager {
           this.activity();
         }
       });
-      this.container.append(handle);
-      this.#handles.push(handle);
+      this.#handles.push(grip);
     }
     this.#placeHandles();
   }
@@ -741,24 +795,69 @@ export class TextSelectionManager {
       const x = run.node.abs.x + (cell ? (position.offset <= cell.start ? cell.x0 : cell.x1) : line.x) * run.scale;
       const y = run.node.abs.y + (line.y + line.height) * run.scale;
       const clip = run.node.clip;
-      const visible = !clip || (x >= clip.x && x <= clip.x + clip.w && y >= clip.y && y <= clip.y + clip.h);
-      const style = this.#handles[i]!.style;
+      // Native scroll can advance between application frames. Parent each endpoint
+      // with its own tiles, but settle and position the menu in surface coordinates.
+      const endpoint = this.#handles[i]!;
+      const { handle } = endpoint;
+      const region = this.#native?.ancestor(run.node);
+      const content = region && this.#native?.content(region);
+      // Accumulated glyph advances and a rounded native scroll offset can
+      // place an edge caret a fraction of a CSS pixel beyond its clip.
+      const epsilon = content ? 0.5 : 0;
+      const visible =
+        !clip ||
+        (x >= clip.x - epsilon && x <= clip.x + clip.w + epsilon && y >= clip.y && y <= clip.y + clip.h + epsilon);
+      const parent = content ?? this.container;
+      if (handle.parentElement !== parent) {
+        parent.append(handle);
+        for (const [id, target] of this.#handleDrags) if (handle === target.handle) handle.setPointerCapture(id);
+      }
+      const style = handle.style;
       if (
         this.#followSelection &&
-        (Math.abs(parseFloat(style.left) - x) > 0.05 ||
-          Math.abs(parseFloat(style.top) - y) > 0.05 ||
+        (Math.abs(endpoint.x - x) > 0.05 ||
+          Math.abs(endpoint.y - y) > 0.05 ||
           (style.visibility === 'visible') !== visible)
       )
         this.#settleMenu();
+      endpoint.x = x;
+      endpoint.y = y;
+      // Both the native viewport and the tile container clip overflow. Inset
+      // only the grip, not the caret, and never pad the scrolling content.
+      endpoint.left = x;
+      endpoint.top = y;
+      if (content && clip) {
+        endpoint.left = Math.max(clip.x + gripSize / 2, Math.min(x, clip.x + clip.w - gripSize / 2));
+        endpoint.top = Math.max(clip.y, Math.min(y, clip.y + clip.h - gripSize));
+        // Clamping can put both ends of a short word at the same point.
+        const anchor = this.#handles[0]!;
+        if (
+          i === 1 &&
+          visible &&
+          anchor.handle.parentElement === content &&
+          anchor.handle.style.visibility === 'visible' &&
+          Math.abs(endpoint.top - anchor.top) < gripSize &&
+          Math.abs(endpoint.left - anchor.left) < gripSize
+        ) {
+          const gap = Math.min(gripSize, Math.max(0, clip.w - gripSize));
+          const margin = (gripSize + gap) / 2;
+          const mid = Math.max(clip.x + margin, Math.min((anchor.x + x) / 2, clip.x + clip.w - margin));
+          const shift = trailing ? gap / 2 : -gap / 2;
+          endpoint.left = mid + shift;
+          anchor.left = mid - shift;
+          anchor.handle.style.left = `${anchor.left - region.abs.x}px`;
+        }
+      }
       Object.assign(style, {
-        left: `${x}px`,
-        top: `${y}px`,
+        left: `${content ? endpoint.left - region.abs.x : x}px`,
+        top: `${content ? endpoint.top - region.abs.y + region.paintedScrollY : y}px`,
         visibility: visible ? 'visible' : 'hidden',
       });
     }
   }
   #showTouchMenu(x: number, y: number) {
-    this.#showMenu(x, y >= 46 ? y - 46 : y + 42);
+    const above = Math.min(y, ...this.#handles.map((grip) => grip.top));
+    this.#showMenu(x, above >= 46 ? above - 46 : y + 42);
     this.#followSelection = true;
   }
   #settleMenu() {
@@ -770,17 +869,17 @@ export class TextSelectionManager {
         !this.#followSelection ||
         !this.#text ||
         !this.#handles.length ||
-        this.#handles.some((h) => h.style.visibility !== 'visible')
+        this.#handles.some(({ handle }) => handle.style.visibility !== 'visible')
       )
         return;
-      const start = this.#handles[0]!.style;
-      this.#showTouchMenu(parseFloat(start.left), parseFloat(start.top) - 12);
+      const start = this.#handles[0]!;
+      this.#showTouchMenu(start.x, start.y - 12);
     }, settleMs);
   }
   #hideHandles() {
     this.#cancelHandles();
     if (this.#followSelection) this.#hideMenu();
-    for (const handle of this.#handles) handle.remove();
+    for (const { handle } of this.#handles) handle.remove();
     this.#handles = [];
   }
   #showMenu(x: number, y: number) {
@@ -795,38 +894,45 @@ export class TextSelectionManager {
     menu.style.cssText = `position:absolute;left:${Math.max(0, Math.min(x, rect.width - 170))}px;top:${Math.max(0, Math.min(y, rect.height - 44))}px;display:flex;gap:4px;padding:4px;background:#18253c;border:1px solid #61718f;border-radius:6px;pointer-events:auto;user-select:none;z-index:2147483647`;
     if (this.#style.platform === 'ios') menu.style.borderRadius = '12px';
     if (this.#style.platform === 'android') menu.style.borderRadius = '2px';
-    const button = (label: string, action: () => void) => {
+    const button = (label: string, action: () => void, disabled = false) => {
       const control = document.createElement('button');
       control.type = 'button';
       control.textContent = label;
       control.setAttribute('role', 'menuitem');
       control.style.cssText =
         'appearance:none;position:static;transform:none;margin:0;padding:8px 12px;width:auto;height:auto;border:0;border-radius:3px;background:#233754;color:white;font:14px system-ui;cursor:pointer';
+      control.disabled = disabled;
+      if (disabled) Object.assign(control.style, { opacity: '0.5', cursor: 'default' });
       control.addEventListener('pointerdown', (e) => e.preventDefault());
-      control.addEventListener('click', action);
+      control.addEventListener('click', () => {
+        if (!control.disabled && this.#enabled && this.#menu === menu) action();
+      });
       menu.append(control);
     };
-    button('Copy', () => {
-      void this.controls.copy().catch(() => {});
-      this.#hideMenu();
-      this.canvas.focus({ preventScroll: true });
-    });
+    button(
+      'Copy',
+      () => {
+        void this.controls.copy().catch(() => {});
+        this.#hideMenu();
+        this.canvas.focus({ preventScroll: true });
+      },
+      !this.#text,
+    );
     button('Select all', () => {
       this.controls.selectAll();
       this.#hideMenu();
       this.canvas.focus({ preventScroll: true });
     });
     menu.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        this.#hideMenu();
-        this.canvas.focus({ preventScroll: true });
-      }
+      if (this.#menu !== menu) return;
+      // Leave Enter and Space to the button, not to application hotkeys.
+      if (!this.key(e) && e.key !== 'Tab') e.stopPropagation();
     });
     this.container.append(menu);
     this.#menu = menu;
   }
   #hideMenu() {
+    this.#context = undefined;
     this.#followSelection = false;
     clearTimeout(this.#settle);
     this.#menu?.remove();

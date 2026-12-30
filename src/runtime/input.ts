@@ -32,7 +32,7 @@ export class InputSystem extends PointerRouter {
   readonly #groups = new Map<HostNode, HTMLDivElement>();
   readonly #controlNodes = new WeakMap<HTMLElement, HostNode>();
   readonly #native?: NativeScrollManager;
-  #selectedButton?: Element | null;
+  #selectedTarget?: Element | null;
   readonly #selection: TextSelectionManager;
   get selection() {
     return this.#selection.controls;
@@ -121,6 +121,7 @@ export class InputSystem extends PointerRouter {
       () => this.onActivity(),
       this.#lighting,
       selection,
+      nativeScrolling,
     );
     this.#editors = new EditorManager(
       a11y,
@@ -241,14 +242,19 @@ export class InputSystem extends PointerRouter {
       if (event.target instanceof Element && event.target.closest('input,textarea')) return;
       // Default control labels opt out in the selection policy. An explicit opt-in
       // takes capture on the canvas before a mirrored button can start its press.
-      const button = event.target instanceof Element ? event.target.closest('button') : null;
-      this.#selectedButton = null;
+      const target = event.target instanceof Element ? event.target.closest('button,[data-ludic-scroll]') : null;
+      this.#selectedTarget = null;
       const selected = () => {
-        this.#selectedButton = button;
+        this.#selectedTarget = target;
         this.#cancelNativePointer();
       };
       if (this.#selection.pointerDown(event, selected)) selected();
       else nativePointer(event, 'onPointerDown');
+    });
+    // Compatibility mouse presses after a long press must not focus the
+    // native viewport or its button and collapse the canvas clipboard range.
+    listen(a11y, 'mousedown', (event) => {
+      if (event.target === this.#selectedTarget) event.preventDefault();
     });
     listen(a11y, 'pointermove', (event) => {
       if (overlay(event)) this.overlayTooltip(...this.#local(event));
@@ -691,13 +697,8 @@ export class InputSystem extends PointerRouter {
         previousControl?.remove();
         button = document.createElement('button');
         button.type = 'button';
-        // A compatibility mouse press after selecting a native label must
-        // not steal keyboard focus (including Escape) from its canvas.
-        button.addEventListener('mousedown', (event) => {
-          if (event.currentTarget === this.#selectedButton) event.preventDefault();
-        });
         button.addEventListener('click', (event) => {
-          if (event.detail && event.currentTarget === this.#selectedButton) return;
+          if (event.detail && event.currentTarget === this.#selectedTarget) return;
           if (this.enabled && !n.destroyed && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
         });
         button.addEventListener('focus', () => {

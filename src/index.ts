@@ -7,6 +7,7 @@ export type {
   UIRoot,
   UIOptions,
   TextSelectionOptions,
+  SelectionPlatform,
   UITheme,
   FontSource,
   FrameInfo,

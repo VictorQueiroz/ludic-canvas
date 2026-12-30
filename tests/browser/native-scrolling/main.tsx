@@ -108,6 +108,9 @@ function App() {
               : kind === 'offset-pulse'
                 ? { color: '#ffffff', spread: 4, offsetY: -60, pulse: 1 }
                 : undefined,
+        backdropBlur: kind === 'invalid-blur' ? Infinity : kind === 'blur' && index === 0 ? 4 : undefined,
+        innerGlow:
+          kind === 'pointer-light' && index === 0 ? { color: '#fff', sigma: 10, followPointer: true } : undefined,
         background: kind.startsWith('transition-')
           ? kind === 'transition-green'
             ? '#00ff00'
@@ -207,6 +210,22 @@ function App() {
             scale: kind === 'scale' ? 0.9 : 1,
           }}
         >
+          {kind === 'loop-clock' ? (
+            <View style={{ height: 64, flexShrink: 0, background: '#000000' }}>
+              <View style={{ width: 40, height: 32, background: '#ff0000', breathe: 0.7 }} />
+              <View
+                style={{
+                  position: 'absolute',
+                  left: 80,
+                  top: 4,
+                  width: 24,
+                  height: 24,
+                  glow: { color: '#008000', spread: 8, pulse: 0.8 },
+                }}
+              />
+              <Line from={[150, 18]} to={[305, 18]} width={10} dash={20} speed={-15} color="#0000ff" />
+            </View>
+          ) : null}
           {kind === 'progress' ? (
             <>
               <View progressBar={{ color: '#ff0000' }} style={{ height: 8, flexShrink: 0 }} />
@@ -321,6 +340,8 @@ function App() {
                 <Line label="Overlay stroke" from={[0, -100]} to={[100, -100]} width={4} />
               </View>
             </View>
+          ) : kind === 'overlay-blur' ? (
+            <View style={{ position: 'absolute', left: 324, top: 20, width: 60, height: 72, backdropBlur: 6 }} />
           ) : kind === 'overlay-flare' ? (
             <View
               style={{

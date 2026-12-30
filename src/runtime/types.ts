@@ -124,6 +124,9 @@ export interface VisualStyle<T = number | import('./motion/animated-value.ts').A
   /** Edge flares extend outside the layout box; horizontal ends take precedence. */
   edges?: Partial<Record<'top' | 'right' | 'bottom' | 'left', EdgeTreatment>>;
   glow?: GlowStyle;
+  /** Blur earlier canvas pixels under the background. Positive radius in local points.
+   * Use a translucent fill. Unsupported renderers omit the blur. */
+  backdropBlur?: number;
   /** Gaussian tint under the border. Center, sigma and plain-box edge fade are
    * local points. Without a tracked pointer only the floor remains. */
   innerGlow?: { sigma: number; color: string; floor?: number; edgeFade?: number } & (
@@ -395,7 +398,7 @@ export interface ProgressRing extends ProgressBar {
 export interface TextProps extends CommonProps {
   /** UTF-16 selection or collapsed caret on hosts with native text. */
   nativeSelection?: { start: number; end: number; color: string; caretColor: string };
-  /** Opt into reuse for plain atlas labels. Unsupported styles use normal painting. */
+  /** Opt into reuse for plain atlas or native labels. Unsupported styles use normal painting. */
   reusePaint?: boolean;
   style?: TextStyleProp;
   /** Parse **emphasis** markup. */

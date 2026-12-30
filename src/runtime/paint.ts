@@ -1,3 +1,4 @@
+import { selectedBreakWidth } from './selection-break.ts';
 import { resolveTreatments, roundedBox } from './treatments.ts';
 import type { PlatformMotion } from './types.ts';
 // The painter: walks the host tree after layout and turns it into batched
@@ -7,13 +8,14 @@ import type { PlatformMotion } from './types.ts';
 import { intersect, layerBounds, layerTransform, unproject, type LayerTransform } from '../platform/layer-geometry.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
-import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
+import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import { rememberPaint, reusablePaint } from './reusable-paint.ts';
 import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
 import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
 import { PaintCache } from './paint-cache.ts';
@@ -85,9 +87,13 @@ export class Painter {
   #f!: PaintFrame;
   #scale = 1;
   #defaults = defaultMotion;
-  #configureMotion({ motion }: PaintFrame) {
+  #loopTime?: number;
+  #decorationTime?: number;
+  #configureMotion({ motion, now, reducedMotion }: PaintFrame) {
     this.#scale = motion ? animationScale(motion) : 1;
     this.#defaults = motionDefaults(motion);
+    this.#loopTime = loopTime(now, this.#scale);
+    this.#decorationTime = reducedMotion ? undefined : this.#loopTime;
   }
   // Only indicators reached by the most recent paint can require a fade.
   // Retain their live state so a later pointer hold can pause the timer.
@@ -97,7 +103,17 @@ export class Painter {
   }
   readonly #cache = new PaintCache();
   #recording = false;
-  #layer: { alpha: number; scale: number; id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
+  #layer:
+    | {
+        alpha: number;
+        scale: number;
+        id: number;
+        matrix: LayerTransform;
+        clip: Box | undefined;
+        cull: Box | undefined;
+        omitIfEmpty: boolean;
+      }
+    | undefined;
   walked = 0;
   /** Used by input when the host has not overridden the submitted transforms. */
   transforms: Record<number, LayerTransform> | undefined;
@@ -259,10 +275,16 @@ export class Painter {
   // ── Traversal ──────────────────────────────────────────────────────────────
 
   #overlaps(clip: Box | undefined, left: number, top: number, right: number, bottom: number) {
-    if (!clip) return true;
+    const inherited = this.#layer?.cull;
+    if (!clip && !inherited) return true;
     // Scissors round outward by up to a physical pixel. The distance-field
     // renderer also pads a decoration by one command-space pixel.
     const margin = 1 / this.#f.dpr + (this.#f.pixelSize ?? 1 / this.#f.dpr);
+    if (inherited && !this.#within(inherited, left, top, right, bottom, margin)) return false;
+    return !clip || this.#within(clip, left, top, right, bottom, margin);
+  }
+
+  #within(clip: Box, left: number, top: number, right: number, bottom: number, margin: number) {
     return (
       left < clip.x + clip.w + margin &&
       right > clip.x - margin &&
@@ -299,8 +321,9 @@ export class Painter {
       this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
     } finally {
       if (parent !== this.#layer) {
+        const omit = this.#layer?.omitIfEmpty;
         this.#layer = parent;
-        this.#f.batch.closeLayer!();
+        this.#f.batch.closeLayer!(omit);
       }
     }
     if (this.#recording) this.#cache.leave(node);
@@ -344,8 +367,8 @@ export class Painter {
     const hosted = node.ctx.timelines?.holds(node);
     const timeline = node.ctx.timelines?.values(node);
     let opacity = (timeline?.opacity ?? this.#enter(node, 'opacity', pick('opacity', baseOpacity!))) * parentOpacity;
-    if (style.breathe && !this.#f.reducedMotion)
-      opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));
+    if (style.breathe && this.#decorationTime !== undefined)
+      opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
     if (node.props.disabled) opacity *= 0.45;
     const localScale = Math.max(0, timeline?.scale ?? this.#enter(node, 'scale', pick('scale', sc!)));
     const transitions = transitionAnimates(node.props.transition);
@@ -442,8 +465,16 @@ export class Painter {
       };
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
+      // Placement-only layers translate the inherited culling bounds, not
+      // the renderer's scissor. A moving group or independent host transform
+      // can expose different content without repainting the display list.
+      let bounds: Box | undefined;
+      if (!group && !node.ctx.hostPlacesLayers)
+        bounds = clip && parent?.cull ? intersect(clip, parent.cull) : (clip ?? parent?.cull);
       this.#layer = {
         id: node.id,
+        cull: bounds && { x: bounds.x - ax, y: bounds.y - ay, w: bounds.w, h: bounds.h },
+        omitIfEmpty: !!bounds && !this.#overlaps(clip, ax, ay, ax + w, ay + h),
         matrix: node.layerMatrix,
         clip: node.clip,
         alpha: group && !hosted ? alpha : (parent?.alpha ?? 1),
@@ -541,9 +572,16 @@ export class Painter {
           (h / 2) * d + spread,
           fade(g, opacity * strength),
           glow.falloff ?? 3,
-          f.reducedMotion ? 0 : (glow.pulse ?? 0),
-          node.id,
+          this.#decorationTime === undefined ? 0 : (glow.pulse ?? 0),
+          !glow.pulse || this.#decorationTime === undefined
+            ? node.id
+            : pulsePhase(node.id, f, this.#decorationTime, this.#scale),
         );
+    }
+
+    const sigma = (style.backdropBlur ?? 0) * d * scale;
+    if (b.backdrop && Number.isFinite(sigma) && sigma > 0 && w > 0 && h > 0 && opacity > 0) {
+      b.backdrop(ax * d, ay * d, w * d, h * d, treatment ?? roundedBox(w * d, h * d, radius), sigma, opacity);
     }
 
     // Background (solid or gradient) and border.
@@ -602,7 +640,7 @@ export class Painter {
       const barValue = amount('progressBar', progressBar?.value);
       if (b !== emptyRenderer && w > 0 && h > 0) {
         const box = { x: ax * d, y: ay * d, w: w * d, h: h * d };
-        const time = this.#scale > 0 ? f.now / this.#scale : undefined;
+        const time = this.#loopTime;
         if (this.#recording && time !== undefined && indeterminate(node.props)) this.#cache.markChanging();
         if (progressRing) {
           const width =
@@ -755,13 +793,16 @@ export class Painter {
     opacity: number,
     stateColor: (k: 'color', base: string | undefined) => Rgba,
     clip: Box | undefined,
-    cached?: ShapedText,
+    cached?: ShapedText | NativeTextRun,
   ) {
     const f = this.#f;
     const d = f.dpr;
-    const ts = node.textStyle();
     if (node.ctx.nativeText) {
       if (!f.batch.textRun) return;
+      if (cached && 'id' in cached && opacity === 1) {
+        f.batch.textRun(cached.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
+        return;
+      }
       const run = node.nativeShape(node.box.w, 1)!;
       const fade = (color: Rgba): Rgba => [
         color[0] * opacity,
@@ -785,14 +826,22 @@ export class Painter {
       }
       if (style.shadow) {
         const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
-        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, ts.size * scale * 0.04)) * d, scale * d, shadow, shadow);
+        f.batch.textRun(
+          run.id,
+          x * d,
+          (y + Math.max(1.5, node.textStyle().size * scale * 0.04)) * d,
+          scale * d,
+          shadow,
+          shadow,
+        );
       }
       const color = fade(stateColor('color', style.color ?? f.textColor));
       const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
       f.batch.textRun(run.id, x * d, y * d, scale * d, color, emphasis);
       return;
     }
-    const shaped = cached ?? f.fonts.shape(node.text, ts, node.box.w);
+    const ts = node.textStyle();
+    const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>
       Math.max(1, font.distanceRange * ((size * d) / font.atlasEm));
@@ -801,7 +850,7 @@ export class Painter {
     const weight = style.weight ?? 0;
     const oy = 0;
     const selected = node.textSelection;
-    if (selected) {
+    if (selected && selected[0] < selected[1]) {
       const [r, g, b, a] = f.selectionColor ? this.#color(f.selectionColor) : [0.16, 0.36, 0.75, 1];
       let cellIndex = 0;
       for (let i = 0; i < shaped.selection.lines.length; i++) {
@@ -813,6 +862,11 @@ export class Painter {
           if (cell.end <= selected[0] || cell.start >= selected[1]) continue;
           left ??= cell.x0;
           right = cell.x1;
+        }
+        const gap = selectedBreakWidth(shaped.selection.lines, i, selected[0], selected[1]);
+        if (gap) {
+          left ??= line.x + line.width;
+          right = line.x + line.width + gap;
         }
         if (left === undefined) continue;
         f.batch.rect(
@@ -831,7 +885,7 @@ export class Painter {
       const off = Math.max(1.5, size * 0.04);
       for (const g of shaped.glyphs) {
         if (
-          clip &&
+          (clip || this.#layer?.cull) &&
           !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale + off, x + g.x1 * scale, y + g.y1 * scale + off)
         )
           continue;
@@ -850,7 +904,10 @@ export class Painter {
       }
     }
     for (const g of shaped.glyphs) {
-      if (clip && !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale, x + g.x1 * scale, y + g.y1 * scale))
+      if (
+        (clip || this.#layer?.cull) &&
+        !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale, x + g.x1 * scale, y + g.y1 * scale)
+      )
         continue;
       const font = f.fonts.get(g.font);
       const c: Rgba =
@@ -1034,7 +1091,9 @@ export class Painter {
       (p.width ?? 1.5) * d * scale,
       [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity],
       (p.dash ?? 0) * d * scale,
-      (f.reducedMotion ? 0 : (p.speed ?? 0)) * d,
+      this.#decorationTime === undefined || !(p.dash && p.dash > 0)
+        ? 0
+        : ((p.speed ?? 0) * d) / (f.batch.shaderClock ? 1 : this.#scale),
     );
   }
 }
