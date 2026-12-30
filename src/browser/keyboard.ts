@@ -38,7 +38,8 @@ export class KeyboardInset {
       // A keyboard covers at least ~100 px; smaller differences are browser chrome (toolbars) moving.
       const covered =
         Math.min(rect.bottom, window.innerHeight ?? rect.bottom) - Math.max(visibleBottom, rect.bottom - rect.height);
-      inset = covered > 100 ? Math.round(Math.min(covered, rect.height)) : 0;
+      const layoutBottom = window.innerHeight ?? rect.bottom;
+      inset = layoutBottom - visibleBottom > 100 ? Math.max(0, Math.round(covered)) : 0;
       if (inset) top = Math.max(0, Math.round(visibleBottom - (rect.bottom - rect.height)));
     }
     if (inset === this.#inset && top === this.#top) return;

@@ -87,3 +87,15 @@ it('uses the actual viewport edge on a partially visible canvas and refreshes on
   expect(notify).toHaveBeenCalledTimes(2);
   keyboard.destroy();
 });
+
+it('detects a large keyboard even when only the canvas edge is covered', () => {
+  const vv = viewport(500);
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { visualViewport: vv, innerHeight: 800 }));
+  const canvas = { getBoundingClientRect: () => ({ bottom: 550, height: 550 }) } as HTMLCanvasElement;
+  const keyboard = new KeyboardInset(canvas);
+  expect(keyboard.get()).toBe(50);
+  expect(keyboard.top()).toBe(500);
+  keyboard.update({ bottom: 300, height: 300 });
+  expect(keyboard.get()).toBe(0);
+  keyboard.destroy();
+});
