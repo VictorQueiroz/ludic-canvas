@@ -29,6 +29,25 @@ struct TestRun : lc::TextRun {
 };
 
 static void checkTracking() {
+  // Three logical clusters x, a+acute, b split over three visual runs.
+  // Both orders must reuse the offset of the shared cluster.
+  for (size_t leading : {0u, 7u}) {
+    const std::vector<size_t> clusters = {leading, leading + 1, leading + 1, leading + 2};
+    lc::ClusterOrder forward(leading);
+    forward.visit(clusters, 0, 2, false);
+    forward.visit(clusters, 2, 1, false);
+    forward.visit(clusters, 3, 1, false);
+    lc::ClusterOrder reverse(leading);
+    reverse.visit(clusters, 3, 1, true);
+    reverse.visit(clusters, 2, 1, true);
+    reverse.visit(clusters, 0, 2, true);
+    for (auto id : clusters) {
+      check(forward.offset(id) == id - leading);
+      check(reverse.offset(id) == 2 - (id - leading));
+    }
+    check(forward.marker() == 3 && reverse.marker() == 3);
+  }
+
   // Exercise the native width solver on every break boundary, both with
   // more clusters fitting the line and with fewer than the untracked run.
   auto measure = [](double width) {

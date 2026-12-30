@@ -230,6 +230,67 @@ int main() {
     check(std::abs(trackedEmoji->width - plainEmoji->width - 8) < 0.01);
     check(std::abs(trackedEmoji->carets()[2] - plainEmoji->carets()[2] - 4) < 0.01);
 
+    // Splitting a grapheme between rich text runs must not split its
+    // spacing. Core Text may compose the mark or emit a separate glyph.
+    auto positions = [](const lc::RunPtr &run) {
+      std::vector<float> result;
+      for (const auto &span : dynamic_cast<const lc::ShapedRun &>(*run).glyphs)
+        for (const auto &point : span.positions)
+          result.push_back(point.x());
+      return result;
+    };
+    lc::TextRequest rich;
+    rich.families = pair.families;
+    rich.size = 32;
+    rich.width = 400;
+    rich.rich = true;
+    rich.text = "xa**\u0301**b";
+    const auto before = lc::shapeText(rich);
+    const auto original = positions(before);
+    check(original.size() >= 3);
+    for (double gap : {3., -1.}) {
+      rich.tracking = gap / rich.size;
+      const auto after = lc::shapeText(rich);
+      const auto tracked = positions(after);
+      check(tracked.size() == original.size());
+      check(std::abs(after->width - before->width - 3 * gap) < 0.01);
+      for (size_t i = 0; i < tracked.size(); ++i) {
+        const auto cluster = !i ? 0 : i + 1 == tracked.size() ? 2 : 1;
+        if (std::abs(tracked[i] - original[i] - cluster * gap) > 0.01)
+          throw std::runtime_error("Tracking split a composed character");
+      }
+    }
+
+    // A marker wider than the box must not erase fitting glyphs. Exercise
+    // fallback on a later line too: its indices refer to the full string.
+    for (double gap : {0., 2.}) {
+      lc::TextRequest narrow;
+      narrow.families = pair.families;
+      narrow.size = 32;
+      narrow.tracking = gap / narrow.size;
+      narrow.width = 400;
+      narrow.text = "i";
+      const auto fitting = lc::shapeText(narrow);
+      const auto glyphs = [](const lc::RunPtr &run) {
+        std::vector<SkGlyphID> ids;
+        for (const auto &span : dynamic_cast<const lc::ShapedRun &>(*run).glyphs)
+          ids.insert(ids.end(), span.ids.begin(), span.ids.end());
+        return ids;
+      };
+      narrow.text = "…";
+      check(lc::shapeText(narrow)->width > fitting->width + 1);
+      narrow.width = fitting->width + 1;
+      narrow.ellipsis = true;
+      for (unsigned lines : {1u, 2u}) {
+        narrow.maxLines = lines;
+        narrow.text = lines == 1 ? "iii" : "\niii";
+        const auto clipped = lc::shapeText(narrow);
+        if (std::abs(clipped->width - fitting->width) > 0.01 || positions(clipped) != positions(fitting) ||
+            glyphs(clipped) != glyphs(fitting))
+          throw std::runtime_error("Oversized ellipsis erased fitting text");
+      }
+    }
+
     lc::TextRequest request;
     request.text = "A🙂 ";
     request.width = std::numeric_limits<double>::infinity();

@@ -141,15 +141,20 @@ Measure measureLine(CTLineRef line, const std::vector<size_t> &clusters) {
 }
 
 void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
-                  const std::vector<size_t> &clusters, double spacing) {
-  size_t preceding = 0;
+                  const std::vector<size_t> &clusters, double spacing, CFIndex start) {
+  ClusterOrder order(spacing ? clusters.at(start) : 0);
   const auto runs = CTLineGetGlyphRuns(line);
   for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
     auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
     auto count = CTRunGetGlyphCount(run);
+    NSDictionary *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
+    const bool marker = spacing && attributes[tokenKey];
+    if (spacing && !marker) {
+      const auto range = CTRunGetStringRange(run);
+      order.visit(clusters, range.location, range.length, CTRunGetStatus(run) & kCTRunStatusRightToLeft);
+    }
     if (!count)
       continue;
-    NSDictionary *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
     auto font = (__bridge CTFontRef)attributes[NSFontAttributeName];
     if (!font)
       throw std::runtime_error("Missing shaped font");
@@ -164,22 +169,17 @@ void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
     std::vector<CGPoint> positions(count);
     CTRunGetPositions(run, CFRangeMake(0, count), positions.data());
     span.positions.reserve(count);
-    const auto [first, last] = clusterSpan(run, clusters);
+    const auto tokenOffset = marker ? order.marker() : 0;
     std::vector<CFIndex> indices;
-    if (last > first + 1) {
+    if (spacing && !marker) {
       indices.resize(count);
       CTRunGetStringIndices(run, CFRangeMake(0, count), indices.data());
     }
     for (CFIndex j = 0; j < count; ++j) {
-      auto visual = preceding;
-      if (!indices.empty()) {
-        const auto index = std::clamp(clusters.at(indices[j]), first, last - 1);
-        visual += (CTRunGetStatus(run) & kCTRunStatusRightToLeft) ? last - 1 - index : index - first;
-      }
+      const auto visual = indices.empty() ? tokenOffset : order.offset(clusters.at(indices[j]));
       span.positions.push_back(
           SkPoint::Make(x + positions[j].x + spacing * visual, baseline - positions[j].y));
     }
-    preceding += last - first;
     out.glyphs.push_back(std::move(span));
   }
 }
@@ -250,7 +250,8 @@ RunPtr shapeText(const TextRequest &request) {
           Owned<CTLineRef> dots(CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)token));
           if (!bounded)
             line = std::move(full);
-          else if (full && dots) {
+          else if (full && dots &&
+                   CTLineGetTypographicBounds(dots.get(), nullptr, nullptr, nullptr) + spacing <= request.width) {
             auto truncate = [&](double width) {
               return Owned<CTLineRef>(
                   CTLineCreateTruncatedLine(full.get(), width, kCTLineTruncationEnd, dots.get()));
@@ -260,21 +261,30 @@ RunPtr shapeText(const TextRequest &request) {
             });
             line = truncate(available);
           }
-        } else if (stop > start) {
+        }
+        // A missing or oversized marker must not erase a fitting prefix.
+        // Only a line from the copied tail uses substring-relative indices.
+        const bool fromTail = line != nullptr;
+        if (!line && stop > start) {
           line.reset(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, stop - start)));
           if (!line)
             throw std::runtime_error("Cannot shape text line");
+          if (truncated && bounded) {
+            const auto [advance, n] = measureLine(line.get(), clusters);
+            if (advance + n * spacing > request.width)
+              line.reset();
+          }
         }
         if (line) {
           CGFloat ascent = 0, descent = 0;
-          const auto &map = truncated ? tailClusters : clusters;
+          const auto &map = fromTail ? tailClusters : clusters;
           const float width = CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr) +
                               (spacing ? spacing * measureLine(line.get(), map).second : 0);
           result->width = std::max(result->width, width);
           if (bounded && request.align != "left")
             x = (request.width - width) * (request.align == "center" ? 0.5 : 1);
           appendGlyphs(*result, line.get(), x, result->height + (height + ascent - descent) / 2, map,
-                       spacing);
+                       spacing, fromTail ? 0 : start);
         }
         if (request.selection) {
           TextLine metrics{static_cast<uint32_t>(start), result->height, height, {}};
