@@ -1,3 +1,4 @@
+export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 export { createUI } from './root.ts';
 export type {
   UIRoot,
@@ -69,6 +70,8 @@ export type {
   DialogProps,
   ScrollAreaProps,
 } from './controls.tsx';
+
+export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';
 export {
   createMotionCompositor,
   type MotionScene,

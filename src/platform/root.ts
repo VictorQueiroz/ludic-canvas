@@ -1,3 +1,4 @@
+import type { PlatformMotion } from '../runtime/types.ts';
 import { createElement } from 'react';
 import { UIRootContext } from '../context.ts';
 import type { FontBook } from '../gfx/font.ts';
@@ -27,6 +28,7 @@ export interface PortableUIOptions {
   theme?: Partial<UITheme>;
   textScale?: number;
   reducedMotion?: boolean;
+  motion?: PlatformMotion;
   autoStart?: boolean;
   profile?: boolean;
   /** Only for recording targets that preserve the last submission between frames. */
@@ -81,7 +83,8 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     throw error;
   }
   Object.assign(runtime.theme, options.theme);
-  runtime.reducedMotion = options.reducedMotion ?? false;
+  runtime.motion = options.motion;
+  runtime.reducedMotion = options.reducedMotion ?? options.motion?.reducedMotion ?? false;
   runtime.setTextScale(options.textScale ?? 1);
   let destroyed = false,
     running = false,
