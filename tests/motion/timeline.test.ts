@@ -180,3 +180,10 @@ test('clearing a running clock reports its last sampled position', () => {
   store.clear();
   assert.deepEqual(store.takeEvents(), [{ phase: 'cancelled', timeline: 1, sequence: 2, time: 500 }]);
 });
+
+test('a fractional offset does not lose the last step at the timeline end', () => {
+  const track = { ...fade(1, { type: 'timing', duration: 1000, curve: { steps: 1 } }), at: { offset: 24.1 } };
+  const end = resolveTimeline(track).duration;
+  assert.deepEqual(values(track, end - 0.001).get('1:opacity'), [0]);
+  assert.deepEqual(values(track, end).get('1:opacity'), [1]);
+});

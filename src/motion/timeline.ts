@@ -193,7 +193,14 @@ export function sampleTimeline(
     visit(
       track.layer,
       track.property,
-      sample(track.spec, track.from, track.to, time - active.start, undefined, defaults).value,
+      sample(
+        track.spec,
+        track.from,
+        track.to,
+        time >= active.start + active.duration ? active.duration : time - active.start,
+        undefined,
+        defaults,
+      ).value,
       track,
     );
   }
