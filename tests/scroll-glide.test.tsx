@@ -23,7 +23,7 @@ async function fixture(props: ViewProps = {}, height = 1200, parent?: boolean) {
   const ui = createPortableUI({
     host,
     layout,
-    renderer: new RecordingRenderer(),
+    renderer: new RecordingRenderer({ version: props.layer ? 2 : 1 }),
     fonts: new FontBook(),
     retainFrame: true,
   });
@@ -39,7 +39,7 @@ async function fixture(props: ViewProps = {}, height = 1200, parent?: boolean) {
           touchMomentum
           {...props}
           scrollHandle={inner}
-          style={{ height: 100, width: 200, flexShrink: 0, background: '#123456' }}
+          style={{ height: 100, width: 200, flexShrink: 0, background: '#123456', ...props.style }}
         >
           <View style={{ height, flexShrink: 0 }} />
         </ScrollArea>
@@ -190,3 +190,29 @@ it('resumes frame retention once the release comes to rest', async () => {
   frame(6000);
   expect(ui.frame(6100).drawCalls).toBe(0);
 });
+
+it.each(['continue', 'pinch', 'pre-cancelled'])(
+  'keeps the transformed touch route after a prevented move: %s',
+  async (kind) => {
+    const { inner, event, frame } = await fixture({
+      layer: true,
+      style: { scaleY: 2, anchorY: 0 },
+      onPointerMove: (e) => {
+        if (e.y === 50 && kind !== 'pre-cancelled') e.preventDefault();
+      },
+    });
+    inner.scrollTo(100);
+    frame(0);
+    event('pointerdown', 0, 100);
+    event('pointermove', 10, 60);
+    expect(frame(10)).toBe(120);
+    event('pointermove', 20, 50, { defaultPrevented: kind === 'pre-cancelled' });
+    expect(frame(20)).toBe(120);
+    if (kind === 'pinch') event('pointerdown', 21, 70, { pointerId: 2, isPrimary: false });
+    event('pointermove', 30, 40);
+    const expected = kind === 'pinch' ? 120 : 130;
+    expect(frame(30)).toBe(expected);
+    event('pointerup', 40, 40);
+    expect(frame(250)).toBe(expected);
+  },
+);

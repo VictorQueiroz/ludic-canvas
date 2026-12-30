@@ -128,7 +128,15 @@ export class PointerRouter {
   readonly #lastLocal = new Map<HostNode, { localX: number; localY: number; scaleX: number }>();
   #glideRoot?: HostNode['ctx'];
   #drag:
-    | { velocity?: VelocityTracker; node: HostNode; startX: number; startY: number; scroll: number; moved: boolean }
+    | {
+        readonly momentum: boolean;
+        velocity?: VelocityTracker;
+        node: HostNode;
+        startX: number;
+        startY: number;
+        scroll: number;
+        moved: boolean;
+      }
     | undefined;
   #pointer: [number, number] | undefined;
   get pointerPosition() {
@@ -161,9 +169,9 @@ export class PointerRouter {
   }
   #lostCapture() {
     if (this.#thumb && !this.#activeTrack(this.#thumb.node)) return true;
-    if (this.#drag?.velocity && (!canGlide(this.#drag.node) || !this.painter.hitList.includes(this.#drag.node)))
+    if (this.#drag?.momentum && (!canGlide(this.#drag.node) || !this.painter.hitList.includes(this.#drag.node)))
       return true;
-    const owner = this.#thumb?.node ?? this.#capture ?? (this.#drag?.velocity && this.#drag.node);
+    const owner = this.#thumb?.node ?? this.#capture ?? (this.#drag?.momentum ? this.#drag.node : undefined);
     if (!this.#transforms || owner?.hitLayer === undefined) return false;
     for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)
       if (node.hitLayer === node.id && !unproject(this.#transforms[node.id], 0, 0)) return true;
@@ -423,7 +431,11 @@ export class PointerRouter {
       this.#moveThumb(x, y);
       return;
     }
-    const prevented = this.dispatchPointer('onPointerMove', this.#capture ?? this.hit(x, y, pointerTarget), e);
+    const prevented =
+      this.dispatchPointer('onPointerMove', this.#capture ?? this.hit(x, y, pointerTarget), e) ||
+      (this.#drag?.momentum && e.defaultPrevented);
+    // A veto suppresses the release, not the drag's coordinate space,
+    // bounds, capture checks or second-contact cancellation.
     if (this.#drag && prevented) delete this.#drag.velocity;
     if (this.#drag && !prevented) {
       const { node, startX, startY } = this.#drag;
@@ -442,11 +454,11 @@ export class PointerRouter {
         if (this.#pressed) this.#pressed.pressed = false;
       }
       // dy is already in layer-local coordinates under a presented transform.
-      const box = this.#drag.velocity && matrix && node.layerBox ? node.layerBox : node.abs;
+      const box = this.#drag.momentum && matrix && node.layerBox ? node.layerBox : node.abs;
       const offset = this.#drag.scroll - dy / (box.h / node.box.h || 1);
       this.#drag.velocity?.addPosition(e.timeStamp ?? node.ctx.scheduler!.now(), 0, offset);
       if (this.#drag.moved) {
-        if (this.#drag.velocity) setScrollPosition(node, offset);
+        if (this.#drag.momentum) setScrollPosition(node, offset);
         else node.scrollY = offset;
       }
     } else this.hover(x, y);
@@ -457,7 +469,7 @@ export class PointerRouter {
   }
   protected interruptTouch(e: Pick<HostPointerEvent, 'pointerType' | 'pointerId'>) {
     this.#stopGlide();
-    if (e.pointerType !== 'touch' || !this.#drag?.velocity || e.pointerId === this.#pointerId) return false;
+    if (e.pointerType !== 'touch' || !this.#drag?.momentum || e.pointerId === this.#pointerId) return false;
     // A second contact belongs to pinch handling. Never launch from the first one.
     this.cancelPointer();
     return true;
@@ -502,8 +514,9 @@ export class PointerRouter {
       target.pressed = true;
     }
     if (!prevented && scroller && !scroller.scrollDriver && e.pointerType !== 'mouse') {
-      this.#drag = { node: scroller, startX: x, startY: y, scroll: scroller.scrollY, moved: false };
-      if (e.pointerType === 'touch' && canGlide(scroller)) {
+      const momentum = e.pointerType === 'touch' && Boolean(canGlide(scroller));
+      this.#drag = { node: scroller, startX: x, startY: y, scroll: scroller.scrollY, moved: false, momentum };
+      if (momentum) {
         this.#drag.velocity = new VelocityTracker();
         this.#drag.velocity.addPosition(e.timeStamp ?? scroller.ctx.scheduler!.now(), 0, scroller.scrollY);
       }
