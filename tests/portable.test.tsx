@@ -21,8 +21,6 @@ import {
   Font,
   FontBook,
   createScrollHandle,
-  VirtualList,
-  createVirtualListHandle,
   type TextInputHandle,
   type HostKeyEvent,
 } from '../src/core.ts';
