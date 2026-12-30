@@ -354,34 +354,69 @@ it('follows a host-visible layer even when the base model is transparent', async
   expect(frame(250)).toBeGreaterThan(200);
 });
 
-it.each(['pointer-down', 'first-move', 'pointer-up', 'coast'])(
-  'stops momentum when focus moves to a visible child during %s',
-  async (when) => {
-    let focused = false;
-    const { ui, event, frame } = await fixture({
-      onPointerDown() {
-        if (when === 'pointer-down') focused = ui.focus('item');
-      },
-      onPointerMove() {
-        if (when === 'first-move') focused = ui.focus('item');
-      },
-      onPointerUp() {
-        if (when === 'pointer-up') focused = ui.focus('item');
-      },
-      children: (
+it.each([
+  'blur',
+  'tooltip',
+  'hover-exit',
+  'hover-enter',
+  'pointer-down',
+  'first-move',
+  'pointer-up',
+  'hover-release',
+  'coast',
+])('stops momentum when focus moves to a visible child during %s', async (when) => {
+  let focused = false;
+  const { ui, event, frame } = await fixture({
+    tooltip: 'Drag',
+    onHover(hovered) {
+      if (when === (hovered ? 'hover-enter' : 'hover-release')) focused = ui.focus('item');
+    },
+    onPointerDown() {
+      if (when === 'pointer-down') focused = ui.focus('item');
+    },
+    onPointerMove() {
+      if (when === 'first-move') focused = ui.focus('item');
+    },
+    onPointerUp() {
+      if (when === 'pointer-up') focused = ui.focus('item');
+    },
+    children: (
+      <>
+        <View
+          id="prior"
+          label="Prior"
+          focusable
+          onBlur={() => {
+            if (when === 'blur') focused = ui.focus('item');
+          }}
+          onHover={(hovered) => {
+            if (!hovered && when === 'hover-exit') focused = ui.focus('item');
+          }}
+          style={{ width: 100, height: 30 }}
+        />
         <View id="item" label="Item" focusable style={{ position: 'absolute', top: 60, width: 100, height: 30 }} />
-      ),
-    });
-    event('pointerdown', 0, 90);
-    event('pointermove', 20, 50);
-    expect(frame(20)).toBe(40);
-    event('pointerup', 20, 50);
-    expect(frame(20)).toBe(40);
-    if (when === 'coast') focused = ui.focus('item');
-    expect(focused).toBe(true);
-    expect(frame(800)).toBe(40);
-  },
-);
+      </>
+    ),
+  });
+  if (when === 'blur') expect(ui.focus('prior')).toBe(true);
+  if (when === 'tooltip' || when === 'hover-exit') event('pointermove', 0, 10, { pointerType: 'mouse' });
+  if (when === 'tooltip') {
+    expect(ui.tooltips.getSnapshot()?.text).toBe('Drag');
+    onTestFinished(
+      ui.tooltips.subscribe(() => {
+        if (!ui.tooltips.getSnapshot()) focused = ui.focus('item');
+      }),
+    );
+  }
+  event('pointerdown', 0, 90);
+  event('pointermove', 20, 50);
+  expect(frame(20)).toBe(40);
+  event('pointerup', 20, 50);
+  expect(frame(20)).toBe(40);
+  if (when === 'coast') focused = ui.focus('item');
+  expect(focused).toBe(true);
+  expect(frame(800)).toBe(40);
+});
 
 it.each(['held', 'released'])('does not advance a %s unmounted region during its exit', async (phase) => {
   const ref = createRef<HostNode>();
@@ -468,3 +503,73 @@ it('stops before handing travel to a layer hidden by the current timeline sample
   expect(frame(250)).toBe(50);
   expect(ref.current!.paintedOpacity).toBe(0);
 });
+
+it.each(['enter', 'leave'])('does not overwrite a replacement capture from hover %s', async (phase) => {
+  const history: boolean[] = [];
+  let replaced = false;
+  const { event, frame } = await fixture({
+    onHover(hovered) {
+      history.push(hovered);
+      if (hovered !== (phase === 'enter') || replaced) return;
+      replaced = true;
+      event('pointercancel', 1, 90, { pointerId: 1 });
+      event('pointerdown', 2, 90, { pointerId: 2 });
+    },
+  });
+  event('pointerdown', 0, 90, { pointerId: 1 });
+  if (phase === 'leave') event('pointerup', 1, 90, { pointerId: 1 });
+  event('pointermove', 22, 50, { pointerId: 2 });
+  expect(frame(22)).toBe(40);
+  expect(history).toEqual([true, false, true]);
+  event('pointerup', 22, 50, { pointerId: 2 });
+  expect(frame(250)).toBeGreaterThan(40);
+  expect(history).toEqual([true, false, true, false]);
+});
+
+it.each(['pointerdown', 'pointermove', 'pointerup'])(
+  'stops stale %s bubbling when the child replaces its capture',
+  async (type) => {
+    const stale: number[] = [];
+    let replaced = false;
+    function replace() {
+      if (replaced) return;
+      replaced = true;
+      event('pointercancel', 21, 50, { pointerId: 1 });
+      event('pointerdown', 22, 90, { pointerId: 2 });
+    }
+    const { event, frame } = await fixture({
+      onPointerDown(e) {
+        if (replaced && e.pointerId === 1) stale.push(e.pointerId);
+      },
+      onPointerMove(e) {
+        if (replaced && e.pointerId === 1) stale.push(e.pointerId);
+      },
+      onPointerUp(e) {
+        if (replaced && e.pointerId === 1) stale.push(e.pointerId);
+      },
+      children: (
+        <View
+          style={{ height: 100 }}
+          onPointerDown={() => {
+            if (type === 'pointerdown') replace();
+          }}
+          onPointerMove={() => {
+            if (type === 'pointermove') replace();
+          }}
+          onPointerUp={() => {
+            if (type === 'pointerup') replace();
+          }}
+        />
+      ),
+    });
+    event('pointerdown', 0, 90, { pointerId: 1 });
+    if (!replaced) event('pointermove', 20, 50, { pointerId: 1 });
+    if (!replaced) event('pointerup', 20, 50, { pointerId: 1 });
+    expect(stale).toEqual([]);
+    const start = frame(23);
+    event('pointermove', 42, 50, { pointerId: 2 });
+    expect(frame(42)).toBe(start + 40);
+    event('pointerup', 42, 50, { pointerId: 2 });
+    expect(frame(250)).toBeGreaterThan(start + 40);
+  },
+);

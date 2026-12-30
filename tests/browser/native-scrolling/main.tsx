@@ -181,6 +181,13 @@ function App() {
               ? { color: '#ffffff', sigma: 12, x: 100, y: 80 }
               : undefined,
       }}
+      onHover={
+        params.has('focus-on-hover')
+          ? (hovered) => {
+              if (hovered) root.focus('row-4');
+            }
+          : undefined
+      }
       onPointerUp={params.has('focus-on-release') ? () => root.focus('row-4') : undefined}
       onPointerMove={params.has('focus-on-move') ? () => root.focus('row-4') : undefined}
       onPointerDown={

@@ -4,6 +4,7 @@ import { panTouch } from './touch-pan.ts';
 for (const kind of [
   'release',
   'focus',
+  'focus-on-hover',
   'focus-on-start',
   'focus-on-move',
   'focus-on-release',
