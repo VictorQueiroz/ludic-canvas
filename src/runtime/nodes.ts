@@ -70,12 +70,13 @@ export class HostNode {
   identity?: Identity;
   phase?: Phase;
   shown?: Pose;
+  retainedTimeline?: ReturnType<TimelineRegistry['values']>;
   inMotion = false;
   get exiting() {
     return this.phase?.exit === true;
   }
   retained = false;
-  shownOrigin?: { x: number; y: number };
+  shownOrigin?: { x: number; y: number; now: number };
   #retire() {
     if (this.retained) return;
     this.retained = true;
@@ -97,16 +98,7 @@ export class HostNode {
       this.exiting
     )
       return false;
-    // A delegated timeline can advance without another paint. Sample its
-    // submitted clock once, before retirement cancels ownership of the target.
-    const timelines = this.ctx.timelines;
-    if (timelines?.holds(this)) {
-      const current = timelines.current(this);
-      this.shown.opacity = current?.opacity ?? this.shown.opacity;
-      this.shown.translateX = current?.translateX ?? this.shown.translateX;
-      this.shown.translateY = current?.translateY ?? this.shown.translateY;
-      this.shown.scale = current?.scale ?? this.shown.scale;
-    }
+    this.ctx.timelines?.captureSubtree(this);
     const parent = this.parent;
     this.ctx.layout.remove(parent.yoga, this.yoga);
     this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin };
@@ -128,6 +120,7 @@ export class HostNode {
     child.tweens = old.tweens;
     child.phase = { exit: false, from: { ...old.shown } };
     child.shown = old.shown;
+    child.shownOrigin = old.shownOrigin;
     this.remove(old);
   }
   readonly type: HostType;

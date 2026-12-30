@@ -163,13 +163,13 @@ export class Painter {
     target: (number | AnimatedNode)[],
     transition: Transition,
   ): number[] {
+    // Retired nodes have lost their hook owners. Read the last presented
+    // channel at its paint time, without reacquiring a binding or retargeting.
+    if (node.retained) {
+      const last = node.tweens.get(key);
+      if (last) return last.spec ? sampleTween(last, node.shownOrigin!.now, this.#defaults).value : last.from;
+    }
     if (!target.every((value) => typeof value === 'number')) {
-      // Unmount destroys the hook-owned value before a retained exit
-      // paints. Use the last presented model without reacquiring a handle.
-      if (node.retained) {
-        const last = node.tweens.get(key);
-        if (last) return last.from;
-      }
       const bound = target[0];
       const system = node.ctx.animatedValues;
       if (target.length !== 1 || typeof bound !== 'object' || !system || !bound.belongsTo(system))
@@ -324,14 +324,14 @@ export class Painter {
     parentScale: number,
     inputEnabled: boolean,
   ) {
-    if (node.hidden || node.destroyed) return;
+    if (node.hidden || node.destroyed || (node.retained && !node.shown)) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
     if (style.display === 'none') return;
     const candidate = node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
     const saved = candidate ? reusablePaint(node, this.#f) : undefined;
     if (!saved) {
       node.reusablePaint = undefined;
-      this.#blend(node);
+      if (!node.retained) this.#blend(node);
     }
 
     const duration = node.props.transition ?? 0;
@@ -355,7 +355,10 @@ export class Painter {
       dx = pick('translateX', tx!),
       dy = pick('translateY', ty!),
       zoom = pick('scale', sc!);
-    if (node.props.enter || node.props.exit || node.phase) {
+    // Only the exiting node drives a new pose. Descendants stay at the
+    // presentation they had when their owner was removed.
+    const frozen = node.retained && !node.exiting ? node.shown : undefined;
+    if (!frozen && (node.props.enter || node.props.exit || node.phase)) {
       const pose = { opacity: localOpacity, translateX: dx, translateY: dy, scale: zoom };
       const running = present(
         node,
@@ -368,11 +371,12 @@ export class Painter {
       ({ opacity: localOpacity, translateX: dx, translateY: dy, scale: zoom } = pose);
       if (running && this.#recording) this.#cache.markChanging();
     }
-    const timeline = node.retained ? undefined : node.ctx.timelines?.values(node);
-    localOpacity = timeline?.opacity ?? localOpacity;
-    dx = timeline?.translateX ?? dx;
-    dy = timeline?.translateY ?? dy;
-    zoom = timeline?.scale ?? zoom;
+    const timeline = node.retained ? node.retainedTimeline : node.ctx.timelines?.values(node);
+    const override = node.exiting ? undefined : (frozen ?? timeline);
+    localOpacity = override?.opacity ?? localOpacity;
+    dx = override?.translateX ?? dx;
+    dy = override?.translateY ?? dy;
+    zoom = override?.scale ?? zoom;
     if (this.#surface) {
       // A layout effect can supply an exit and unmount before another frame.
       // Reuse the last painted local pose instead of reading unpainted props.
@@ -381,8 +385,9 @@ export class Painter {
       shown.translateX = dx;
       shown.translateY = dy;
       shown.scale = zoom;
-      if (!node.exiting) {
-        const origin = (node.shownOrigin ??= { x: px, y: py });
+      if (!node.retained) {
+        const origin = (node.shownOrigin ??= { x: px, y: py, now: this.#f.now });
+        origin.now = this.#f.now;
         origin.x = px;
         origin.y = py;
       }
@@ -438,7 +443,7 @@ export class Painter {
       style.anchorY !== undefined ||
       style.scaleX !== undefined ||
       style.scaleY !== undefined ||
-      timeline ||
+      (!node.exiting && timeline) ||
       typeof style.opacity === 'object' ||
       typeof style.scale === 'object' ||
       typeof style.translateX === 'object' ||

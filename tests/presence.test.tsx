@@ -3,9 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, vi } from 'vitest';
 import { createPortableUI, createHeadlessHost, FontBook, ManualClock, RecordingRenderer } from '../src/core.ts';
 import { FixedLayout } from './support/fixed-layout.ts';
+import { LayerSnapshots } from './support/layer-snapshots.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 import {
   animate,
+  parallel,
   createTimeline,
   type NodeHandle,
   useAnimatedValue,
@@ -335,3 +337,113 @@ for (const hosted of [false, true])
     root.frame();
     expect(commands(renderer.frame, DrawOp.Rect)).toHaveLength(0);
   });
+
+for (const hosted of [false, true])
+  test(`an exiting subtree freezes all shared timeline targets before cancellation (host: ${hosted})`, async ({
+    onTestFinished,
+  }) => {
+    const clock = new ManualClock();
+    const renderer = new RecordingRenderer({ version: 2, timelines: hosted });
+    const host = createHeadlessHost({ width: 400, height: 300, scale: 2 }, { clock });
+    if (hosted) host.presentedTransforms = () => undefined;
+    const root = createPortableUI({
+      host,
+      layout: new FixedLayout(),
+      renderer,
+      fonts: new FontBook(),
+      retainFrame: true,
+    });
+    onTestFinished(root.destroy);
+    const layers = new LayerSnapshots();
+    const frame = () => {
+      root.frame();
+      layers.read(renderer.frame);
+    };
+    const left = createRef<NodeHandle>(),
+      right = createRef<NodeHandle>();
+    const style = { width: 40, height: 20, background: '#ff0000' };
+    root.render(
+      <View exit={{ opacity: 0, animation: timing }}>
+        <View layer ref={left} style={style} />
+        <View>
+          <View layer ref={right} style={style} />
+        </View>
+      </View>,
+    );
+    await vi.waitFor(() => expect(right.current).not.toBeNull(), { interval: 2 });
+    frame();
+    const a = left.current!.id,
+      b = right.current!.id;
+    const action = createTimeline(
+      parallel([
+        animate(left, { translateX: [0, 80], scale: [1, 2] }, timing),
+        animate(right, { translateY: [0, 60], opacity: [1, 0.5], background: '#0000ff' }, timing),
+      ]),
+    );
+    action.play();
+    frame();
+    if (hosted) expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['create', 'play']);
+    clock.set(50);
+    if (!hosted) frame();
+    const check = (opacity: number) => {
+      expect(layers.layer(a)).toMatchObject({ x: 80, scaleX: 1.5, scaleY: 1.5, opacity });
+      expect(layers.layer(b)).toMatchObject({ y: 60, opacity: 0.75 * opacity, color: [0.5, 0, 0.5, 1] });
+    };
+    if (!hosted) check(1);
+    root.render(null);
+    await vi.waitFor(() => expect(right.current).toBeNull(), { interval: 2 });
+    frame();
+    expect(await action.finished).toBe(false);
+    if (hosted) expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['cancel']);
+    check(1);
+    clock.set(100);
+    frame();
+    check(0.5);
+    clock.set(150);
+    frame();
+    expect(layers.layer(a)).toBeUndefined();
+    expect(layers.layer(b)).toBeUndefined();
+  });
+
+test('an ancestor fade holds a descendant midway through its entrance', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  await ui.render(
+    <View exit={{ opacity: 0, animation: timing }}>
+      {item('child', { enter: { translateX: 80, animation: timing } })}
+    </View>,
+  );
+  expect(commands(ui.at(50), DrawOp.Rect)[0]![1]).toBe(40);
+  await ui.render(null);
+  const half = commands(ui.at(100), DrawOp.Rect)[0]!;
+  expect(half[1]).toBe(40);
+  expect(half[8]).toBeCloseTo(0.5);
+});
+
+test('retired descendants hold bound values, interaction blends and transitions', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  function Panel({ zoom }: { zoom: number }) {
+    const x = useAnimatedValue(8);
+    return (
+      <View exit={{ opacity: 0, animation: timing }}>
+        <View
+          onPress={() => {}}
+          hoverStyle={{ translateY: 6, background: '#0000ff' }}
+          style={{ width: 40, height: 20, background: '#ff0000', translateX: x, scaleX: zoom, scaleY: zoom }}
+          transition={{ scaleX: timing, scaleY: timing }}
+        />
+      </View>
+    );
+  }
+  await ui.render(<Panel zoom={1} />);
+  ui.host.dispatch({ type: 'pointermove', x: 18, y: 10, pointerId: 1, pointerType: 'mouse' });
+  await ui.render(<Panel zoom={2} />);
+  const before = commands(ui.at(50), DrawOp.Rect)[0]!;
+  expect(before[1]).toBe(-2);
+  expect(before[7]).toBeGreaterThan(0);
+  await ui.render(null);
+  const half = commands(ui.at(100), DrawOp.Rect)[0]!;
+  expect(half.slice(1, 5)).toEqual(before.slice(1, 5));
+  expect(half[7]).toBeCloseTo(before[7]! * 0.5);
+});

@@ -103,6 +103,28 @@ export class TimelineRegistry {
     }
     live.listener('cancelled');
   }
+  // Retiring one node cancels every target of its timeline. Capture the whole
+  // outgoing subtree first, advancing a delegated clock just once for all targets.
+  captureSubtree(root: HostNode) {
+    let sampled = false;
+    for (const node of this.#targets.keys()) {
+      if (!node.shown || node.retained) continue;
+      let ancestor: HostNode | undefined = node;
+      while (ancestor && ancestor !== root) ancestor = ancestor.parent;
+      if (!ancestor) continue;
+      if (this.#host && !sampled) {
+        this.#store.sample(root.ctx.scheduler!.now());
+        sampled = true;
+      }
+      const current = this.#values(node)!;
+      node.retainedTimeline = current;
+      if (!this.#host) continue;
+      node.shown.opacity = current.opacity ?? node.shown.opacity;
+      node.shown.translateX = current.translateX ?? node.shown.translateX;
+      node.shown.translateY = current.translateY ?? node.shown.translateY;
+      node.shown.scale = current.scale ?? node.shown.scale;
+    }
+  }
   remove(node: HostNode) {
     for (const id of this.#targets.get(node) ?? []) this.command(id, { type: 'cancel' });
   }
