@@ -20,7 +20,7 @@ import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
 import { canLoop, openEffect, breatheSpec, glowSpec, dashSpec } from './motion/decorations.ts';
 import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
-import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
+import { drawProgressBar, drawProgressRing } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
 import { present, transformChannels } from './presence/motion.ts';
 import { PaintCache } from './paint-cache.ts';
@@ -576,8 +576,12 @@ export class Painter {
     let opacity = localOpacity * parentOpacity;
     const breatheOnHost =
       style.breathe && this.#decorationTime !== undefined && canLoop(this.#f.batch, node, this.#f.nativeScrolling);
-    if (style.breathe && this.#decorationTime !== undefined && !breatheOnHost)
+    if (style.breathe && this.#decorationTime !== undefined && !breatheOnHost) {
+      // Record the clock used for this sample. Descendant tweens can settle
+      // during the walk and make a future breath eligible for delegation.
+      if (this.#recording) this.#cache.markChanging();
       opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
+    }
     if (node.retainedDisabled ?? node.props.disabled) opacity *= 0.45;
     const localScale = Math.max(0, zoom);
     const sx = Math.max(0, scaleX) * localScale;
@@ -796,7 +800,7 @@ export class Painter {
             spec: glowSpec(node.id, time, this.#scale),
           }));
           f.batch.patch!('glowPulse', glow.pulse);
-        }
+        } else if (this.#recording && time !== undefined && glow.pulse) this.#cache.markChanging();
         f.batch.glow(
           (ax + w / 2) * d,
           (glowY + h / 2) * d,
@@ -879,7 +883,7 @@ export class Painter {
         if (progressRing) {
           const width =
             progressRing.width === undefined ? Math.max(1.5 * scale, Math.min(w, h) / 8) : progressRing.width * scale;
-          drawProgressRing(
+          const moving = drawProgressRing(
             b,
             box,
             fade(this.#color(progressRing.color ?? f.emphasisColor)),
@@ -893,9 +897,10 @@ export class Painter {
             (this.#layer?.matrix[4] ?? 0) * d,
             (this.#layer?.matrix[5] ?? 0) * d,
           );
+          if (this.#recording && moving) this.#cache.markChanging();
         }
-        if (progressBar)
-          drawProgressBar(
+        if (progressBar) {
+          const moving = drawProgressBar(
             b,
             node,
             this.#scale,
@@ -905,13 +910,8 @@ export class Painter {
             time,
             f.reducedMotion,
           );
-        if (
-          this.#recording &&
-          time !== undefined &&
-          indeterminate(node.props) &&
-          (!canLoop(b, node) || (progressRing && ringValue === undefined && !b.arc))
-        )
-          this.#cache.markChanging();
+          if (this.#recording && moving) this.#cache.markChanging();
+        }
       }
     }
     const bw = style.borderWidth ?? (style.borderColor ? 1 : 0);
@@ -1385,7 +1385,7 @@ export class Painter {
         spec: dashSpec(dash, speed, time, this.#scale),
       }));
       f.batch.patch!('dashOffset');
-    }
+    } else if (this.#recording && time !== undefined && dash > 0 && speed) this.#cache.markChanging();
     f.batch.line(
       (px + from[0]! * scale) * d,
       (py + from[1]! * scale) * d,

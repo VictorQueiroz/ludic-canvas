@@ -1,7 +1,5 @@
 import type { Recording, TextureResource } from '../platform/contracts.ts';
 import type { Box, HostNode } from './nodes.ts';
-import { canLoop } from './motion/decorations.ts';
-import { movingDecoration } from './motion/effects.ts';
 import type { PaintFrame } from './paint.ts';
 
 interface Position {
@@ -69,11 +67,10 @@ function sameClip(a?: Box, b?: Box) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 }
 
-function changing(node: HostNode, frame: PaintFrame) {
+function changing(node: HostNode) {
   return (
     node.type === 'rects' || // Column buffers can change without a React commit.
     !!node.props.editor ||
-    (movingDecoration(node, frame) && !canLoop(frame.batch, node)) ||
     node.hoverT !== Number(node.hovered && !node.props.disabled) ||
     node.pressT !== Number(node.pressed && !node.props.disabled) ||
     node.focusT !== Number(node.focused)
@@ -251,7 +248,7 @@ export class PaintCache {
     // Bindings may snap without a React commit or a change of frame time.
     // Re-read them on traversal, but let the root retain a fully idle frame.
     const style = node.props.style;
-    if (changing(node, this.#frame)) this.markChanging();
+    if (changing(node)) this.markChanging();
     else if (node.type === 'line') {
       // Lines depend on the parent box; never replay them in a moved subtree.
       this.#changing++;

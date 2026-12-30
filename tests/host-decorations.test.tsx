@@ -1,4 +1,4 @@
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { FixedLayout } from './support/fixed-layout.ts';
 import { expect, it, vi, onTestFinished as cleanup } from 'vitest';
 import {
@@ -6,6 +6,7 @@ import {
   TextInput,
   TextArea,
   animate,
+  withAnimation,
   createTimeline,
   createHeadlessHost,
   createPortableUI,
@@ -382,4 +383,78 @@ it('keeps separately presented scroll contents on the same breathing clock as th
     ui.at(time);
     expect(node.paintedOpacity).toBeCloseTo(1 - 0.25 * (1 + Math.sin((1.3 * time) / 1000 + id)), 5);
   }
+});
+
+it('resubmits a locally sampled breath after the last descendant tween settles during traversal', async ({
+  onTestFinished,
+}) => {
+  const { ui, player, frames } = setup();
+  onTestFinished(ui.destroy);
+  let fade!: (opacity: number) => void;
+  function Card() {
+    const [opacity, setOpacity] = useState(1);
+    fade = setOpacity;
+    return (
+      <View style={{ width: 80, height: 40, breathe: 0.5 }}>
+        <View style={{ width: 40, height: 20, background: '#fff', opacity }} />
+      </View>
+    );
+  }
+  await ui.render(<Card />);
+  expect(player.running()).toBe(true);
+  withAnimation({ duration: 100, curve: 'linear' }, () => fade(0.5));
+  ui.at(1250);
+  expect(player.running()).toBe(false);
+  ui.at(1450);
+  expect(commands(player.sample(1450)!, DrawOp.Rect)[0]![8]).toBeCloseTo(0.5);
+  const count = frames.length;
+  ui.at(1460);
+  expect(frames.length).toBeGreaterThan(count);
+  expect(player.running()).toBe(true);
+  ui.at(1500);
+  expect(frames).toHaveLength(count + 1);
+  const layers = commands(player.sample(1600)!, DrawOp.LayerOpen);
+  expect(layers[1]![8]).toBeCloseTo(1 - 0.25 * (1 + Math.sin(1.3 * 0.8 + layers[0]![1]!)), 2);
+});
+
+it.each(['dash', 'glow'])('keeps local %s active on a retaining surface without hosted clocks', async (effect) => {
+  const { ui, frames } = setup(false);
+  cleanup(ui.destroy);
+  await ui.render(
+    effect === 'dash' ? (
+      <Line from={[0, 0]} to={[10, 10]} dash={10} speed={4} />
+    ) : (
+      <View style={{ width: 40, height: 20, glow: { color: '#fff', pulse: 0.5 } }} />
+    ),
+  );
+  const count = frames.length;
+  ui.at(1300);
+  expect(frames).toHaveLength(count + 1);
+  ui.root.setReducedMotion(true);
+  ui.at(1400);
+  const reduced = frames.length;
+  ui.at(1500);
+  expect(frames).toHaveLength(reduced);
+});
+
+it.each(['bar', 'ring'])('retains a delegated %s even when its layer takes the last id', async (effect) => {
+  const { ui, player, frames } = setup();
+  cleanup(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  const tile = (active: boolean) => (
+    <View
+      ref={ref}
+      style={{ width: 40, height: 20 }}
+      progressRing={active && effect === 'ring' ? {} : undefined}
+      progressBar={active && effect === 'bar' ? {} : undefined}
+    />
+  );
+  await ui.render(tile(false));
+  (ref.current as HostNode).ctx.nextNodeId = 0xfffffe;
+  await ui.render(tile(true));
+  expect(player.running()).toBe(true);
+  const count = frames.length;
+  ui.at(1500);
+  expect(frames).toHaveLength(count);
+  expect(player.running()).toBe(true);
 });

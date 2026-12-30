@@ -14,7 +14,7 @@ function dim(color: Rgba, amount: number): Rgba {
   return [color[0] * amount, color[1] * amount, color[2] * amount, color[3] * amount];
 }
 
-/** Geometry uses device pixels. An absent clock freezes the indeterminate phase. */
+/** Geometry uses device pixels. Return true only when the painter must sample again. */
 export function drawProgressBar(
   batch: RenderContext,
   node: HostNode,
@@ -28,7 +28,8 @@ export function drawProgressBar(
   const { x, y, w, h } = box;
   if (value !== undefined) {
     if (value > 0) batch.rect(x, y, w * value, h, color);
-  } else if (canLoop(batch, node) && time !== undefined) {
+    return false;
+  } else if (time !== undefined && canLoop(batch, node)) {
     if (reduced) {
       openEffect(batch, node, 'pulse', String(scale), () => ({
         property: 'opacity',
@@ -49,6 +50,7 @@ export function drawProgressBar(
       batch.rect(0, 0, bit, h, color);
     }
     batch.closeLayer!();
+    return false;
   } else if (reduced) {
     const pulse = time === undefined ? 0.5 : 0.5 - 0.25 * Math.cos(cycle(time, 2000) * turn);
     batch.rect(x, y, w, h, dim(color, pulse));
@@ -62,8 +64,10 @@ export function drawProgressBar(
     const left = Math.max(0, center - half);
     batch.rect(x + left, y, Math.min(w, center + half) - left, h, color);
   }
+  return time !== undefined;
 }
 
+/** As for bars, a frozen phase or host-owned rotation needs no painter ticks. */
 export function drawProgressRing(
   batch: RenderContext,
   box: Box,
@@ -79,12 +83,12 @@ export function drawProgressRing(
 ) {
   const size = Math.min(box.w, box.h),
     stroke = Math.min(width, size / 2);
-  if (!Number.isFinite(stroke) || stroke <= 0) return;
+  if (!Number.isFinite(stroke) || stroke <= 0) return false;
   const radius = (size - stroke) / 2;
   let cx = box.x + box.w / 2,
     cy = box.y + box.h / 2;
   if (![cx, cy, size, Math.abs(cx) + size / 2, Math.abs(cy) + size / 2].every((v) => Number.isFinite(Math.fround(v))))
-    return;
+    return false;
   function arc(start: number, fraction: number, rgba: Rgba) {
     if (fraction <= 0 || rgba[3] <= 0) return;
     if (fraction >= 1) {
@@ -111,8 +115,11 @@ export function drawProgressRing(
     cy = box.h / 2;
     arc(top, 0.75, color);
     batch.closeLayer!();
-  } else if (value === undefined) arc(top + turn * cycle(time ?? 0, 900), 0.75, color);
-  else arc(top, value, color);
+  } else if (value === undefined) {
+    arc(top + turn * cycle(time ?? 0, 900), 0.75, color);
+    return time !== undefined;
+  } else arc(top, value, color);
+  return false;
 }
 
 // Legacy command streams have no arc operation. Emit nonoverlapping scanline
