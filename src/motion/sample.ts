@@ -148,13 +148,16 @@ export function sampleVector(
   to: readonly number[],
   elapsed: number,
   initialVelocity?: readonly number[],
-  options: { thresholds?: readonly number[]; defaults?: MotionDefaults } = {},
+  options: { thresholds?: readonly number[]; defaults?: MotionDefaults; start?: number } = {},
 ): VectorSample {
   const n = from.length;
   const v0 = initialVelocity ?? zeros(n);
   const thresholds = options.thresholds ?? new Array<number>(n).fill(0.001);
   const speed = spec.speed ?? 1;
-  const t = (elapsed - (spec.delay ?? 0)) * speed;
+  // Keep the original clock until each boundary has been placed on it.
+  // Subtracting a fractional offset first can lose a repeat at a paused seek.
+  const start = options.start ?? 0;
+  const t = (elapsed - (start + (spec.delay ?? 0))) * speed;
   if (t < 0) return { value: [...from], velocity: zeros(n), settled: false };
   const motion = run(spec, from, to, v0, thresholds, options.defaults ?? defaultMotion);
   const runs = spec.repeat === 'forever' ? Infinity : 1 + Math.max(0, Math.floor(spec.repeat ?? 0));
@@ -171,7 +174,7 @@ export function sampleVector(
   if (!(motion.length > 0)) return runs === Infinity ? { ...finish(), settled: false } : finish();
   // Multiplying back by speed can round an exact run boundary into its
   // neighbour. Compare on the same elapsed clock as activeDuration instead.
-  const boundary = (run: number) => (spec.delay ?? 0) + (run * motion.length) / speed;
+  const boundary = (run: number) => start + ((spec.delay ?? 0) + (run * motion.length) / speed);
   if (speed > 0 && runs !== Infinity && elapsed >= boundary(runs)) return finish();
   let index = Math.floor(t / motion.length);
   if (speed > 0) {
@@ -207,7 +210,7 @@ export function activeDuration(
   from: readonly number[],
   to: readonly number[],
   initialVelocity?: readonly number[],
-  options: { thresholds?: readonly number[]; defaults?: MotionDefaults } = {},
+  options: { thresholds?: readonly number[]; defaults?: MotionDefaults; start?: number } = {},
 ): number {
   const n = from.length;
   const v0 = initialVelocity ?? zeros(n);
@@ -230,6 +233,19 @@ export function sample<V extends MotionValue>(
   initialVelocity?: V,
   defaults: MotionDefaults = defaultMotion,
 ): Sample<V> {
+  return sampleOnClock(spec, from, to, elapsed, 0, initialVelocity, defaults);
+}
+
+/** Sample without rounding a timeline position to track-relative time. */
+export function sampleOnClock<V extends MotionValue>(
+  spec: AnimationSpec<V>,
+  from: V,
+  to: V,
+  time: number,
+  start: number,
+  initialVelocity: V | undefined,
+  defaults: MotionDefaults,
+): Sample<V> {
   const kind = kindOf(from);
   const vectorSpec: VectorSpec =
     spec.type === 'keyframes'
@@ -239,9 +255,9 @@ export function sample<V extends MotionValue>(
     vectorSpec,
     toVector(from),
     toVector(to),
-    elapsed,
+    time,
     initialVelocity === undefined ? undefined : toVector(initialVelocity),
-    { thresholds: settleThresholds(kind), defaults },
+    { thresholds: settleThresholds(kind), defaults, start },
   );
   return {
     value: fromVector(kind, result.value) as V,

@@ -187,3 +187,14 @@ test('a fractional offset does not lose the last step at the timeline end', () =
   assert.deepEqual(values(track, end - 0.001).get('1:opacity'), [0]);
   assert.deepEqual(values(track, end).get('1:opacity'), [1]);
 });
+
+test('seeks across repeat boundaries on the timeline clock before subtracting the offset', () => {
+  const offset = 141.7;
+  const track = {
+    ...fade(1, { type: 'timing', duration: 1000, curve: 'linear', speed: 2.7, repeat: 1 }),
+    at: { offset },
+  };
+  const boundary = offset + 1000 / 2.7;
+  assert.ok(values(track, boundary - 1e-9).get('1:opacity')![0]! > 0.99);
+  assert.deepEqual(values(track, boundary).get('1:opacity'), [0]);
+});
