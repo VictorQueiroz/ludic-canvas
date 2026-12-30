@@ -169,6 +169,8 @@ export class Painter {
       inputEnabled &&
       pe === 'auto' &&
       (node.props.onPress ||
+        node.props.cursor !== undefined ||
+        node.props.role === 'textbox' ||
         node.props.focusable ||
         node.props.onPointerDown ||
         node.props.onPointerMove ||
