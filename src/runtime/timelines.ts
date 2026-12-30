@@ -1,3 +1,4 @@
+import type { PlatformMotion } from './types.ts';
 import type { HostNode } from './nodes.ts';
 import { Timelines, type TimelineCommand, type TimelineDescription, type TimelineEvent } from '../motion/timeline.ts';
 import type { Color } from '../motion/spec.ts';
@@ -19,9 +20,15 @@ export class TimelineRegistry {
   #sequence = 0;
   #next = 0;
   readonly reducedMotion: () => boolean;
+  readonly motion: () => PlatformMotion | undefined;
   readonly #microtask: (callback: () => void) => void;
-  constructor(reducedMotion: () => boolean, microtask: (callback: () => void) => void) {
+  constructor(
+    reducedMotion: () => boolean,
+    motion: () => PlatformMotion | undefined,
+    microtask: (callback: () => void) => void,
+  ) {
     this.reducedMotion = reducedMotion;
+    this.motion = motion;
     this.#microtask = microtask;
   }
   create(description: TimelineDescription, targets: ReadonlySet<HostNode>, listener: Live['listener']) {

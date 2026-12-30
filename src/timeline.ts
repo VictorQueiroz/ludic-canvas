@@ -4,6 +4,7 @@ import { HostNode } from './runtime/nodes.ts';
 import type { TimelineControl, TimelineRegistry } from './runtime/timelines.ts';
 import type { NodeHandle, ViewStyle } from './runtime/types.ts';
 import type { AnimationSpec, Color } from './motion/spec.ts';
+import { animationScale, motionDefaults, resolveSpec, type SpecContext } from './runtime/motion/transition-spec.ts';
 import { sample } from './motion/sample.ts';
 import { kindOf } from './motion/values.ts';
 import { resolveTimeline } from './motion/timeline.ts';
@@ -187,6 +188,45 @@ function ends<V>(channel: TimelineChannel<V>, current: V, rest: V): [V, V] {
 const position = (at: TimelinePlacement['at']): TimelinePosition | undefined =>
   at === undefined ? undefined : typeof at === 'number' ? { offset: at } : at;
 
+// Resolve host values once, before calculating relative placements and implicit
+// starts. The root's sampler can then run timelines with different preferences.
+function configure(item: TimelineDescription, settings: SpecContext) {
+  const { defaults, scale } = settings;
+  if (item.at?.offset !== undefined) item.at = { ...item.at, offset: item.at.offset * scale };
+  if (item.type !== 'step') {
+    if (item.type === 'stagger') item.interval *= scale;
+    for (const child of item.children) configure(child, settings);
+    return;
+  }
+  for (const track of item.tracks) {
+    const moves = track.property !== 'opacity' && track.property !== 'background';
+    const spec = resolveSpec(track.spec, settings, moves);
+    if (!spec) {
+      track.spec = { type: 'timing', duration: 0 };
+      continue;
+    }
+    const curve = { cubicBezier: [...defaults.curve] as const };
+    if (spec.type === 'timing')
+      track.spec = {
+        ...spec,
+        duration: spec.duration === 'platform' ? defaults.duration : spec.duration,
+        ...(spec.curve === 'platform' ? { curve } : {}),
+      };
+    else if (spec.type === 'spring' && !('mass' in spec))
+      track.spec = {
+        ...spec,
+        response: spec.response ?? defaults.spring.response,
+        dampingFraction: spec.dampingFraction ?? defaults.spring.dampingFraction,
+      };
+    else if (spec.type === 'keyframes')
+      track.spec = {
+        ...spec,
+        frames: spec.frames.map((frame) => (frame.curve === 'platform' ? { ...frame, curve } : frame)),
+      };
+    else track.spec = spec;
+  }
+}
+
 /** Compile the description and verify all targets belong to the same root. */
 function compile(item: TimelineItem): {
   description: TimelineDescription;
@@ -233,13 +273,11 @@ function compile(item: TimelineItem): {
         const [from, to] = ends(values.opacity, current?.opacity ?? rest.opacity, rest.opacity);
         add(values.opacity, { layer: node.id, property: 'opacity', from, to, spec });
       }
-      const moves =
-        registry.reducedMotion() && spec.reducedMotion !== 'keep' ? { type: 'timing' as const, duration: 0 } : spec;
       for (const channel of ['translateX', 'translateY', 'scale'] as const) {
         const value = values[channel];
         if (value === undefined) continue;
         const [from, to] = ends(value, current?.[channel] ?? rest[channel], rest[channel]);
-        add(value, { layer: node.id, property: channel === 'scale' ? 'scaleX' : channel, from, to, spec: moves });
+        add(value, { layer: node.id, property: channel === 'scale' ? 'scaleX' : channel, from, to, spec });
       }
       if (values.background !== undefined) {
         if (!rest.background) throw new Error('A timeline background needs a solid background color');
@@ -260,6 +298,12 @@ function compile(item: TimelineItem): {
   };
   const description = walk(item);
   if (!registry) throw new Error('A timeline needs at least one mounted node');
+  const motion = registry.motion();
+  configure(description, {
+    defaults: motionDefaults(motion),
+    scale: motion ? animationScale(motion) : 1,
+    reducedMotion: registry.reducedMotion(),
+  });
   return { description, registry, targets, labels: new Set(resolveStarts(description, implicit).keys()) };
 }
 

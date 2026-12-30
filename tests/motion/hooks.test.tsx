@@ -10,6 +10,7 @@ import {
   createHeadlessHost,
   DRAW_COMMAND_STRIDE,
   type NodeHandle,
+  type PlatformMotion,
   type TimelineHandle,
   useTimeline,
   createTimeline,
@@ -24,7 +25,7 @@ import { YogaLayout } from '../../src/wasm/layout.ts';
 import { createMotionHarness } from '../support/motion-harness.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
-async function fixture(reducedMotion = false) {
+async function fixture(reducedMotion = false, motion?: PlatformMotion) {
   const layout = await YogaLayout.load(
     new Uint8Array(await readFile(new URL('../../assets/layout.wasm', import.meta.url))),
   );
@@ -35,6 +36,7 @@ async function fixture(reducedMotion = false) {
     renderer,
     fonts: new FontBook(),
     reducedMotion,
+    motion,
     profile: true,
   });
   return {
@@ -482,4 +484,54 @@ test('retaining roots wake on timeline commands and sample until paused or cance
   expect(ui.advance(1).commands[1]).toBe(60);
   handle.cancel();
   expect(ui.advance(1).commands[1]).toBe(0);
+});
+
+test('timeline placements and implicit starts use a snapshot of the root motion defaults', async ({
+  onTestFinished,
+}) => {
+  const motion = { duration: 80, curve: [0, 0, 1, 1] as const, animationScale: 2, reducedMotion: false };
+  const { ui, frame } = await fixture(false, motion);
+  onTestFinished(() => ui.destroy());
+  const panel = createRef<NodeHandle>();
+  ui.render(<View ref={panel} style={style} />);
+  await mounted(panel);
+  const handle = createTimeline(
+    sequence([
+      animate(panel, { translateX: 100 }, undefined, { at: 10 }),
+      animate(panel, { translateX: 0 }, linear, { at: -40 }),
+    ]),
+  );
+  motion.animationScale = 0;
+  motion.duration = 10;
+  handle.play();
+  frame(0);
+  expect(frame(60)[1]).toBeCloseTo(25);
+  expect(frame(100)[1]).toBeCloseTo(50);
+  expect(frame(200)[1]).toBeCloseTo(25);
+  expect(frame(300)[1]).toBe(0);
+});
+
+test('zero animation scale skips stagger intervals, placement offsets, fades and kept movement', async ({
+  onTestFinished,
+}) => {
+  const { ui, frame } = await fixture(false, {
+    duration: 80,
+    curve: [0, 0, 1, 1],
+    animationScale: 0,
+    reducedMotion: false,
+  });
+  onTestFinished(() => ui.destroy());
+  const panel = createRef<NodeHandle>();
+  ui.render(<View ref={panel} style={style} />);
+  await mounted(panel);
+  const handle = createTimeline(
+    stagger(50, [
+      animate(panel, { opacity: 0.5 }),
+      animate(panel, { translateX: 60 }, { ...linear, delay: 20, reducedMotion: 'keep' }, { at: 40 }),
+    ]),
+  );
+  handle.play();
+  const initial = frame(0);
+  expect(initial[1]).toBe(60);
+  expect(initial[8]).toBeCloseTo(0.5);
 });

@@ -5,6 +5,28 @@ import type { ReactNode, Ref } from 'react';
 import type { FontFamily } from '../gfx/font.ts';
 import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
 import type { EditorProps } from '../platform/editor-types.ts';
+import type { Transition } from './motion/transition-spec.ts';
+
+export interface PlatformMotion {
+  duration: number;
+  curve: readonly [number, number, number, number];
+  reducedMotion: boolean;
+  /** The spring a parameterless spring spec takes; defaultMotion's when absent. */
+  spring?: { response: number; dampingFraction: number };
+  /**
+   * Multiplies every duration, as Android's animator duration scale does; 0 turns
+   * animations off. 1 when absent.
+   */
+  animationScale?: number;
+}
+
+export const defaultPlatformMotion: PlatformMotion = {
+  duration: 250,
+  curve: [0.25, 0.1, 0.25, 1],
+  reducedMotion: false,
+  spring: { response: 500, dampingFraction: 1 },
+  animationScale: 1,
+};
 
 export type Dim = number | `${number}%` | 'auto';
 
@@ -257,8 +279,8 @@ export interface CommonProps extends Interactive {
   userSelect?: 'auto' | 'text' | 'none' | 'all';
   /** Called (asynchronously) when the node's laid-out size or position changes. */
   onLayout?: (box: { x: number; y: number; width: number; height: number }) => void;
-  /** Milliseconds; animates opacity/transform/colour changes. */
-  transition?: number;
+  /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */
+  transition?: Transition;
   enter?: Enter;
   /** Draw order among siblings (higher on top). */
   zIndex?: number;

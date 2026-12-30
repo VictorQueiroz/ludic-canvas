@@ -1,3 +1,4 @@
+import type { PlatformMotion } from './types.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
 import { TimelineRegistry } from './timelines.ts';
@@ -34,6 +35,7 @@ export class UiRuntime {
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
+  motion?: PlatformMotion;
   reducedMotion = false;
 
   constructor(options: RuntimeDependencies) {
@@ -47,6 +49,7 @@ export class UiRuntime {
       scheduler: options.scheduler,
       timelines: new TimelineRegistry(
         () => this.reducedMotion,
+        () => this.motion,
         (callback) => options.scheduler.microtask(callback),
       ),
       invalidate: (change) => {
@@ -193,6 +196,7 @@ export class UiRuntime {
       dt,
       ...this.theme,
       reducedMotion: this.reducedMotion,
+      motion: this.motion,
     };
     let measured = false;
     const changed = new Set<HostNode>();

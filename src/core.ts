@@ -1,3 +1,4 @@
+export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';
 export type { PortableUIOptions, PortableImages } from './platform/root.ts';
@@ -75,7 +76,7 @@ export type {
 export { createAssetResolver } from './assets.ts';
 export type { ImageAsset, ImageAssets, AssetResolver } from './assets.ts';
 export type { AtlasJson, FontFamily, FontDiagnostic } from './gfx/font.ts';
-export { useUIRoot } from './context.ts';
+export { useKeyboardInset, useUIRoot } from './context.ts';
 export { TextInput, TextArea } from './text-input.tsx';
 export type { TextInputProps, TextAreaProps, TextInputHandle, NativeTextStyle } from './text-input.tsx';
 export { Button, Switch, Slider, Tab, Tabs, Dialog, ScrollArea } from './controls.tsx';
@@ -110,3 +111,5 @@ export {
   type TimelineHandle,
   type TimelineOptions,
 } from './timeline.ts';
+
+export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';
