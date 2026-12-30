@@ -113,8 +113,13 @@ export class Painter {
 
   #blend(node: HostNode) {
     const dt = this.#f.dt;
-    const step = (cur: number, on: boolean, speed: number) =>
-      cur + ((on ? 1 : 0) - cur) * (this.#f.reducedMotion ? 1 : Math.min(1, dt * speed));
+    const step = (cur: number, on: boolean, speed: number) => {
+      const target = Number(on);
+      const next = cur + (target - cur) * (this.#f.reducedMotion ? 1 : Math.min(1, dt * speed));
+      // Exponential blending can stall a few ulps short of the target. Settle
+      // in the painter so full and replayed branches use identical geometry.
+      return Math.abs(target - next) < 1e-12 ? target : next;
+    };
     node.hoverT = step(node.hoverT, node.hovered && !node.props.disabled, 14);
     node.pressT = step(node.pressT, node.pressed && !node.props.disabled, 22);
     node.focusT = step(node.focusT, node.focused, 14);

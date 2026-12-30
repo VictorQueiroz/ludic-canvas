@@ -347,3 +347,28 @@ for (let seed = 1; seed <= 12; seed++)
       expect(a.paint(), 'iteration ' + i).toEqual(b.paint());
     }
   });
+
+it('resumes replay once focus, press and hover settle at ordinary frame intervals', () => {
+  function scene(cached: boolean) {
+    const s = surface(cached);
+    const child = s.add(s.add(s.root), {
+      ...button(),
+      hoverStyle: { background: '#777777' },
+      pressStyle: { translateX: 16 },
+    });
+    return { ...s, child };
+  }
+  const a = scene(true),
+    b = scene(false);
+  for (const on of [true, false]) {
+    for (const s of [a, b]) s.child.focused = s.child.pressed = s.child.hovered = on;
+    for (let i = 0; i < 180; i++) {
+      const actual = a.paint(),
+        expected = b.paint();
+      if (i === 3 || i === 179) expect(actual).toEqual(expected);
+      if (i === 3) expect(a.painter.walked).toBe(3);
+    }
+    expect(a.painter.walked).toBe(1);
+    expect([a.child.focusT, a.child.hoverT, a.child.pressT]).toEqual(Array(3).fill(Number(on)));
+  }
+});
