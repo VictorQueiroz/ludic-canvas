@@ -14,6 +14,23 @@ interface Live {
   deferred?: TimelineEvent;
 }
 
+// The local painter clamps uniform scale at zero. Independent host axes allow
+// reflections, so delegate scale only when every sample stays nonnegative.
+function canDelegateScale(item: TimelineDescription): boolean {
+  if (item.type !== 'step') return item.children.every(canDelegateScale);
+  return item.tracks.every(({ property, from, to, spec }) => {
+    if (property !== 'scaleX') return true;
+    if (typeof from !== 'number' || from < 0 || typeof to !== 'number' || to < 0 || spec.type !== 'timing')
+      return false;
+    const curve = spec.curve;
+    if (!curve || curve === 'linear') return true;
+    if (curve === 'platform') return false;
+    if ('steps' in curve) return true;
+    const [, a, , b] = curve.cubicBezier;
+    return a >= 0 && a <= 1 && b >= 0 && b <= 1;
+  });
+}
+
 // The public scale channel is uniform. Layer records carry two independent axes.
 function inLayerUnits(item: TimelineDescription, length: number): TimelineDescription {
   if (item.type !== 'step') return { ...item, children: item.children.map((child) => inLayerUnits(child, length)) };
@@ -96,6 +113,8 @@ export class TimelineRegistry {
   // units at creation, so switch the whole root back rather than drift or restart.
   #eligible(dpr: number) {
     if (this.#submitted.size && this.#dpr !== dpr) return false;
+    for (const command of this.#pending)
+      if (command.type === 'create' && !canDelegateScale(command.description)) return false;
     for (const node of this.#targets.keys()) {
       const style = node.props.style;
       if (

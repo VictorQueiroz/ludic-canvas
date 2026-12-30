@@ -254,3 +254,27 @@ test('handoff preserves a terminal report still in transit after compiling an im
   await Promise.resolve();
   expect(done).toHaveBeenCalledWith(true);
 });
+
+test('keeps a scale spring collapsed during negative overshoot instead of reflecting the layer', async ({
+  onTestFinished,
+}) => {
+  const f = await fixture();
+  onTestFinished(f.ui.destroy);
+  const action = createTimeline(
+    animate(
+      f.child,
+      { scale: [1, 0] },
+      {
+        type: 'spring',
+        response: 400,
+        dampingFraction: 0.4,
+      },
+    ),
+  );
+  action.play();
+  f.frame(0);
+  f.frame(200);
+  f.present(200);
+  expect(f.layers.layer(f.child)).toBeUndefined();
+  expect(f.frames.every((frame) => !frame.timelines?.length)).toBe(true);
+});

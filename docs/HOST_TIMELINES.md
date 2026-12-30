@@ -144,7 +144,9 @@ arity. A timeline version is not required to animate values.
 
 A capable portable root submits each timeline and its controls together with
 the target layers, including model layers that would normally be culled for
-zero opacity or uniform scale. Uniform scale becomes two axis tracks. With
+zero opacity or uniform scale. Uniform scale becomes two axis tracks for nonnegative timing curves. Springs,
+keyframes and other scale tracks that can cross zero stay local so an
+overshoot collapses the layer instead of reflecting it. With
 `retainFrame` enabled, the root can skip painting while the host refreshes.
 Use the same clock origin for the scheduler, frame calls and host refreshes.
 Return each terminal event to `root.timelineEvent?.(event)` on the owning
