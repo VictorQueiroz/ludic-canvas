@@ -32,7 +32,7 @@ export interface UIOptions {
 
   /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */
   nativeScrollBudgetBytes?: number;
-  /** WebGL 1 by default. 'auto' prefers WebGL 2, falling back to WebGL 1. Explicit 'webgpu' uses a dedicated device and canvas scroll. */
+  /** WebGL 1 by default. 'auto' tries WebGL 2 before WebGL 1, preferring WebGPU first with explicit canvas scrolling and no shared context. */
   renderer?: 'auto' | 'webgl1' | 'webgl2' | 'webgpu';
   /** Existing WebGL 1 or WebGL 2 context. Draw UI last and restore engine state before its next pass. */
   context?: WebGLRenderingContext | WebGL2RenderingContext;
@@ -220,24 +220,36 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   };
   try {
     const clear = options.clearColor === undefined ? undefined : parseColor(options.clearColor);
-    if (options.renderer === 'webgpu') {
+    const preferGPU =
+      options.renderer === 'auto' && options.scrollMode === 'canvas' && !options.context && !!navigator.gpu;
+    if (options.renderer === 'webgpu' || preferGPU) {
       if (options.context) throw new Error('WebGPU cannot share a WebGL context');
       if (options.scrollMode === 'native') throw new Error('WebGPU requires canvas scroll presentation');
       const { createWebGPU } = await import('./gfx/webgpu/device.ts');
-      const gpu = await createWebGPU(canvas, signal, report, () => {
-        lost = true;
-        runtime?.input.setEnabled(false);
-        textures?.invalidate();
-        notify(options.onContextLost);
-      });
+      const gpu = await createWebGPU(
+        canvas,
+        signal,
+        report,
+        () => {
+          lost = true;
+          runtime?.input.setEnabled(false);
+          textures?.invalidate();
+          notify(options.onContextLost);
+        },
+        preferGPU,
+      );
       if (signal.aborted) {
-        gpu.batch.dispose();
+        gpu?.batch.dispose();
         throwIfAborted(signal);
       }
-      uploader = gpu.uploader;
-      if (clear) gpu.batch.clearColor = clear;
-      batch = gpu.batch;
-    } else {
+      if (gpu) {
+        uploader = gpu.uploader;
+        if (clear) gpu.batch.clearColor = clear;
+        batch = gpu.batch;
+      }
+    }
+    if (!uploader) {
+      if (options.renderer === 'webgpu') throw new Error('WebGPU unavailable');
       gl = acquireWebGL(canvas, options.renderer, options.context);
       uploader = webGLTextures(gl);
       canvas.addEventListener(
