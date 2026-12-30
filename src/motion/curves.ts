@@ -25,21 +25,19 @@ export function cubicBezier([x1, y1, x2, y2]: readonly [number, number, number, 
   if (x1 === y1 && x2 === y2) return linear;
   // The curve's parameter for an x: Newton's method, then bisection where it stalls.
   const solve = (x: number) => {
-    let t = x;
-    for (let step = 0; step < 8; step++) {
-      const error = axis(x1, x2, t) - x;
-      if (Math.abs(error) < 1e-6) return t;
-      const d = axisSlope(x1, x2, t);
-      if (Math.abs(d) < 1e-6) break;
-      t -= error / d;
-    }
+    // At a stationary point a tiny x residual can still hide a large parameter error.
+    // Invert the flat interior case directly to avoid cancellation around the midpoint.
+    if (x1 === 1 && x2 === 0) return 0.5 + Math.cbrt((x - 0.5) / 4);
     let low = 0;
     let high = 1;
-    t = x;
-    while (high - low > 1e-6) {
-      if (axis(x1, x2, t) < x) low = t;
+    let t = x;
+    for (let step = 0; high - low > 1e-12; step++) {
+      const error = axis(x1, x2, t) - x;
+      if (error === 0) return t;
+      if (error < 0) low = t;
       else high = t;
-      t = (low + high) / 2;
+      const next = step < 8 ? t - error / axisSlope(x1, x2, t) : NaN;
+      t = next > low && next < high ? next : (low + high) / 2;
     }
     return t;
   };

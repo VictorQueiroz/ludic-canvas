@@ -172,3 +172,12 @@ test('the reported duration finishes a stepped animation at fractional playback 
   assert.equal(sample<number>(spec, 0, 1, end - 0.001).settled, false);
   assert.deepEqual(sample<number>(spec, 0, 1, end), { value: 1, velocity: 0, settled: true });
 });
+
+test('timing remains accurate on either side of a stationary Bézier coordinate', () => {
+  const spec = { type: 'timing', duration: 1000, curve: { cubicBezier: [1, 0, 0, 1] } } as const;
+  for (const ms of [499.9989, 499.999, 500, 500.001, 500.0011]) {
+    const t = 0.5 + Math.cbrt((ms / 1000 - 0.5) / 4);
+    const expected = 100 * t * t * (3 - 2 * t);
+    assert.ok(Math.abs(sample<number>(spec, 0, 100, ms).value - expected) < 1e-6);
+  }
+});
