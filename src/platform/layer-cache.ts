@@ -1,4 +1,4 @@
-import { DRAW_COMMAND_STRIDE as stride, DrawOp, textured } from './draw-ops.ts';
+import { DRAW_COMMAND_STRIDE as stride, DrawOp, textured, patchCode } from './draw-ops.ts';
 import type { TextureResource } from './contracts.ts';
 
 export interface LayerRange {
@@ -70,6 +70,9 @@ export class LayerCache {
   canReplay(data: Float32Array, start: number, end: number, moving: boolean) {
     let depth = 0;
     for (let i = start; i < end; i += stride) {
+      // A patch needs a layer in the destination or within this range.
+      // Check before copying any records, including earlier complete layers.
+      if (!depth && !this.#stack.length && patchCode(data, i)) return false;
       if (data[i] === DrawOp.LayerOpen) {
         if (moving || this.#layers.has(data[i + 1]!)) return false;
         depth++;

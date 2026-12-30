@@ -1,3 +1,5 @@
+import { LayerAnimations } from './layer-animations.ts';
+import { contentIndex, applyPatches } from './content-patches.ts';
 import type { LayerValuePlayer } from './layer-values.ts';
 import { Timelines, resolveTimeline, type TimelineCommand } from '../motion/timeline.ts';
 import type { Color, Transform } from '../motion/spec.ts';
@@ -51,6 +53,8 @@ export class LayerTimelinePlayer {
   readonly #decoder = new RetainedLayerDecoder();
   readonly #clock = new Timelines();
   #model?: DrawFrame;
+  readonly #animations = new LayerAnimations();
+  #patches: ReturnType<typeof contentIndex>['patches'] = [];
   #layers: number[] = [];
   readonly #values: LayerValuePlayer | undefined;
   constructor(values?: LayerValuePlayer) {
@@ -75,16 +79,35 @@ export class LayerTimelinePlayer {
       throw error;
     }
     const model = this.#decoder.decode(frame);
+    try {
+      const index = contentIndex(model.commands);
+      this.#animations.submit(frame.animations, index.layers, now);
+      this.#layers = index.offsets;
+      this.#patches = index.patches;
+    } catch (error) {
+      this.#decoder.clear();
+      throw error;
+    }
+    delete model.animations;
     delete model.timelines;
     delete model.bindings;
     bind?.();
     this.#model = model;
-    this.#layers = [];
-    for (let at = 0; at < model.commands.length; at += stride)
-      if (model.commands[at] === DrawOp.LayerOpen) this.#layers.push(at);
+
     if (commands) this.#clock.apply(commands, now);
     this.#clock.sample(now);
   }
+
+  // Layer headers and tagged primitives must resolve the same override.
+  readonly #presented = (layer: number, property: keyof typeof properties, transform?: Transform) => {
+    const value =
+      this.#clock.presented(layer, property) ??
+      (transform && Object.hasOwn(transform, property) ? transform[property as keyof Transform] : undefined) ??
+      this.#values?.presented(layer, property) ??
+      this.#animations.presented(layer, property);
+    if (typeof value !== 'number') return;
+    return property === 'cornerRadius' ? Math.max(0, value) : value;
+  };
 
   /** Return an owned, expanded list at the host clock time in milliseconds. */
   sample(now: number, offsets?: ReadonlyMap<number, number>): DrawFrame | undefined {
@@ -93,17 +116,18 @@ export class LayerTimelinePlayer {
     if (!Number.isFinite(now)) throw new Error('Expected a finite presentation time');
     this.#clock.sample(now);
     const commands = this.#model.commands.slice();
-    if (this.#clock.size || this.#values) {
+    this.#animations.sample(now);
+    applyPatches(commands, this.#patches, this.#animations, this.#presented);
+    if (this.#clock.size || this.#values || this.#animations.size) {
       for (const at of this.#layers) {
         const layer = commands[at + 1]!;
         const transform = this.#clock.presented(layer, 'transform') as Transform | undefined;
         for (const property of keys) {
-          const value =
-            this.#clock.presented(layer, property) ??
-            (transform && Object.hasOwn(transform, property) ? transform[property as keyof Transform] : undefined) ??
-            this.#values?.presented(layer, property);
-          if (typeof value === 'number') commands[at + properties[property]] = value;
+          const value = this.#presented(layer, property, transform);
+          if (value !== undefined) commands[at + properties[property]] = value;
         }
+        commands[at + 2]! += Number(this.#animations.presented(layer, 'moveX') ?? 0);
+        commands[at + 3]! += Number(this.#animations.presented(layer, 'moveY') ?? 0);
         const background = this.#clock.presented(layer, 'background') as Color | undefined;
         if (background) {
           // The layer's own solid background precedes child content, after any glow or clip.
@@ -123,13 +147,18 @@ export class LayerTimelinePlayer {
     return { ...this.#model, time: now / 1000, commands, resources: [...this.#model.resources] };
   }
   running() {
-    return this.#clock.running() || !!this.#values?.running();
+    return this.#animations.running() || this.#clock.running() || !!this.#values?.running();
+  }
+  takeAnimationEvents() {
+    return this.#animations.takeEvents();
   }
   takeEvents() {
     return this.#clock.takeEvents();
   }
   /** Release the retained list and enqueue cancellation events for live handles. */
   clear() {
+    this.#animations.clear();
+    this.#patches = [];
     this.#values?.clear();
     this.#clock.clear();
     this.#decoder.clear();
