@@ -312,6 +312,28 @@ int main() {
     words.width = 4.1 * cell;
     check(lc::shapeText(words)->height == 2 * words.size);
 
+    // Use this host's actual advances. Negative tracking makes the tail
+    // contract enough that the whole line fits but its wide prefix does not.
+    lc::TextRequest mixed;
+    mixed.families = pair.families;
+    mixed.size = 32;
+    mixed.kerning = false;
+    mixed.width = 1000;
+    mixed.text = "W";
+    const auto wide = lc::shapeText(mixed)->width;
+    mixed.text = "i";
+    const auto narrow = lc::shapeText(mixed)->width;
+    mixed.tracking = -(narrow + (wide - narrow) / 8) / mixed.size;
+    mixed.text = "WWWW";
+    const auto peak = lc::shapeText(mixed)->width;
+    mixed.text += std::string(14, 'i');
+    const auto complete = lc::shapeText(mixed);
+    mixed.width = complete->width + 1;
+    check(peak > mixed.width);
+    mixed.maxLines = 1;
+    mixed.ellipsis = true;
+    check(positions(lc::shapeText(mixed)) == positions(complete));
+
     lc::TextRequest request;
     request.text = "A🙂 ";
     request.width = std::numeric_limits<double>::infinity();

@@ -38,18 +38,22 @@ public:
   size_t marker() { return next_++; }
 };
 
-// Bound a negative-spacing probe with cluster breaks, not word breaks.
-// An unchanged word boundary says nothing about how many clusters fit
-// inside the next word. Grow locally to avoid shaping the whole remaining
-// paragraph for each row of a narrow box.
+// Tracked prefixes need not grow: narrow glyphs can contribute a negative
+// advance. Start with all remaining clusters, then discard only impossible
+// suffixes. If at most m clusters fit even with n clusters' spacing credit,
+// no prefix of length m+1 through n can fit. Ask the native breaker for
+// counts only here, without creating glyph runs for speculative layouts.
 template <class Count>
 size_t trackingLimit(double width, double spacing, size_t remaining, Count clusters) {
-  if (spacing >= 0 || !remaining)
-    return remaining;
-  size_t n = std::min<size_t>(remaining, 8);
-  while (n < remaining && clusters(width - spacing * n) >= n)
-    n = std::min(remaining, 2 * n);
-  return n;
+  if (spacing < 0) {
+    while (remaining) {
+      const auto n = clusters(width - spacing * remaining);
+      if (n >= remaining)
+        break;
+      remaining = n;
+    }
+  }
+  return remaining;
 }
 
 // Reserve space for each cluster without changing the native break rules.
@@ -57,19 +61,24 @@ size_t trackingLimit(double width, double spacing, size_t remaining, Count clust
 template <class Measure> double trackingBudget(double width, double spacing, size_t limit, Measure measure) {
   if (!spacing || !limit)
     return width;
-  double low = 0, high = width;
   if (spacing < 0) {
-    low = width;
-    high = width - spacing * limit;
-    const auto [advance, count] = measure(high);
-    if (advance + spacing * count <= width)
-      return high;
-  } else {
-    const auto [advance, count] = measure(width);
-    if (advance + spacing * count <= width)
-      return width;
-    low = std::max(0., width - spacing * count);
+    // Truncation probes also include a marker. A shorter word or marker
+    // can cost more after tracking; tighten the bound rather than bisecting.
+    while (limit) {
+      const auto budget = width - spacing * limit;
+      const auto [advance, count] = measure(budget);
+      if (advance + spacing * count <= width)
+        return budget;
+      if (!count)
+        break;
+      limit = std::min(limit, count) - 1;
+    }
+    return width;
   }
+  const auto [advance, count] = measure(width);
+  if (advance + spacing * count <= width)
+    return width;
+  double low = std::max(0., width - spacing * count), high = width;
   // Stop below a subpixel, or once the budget pays exactly for the
   // proposed line and cannot fit another tracked cluster.
   for (int i = 0; i < 48 && high - low > 1e-5; ++i) {
@@ -79,7 +88,7 @@ template <class Measure> double trackingBudget(double width, double spacing, siz
       high = mid;
     else {
       low = mid;
-      if (spacing > 0 && mid >= width - spacing * (n + 1))
+      if (mid >= width - spacing * (n + 1))
         break;
     }
   }

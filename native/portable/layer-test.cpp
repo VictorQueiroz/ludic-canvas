@@ -59,6 +59,34 @@ static void checkTracking() {
     check(words(available).second == (width < 42 ? 2 : 7));
   }
 
+  // Prefixes can shrink: four wide glyphs followed by fourteen narrow
+  // ones contract from 32 points to 18. Adding another wide glyph after
+  // that makes the longest fitting break an interior one.
+  for (size_t trailing : {0u, 1u, 8u}) {
+    std::vector<double> prefix = {0};
+    for (size_t i = 0; i < 18 + trailing; ++i)
+      prefix.push_back(prefix.back() + (i < 4 || i >= 18 ? 12 : 3));
+    auto mixed = [&](double width) {
+      const size_t count = std::upper_bound(prefix.begin(), prefix.end(), width) - prefix.begin() - 1;
+      return std::pair{prefix[count], count};
+    };
+    for (double gap : {-11., -4., -3., -0.5, 0., 2.})
+      for (int width = 0; width < 200; ++width) {
+        size_t expected = 0;
+        for (size_t i = 1; i < prefix.size(); ++i)
+          if (prefix[i] + gap * i <= width)
+            expected = i;
+        const auto limit =
+            lc::trackingLimit(width, gap, prefix.size() - 1, [&](double w) { return mixed(w).second; });
+        // Truncation measures the full tail directly, without a count probe.
+        for (auto bound : {limit, prefix.size() - 1}) {
+          const auto budget = lc::trackingBudget(width, gap, bound, mixed);
+          if (mixed(budget).second != expected)
+            throw std::runtime_error("Missed a fitting mixed-width prefix");
+        }
+      }
+  }
+
   // Exercise the native width solver on every break boundary, both with
   // more clusters fitting the line and with fewer than the untracked run.
   auto measure = [](double width) {

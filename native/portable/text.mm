@@ -225,8 +225,9 @@ RunPtr shapeText(const TextRequest &request) {
           return start < length ? CTTypesetterSuggestLineBreak(typesetter.get(), start, width) : 0;
         };
         const auto gap = bounded ? spacing : 0;
-        const auto limit = trackingLimit(request.width, gap, length - start, [&](double width) {
-          const auto n = CTTypesetterSuggestClusterBreak(typesetter.get(), start, width);
+        const auto remaining = gap < 0 ? clusters.back() - clusters.at(start) : size_t(length - start);
+        const auto limit = trackingLimit(request.width, gap, remaining, [&](double width) {
+          const auto n = suggest(width);
           return clusters.at(start + n) - clusters.at(start);
         });
         const auto budget = trackingBudget(request.width, gap, limit, [&](double width) {
