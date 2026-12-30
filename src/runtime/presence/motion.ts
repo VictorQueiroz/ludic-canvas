@@ -11,6 +11,7 @@ export interface Pose {
 }
 export interface Phase {
   exit: boolean;
+  resume?: Enter;
   from: Pose;
   start?: number;
   origin?: { x: number; y: number };
@@ -45,6 +46,7 @@ export function present(node: HostNode, pose: Pose, now: number, context: SpecCo
     if (phase?.exit) pose[key] = phase.from[key];
     let part = phase?.exit ? node.props.exit : node.props.enter;
     if (phase && !phase.exit && (!part || value(part, key, node) === undefined)) part = node.props.exit;
+    if (phase?.resume && !phase.exit && (!part || value(part, key, node) === undefined)) part = phase.resume;
     if (!part || !context.scale) continue;
     let edge = value(part, key, node);
     let timing = part.animation ?? part.duration ?? 420;

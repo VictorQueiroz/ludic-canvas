@@ -710,3 +710,162 @@ test('edge slides use the relative line stroke extent, not its empty layout node
   );
   expect([...commands(ui.at(50), DrawOp.Line)[0]!.slice(1, 5)]).toEqual([112, 20, 52, 20]);
 });
+
+test('a revived keyed subtree resumes nested entry poses without restoring input ownership', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>(),
+    first = vi.fn(),
+    second = vi.fn();
+  const scene = (press: () => void) => (
+    <View key="card" exit={{ opacity: 0, animation: timing }}>
+      <View>
+        <View
+          ref={ref}
+          id="child"
+          label="Child"
+          onPress={press}
+          enter={{ translateX: 80, animation: timing }}
+          style={{ width: 40, height: 20, background: '#fff' }}
+        />
+      </View>
+    </View>
+  );
+  await ui.render(scene(first));
+  const previous = ref.current;
+  expect(commands(ui.at(50), DrawOp.Rect)[0]![1]).toBe(40);
+  expect(ui.root.focus('child')).toBe(true);
+  await ui.render(null);
+  const held = commands(ui.at(100), DrawOp.Rect)[0]!;
+  expect(held[1]).toBe(40);
+  expect(held[8]).toBe(0.5);
+  expect(commands(await ui.render(scene(second)), DrawOp.Rect)[0]).toEqual(held);
+  expect(ref.current).not.toBe(previous);
+  expect(ref.current!.id).toBe(previous!.id);
+  expect(ui.root.activateFocused()).toBe(false);
+  expect(ui.root.focus('child')).toBe(true);
+  expect(ui.root.activateFocused()).toBe(true);
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveBeenCalledOnce();
+  expect(commands(ui.at(150), DrawOp.Rect)[0]![1]).toBe(20);
+  expect(commands(ui.at(200), DrawOp.Rect)[0]![1]).toBe(0);
+});
+
+test('reordered descendant matches are scoped by host parent, wrapper type and complete key path', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const cell = (distance: number) => (
+    <View
+      key="inner"
+      style={{ width: 20, height: 20, background: '#fff' }}
+      enter={{ translateX: distance, animation: timing }}
+    />
+  );
+  const A = ({ distance }: { distance: number }) => cell(distance);
+  const B = ({ distance }: { distance: number }) => cell(distance);
+  const scene = (next: boolean) => (
+    <View key="card" exit={{ opacity: 0, animation: timing }}>
+      {next
+        ? [
+            <View key="right">
+              <A key="same" distance={60} />
+            </View>,
+            <View key="left">
+              <A key="other" distance={100} />
+              <B key="changed" distance={120} />
+              <A key="same" distance={80} />
+              <A key="new" distance={40} />
+            </View>,
+            <View key="fresh">
+              <A key="same" distance={140} />
+            </View>,
+          ]
+        : [
+            <View key="left">
+              <A key="same" distance={80} />
+              <A key="changed" distance={20} />
+              <A key="other" distance={100} />
+              <A key="removed" distance={40} />
+            </View>,
+            <View key="right">
+              <A key="same" distance={60} />
+            </View>,
+          ]}
+    </View>
+  );
+  await ui.render(scene(false));
+  expect(commands(ui.at(50), DrawOp.Rect).map((r) => r[1])).toEqual([40, 10, 50, 20, 30]);
+  await ui.render(null);
+  ui.at(100);
+  expect(commands(await ui.render(scene(true)), DrawOp.Rect).map((r) => r[1])).toEqual([30, 50, 120, 40, 40, 140]);
+  expect(commands(ui.at(200), DrawOp.Rect).map((r) => r[1])).toEqual([0, 0, 0, 0, 0, 0]);
+});
+
+test('revival transfers the interrupted descendant tween but keeps the new model target', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const panel = (translateX: number) => (
+    <View key="card" exit={{ opacity: 0, animation: timing }}>
+      <View key="child" transition={timing} style={{ translateX, width: 20, height: 20, background: '#fff' }} />
+    </View>
+  );
+  await ui.render(panel(0));
+  await ui.render(panel(100));
+  expect(commands(ui.at(30), DrawOp.Rect)[0]![1]).toBe(30);
+  await ui.render(null);
+  const before = commands(ui.at(80), DrawOp.Rect)[0]!;
+  expect(commands(await ui.render(panel(70)), DrawOp.Rect)[0]).toEqual(before);
+  expect(commands(ui.at(130), DrawOp.Rect)[0]![1]).toBe(50);
+  expect(commands(ui.at(180), DrawOp.Rect)[0]![1]).toBe(70);
+});
+
+test('a returning descendant leaves a cancelled timeline pose without resurrecting its clock', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  const scene = () => (
+    <View key="card" exit={{ opacity: 0, animation: timing }}>
+      <View key="child" ref={ref} style={{ width: 40, height: 20, background: '#fff' }} />
+    </View>
+  );
+  await ui.render(scene());
+  const action = createTimeline(animate(ref, { translateX: [0, 80], scale: [1, 2] }, timing));
+  action.seek(50);
+  const sample = commands(ui.at(0), DrawOp.Rect)[0]!;
+  expect([...sample.slice(1, 5)]).toEqual([30, -5, 60, 30]);
+  await ui.render(null);
+  expect(await action.finished).toBe(false);
+  const before = commands(ui.at(50), DrawOp.Rect)[0]!;
+  expect(commands(await ui.render(scene()), DrawOp.Rect)[0]).toEqual(before);
+  expect([...commands(ui.at(100), DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([15, -2.5, 50, 25]);
+  expect([...commands(ui.at(150), DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([0, 0, 40, 20]);
+});
+
+test('a retiring wrapper sharing a slot with its replacement cannot mask that replacement', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const box = { width: 20, height: 20, background: '#fff' };
+  const Old = () => <View exit={{ opacity: 0, animation: timing }} style={box} />;
+  const Current = () => <View enter={{ translateX: 80, animation: timing }} style={box} />;
+  const scene = (Child: typeof Old) => (
+    <View key="card" exit={{ opacity: 0, animation: timing }}>
+      <Child key="item" />
+    </View>
+  );
+  await ui.render(scene(Old));
+  await ui.render(scene(Current));
+  ui.at(50);
+  await ui.render(null);
+  ui.at(70);
+  expect(commands(await ui.render(scene(Current)), DrawOp.Rect).map((r) => r[1])).toEqual([40]);
+});

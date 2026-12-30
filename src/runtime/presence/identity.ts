@@ -23,6 +23,11 @@ export function identityOf(handle: unknown): Identity | undefined {
   return path;
 }
 
+/** A sibling lookup key, not a substitute for checking wrapper component types. */
+export function identitySlot(path: Identity): string {
+  return JSON.stringify(path.map(([slot]) => slot));
+}
+
 export function sameIdentity(a: Identity | undefined, b: Identity | undefined): boolean {
   return (
     a !== undefined &&

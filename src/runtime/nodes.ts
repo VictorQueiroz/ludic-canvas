@@ -23,7 +23,7 @@ import {
 } from '../wasm/abi.ts';
 import type { LayoutBackend as YogaLayout, Scheduler } from '../platform/contracts.ts';
 import type { FontBook, TextStyle } from '../gfx/font.ts';
-import { sameIdentity, type Identity } from './presence/identity.ts';
+import { identitySlot, sameIdentity, type Identity } from './presence/identity.ts';
 import type { Phase, Pose } from './presence/motion.ts';
 import type { AnyProps, Dim, HostType, LayoutStyle, TextStyleProp } from './types.ts';
 import { detachScroll, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
@@ -115,7 +115,7 @@ export class HostNode {
     const parent = this.parent;
     this.ctx.layout.remove(parent.yoga, this.yoga);
     this.#retire();
-    this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin };
+    this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin, resume: this.phase?.resume };
     (this.ctx.exits ??= new Set()).add(this);
     this.#touch();
     this.ctx.invalidate('tree');
@@ -128,13 +128,56 @@ export class HostNode {
         n instanceof HostNode && n.exiting && n.type === child.type && sameIdentity(child.identity, n.identity),
     );
     if (!old?.shown) return;
+    this.#restore(child, old);
+    this.remove(old);
+  }
+
+  #restore(child: HostNode, old: HostNode, recovery = old.props.exit) {
+    if (!old.shown || old.destroyed || old.hidden || old.props.style?.display === 'none') return;
+    // Transfer presentation only. The replacement owns its own Yoga node,
+    // props, input handlers, bindings, editor, text runs and scroll handles.
+    const empty = child.tweens;
     child.id = old.id;
     child.mountedAt = -Infinity;
     child.tweens = old.tweens;
     child.phase = { exit: false, from: { ...old.shown } };
     child.shown = old.shown;
     child.shownOrigin = old.shownOrigin;
-    this.remove(old);
+    // A cancelled timeline cannot resume. Ease just its sampled channels
+    // back to the new model on the retaining owner's clock instead.
+    child.phase.resume = old.phase?.resume;
+    if (old.retainedTimeline && recovery) {
+      const { opacity, translateX, translateY, scale } = old.retainedTimeline;
+      const { duration, animation, reducedMotion } = recovery;
+      child.phase.resume = { duration, animation, reducedMotion, opacity, translateX, translateY, scale };
+    }
+    old.tweens = empty;
+    old.shown = undefined;
+    old.shownOrigin = undefined;
+    if (!old.children.length || !child.children.length) return;
+
+    // Each host parent is a separate React key scope. Index the slots so a
+    // reversed list doesn't scan all previous siblings once per child.
+    const siblings = new Map<string, HostNode[]>();
+    for (const previous of old.children) {
+      if (!(previous instanceof HostNode) || !previous.identity) continue;
+      const key = identitySlot(previous.identity);
+      const group = siblings.get(key);
+      if (group) group.push(previous);
+      else siblings.set(key, [previous]);
+    }
+    for (const next of child.children) {
+      if (!(next instanceof HostNode) || !next.identity) continue;
+      const key = identitySlot(next.identity);
+      // A retiring wrapper and its replacement can share the same slot.
+      const group = siblings.get(key);
+      if (!group) continue;
+      const matches = group.filter((n) => n.type === next.type && sameIdentity(n.identity, next.identity));
+      if (matches.length !== 1) continue;
+      const previous = matches[0]!;
+      group.splice(group.indexOf(previous), 1);
+      this.#restore(next, previous, previous.exiting ? previous.props.exit : recovery);
+    }
   }
   readonly type: HostType;
   readonly yoga: number;
