@@ -450,32 +450,53 @@ test('context loss suspends native surfaces and recovery preserves state and scr
   expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
 });
 
-test('native tiles refresh snapped bindings at a fixed frame time without another commit', async ({ page }) => {
-  await page.goto('/tests/browser/native-scrolling/?kind=bound-row');
-  await expect(page.locator('[data-ludic-scroll-tile="0"]')).toBeAttached();
-  const result = await page.evaluate(() => {
-    const c = (window as any).nativeScrolling;
-    c.pause();
-    const now = performance.now();
-    const sample = () => {
-      c.root.frame(now);
-      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile="0"]')!;
-      const dpr = tile.width / 320;
-      return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
-    };
-    const before = sample(),
-      committed = c.committed;
-    c.snap();
-    return {
-      before,
-      after: sample(),
-      idle: c.root.frame(now + 1).nativeScroll.copiedTiles,
-      commits: c.committed - committed,
-      errors: c.errors,
-    };
+for (const [kind, source, overwrite] of [
+  ['bound-row', 'snapped bindings', false],
+  ['follow-row', 'scroll-linked bindings', false],
+  ['follow-row', 'scroll-linked bindings overwritten by a subscriber', true],
+] as const) {
+  test(`native tiles refresh ${source} at a fixed frame time without another commit`, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind);
+    await expect(page.locator('[data-ludic-scroll-tile="0"]')).toBeAttached();
+    const result = await page.evaluate(
+      ({ kind, overwrite }) => {
+        const c = (window as any).nativeScrolling;
+        c.pause();
+        const now = performance.now();
+        const sample = () => {
+          c.root.frame(now);
+          const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile="0"]')!;
+          const dpr = tile.width / 320;
+          return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
+        };
+        const before = sample(),
+          committed = c.committed;
+        const unsubscribe = overwrite ? c.scroll.subscribe(() => c.snap()) : undefined;
+        if (kind === 'bound-row') c.snap();
+        else document.querySelector<HTMLElement>('[data-ludic-scroll]')!.scrollTop = 40;
+        const after = sample();
+        unsubscribe?.();
+        return {
+          before,
+          after,
+          offset: c.sampleOffset(),
+          idle: c.root.frame(now + 1).nativeScroll.copiedTiles,
+          commits: c.committed - committed,
+          errors: c.errors,
+        };
+      },
+      { kind, overwrite },
+    );
+    expect(result).toEqual({
+      before: [32, 48, 64, 255],
+      after: [24, 40, 56, 255],
+      offset: kind === 'bound-row' ? -40 : 40,
+      idle: 0,
+      commits: 0,
+      errors: [],
+    });
   });
-  expect(result).toEqual({ before: [32, 48, 64, 255], after: [24, 40, 56, 255], idle: 0, commits: 0, errors: [] });
-});
+}
 
 test('a hidden row stops invalidating tiles when its longer color transition ends', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=transition-green');

@@ -7,6 +7,7 @@ import * as React from 'react';
 import { TimelineRegistry } from './timelines.ts';
 import type { ReactNode } from 'react';
 import { animationScale, motionDefaults } from './motion/transition-spec.ts';
+import { AnimatedValue } from './motion/animated-value.ts';
 import { AnimatedValueSystem } from './motion/values.ts';
 import type {
   RenderContext,
@@ -298,17 +299,43 @@ export class UiRuntime {
       // Scroll offsets and hit geometry change independently of relative layout boxes.
       const commitAt = timed ? this.ctx.scheduler!.now() : 0;
       const notifications: (() => void)[] = [];
-      for (const n of this.#scrollNodes) prepareScroll(n);
-      if (this.#presentation)
-        measured =
-          this.#presentation.prepare(
+      let followers: Map<AnimatedValue, HostNode> | undefined;
+      for (const n of this.#scrollNodes) {
+        prepareScroll(n);
+        const value = n.props.scrollValue;
+        if (value === undefined) continue;
+        if (!(value instanceof AnimatedValue) || !value.belongsTo(this.#values))
+          throw new Error('Expected a live animated value from this root for scrollValue');
+        if (followers?.has(value)) throw new Error('A scrollValue can follow only one scroll region');
+        (followers ??= new Map()).set(value, n);
+      }
+      // Sample before measuring, not during traversal: an earlier sibling or
+      // native tile may read a derived value from a later scroll region.
+      if (followers) for (const [value, node] of followers) value.follow(node.scrollY, now);
+      const presentation = this.#presentation;
+      if (presentation) {
+        const prepare = () =>
+          presentation.prepare(
             root,
             this.#nodes,
             this.#painter,
             { ...paintFrame, dt: measured ? 0 : dt },
             size,
             this.ctx.epoch ?? 0,
-          ) || measured;
+          );
+        measured = prepare() || measured;
+        // A new native driver may round the requested position. Recheck tile
+        // bounds once at the accepted offset, without advancing the animation clock.
+        if (followers) {
+          let moved = false;
+          for (const [value, node] of followers)
+            if (value.value !== node.scrollY) {
+              value.follow(node.scrollY, now);
+              moved = true;
+            }
+          if (moved) measured = prepare() || measured;
+        }
+      }
       // A final commit may only consume the last snapshot. Verify it without
       // publishing another round or losing an unreported change on failure.
       for (const n of this.#scrollNodes)
@@ -321,11 +348,16 @@ export class UiRuntime {
       if (timed) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
       commandsOnly = revision === this.#revision;
       if (!commandsOnly) continue;
-      // Subscribers can queue commands on any region without a React commit.
-      // Only this root's mounted regions can require another pass.
+      if (!notifications.length) break;
+      // A subscriber can issue a command or overwrite another region's
+      // binding without committing. Resample before preparing tiles again,
+      // even for a new animation starting at the current scroll offset.
       if (
-        !notifications.length ||
-        !this.#scrollNodes.some((n) => n.props.scrollHandle && hasPendingScroll(n.props.scrollHandle))
+        !this.#scrollNodes.some(
+          ({ props: { scrollHandle, scrollValue }, scrollY }) =>
+            (scrollHandle && hasPendingScroll(scrollHandle)) ||
+            (scrollValue && (scrollValue.isRunning || scrollValue.value !== scrollY)),
+        )
       )
         break;
     }

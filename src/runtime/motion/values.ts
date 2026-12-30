@@ -45,7 +45,8 @@ export class AnimatedValueSystem {
   readonly #send: ((commands: AnimatedValueCommand[]) => void) | undefined;
   #nextHandle = 0;
   #nextAnimation = 0;
-  #changed = false;
+  // Track pending writes by handle, without retaining abandoned React values.
+  readonly #changed = new Set<number>();
   /** The evaluator's defaults, from the host's motion preferences. */
   defaults: () => MotionDefaults = () => defaultMotion;
   /** The user asked to reduce motion. */
@@ -66,7 +67,7 @@ export class AnimatedValueSystem {
 
   /** A value changed or animates on the TypeScript evaluator: the next frame must paint. */
   get animating() {
-    return this.#changed || this.#running.size > 0;
+    return this.#changed.size > 0 || this.#running.size > 0;
   }
 
   register(node: AnimatedNode): number {
@@ -80,6 +81,7 @@ export class AnimatedValueSystem {
   unregister(node: AnimatedNode) {
     if (this.native && !this.#nodes.delete(node.handle)) return;
     this.#running.delete(node as AnimatedValue);
+    this.#changed.delete(node.handle);
     this.command({ op: 'destroy', handle: node.handle });
   }
 
@@ -92,8 +94,14 @@ export class AnimatedValueSystem {
   }
 
   /** A value changed without the compositor: the painter shows it in the next frame. */
-  changed() {
-    if (!this.native) this.#changed = true;
+  changed(value: AnimatedValue) {
+    if (!this.native) this.#changed.add(value.handle);
+  }
+
+  /** The current frame already consumed this follower. Leave unrelated writes pending. */
+  followed(value: AnimatedValue) {
+    this.#changed.delete(value.handle);
+    this.#running.delete(value);
   }
 
   run(value: AnimatedValue) {
@@ -102,7 +110,7 @@ export class AnimatedValueSystem {
 
   /** Samples the values the TypeScript evaluator animates at the frame's time. */
   tick(now: number) {
-    this.#changed = false;
+    this.#changed.clear();
     for (const value of [...this.#running]) if (!value.tick(now)) this.#running.delete(value);
   }
 

@@ -1198,6 +1198,8 @@
 <span class="line"><span style="color:#FFA657">    style</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ViewStyle</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Attach a root-local scroll store to a view with overflow: scroll. */</span></span>
 <span class="line"><span style="color:#FFA657">    scrollHandle</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ScrollHandle</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Mirror this region's clamped vertical offset in CSS pixels before paint. Use one value per region. */</span></span>
+<span class="line"><span style="color:#FFA657">    scrollValue</span><span style="color:#FF7B72">?:</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">'./motion/animated-value.ts'</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">AnimatedValue</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */</span></span>
 <span class="line"><span style="color:#FFA657">    scrollContent</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#FFA657">        height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
