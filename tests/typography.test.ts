@@ -218,6 +218,33 @@ describe('opt-in atlas wrapping', () => {
     expect(book.measureLine('A\u200b\u00adV', style).offsets).toEqual([0, 6, 6, 6, 11]);
     expect(reports).toEqual([]);
   });
+  it('trims only blank whitespace, not marks or joined glyphs based on spaces', () => {
+    const book = atlas();
+    for (const gap of [' ', '\t', '\u3000']) {
+      const marked = gap + '\u0301';
+      for (const wrap of ['normal', 'anywhere', 'none'] as const) {
+        const policy = { ...style, wrap };
+        const unbounded = book.shape('A' + marked + '  ', policy);
+        expect(rows(unbounded)).toEqual(['A' + marked]);
+        expect(unbounded.glyphs.at(-1)).toMatchObject({ start: 2, end: 3, font: 'extra' });
+        expect(unbounded.width).toBe(Math.ceil(book.measureLine('A' + marked, policy).width));
+        if (wrap === 'none') continue;
+        expect(rows(book.shape('A' + marked + 'A', policy, 18))).toEqual(['A' + marked, 'A']);
+        expect(rows(book.shape('A' + marked, policy, 12))).toEqual(['A', marked]);
+      }
+    }
+    expect(rows(book.shape('A \u200d😀', style, 12))).toEqual(['A', ' \u200d😀']);
+  });
+  it('keeps hidden selectors after a discretionary break out of the preceding cell', () => {
+    const shaped = atlas().shape('A\u00ad\ufe0fAA', style, 12);
+    expect(rows(shaped)).toEqual(['A\u00ad', 'AA']);
+    expect(shaped.selection.cells.map((c) => [c.start, c.end])).toEqual([
+      [0, 1],
+      [1, 2],
+      [3, 4],
+      [4, 5],
+    ]);
+  });
   it('groups common combining and emoji sequences even when wider than the line', () => {
     const book = atlas();
     for (const group of ['A\u0301', '😀\u200d😁', '🇧🇷', '👍🏽', '1\ufe0f\u20e3']) {

@@ -51,6 +51,9 @@ function opportunity(a: number, b: number) {
 interface Cluster {
   code: number;
   chars: ResolvedChar[];
+  // A space can anchor visible combining marks or joined glyphs. Only
+  // an entirely blank cluster may overflow temporarily and be trimmed.
+  blank: boolean;
   after?: Scalar;
 }
 
@@ -75,7 +78,7 @@ export function wrapParagraph(
       if (c === 0xad || c === 0x200b) {
         if (last) last.after = s;
         linked = false;
-      } else if (last) {
+      } else if (last && !last.after) {
         last.chars.at(-1)!.end = s.end;
         if (c === 0x200d) linked = true;
       }
@@ -87,8 +90,9 @@ export function wrapParagraph(
       !last.after &&
       (linked || extending(c) || (regional(c) && regional(last.code) && last.chars.length === 1))
     ) {
+      last.blank &&= space(c);
       last.chars.push({ ...char, joined: true });
-    } else units.push({ code: c, chars: [char] });
+    } else units.push({ code: c, chars: [char], blank: space(c) });
     linked = false;
   }
   let start = 0;
@@ -104,7 +108,7 @@ export function wrapParagraph(
       if (
         stop > start &&
         before &&
-        !space(unit.code) &&
+        !unit.blank &&
         (policy === 'anywhere' || before.after || opportunity(before.code, unit.code))
       ) {
         const soft = before.after;
@@ -121,13 +125,13 @@ export function wrapParagraph(
         width += advance(previous, char);
         previous = char;
       }
-      if (stop > start && !space(unit.code) && width > maxWidth + 0.01) {
+      if (stop > start && !unit.blank && width > maxWidth + 0.01) {
         if (preferred > start) stop = preferred;
         break;
       }
     }
     let end = stop;
-    while (end > start && space(units[end - 1]!.code)) end--;
+    while (end > start && units[end - 1]!.blank) end--;
     for (let i = start; i < end; i++) for (const char of units[i]!.chars) append(char);
     if (stop === preferred && suffix) append(suffix);
     start = stop;
