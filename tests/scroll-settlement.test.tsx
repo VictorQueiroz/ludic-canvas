@@ -253,3 +253,47 @@ it('reads margins only for percentage flow edges on a fresh calculation', async 
   expect(handle.getSnapshot().contentHeight).toBe(360);
   expect(margin).toHaveBeenCalledTimes(2);
 });
+
+it.for(['resolved', 'legacy'])('suppresses margins throughout a display-none subtree (%s)', async (backend) => {
+  const { ui, layout } = await fixture();
+  const handle = createScrollHandle();
+  const margin = vi.spyOn(layout, 'marginBottom');
+  if (backend === 'legacy') margin.mockReturnValue(undefined);
+  type State = 'visible' | 'ancestor' | 'region' | 'transparent' | 'empty';
+  function Scene({ state, ready }: { state: State; ready: () => void }) {
+    useLayoutEffect(ready, [ready]);
+    return (
+      <View style={{ display: state === 'ancestor' ? 'none' : 'flex', opacity: state === 'transparent' ? 0 : 1 }}>
+        <View>
+          <ScrollArea
+            label="Content"
+            scrollHandle={handle}
+            style={{ width: 200, height: state === 'empty' ? 0 : 100, display: state === 'region' ? 'none' : 'flex' }}
+          >
+            <View style={{ height: 300, flexShrink: 0, marginBottom: 50 }} />
+            <View style={{ height: 10, flexShrink: 0, marginBottom: '10%' }} />
+          </ScrollArea>
+        </View>
+      </View>
+    );
+  }
+  const show = async (state: State) => {
+    await new Promise<void>((ready) => ui.render(<Scene state={state} ready={ready} />));
+    ui.frame();
+    return handle.getSnapshot();
+  };
+  for (const hidden of ['ancestor', 'region'] as const) {
+    expect(await show('visible')).toMatchObject({ contentHeight: 380 });
+    handle.scrollTo(25);
+    ui.frame();
+    expect(handle.getSnapshot().offset).toBe(25);
+    margin.mockClear();
+    expect(await show(hidden)).toMatchObject({ contentHeight: 0, offset: 0, maxOffset: 0 });
+    handle.scrollTo(25);
+    ui.frame();
+    expect(handle.getSnapshot().offset).toBe(0);
+    expect(margin).not.toHaveBeenCalled();
+  }
+  expect(await show('transparent')).toMatchObject({ contentHeight: 380, offset: 0 });
+  expect(await show('empty')).toMatchObject({ contentHeight: 380, viewportHeight: 0 });
+});

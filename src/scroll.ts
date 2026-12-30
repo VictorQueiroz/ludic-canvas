@@ -122,7 +122,13 @@ function innerWidth(node: HostNode): number {
   return Math.max(0, node.box.w - spacing(left, owner) - spacing(right, owner));
 }
 
-function contentBottom(node: HostNode) {
+function flowExtent(node: HostNode) {
+  // Yoga zeros an entire display:none subtree, including otherwise fixed
+  // margins. A zero-height viewport alone can still have scrollable content.
+  if (node.box.h === 0) {
+    for (let parent: HostNode | undefined = node; parent; parent = parent.parent)
+      if (parent.props.style?.display === 'none') return 0;
+  }
   let bottom = 0;
   let width: number | undefined;
   for (const child of node.children) {
@@ -139,7 +145,7 @@ function contentBottom(node: HostNode) {
           : Math.max(0, node.ctx.layout.marginBottom?.(child.yoga) ?? spacing(margin, (width ??= innerWidth(node))));
     bottom = Math.max(bottom, edge);
   }
-  return bottom;
+  return Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
 }
 
 /** @internal Publish after layout, before paint. */
@@ -172,7 +178,7 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
     node.contentHeight = content.height;
     node.scrollExtentVersion = undefined;
   } else if (node.scrollExtentVersion !== layoutVersion) {
-    node.contentHeight = Math.max(0, contentBottom(node) + node.ctx.layout.paddingBottom(node.yoga));
+    node.contentHeight = flowExtent(node);
     node.scrollExtentVersion = layoutVersion;
   }
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
