@@ -507,6 +507,18 @@ function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: numbe
     const t = cut ? Math.max(y[i]!, 0) : y[i]!;
     const r = cut ? Math.min(r0, right) : r0;
     const b = cut ? Math.min(b0, bottom) : b0;
+    if (cut && run.pixelSnap) {
+      // Round both edges independently so adjacent fills share an edge. At the
+      // far boundary grow collapsed hairlines inward, never beyond the box.
+      const maxX = originX + right * scale;
+      const maxY = originY + bottom * scale;
+      const left = Math.max(originX, Math.min(Math.round(originX + l * scale), maxX - 1));
+      const top = Math.max(originY, Math.min(Math.round(originY + t * scale), maxY - 1));
+      const endX = Math.min(maxX, Math.max(left + 1, Math.round(originX + r * scale)));
+      const endY = Math.min(maxY, Math.max(top + 1, Math.round(originY + b * scale)));
+      draw(left, top, endX - left, endY - top, c, radius);
+      continue;
+    }
     draw(originX + l * scale, originY + t * scale, (r - l) * scale, (b - t) * scale, c, radius);
   }
 }

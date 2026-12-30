@@ -2935,3 +2935,26 @@ it('retains a completed autoreversing transaction under reduced motion', async (
   expect(renderer.frame.commands[1]).toBe(50);
   ui.destroy();
 });
+
+test('pixel snapping keeps flat hairlines visible within the batch at fractional scale', async ({ onTestFinished }) => {
+  const ui = await batchFixture(1.5);
+  onTestFinished(ui.destroy);
+  const geometry = {
+    x: [1.25, 0, 99.875, 100],
+    y: [0, 1.25, 49.875, 0],
+    width: [0.125, 3.25, 1, 1],
+    height: [3.25, 0.125, 1, 1],
+    colorIndex: [0, 0, 0, 0],
+  };
+  const draw = (options: object) => ui.render(batch(['#ff0000'], { ...geometry, ...options }));
+  await draw({});
+  assert.deepEqual(rects(ui)[0], [16.875, 30, 0.1875, 4.875, 255, 1]);
+  await draw({ pixelSnap: true });
+  assert.deepEqual(rects(ui), [
+    [17, 30, 1, 5, 255, 1],
+    [15, 32, 5, 1, 255, 1],
+    [164, 104, 1, 1, 255, 1],
+  ]);
+  await draw({ pixelSnap: true, radius: 1 });
+  assert.deepEqual(rects(ui)[0], [16.875, 30, 0.1875, 4.875, 255, 1]);
+});

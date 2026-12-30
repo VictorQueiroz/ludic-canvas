@@ -64,6 +64,8 @@ export interface LayoutBackend {
 }
 
 export interface RectRun {
+  /** Snap flat fills to device pixels within the batch bounds. */
+  pixelSnap?: boolean;
   x: ArrayLike<number>;
   y: ArrayLike<number>;
   width: ArrayLike<number>;

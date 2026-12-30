@@ -1032,6 +1032,7 @@ export class Painter {
       return c[3] * opacity > 0 ? [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity] : undefined;
     });
     const run: RectRun = {
+      pixelSnap: p.pixelSnap,
       x: xs,
       y: ys,
       width,
