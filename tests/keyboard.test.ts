@@ -69,3 +69,21 @@ it('does not count a canvas below the page fold as a keyboard', () => {
   expect(keyboard.get()).toBe(0);
   keyboard.destroy();
 });
+
+it('uses the actual viewport edge on a partially visible canvas and refreshes on a frame', () => {
+  const vv = viewport(500);
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { visualViewport: vv, innerHeight: 800 }));
+  const canvas = { getBoundingClientRect: () => ({ bottom: 1200, height: 1200 }) } as HTMLCanvasElement;
+  const keyboard = new KeyboardInset(canvas);
+  const notify = vi.fn();
+  keyboard.subscribe(notify);
+  expect(keyboard.get()).toBe(300);
+  expect(keyboard.top()).toBe(500);
+  keyboard.update({ bottom: 1100, height: 1000 });
+  expect(keyboard.top()).toBe(400);
+  keyboard.update({ bottom: 450, height: 450 });
+  expect(keyboard.top()).toBeUndefined();
+  expect(keyboard.get()).toBe(0);
+  expect(notify).toHaveBeenCalledTimes(2);
+  keyboard.destroy();
+});

@@ -326,7 +326,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       onError: report,
       input: (painter, commit) => {
         const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
-        input.keyboardTop = () => (keyboard.get() ? canvas.getBoundingClientRect().height - keyboard.get() : undefined);
+        input.keyboardTop = keyboard.top;
         keyboard.subscribe(() => {
           cancelAnimationFrame(revealFrame);
           if (keyboard.get()) revealFrame = requestAnimationFrame(() => input.revealFocused());
@@ -359,6 +359,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       frame(now = performance.now()) {
         ensureAlive();
         const rect = canvas.getBoundingClientRect();
+        keyboard.update(rect);
         if (options.manageCanvasSize ?? !options.context) {
           const scale = Math.min(options.maxDpr ?? 2, window.devicePixelRatio || 1);
           const width = Math.max(1, Math.round(rect.width * scale)),

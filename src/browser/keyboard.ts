@@ -2,6 +2,8 @@
 
 export class KeyboardInset {
   #inset = 0;
+  #top?: number;
+  top = () => this.#top;
   readonly #listeners = new Set<() => void>();
   readonly #events = new AbortController();
   readonly #canvas: HTMLCanvasElement;
@@ -25,19 +27,22 @@ export class KeyboardInset {
     return () => this.#listeners.delete(listener);
   };
 
-  update() {
+  update(bounds?: Pick<DOMRect, 'height' | 'bottom'>) {
+    let top: number | undefined;
     const viewport = window.visualViewport;
     let inset = 0;
     if (viewport && (viewport.scale ?? 1) === 1) {
-      const rect = this.#canvas.getBoundingClientRect();
+      const rect = bounds ?? this.#canvas.getBoundingClientRect();
       // Client coordinates are layout-viewport relative; the visual viewport's bottom in them:
       const visibleBottom = viewport.offsetTop + viewport.height;
       // A keyboard covers at least ~100 px; smaller differences are browser chrome (toolbars) moving.
       const covered =
         Math.min(rect.bottom, window.innerHeight ?? rect.bottom) - Math.max(visibleBottom, rect.bottom - rect.height);
       inset = covered > 100 ? Math.round(Math.min(covered, rect.height)) : 0;
+      if (inset) top = Math.max(0, Math.round(visibleBottom - (rect.bottom - rect.height)));
     }
-    if (inset === this.#inset) return;
+    if (inset === this.#inset && top === this.#top) return;
+    this.#top = top;
     this.#inset = inset;
     for (const listener of this.#listeners) listener();
   }
