@@ -255,6 +255,7 @@ export class PointerRouter {
       // A captured inline node may be promoted before the next event.
       if (target === this.#capture && type !== 'onPointerCancel') this.#lastLocal.set(n, local);
       const event: UIPointerEvent = {
+        scaleX: n.box.w ? n.abs.w / n.box.w || 1 : 1,
         x,
         y,
         localX: local.localX,

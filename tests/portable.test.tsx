@@ -23,6 +23,7 @@ import {
   Font,
   FontBook,
   createScrollHandle,
+  type NodeHandle,
   type TextInputHandle,
   type HostKeyEvent,
 } from '../src/core.ts';
@@ -74,8 +75,13 @@ describe('retained View placement', () => {
     const renderer = new RecordingRenderer({ version: 2 });
     const ui = createPortableUI({ ...owned, renderer });
     async function paint(layer: boolean, x: number) {
+      const mounted = createRef<NodeHandle>();
       ui.render(
-        <View layer={layer} style={{ width: 80, height: 40, translateX: x, translateY: 18, overflow: 'hidden' }}>
+        <View
+          ref={mounted}
+          layer={layer}
+          style={{ width: 80, height: 40, translateX: x, translateY: 18, overflow: 'hidden' }}
+        >
           <View layer={layer} style={{ width: 30, height: 22, translateX: 3, translateY: 5 }}>
             <View
               id="leaf"
@@ -87,7 +93,7 @@ describe('retained View placement', () => {
           </View>
         </View>,
       );
-      await settle();
+      await vi.waitFor(() => expect(mounted.current).not.toBeNull(), { interval: 5 });
       ui.frame();
       expect(host.semantics.find((n) => n.id === 'leaf')).toMatchObject({
         x: x + 5,
