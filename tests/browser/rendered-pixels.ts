@@ -67,13 +67,44 @@ export async function renderedColors(
   colors: readonly (readonly number[])[],
 ) {
   const png = await page.screenshot({ clip, scale: 'css' });
-  const { width, height, channels, pixels } = decodeScreenshot(png);
+  return screenshotColors(decodeScreenshot(png), colors);
+}
+
+/** Count only the target's CSS pixels when a viewport capture doubles as evidence. */
+export function screenshotColors(
+  { width, height, channels, pixels }: ReturnType<typeof decodeScreenshot>,
+  colors: readonly (readonly number[])[],
+  clip?: { x: number; y: number; width: number; height: number },
+) {
+  const box = clip ?? { x: 0, y: 0, width, height };
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  // Count centers in [left, right) × [top, bottom). Use the same rule for
+  // both edges, tolerating a few units of roundoff at viewport scale.
+  const tolerance = 4 * Number.EPSILON * Math.max(width, height);
+  const edge = (position: number) => Math.ceil(position - 0.5 - tolerance);
+  const x = edge(box.x);
+  const y = edge(box.y);
+  const w = edge(right) - x;
+  const h = edge(bottom) - y;
+  if (!(
+    box.x >= -tolerance &&
+    box.y >= -tolerance &&
+    right <= width + tolerance &&
+    bottom <= height + tolerance &&
+    w > 0 &&
+    h > 0
+  ))
+    throw new Error('Expected the full sample inside the screenshot');
   const counts = colors.map(() => 0);
   let light = 0;
-  for (let i = 0; i < pixels.length; i += channels) {
-    for (const [index, color] of colors.entries())
-      if (color.every((value, channel) => Math.abs(value - pixels[i + channel]!) <= 3)) counts[index]!++;
-    if (pixels[i]! > 170 && pixels[i + 1]! > 170 && pixels[i + 2]! > 150) light++;
+  for (let row = y; row < y + h; row++) {
+    const start = (row * width + x) * channels;
+    for (let i = start; i < start + w * channels; i += channels) {
+      for (const [index, color] of colors.entries())
+        if (color.every((value, channel) => Math.abs(value - pixels[i + channel]!) <= 3)) counts[index]!++;
+      if (pixels[i]! > 170 && pixels[i + 1]! > 170 && pixels[i + 2]! > 150) light++;
+    }
   }
-  return { counts, light, pixels: width * height };
+  return { counts, light, pixels: w * h };
 }
