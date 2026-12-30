@@ -67,6 +67,11 @@ export abstract class AnimatedNode {
 
 /** A value derived from another by an expression, evaluated by the engine. */
 export class DerivedValue extends AnimatedNode {
+  #snapshot?: AnimationResult;
+  override destroy() {
+    this.#snapshot ??= { value: this.value, velocity: this.velocity };
+    super.destroy();
+  }
   readonly input: AnimatedNode;
   readonly steps: readonly ExpressionStep[];
   constructor(system: AnimatedValueSystem, input: AnimatedNode, steps: readonly ExpressionStep[]) {
@@ -78,10 +83,10 @@ export class DerivedValue extends AnimatedNode {
     system.command({ op: 'derive', handle: this.handle, input: input.handle, expression: steps });
   }
   get value() {
-    return evaluateExpression(this.steps, this.input.value).value;
+    return this.#snapshot?.value ?? evaluateExpression(this.steps, this.input.value).value;
   }
   get velocity() {
-    return evaluateExpression(this.steps, this.input.value).slope * this.input.velocity;
+    return this.#snapshot?.velocity ?? evaluateExpression(this.steps, this.input.value).slope * this.input.velocity;
   }
 }
 
@@ -253,8 +258,6 @@ export class AnimatedValue extends AnimatedNode {
     this.#value = value;
     this.#velocity = velocity;
     if (!settled) return true;
-    // Decay ends where its momentum takes it; every other spec at its target.
-    if (animation.spec.type !== 'decay') this.#value = animation.target;
     this.#velocity = 0;
     this.#local = undefined;
     if (this.#current === animation.id) this.#current = undefined;
@@ -282,7 +285,6 @@ export class AnimatedValue extends AnimatedNode {
     this.#velocity = velocity;
     this.#local = undefined;
     if (settled) {
-      this.#value = animation.spec.type === 'decay' ? value : animation.target;
       this.#velocity = 0;
     }
     this.#settle(animation.id, settled, this.#value, this.#velocity);

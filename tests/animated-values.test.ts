@@ -97,3 +97,28 @@ it('accepts inline completion and ignores duplicate notifications', async () => 
   system.event({ handle: value.handle, id: 1, phase: 'started', value: 44, velocity: 2 });
   expect(value.value).toBe(5);
 });
+
+it('keeps the sampled endpoint on completion and between frames', async () => {
+  for (const retarget of [false, true]) {
+    let now = 0;
+    const system = new AnimatedValueSystem(() => now);
+    const value = new AnimatedValue(system, 0);
+    const first = value.animateTo(100, timing(100, 'linear', { repeat: 1, autoreverse: true }));
+    now = 200;
+    if (retarget) value.animateTo(5, timing(50));
+    else system.tick(now);
+    expect(value.value).toBe(0);
+    await expect(first).resolves.toEqual({ value: 0, velocity: 0 });
+    value.destroy();
+  }
+});
+it('freezes derived position and velocity when disposed', () => {
+  const system = new AnimatedValueSystem(() => 0);
+  const input = new AnimatedValue(system, 100);
+  const derived = input.linear(2);
+  derived.destroy();
+  input.snapTo(20);
+  derived.destroy();
+  expect(derived.value).toBe(200);
+  expect(derived.velocity).toBe(0);
+});
