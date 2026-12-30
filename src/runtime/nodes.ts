@@ -83,6 +83,11 @@ export class HostNode {
     text: string;
     tweens: HostNode['tweens'];
     disabled: boolean;
+    hidden: boolean;
+    hoverT: number;
+    pressT: number;
+    focusT: number;
+    viewport?: Pick<HostNode, 'scrollY' | 'overscrollY' | 'contentHeight' | 'thumb'>;
     revival?: Phase;
   };
   declare retainedDisabled?: boolean;
@@ -93,6 +98,10 @@ export class HostNode {
       text: sample.text,
       tweens: new Map(),
       disabled: false,
+      hidden: false,
+      hoverT: 0,
+      pressT: 0,
+      focusT: 0,
     });
     // Measurement can already resume the inherited clocks, before a surface
     // attempt. Keep the pristine phase until its first accepted submission.
@@ -101,6 +110,19 @@ export class HostNode {
     saved.props = sample.props;
     saved.text = sample.text;
     saved.disabled = sample.retainedDisabled ?? !!sample.props.disabled;
+    // These are paint inputs, not the live focus, hover or capture owners.
+    // They can advance during measurement, before a submit is attempted.
+    saved.hidden = sample.hidden;
+    saved.hoverT = sample.hoverT;
+    saved.pressT = sample.pressT;
+    saved.focusT = sample.focusT;
+    if (sample.props.style?.overflow === 'scroll') {
+      const viewport = (saved.viewport ??= { scrollY: 0, overscrollY: 0, contentHeight: 0 });
+      viewport.scrollY = sample.scrollY;
+      viewport.overscrollY = sample.overscrollY;
+      viewport.contentHeight = sample.contentHeight;
+      viewport.thumb = sample.thumb && Object.assign(viewport.thumb ?? {}, sample.thumb);
+    } else saved.viewport = undefined;
     // Retargets replace the channel. Settling a running tween can also
     // mutate it in place, even during measurement. Preserve active clocks
     // by value, but share stable records and their immutable vectors.
@@ -206,6 +228,11 @@ export class HostNode {
       const { box, props, text, tweens, disabled } = this.shownLayout;
       this.tweens = tweens;
       this.retainedDisabled = disabled;
+      this.#hidden = this.shownLayout.hidden;
+      this.hoverT = this.shownLayout.hoverT;
+      this.pressT = this.shownLayout.pressT;
+      this.focusT = this.shownLayout.focusT;
+      if (this.shownLayout.viewport) Object.assign(this, this.shownLayout.viewport);
       if (props !== this.props) {
         // Never transfer ownership of callbacks or controls between mounts.
         const paint = { ...this.props };
@@ -221,6 +248,7 @@ export class HostNode {
           'fill',
           'fillColor',
           'rich',
+          'nativeSelection',
           'src',
           'src2',
           'mix',

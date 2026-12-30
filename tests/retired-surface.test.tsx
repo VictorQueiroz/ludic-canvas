@@ -12,6 +12,7 @@ import {
   type NodeHandle,
   Line,
   RectBatch,
+  Text,
   TextBatch,
   TextBatchHandle,
   View,
@@ -179,3 +180,23 @@ test.for([false, true])(
     expect([...commands(renderer.frame, DrawOp.Rect)[0]!.slice(1, 3)]).toEqual(newerFirst ? [50, 25] : [25, 50]);
   },
 );
+
+test('rejected changes cannot replace the accepted native selection with a caret', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ nativeText: new FixedText() });
+  onTestFinished(ui.destroy);
+  const line = (end: number) => (
+    <View exit={exit}>
+      <Text
+        style={{ fontSize: 10, width: 100, height: 20 }}
+        nativeSelection={{ start: 1, end, color: '#ff0000', caretColor: '#0000ff' }}
+      >
+        word
+      </Text>
+    </View>
+  );
+  const accepted = commands(await ui.render(line(3)), DrawOp.Rect);
+  expect(accepted).toHaveLength(1);
+  rejectNext(ui.renderer);
+  await expect(ui.render(line(1))).rejects.toThrow('rejected');
+  expect(commands(await ui.render(null), DrawOp.Rect)).toEqual(accepted);
+});

@@ -1470,3 +1470,85 @@ it.for(['scroll', 'unclip', 'promote', 'in flight'] as const)(
     expect(child.abs.y).toBe(53);
   },
 );
+
+it.for(['hidden', 'hovered', 'pressed', 'focused', 'thumb'] as const)(
+  'only accepted %s state reaches a retiring ancestor',
+  (field) => {
+    const { root, add, painter, batch, frame, paint } = surface(false);
+    frame.reducedMotion = true;
+    const parent = add(root, { exit: { opacity: 0, duration: 100, reducedMotion: 'keep' } });
+    const row = add(
+      parent,
+      {
+        style: { background: '#ff0000', overflow: 'scroll' },
+        hoverStyle: { background: '#0000ff', borderColor: '#00ff00' },
+        pressStyle: { background: '#00ff00' },
+      },
+      { x: 0, y: 0, w: 100, h: 80 },
+    );
+    row.contentHeight = 200;
+    const toggle = (value: boolean) => {
+      if (field === 'thumb') {
+        row.scrollY = value ? 30 : 0;
+        row.contentHeight = value ? 300 : 200;
+      } else row[field] = value;
+    };
+    const initial = paint(0);
+    toggle(true);
+    function reject(now: number) {
+      frame.now = now;
+      painter.measure(root, frame);
+      batch.begin(400, 300, now / 1000);
+      painter.paint(root, frame, true);
+      batch.end();
+      painter.surface.finish(false);
+    }
+    reject(10);
+    reject(30);
+    expect(parent.beginExit()).toBe(true);
+    expect(paint(30).commands).toEqual(initial.commands);
+  },
+);
+
+it('a rejected unhide cannot expose previously hidden content during withdrawal', () => {
+  const { root, add, painter, batch, frame, paint } = surface(false);
+  const parent = add(root, { exit: { opacity: 0, duration: 100 } });
+  const row = add(parent, button());
+  expect(paint(0).commands.length).toBeGreaterThan(0);
+  row.hidden = true;
+  expect(paint(1).commands).toEqual([]);
+  row.hidden = false;
+  batch.begin(400, 300, 0);
+  painter.paint(root, frame, true);
+  batch.end();
+  painter.surface.finish(false);
+  parent.beginExit();
+  expect(paint(2).commands).toEqual([]);
+});
+
+it.for(['hovered', 'pressed', 'focused'] as const)(
+  'a rejected fade-out preserves an accepted partial %s blend',
+  (field) => {
+    const { root, add, painter, frame, batch, paint } = surface(false);
+    const row = add(root, {
+      style: { background: '#ff0000' },
+      hoverStyle: { background: '#00ff00' },
+      pressStyle: { background: '#0000ff' },
+      exit: { opacity: 0, duration: 100 },
+    });
+    row[field] = true;
+    paint(0);
+    const shown = paint(30).commands;
+    row[field] = false;
+    frame.now = 35;
+    painter.measure(root, frame);
+    frame.now = 400;
+    batch.begin(400, 300, 0.4);
+    painter.paint(root, frame, true);
+    batch.end();
+    painter.surface.finish(false);
+    expect(row.beginExit()).toBe(true);
+    expect(paint(400).commands).toEqual(shown);
+    expect(painter.hitList).not.toContain(row);
+  },
+);
