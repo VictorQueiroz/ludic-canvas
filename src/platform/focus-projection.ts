@@ -1,0 +1,137 @@
+import type { HostNode } from '../runtime/nodes.ts';
+import { setScrollPosition } from '../scroll.ts';
+import type { projectLayers } from './layer-geometry.ts';
+
+type Point = { x: number; y: number };
+type Projection = ReturnType<typeof projectLayers>;
+const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y;
+const normal = ({ x, y }: Point) => ({ x: -y, y: x });
+const move = (polygon: Point[], axis: Point, by: number) =>
+  polygon.map(({ x, y }) => ({ x: x + axis.x * by, y: y + axis.y * by }));
+
+function corners(node: HostNode, projected: Projection) {
+  const shown = projected.get(node);
+  const { x, y, w, h } = shown ? node.layerBox! : node.abs;
+  const [a, b, c, d, tx, ty] = shown?.matrix ?? [1, 0, 0, 1, 0, 0];
+  const point = (u: number, v: number) => ({ x: a * u + c * v + tx, y: b * u + d * v + ty });
+  const box = [point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h)];
+  return a * d < b * c ? box.reverse() : box;
+}
+
+// Every edge of a convex polygon bounds one inward-facing half-plane.
+function edges(polygon: Point[]) {
+  const result = [];
+  let before = polygon.at(-1)!;
+  for (const point of polygon) {
+    const axis = normal({ x: point.x - before.x, y: point.y - before.y });
+    if (axis.x || axis.y) result.push({ axis, min: dot(axis, point) });
+    before = point;
+  }
+  return result;
+}
+
+function clip(polygon: Point[], planes: ReturnType<typeof edges>) {
+  for (const { axis, min } of planes) {
+    if (!polygon.length) break;
+    const next: Point[] = [];
+    let a = polygon.at(-1)!;
+    let da = dot(axis, a) - min;
+    for (const b of polygon) {
+      const db = dot(axis, b) - min;
+      if (da * db < 0) {
+        const t = da / (da - db);
+        next.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+      }
+      if (db >= 0) next.push(b);
+      a = b;
+      da = db;
+    }
+    polygon = next;
+  }
+  return polygon;
+}
+
+function hasArea(polygon: Point[]) {
+  // Twice the signed area, ignoring roundoff at a shared edge.
+  return polygon.length >= 3 && edges(polygon).reduce((sum, edge) => sum - edge.min, 0) > 1e-8;
+}
+
+function range(polygon: Point[], axis: Point) {
+  const values = polygon.map((p) => dot(axis, p));
+  return { low: Math.min(...values), high: Math.max(...values) };
+}
+
+// Sweep the visible polygon over the viewport's legal travel. Each edge
+// moves to its furthest extent, with two new sides parallel to the travel.
+function sweep(window: Point[], direction: Point, start: number, end: number) {
+  const planes = edges(window);
+  if (start || end) {
+    for (const edge of planes) {
+      const speed = dot(edge.axis, direction);
+      edge.min += Math.min(start * speed, end * speed);
+    }
+    const axis = normal(direction);
+    const { low, high } = range(window, axis);
+    planes.push({ axis, min: low }, { axis: { x: -axis.x, y: -axis.y }, min: -high });
+  }
+  return planes;
+}
+
+// Find scroll deltas for which no edge of either polygon separates the two.
+// Prefer the least movement that fits the target; if a mask prevents a full
+// fit, keep a positive area visible rather than merely touching an edge.
+function revealDelta(target: Point[], window: Point[], direction: Point, start: number, end: number) {
+  let low = -Infinity,
+    high = Infinity,
+    fitLow = -Infinity,
+    fitHigh = Infinity;
+  for (const { axis } of [...edges(window), ...edges(target)]) {
+    const speed = dot(axis, direction);
+    if (Math.abs(speed) <= 1e-12 * Math.hypot(axis.x, axis.y)) continue;
+    const a = range(target, axis);
+    const b = range(window, axis);
+    const first = (a.low - b.high) / speed;
+    const last = (a.high - b.low) / speed;
+    low = Math.max(low, Math.min(first, last));
+    high = Math.min(high, Math.max(first, last));
+    const near = (a.low - b.low) / speed;
+    const far = (a.high - b.high) / speed;
+    fitLow = Math.max(fitLow, Math.min(near, far));
+    fitHigh = Math.min(fitHigh, Math.max(near, far));
+  }
+  const wanted = Math.max(start, Math.min(end, Math.max(fitLow, Math.min(0, fitHigh))));
+  return wanted > low && wanted < high ? wanted : (Math.max(start, low) + Math.min(end, high)) / 2;
+}
+
+export function projectedFocus(node: HostNode, clips: HostNode[], projected: Projection, reveal: boolean) {
+  const windows = [];
+  let reachable: ReturnType<typeof edges> = [];
+  for (const p of clips.reverse()) {
+    const window = clip(corners(p, projected), reachable);
+    if (!hasArea(window)) return false;
+    const matrix = projected.get(p)?.matrix;
+    // One unit of scroll moves content along this viewport's local Y
+    // column. Its painted box already includes any inline layout scale.
+    const scale = p.box.h > 0 ? (matrix ? p.layerBox! : p.abs).h / p.box.h : 0;
+    const direction = { x: (matrix?.[2] ?? 0) * scale, y: (matrix?.[3] ?? 1) * scale };
+    const scroll = p.props.style?.overflow === 'scroll' && scale > 0;
+    const start = scroll ? -p.paintedScrollY : 0;
+    const end = scroll ? start + Math.max(0, p.contentHeight - p.box.h) : 0;
+    reachable = sweep(window, direction, start, end);
+    if (reveal) windows.push({ p, window, direction, start, end });
+  }
+  let target = corners(node, projected);
+  if (!hasArea(clip(target, reachable))) return false;
+  const updates = [];
+  for (const { p, window, direction, start, end } of windows.reverse()) {
+    if (start || end) {
+      const delta = revealDelta(target, window, direction, start, end);
+      target = move(target, direction, -delta);
+      updates.push({ p, offset: p.paintedScrollY + delta });
+    }
+    target = clip(target, edges(window));
+    if (!hasArea(target)) return false;
+  }
+  for (const { p, offset } of updates) if (offset !== p.scrollY) setScrollPosition(p, offset);
+  return true;
+}

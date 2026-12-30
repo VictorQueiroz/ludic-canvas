@@ -396,3 +396,61 @@ test('reveals and rejects focus targets in the rotated viewport’s coordinate s
   paint();
   expect(scroll.getSnapshot().offset).toBe(100);
 });
+
+test('projects each nested scroll axis independently for focus and Tab', async () => {
+  const renderer = new RecordingRenderer({ version: 2 });
+  const { host, root, focused, show, paint } = await setup(false, renderer);
+  const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+  Object.assign(host, { presentedTransforms: () => transforms });
+  const outer = createScrollHandle();
+  const inner = createScrollHandle();
+  await show(
+    <View scrollHandle={outer} style={{ width: 100, height: 100, overflow: 'scroll' }}>
+      <View style={{ height: 150, flexShrink: 0 }} />
+      <View
+        layer
+        id="inner"
+        role="region"
+        scrollHandle={inner}
+        style={{ width: 100, height: 100, flexShrink: 0, overflow: 'scroll' }}
+      >
+        {item('blocked', { style: { position: 'absolute', left: 100, top: 160, width: 20, height: 20 } })}
+        {item('row', { style: { position: 'absolute', top: 160, width: 20, height: 20 } })}
+        <View style={{ height: 300, flexShrink: 0 }} />
+      </View>
+      <View style={{ height: 50, flexShrink: 0 }} />
+    </View>,
+  );
+  const viewport = host.semantics.find((n) => n.id === 'inner')!.key;
+  transforms[viewport] = [0, 1, -1, 0, 100, 150];
+  paint();
+  expect(root.focus('blocked')).toBe(false);
+  expect(root.focus('row')).toBe(true);
+  paint();
+  expect(outer.getSnapshot().offset).toBe(70);
+  expect(inner.getSnapshot().offset).toBe(80);
+  transforms[viewport] = [0, 1, -1, 0, 100, 80];
+  host.dispatch({ type: 'focus', key: null });
+  paint();
+  host.dispatch({ type: 'keydown', key: 'Tab' });
+  expect(focused()).toBe('row');
+});
+
+test('rejects an oblique control whose bounding box alone overlaps a fixed clip', async () => {
+  const { host, root, show, paint } = await setup(false, new RecordingRenderer({ version: 2 }));
+  const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+  Object.assign(host, { presentedTransforms: () => transforms });
+  await show(
+    <View style={{ width: 100, height: 100, overflow: 'hidden' }}>
+      {item('corner', { layer: true, style: { width: 20, height: 20 } })}
+    </View>,
+  );
+  const child = host.semantics.find((n) => n.id === 'corner')!.key;
+  const s = Math.SQRT1_2;
+  transforms[child] = [s, s, -s, s, 110, 97];
+  paint();
+  expect(root.focus('corner')).toBe(false);
+  transforms[child] = [s, s, -s, s, 110, 85];
+  paint();
+  expect(root.focus('corner')).toBe(true);
+});

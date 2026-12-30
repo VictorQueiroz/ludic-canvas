@@ -1,37 +1,25 @@
-import { relativeBounds, type LayerTransform, type projectLayers } from './layer-geometry.ts';
+import { projectedFocus } from './focus-projection.ts';
+import type { projectLayers } from './layer-geometry.ts';
 import type { HostNode } from '../runtime/nodes.ts';
 import { setScrollPosition } from '../scroll.ts';
 
-/** Project a control through nested clips. A scrollable ancestor can reveal
- * an otherwise clipped child, but cannot change horizontal visibility. */
 export function focusPath(node: HostNode, reveal = false, projected?: ReturnType<typeof projectLayers>): boolean {
   if (!(projected?.get(node) ?? node).clip) return true;
-  // Resolve clipping and scroll offsets in the nearest viewport's axes. A
-  // quarter turn changes the screen axis of scrolling, not the local one.
-  let viewport: LayerTransform | undefined;
-  for (let p = node.parent; p; p = p.parent)
-    if (p.props.style?.overflow === 'scroll') {
-      viewport = projected?.get(p)?.matrix;
-      break;
-    }
-  const bounds = (n: HostNode) => {
-    const shown = projected?.get(n);
-    if (!viewport) return shown?.abs ?? n.abs;
-    return relativeBounds(viewport, shown?.matrix, shown ? n.layerBox! : n.abs);
-  };
-  const clips = [];
-  let { x: left, y: top, w, h } = bounds(node);
-  let right = left + w,
-    bottom = top + h;
+  const clips: HostNode[] = [];
   for (let p = node.parent; p; p = p.parent) {
     const overflow = p.props.style?.overflow;
-    if (overflow !== 'scroll' && overflow !== 'hidden') continue;
-    const box = bounds(p);
-    left = Math.max(left, box.x);
-    right = Math.min(right, box.x + box.w);
-    if (left >= right) return false;
-    clips.push({ p, box });
+    if (overflow === 'scroll' || overflow === 'hidden') clips.push(p);
   }
+  // A transformed scroller can move a target across either surface axis.
+  // Keep the interval fast path for ordinary, vertically scrolling controls.
+  const tilted = (n: HostNode) => {
+    const matrix = projected?.get(n)?.matrix;
+    return matrix && (matrix[1] !== 0 || matrix[2] !== 0 || matrix[3] < 0);
+  };
+  if (projected && (tilted(node) || clips.some(tilted))) return projectedFocus(node, clips, projected, reveal);
+  let { x: left, y: top, w, h } = projected?.get(node)?.abs ?? node.abs;
+  let right = left + w,
+    bottom = top + h;
 
   // From outside in, find the band each viewport can show through every
   // enclosing mask. Expand that band by its travel in either direction so an
@@ -39,10 +27,11 @@ export function focusPath(node: HostNode, reveal = false, projected?: ReturnType
   const windows = [];
   let start = -Infinity,
     end = Infinity;
-  for (const {
-    p,
-    box: { y, h },
-  } of clips.reverse()) {
+  for (const p of clips.reverse()) {
+    const { x, y, w, h } = projected?.get(p)?.abs ?? p.abs;
+    left = Math.max(left, x);
+    right = Math.min(right, x + w);
+    if (left >= right) return false;
     start = Math.max(start, y);
     end = Math.min(end, y + h);
     if (start >= end) return false;
