@@ -41,3 +41,17 @@ export {
   type InterpolateStep,
   type LinearStep,
 } from './expression.ts';
+export {
+  AnimatedNode,
+  AnimatedValue,
+  DerivedValue,
+  AnimationInterrupted,
+  type AnimationResult,
+} from '../runtime/motion/animated-value.ts';
+export {
+  AnimatedValueSystem,
+  type AnimatedValueCommand,
+  type AnimatedValueEvent,
+  type AnimatedValueBinding,
+  type AnimatedChannel,
+} from '../runtime/motion/values.ts';

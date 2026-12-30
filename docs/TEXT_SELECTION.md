@@ -103,3 +103,17 @@ original word or paragraph unit. A tap on blank canvas clears touch selection;
 a pan does not. Trusted touch gestures use Chromium CDP, not synthetic pointers.
 Check the per-engine results for skipped tests and use physical devices for
 platform-specific gesture qualification.
+
+## Comparing mouse selection with document text
+
+`tests/browser/selection-parity.spec.ts` runs forward and backward drags,
+word drags, Shift-click and whitespace double-click on the same sentence in
+the document and in a canvas. Each surface supplies its own word geometry.
+A separate pixel check verifies that the highlight covers the space between
+words. In Firefox, two gestures deliberately follow the canvas contract
+rather than document behavior: Shift-click extends by the original word
+unit, and double-clicking the space selects that space.
+
+In Chromium and desktop Safari, double-clicking a single space on its leading side selects
+the space; on its trailing side it selects the next word. Tests use the
+quarter points because the exact midpoint can round to either caret.

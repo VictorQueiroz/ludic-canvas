@@ -11,6 +11,7 @@ export type {
   ScrollDiagnostics,
 } from './platform/root-types.ts';
 export type {
+  LayerProperties,
   LayoutBackend,
   RenderContext,
   Recording,
@@ -31,7 +32,8 @@ export {
   DRAW_COMMAND_STRIDE,
   DRAW_COMMAND_VERSION,
 } from './platform/commands.ts';
-export type { DrawFrame } from './platform/commands.ts';
+export { RetainedLayerDecoder } from './platform/layer-decoder.ts';
+export type { DrawFrame, CommandRendererOptions } from './platform/commands.ts';
 export { Font, FontBook, validateFontMetrics } from './gfx/font.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export { createScrollHandle } from './scroll.ts';
