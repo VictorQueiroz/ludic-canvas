@@ -1,3 +1,4 @@
+import type { PlatformMotion } from '../runtime/types.ts';
 import type { Scheduler, Rgba } from './contracts.ts';
 import type { NativeTextStyle } from '../text-input.tsx';
 import type { HostEvent, HostPointerEvent, HostWheelEvent, PointerSurface } from './pointer.ts';
@@ -98,6 +99,8 @@ export function hostEvent(raw: Record<string, unknown>): PlatformEvent & HostEve
 export interface PlatformHost extends PointerSurface {
   readonly scheduler: Scheduler;
   size(): { width: number; height: number; scale: number };
+  /** Deliver the current settings and later changes for this surface. Return a teardown function. */
+  subscribeMotion?(listener: (motion: PlatformMotion) => void): () => void;
   subscribe(handler: (event: PlatformEvent) => void): () => void;
   syncSemantics(nodes: readonly SemanticNode[]): void;
   focus(key: number | undefined): boolean;

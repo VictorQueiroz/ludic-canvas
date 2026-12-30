@@ -449,3 +449,32 @@ test('context loss suspends native surfaces and recovery preserves state and scr
   await expect(page.getByRole('button', { name: 'Row 11 selected', exact: true })).toBeAttached();
   expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
 });
+
+test('a live browser reduction request settles active tiles even with a custom preset', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/tests/browser/native-scrolling/?kind=transition-red&follow-motion');
+  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  const committed = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    c.root.setMotion({ duration: 100, curve: [0, 0, 1, 1], reducedMotion: false });
+    c.root.frame(1000);
+    const revision = c.committed;
+    c.change('transition-green');
+    return revision;
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).nativeScrolling.committed)).toBeGreaterThan(committed);
+  const color = () =>
+    page.evaluate(() => {
+      const c = (window as any).nativeScrolling;
+      c.root.frame(1001);
+      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile]')!;
+      const dpr = tile.width / 320;
+      return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
+    });
+  expect(await color()).toEqual([255, 0, 0, 255]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(color).toEqual([0, 255, 0, 255]);
+  await page.evaluate(() => (window as any).nativeScrolling.destroy());
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+});

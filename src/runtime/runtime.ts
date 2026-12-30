@@ -1,3 +1,4 @@
+import { MotionPreferences } from './motion-preferences.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
 import type { ReactNode } from 'react';
@@ -29,7 +30,10 @@ export class UiRuntime {
   #scale = 0;
   #revision = 0;
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
-  reducedMotion = false;
+  readonly preferences = new MotionPreferences();
+  get reducedMotion() {
+    return this.preferences.reducedMotion;
+  }
 
   constructor(options: RuntimeDependencies) {
     this.#layout = options.layout;
@@ -126,6 +130,7 @@ export class UiRuntime {
       time: now / 1000,
       dt,
       ...this.theme,
+      motion: this.preferences.motion,
       reducedMotion: this.reducedMotion,
     };
     let measured = false;

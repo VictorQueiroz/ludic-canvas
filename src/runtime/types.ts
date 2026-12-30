@@ -1,3 +1,25 @@
+/** Platform timing defaults in milliseconds, cubic Bézier coordinates and accessibility settings. */
+export interface PlatformMotion {
+  duration: number;
+  curve: readonly [number, number, number, number];
+  reducedMotion: boolean;
+  /** Optional platform spring parameters. */
+  spring?: { response: number; dampingFraction: number };
+  /**
+   * Multiplies new numeric transition durations; 0 turns
+   * animations off. 1 when absent.
+   */
+  animationScale?: number;
+}
+
+export const defaultPlatformMotion: PlatformMotion = {
+  duration: 250,
+  curve: [0.25, 0.1, 0.25, 1],
+  reducedMotion: false,
+  spring: { response: 500, dampingFraction: 1 },
+  animationScale: 1,
+};
+
 // Prop types for the four host primitives of the WebGL UI. Styles mix
 // Yoga layout properties with visual ones, React-Native style.
 

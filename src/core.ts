@@ -80,3 +80,4 @@ export type {
   DialogProps,
   ScrollAreaProps,
 } from './controls.tsx';
+export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';

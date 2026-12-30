@@ -22,7 +22,7 @@ const root = await createUI({
   autoStart: false,
   maxDpr: 2,
   profile: true,
-  reducedMotion: params.has('reduced'),
+  reducedMotion: params.has('follow-motion') ? undefined : params.has('reduced'),
   ...(params.has('budget') ? { nativeScrollBudgetBytes: Number(params.get('budget')) } : {}),
   onError: (error) => errors.push(String(error)),
   ...(params.has('shared') ? { context: canvas.getContext('webgl')! } : {}),

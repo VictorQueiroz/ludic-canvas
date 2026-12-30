@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { createElement, createRef, useState } from 'react';
+import { createElement, createRef, useLayoutEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  defaultPlatformMotion,
+  type PlatformMotion,
   Button,
   Dialog,
   ScrollArea,
@@ -404,4 +406,106 @@ it('never rewinds the manual clock or accepts nonfinite steps', () => {
   expect(() => clock.set(16)).toThrow();
   expect(() => clock.advance(Infinity)).toThrow();
   expect(clock.now()).toBe(18);
+});
+
+describe('live motion preferences', () => {
+  function Box({ x, ready }: { x: number; ready: () => void }) {
+    useLayoutEffect(ready, [ready]);
+    return <View transition={100} style={{ width: 20, height: 20, background: '#fff', translateX: x }} />;
+  }
+  const move = (ui: ReturnType<typeof createPortableUI>, x: number) =>
+    new Promise<void>((ready) => ui.render(<Box x={x} ready={ready} />));
+  it('scales new tweens per root and snaps active motion on the next frame', async () => {
+    const a = await fixture(),
+      b = await fixture();
+    const x = (root: typeof a, time: number) => {
+      root.ui.frame(time);
+      return root.renderer.frame.commands[1];
+    };
+    try {
+      const motion = { ...defaultPlatformMotion, animationScale: 2 };
+      a.ui.setMotion(motion);
+      motion.animationScale = 0;
+      await Promise.all([move(a.ui, 0), move(b.ui, 0)]);
+      for (const root of [a, b]) {
+        expect(x(root, 0)).toBe(0);
+      }
+      await Promise.all([move(a.ui, 100), move(b.ui, 100)]);
+      for (const root of [a, b]) expect(x(root, 1)).toBe(0);
+      expect(x(a, 101)).toBeCloseTo(87.5);
+      expect(x(b, 101)).toBe(100);
+      a.ui.setMotion(motion);
+      expect(x(a, 102)).toBe(100);
+      a.ui.setMotion(defaultPlatformMotion);
+      expect(x(a, 103)).toBe(100);
+    } finally {
+      a.ui.destroy();
+      b.ui.destroy();
+    }
+    expect(() => a.ui.setMotion(defaultPlatformMotion)).toThrow(/destroyed/);
+  });
+
+  it('keeps host and application reduction requests independent and unsubscribes on destroy', async () => {
+    const owned = await services();
+    const unsubscribe = vi.fn();
+    let notify!: (value: PlatformMotion) => void;
+    const reduce = { ...defaultPlatformMotion, reducedMotion: true };
+    const ui = createPortableUI({
+      ...owned,
+      host: {
+        ...owned.host,
+        subscribeMotion(listener) {
+          notify = listener;
+          listener(reduce);
+          return unsubscribe;
+        },
+      },
+    });
+    const x = async (target: number) => {
+      await move(ui, target);
+      ui.frame(1);
+      return owned.renderer.frame.commands[1];
+    };
+    try {
+      expect(await x(0)).toBe(0);
+      ui.setMotion(defaultPlatformMotion);
+      expect(await x(10)).toBe(10);
+      ui.setMotion(reduce);
+      notify(defaultPlatformMotion);
+      expect(await x(20)).toBe(20);
+      ui.setMotion(defaultPlatformMotion);
+      expect(await x(30)).toBe(30);
+      expect(await x(40)).toBe(30);
+      notify(reduce);
+      expect(await x(50)).toBe(50);
+      ui.setReducedMotion(false);
+      expect(await x(60)).toBe(60);
+      expect(await x(70)).toBe(60);
+      notify({ ...reduce, animationScale: 0 });
+      expect(await x(80)).toBe(80);
+    } finally {
+      ui.destroy();
+      ui.destroy();
+    }
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('disposes the surface if its initial motion subscription fails', async () => {
+  const owned = await services();
+  const dispose = vi.spyOn(owned.renderer, 'dispose');
+  const destroy = vi.spyOn(owned.host, 'destroy');
+  expect(() =>
+    createPortableUI({
+      ...owned,
+      host: {
+        ...owned.host,
+        subscribeMotion() {
+          throw new Error('subscription failed');
+        },
+      },
+    }),
+  ).toThrow('subscription failed');
+  expect(dispose).toHaveBeenCalledTimes(1);
+  expect(destroy).toHaveBeenCalledTimes(1);
 });

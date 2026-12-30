@@ -1,3 +1,4 @@
+import type { PlatformMotion } from '../runtime/types.ts';
 import { createElement } from 'react';
 import { UIRootContext } from '../context.ts';
 import type { FontBook } from '../gfx/font.ts';
@@ -24,6 +25,8 @@ export interface PortableUIOptions {
   theme?: Partial<UITheme>;
   textScale?: number;
   reducedMotion?: boolean;
+  /** Application timing preset. A false reducedMotion here still respects host reduction. */
+  motion?: PlatformMotion;
   autoStart?: boolean;
   profile?: boolean;
   presentation?: import('../runtime/presentation.ts').ScrollPresentation;
@@ -74,7 +77,8 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     throw error;
   }
   Object.assign(runtime.theme, options.theme);
-  runtime.reducedMotion = options.reducedMotion ?? false;
+  runtime.preferences.override = options.reducedMotion;
+  let unsubscribeMotion: (() => void) | undefined;
   runtime.setTextScale(options.textScale ?? 1);
   let destroyed = false,
     running = false,
@@ -159,7 +163,11 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       if (destroyed) return;
       destroyed = true;
       try {
-        root.stop();
+        try {
+          unsubscribeMotion?.();
+        } finally {
+          root.stop();
+        }
       } finally {
         try {
           runtime.destroy();
@@ -183,7 +191,11 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
     setReducedMotion(enabled) {
       alive();
-      runtime.reducedMotion = enabled;
+      runtime.preferences.override = enabled;
+    },
+    setMotion(motion) {
+      alive();
+      runtime.preferences.setMotion(motion);
     },
     setTheme(theme) {
       alive();
@@ -203,13 +215,15 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     isPointerOverUI: (point) => !destroyed && runtime.input.isPointerOverUI(point),
     inspect: () => runtime.dump(),
   };
-  if (options.autoStart) {
-    try {
-      root.start();
-    } catch (error) {
-      root.destroy();
-      throw error;
-    }
+  try {
+    if (options.motion) root.setMotion(options.motion);
+    unsubscribeMotion = host.subscribeMotion?.((motion) => {
+      if (!destroyed) runtime.preferences.setHostMotion(motion);
+    });
+    if (options.autoStart) root.start();
+  } catch (error) {
+    root.destroy();
+    throw error;
   }
   return root;
 }

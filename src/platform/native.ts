@@ -1,3 +1,4 @@
+import type { PlatformMotion } from '../runtime/types.ts';
 import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { CommandRenderer } from './commands.ts';
@@ -15,9 +16,11 @@ interface NativeBridge extends NativeLayoutBinding {
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
+  motion?(surface: number): PlatformMotion;
   listen(
     surface: number,
-    callback: ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' }) => boolean) | null,
+    callback:
+      ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' | 'motion' }) => boolean) | null,
   ): void;
   semantics(surface: number, json: string): void;
   focus(surface: number, key: number): boolean;
@@ -45,7 +48,7 @@ declare const cancelAnimationFrame: (id: number) => void;
 /** Experimental macOS proof host. See docs/PORTABILITY.md for supported capabilities. */
 export interface NativeUIOptions extends Pick<
   PortableUIOptions,
-  'theme' | 'textScale' | 'reducedMotion' | 'profile' | 'onError'
+  'theme' | 'textScale' | 'motion' | 'reducedMotion' | 'profile' | 'onError'
 > {
   title?: string;
   width?: number;
@@ -64,6 +67,7 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
   let captured: number | undefined,
     disposed = false;
   let root: UIRoot | undefined;
+  let updateMotion: (() => void) | undefined;
   const host: PlatformHost = {
     scheduler: {
       now: () => performance.now(),
@@ -72,10 +76,24 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
       microtask: (callback) => queueMicrotask(callback),
     },
     size: () => bridge.size(surface),
+    subscribeMotion(listener) {
+      const read = bridge.motion?.bind(bridge);
+      if (read) {
+        updateMotion = () => listener(read(surface));
+        updateMotion();
+      }
+      return () => {
+        updateMotion = undefined;
+      };
+    },
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
         if (raw.type === 'close') {
           root?.destroy();
+          return true;
+        }
+        if (raw.type === 'motion') {
+          updateMotion?.();
           return true;
         }
         const event = hostEvent(raw);

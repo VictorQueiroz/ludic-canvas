@@ -1,3 +1,4 @@
+import type { PlatformMotion } from './types.ts';
 // The painter: walks the host tree after layout and turns it into batched
 // draw calls. It also owns per-node animation (transitions, enter, hover and
 // press blending) so React never re-renders for motion.
@@ -27,6 +28,7 @@ export interface PaintFrame {
   focusRing: string;
   textColor: string;
   emphasisColor: string;
+  motion?: PlatformMotion;
   reducedMotion: boolean;
   nativeScrolling?: ReadonlySet<HostNode>;
 }
@@ -85,6 +87,7 @@ export class Painter {
     }
     if (tween.to.some((v, i) => v !== target[i])) {
       const current = evaluate(tween, now);
+      duration *= this.#f.motion?.animationScale ?? 1;
       tween =
         duration > 0
           ? { from: current, to: target, start: now, duration }
