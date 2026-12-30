@@ -1,5 +1,6 @@
 import type { Recording, TextureResource } from '../platform/contracts.ts';
 import type { Box, HostNode } from './nodes.ts';
+import { movingDecoration } from './motion/effects.ts';
 import type { PaintFrame } from './paint.ts';
 
 interface Position {
@@ -30,6 +31,7 @@ interface Lists {
 }
 interface Snapshot extends Lists {
   recording: Recording;
+  lines?: { node: HostNode; x: number; y: number; u: number; v: number }[];
   frame: number;
   now: number;
   inputs: unknown[];
@@ -65,16 +67,11 @@ function sameClip(a?: Box, b?: Box) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 }
 
-function changing(node: HostNode) {
-  const { style, hoverStyle, pressStyle, editor } = node.props;
+function changing(node: HostNode, frame: PaintFrame) {
   return (
-    node.type === 'line' ||
     node.type === 'rects' || // Column buffers can change without a React commit.
-    !!editor ||
-    !!style?.breathe ||
-    !!style?.glow?.pulse ||
-    !!hoverStyle?.glow?.pulse ||
-    !!pressStyle?.glow?.pulse ||
+    !!node.props.editor ||
+    movingDecoration(node, frame) ||
     node.hoverT !== Number(node.hovered && !node.props.disabled) ||
     node.pressT !== Number(node.pressed && !node.props.disabled) ||
     node.focusT !== Number(node.focused)
@@ -138,7 +135,16 @@ export class PaintCache {
 
   canRetain(stableImages: boolean) {
     const last = this.#last;
-    return !!last && last.frame === last.recording.frame && !this.#busy && (stableImages || !last.images.length);
+    if (!last || last.frame !== last.recording.frame || this.#busy || (!stableImages && last.images.length))
+      return false;
+    // Endpoints may change in place without a commit. Check only static lines;
+    // animated ones already keep the root awake.
+    if (last.lines)
+      for (const { node, x, y, u, v } of last.lines) {
+        const { from, to } = node.props;
+        if (from?.[0] !== x || from[1] !== y || to?.[0] !== u || to[1] !== v) return false;
+      }
+    return true;
   }
 
   invalidate() {
@@ -235,8 +241,14 @@ export class PaintCache {
     // Bindings may snap without a React commit or a change of frame time.
     // Re-read them on traversal, but let the root retain a fully idle frame.
     const style = node.props.style;
-    if (changing(node)) this.markChanging();
-    else if (
+    if (changing(node, this.#frame)) this.markChanging();
+    else if (node.type === 'line') {
+      // Lines depend on the parent box; never replay them in a moved subtree.
+      this.#changing++;
+      const { from, to } = node.props;
+      if (!this.#busy && from && to)
+        (this.#current.lines ??= []).push({ node, x: from[0], y: from[1], u: to[0], v: to[1] });
+    } else if (
       this.#current.visible.length === walk.now.visible ||
       style?.overflow === 'scroll' ||
       typeof style?.opacity === 'object' ||

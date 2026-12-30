@@ -190,6 +190,8 @@ export interface RenderContext {
     treatment: Treatments,
     stroke: number,
   ): void;
+  /** Opt in only if begin's time drives procedural shaders, not the submission clock. */
+  readonly shaderClock?: true;
   /** Submit once with this frame. Present only on a timeline-capable layer host. */
   timeline?(command: TimelineCommand): void;
   /** Set this submission's complete animated-value bindings, even on layer reuse. */

@@ -194,6 +194,22 @@ function App() {
             scale: kind === 'scale' ? 0.9 : 1,
           }}
         >
+          {kind === 'loop-clock' ? (
+            <View style={{ height: 64, flexShrink: 0, background: '#000000' }}>
+              <View style={{ width: 40, height: 32, background: '#ff0000', breathe: 0.7 }} />
+              <View
+                style={{
+                  position: 'absolute',
+                  left: 80,
+                  top: 4,
+                  width: 24,
+                  height: 24,
+                  glow: { color: '#008000', spread: 8, pulse: 0.8 },
+                }}
+              />
+              <Line from={[150, 18]} to={[305, 18]} width={10} dash={20} speed={-15} color="#0000ff" />
+            </View>
+          ) : null}
           {kind === 'progress' ? (
             <>
               <View progressBar={{ color: '#ff0000' }} style={{ height: 8, flexShrink: 0 }} />

@@ -16,6 +16,7 @@ interface Range {
 /** Stream one 80-byte instance per primitive. Adjacent draws share a pass and an upload,
  * including across clip and texture changes. A full page is submitted before reuse. */
 export class GpuBatch implements RenderContext {
+  readonly shaderClock = true;
   readonly #device: GPUDevice;
   readonly #context: GPUCanvasContext;
   readonly #pipeline: GPURenderPipeline;
