@@ -27,6 +27,9 @@ export class InputSystem extends PointerRouter {
   readonly #native?: NativeScrollManager;
   #selectedButton?: Element | null;
   readonly #selection: TextSelectionManager;
+  get selection() {
+    return this.#selection.controls;
+  }
   #nativePressed?: { node: HostNode; event: HostPointerEvent };
   #announced = '';
   #pendingModalFocus = false;

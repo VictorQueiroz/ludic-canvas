@@ -347,12 +347,14 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           gl!.clear(gl!.COLOR_BUFFER_BIT);
         },
       });
+    let selection: UIRoot['selection'];
     runtime = new UiRuntime({
       layout,
       fonts,
       onError: report,
       input: (painter, commit) => {
         const system = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
+        selection = system.selection;
         if (options.elasticScroll !== undefined) system.elasticWheel = options.elasticScroll;
         return system;
       },
@@ -374,6 +376,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (destroyed) throw new Error('UI has been destroyed');
     };
     const root: UIRoot = {
+      selection,
       render(element) {
         ensureAlive();
         ui.render(createElement(UIRootContext.Provider, { value: root }, element));

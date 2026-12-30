@@ -545,3 +545,41 @@ for (const length of [0, 3])
     }, length);
     expect(result).toEqual({ prevented: false, text: 'Alpha'.slice(0, length) });
   });
+
+test('root selection controls respect ownership, fallback copy and teardown', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const [one, two] = (window as any).selectionDemo.roots;
+    const a = one.selection,
+      b = two.selection;
+    const copies: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error('denied');
+        },
+      },
+    });
+    document.execCommand = (command) => {
+      if (command === 'copy') copies.push(String(getSelection()));
+      return true;
+    };
+    a.selectAll();
+    const text = a.text();
+    await a.copy();
+    b.selectAll();
+    await a.copy();
+    a.clear();
+    const other = b.text();
+    const native = String(getSelection());
+    b.clear();
+    one.destroy();
+    a.selectAll();
+    return { copies, text, other, native, empty: [a.text(), b.text(), String(getSelection())] };
+  });
+  expect(result.text).toContain('Selectable canvas text');
+  expect(result.copies).toEqual([result.text]);
+  expect(result.other).toContain('Selectable canvas text');
+  expect(result.native).toBe(result.other);
+  expect(result.empty).toEqual(['', '', '']);
+});

@@ -450,15 +450,51 @@ export class TextSelectionManager {
     const bounds = this.canvas.getBoundingClientRect();
     return this.#enabled && x >= 0 && y >= 0 && x < bounds.width && y < bounds.height && Boolean(this.#at(x, y));
   }
+  #selectAll() {
+    if (!this.#enabled || this.#events.signal.aborted) return false;
+    const first = this.#runs[0],
+      last = this.#runs.at(-1);
+    if (!first || !last) return false;
+    this.#made = undefined;
+    this.#anchor = { node: first.node, offset: 0 };
+    this.#focus = { node: last.node, offset: last.layout.text.length };
+    this.cancel();
+    this.#hideHandles();
+    this.#hideMenu();
+    if (!this.#ownsSelection()) this.#text = '';
+    return true;
+  }
+  readonly controls = {
+    text: () => (this.#ownsSelection() ? this.#text : ''),
+    selectAll: () => {
+      if (!this.#selectAll()) return;
+      this.#paint();
+      this.activity();
+    },
+    clear: () => {
+      if (this.#events.signal.aborted) return;
+      this.clear();
+      this.activity();
+    },
+    copy: async () => {
+      const text = this.controls.text();
+      if (!text) return;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+      } catch {
+        // The browser may still permit a user-initiated document copy.
+      }
+      // Never copy a different root or editor after an asynchronous denial.
+      if (this.controls.text() === text && !this.#editing(document.activeElement)) document.execCommand?.('copy');
+    },
+  };
   key(event: KeyboardEvent): boolean {
     if (!this.#enabled || this.#editing(event.target) || event.isComposing) return false;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
-      const first = this.#runs[0],
-        last = this.#runs.at(-1);
-      if (!first || !last) return false;
-      this.#made = undefined;
-      this.#anchor = { node: first.node, offset: 0 };
-      this.#focus = { node: last.node, offset: last.layout.text.length };
+      if (!this.#selectAll()) return false;
     } else if (event.key === 'Escape' && this.#anchor && this.#focus && this.#compare(this.#anchor, this.#focus) !== 0)
       this.clear();
     else return false;
@@ -620,26 +656,12 @@ export class TextSelectionManager {
       menu.append(control);
     };
     button('Copy', () => {
-      // The DOM selection proxy also supports the browser's own Copy command.
-      const copy = navigator.clipboard?.writeText(this.#text);
-      if (copy)
-        void copy.catch(() => {
-          document.execCommand('copy');
-        });
-      else document.execCommand('copy');
+      void this.controls.copy().catch(() => {});
       this.#hideMenu();
       this.canvas.focus({ preventScroll: true });
     });
     button('Select all', () => {
-      const first = this.#runs[0],
-        last = this.#runs.at(-1);
-      if (first && last) {
-        this.#made = undefined;
-        this.#anchor = { node: first.node, offset: 0 };
-        this.#focus = { node: last.node, offset: last.layout.text.length };
-        this.#paint();
-        this.activity();
-      }
+      this.controls.selectAll();
       this.#hideMenu();
       this.canvas.focus({ preventScroll: true });
     });
