@@ -29,6 +29,10 @@ export const patchCodes = {
   progressBar: 9,
   progressRing: 10,
 } as const;
+export function patchCode(commands: Float32Array, at: number) {
+  return Math.floor(commands[at + 22]! / 8);
+}
+
 export interface CommandRendererOptions {
   /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
   version?: 1 | 2;
@@ -241,7 +245,8 @@ export class CommandRenderer implements RenderContext {
       const x = at + (op === DrawOp.Clip || op === DrawOp.TextRun ? 2 : 1);
       data[x]! += dx;
       data[x + 1]! += dy;
-      if (op === DrawOp.Line) {
+      // A progress ring stores its radius and segment index instead of a second endpoint.
+      if (op === DrawOp.Line && patchCode(data, at) !== patchCodes.progressRing) {
         data[x + 2]! += dx;
         data[x + 3]! += dy;
       }

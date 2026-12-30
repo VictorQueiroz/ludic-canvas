@@ -98,6 +98,17 @@ export class LayerTimelinePlayer {
     this.#clock.sample(now);
   }
 
+  // Layer headers and tagged primitives must resolve the same override.
+  readonly #presented = (layer: number, property: keyof typeof properties, transform?: Transform) => {
+    const value =
+      this.#clock.presented(layer, property) ??
+      (transform && Object.hasOwn(transform, property) ? transform[property as keyof Transform] : undefined) ??
+      this.#values?.presented(layer, property) ??
+      this.#animations.presented(layer, property);
+    if (typeof value !== 'number') return;
+    return property === 'cornerRadius' ? Math.max(0, value) : value;
+  };
+
   /** Return an owned, expanded list at the host clock time in milliseconds. */
   sample(now: number, offsets?: ReadonlyMap<number, number>): DrawFrame | undefined {
     this.#values?.sample(now, offsets);
@@ -106,18 +117,14 @@ export class LayerTimelinePlayer {
     this.#clock.sample(now);
     const commands = this.#model.commands.slice();
     this.#animations.sample(now);
-    applyPatches(commands, this.#patches, this.#animations);
+    applyPatches(commands, this.#patches, this.#animations, this.#presented);
     if (this.#clock.size || this.#values || this.#animations.size) {
       for (const at of this.#layers) {
         const layer = commands[at + 1]!;
         const transform = this.#clock.presented(layer, 'transform') as Transform | undefined;
         for (const property of keys) {
-          const value =
-            this.#clock.presented(layer, property) ??
-            (transform && Object.hasOwn(transform, property) ? transform[property as keyof Transform] : undefined) ??
-            this.#values?.presented(layer, property) ??
-            this.#animations.presented(layer, property);
-          if (typeof value === 'number') commands[at + properties[property]] = value;
+          const value = this.#presented(layer, property, transform);
+          if (value !== undefined) commands[at + properties[property]] = value;
         }
         commands[at + 2]! += Number(this.#animations.presented(layer, 'moveX') ?? 0);
         commands[at + 3]! += Number(this.#animations.presented(layer, 'moveY') ?? 0);

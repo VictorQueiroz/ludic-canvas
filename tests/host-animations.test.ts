@@ -247,3 +247,56 @@ it('consumes movement as a delta and supports independent transform overrides', 
   expect(frame.commands[10]).toBe(6);
   expect(frame.commands[13]).toBe(0.5);
 });
+
+it('uses the timeline radius for tagged content and its clip until cancellation restores the transaction', () => {
+  const host = new LayerTimelinePlayer();
+  const { submit } = setup();
+  const frame = submit(0, [{ ...slide, property: 'cornerRadius', target: 8 }]);
+  host.submit({
+    ...frame,
+    timelines: [
+      {
+        type: 'create',
+        timeline: 1,
+        sequence: 1,
+        description: { type: 'step', tracks: [{ layer: 1, property: 'cornerRadius', from: 8, to: 4, spec }] },
+      },
+      { type: 'play', timeline: 1, sequence: 2 },
+    ],
+  });
+  const sample = (time: number) => {
+    const { commands } = host.sample(time)!;
+    return [commands[14], commands[stride + 9], commands[2 * stride + 9]];
+  };
+  expect(sample(25)).toEqual([7, 7, 7]);
+  const repeat = submit(50);
+  expect(repeat.commands[0]).toBe(DrawOp.LayerReuse);
+  host.submit({ ...repeat, timelines: [{ type: 'cancel', timeline: 1, sequence: 3 }] });
+  expect(sample(50)).toEqual([4, 4, 4]);
+});
+
+it('translates only a progress ring center while moving both endpoints of other lines', () => {
+  const { host, writer } = setup();
+  writer.begin(80, 80, 0);
+  writer.openLayer!(1, box);
+  const start = writer.recording.position;
+  writer.patch!('progressRing', 0.5);
+  writer.line(10, 20, 5, 0, 2, [1, 1, 1, 1]);
+  writer.patch!('color');
+  writer.line(10, 20, 5, 0, 2, [1, 1, 1, 1]);
+  const end = writer.recording.position;
+  writer.closeLayer!();
+  writer.end();
+  host.submit(writer.frame);
+  writer.begin(80, 80, 0.01);
+  writer.openLayer!(1, box);
+  expect(writer.recording.replayMoved(start, end, 3, 4)).toBe(true);
+  writer.closeLayer!();
+  writer.end();
+  const { commands } = writer.frame;
+  expect([...commands.slice(stride + 1, stride + 5)]).toEqual([13, 24, 5, 0]);
+  expect([...commands.slice(2 * stride + 1, 2 * stride + 5)]).toEqual([13, 24, 8, 4]);
+  host.submit(writer.frame);
+  const rendered = host.sample(10)!.commands;
+  expect([...rendered.slice(stride + 1, stride + 3)]).toEqual([13, 19]);
+});

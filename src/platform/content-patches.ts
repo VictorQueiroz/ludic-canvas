@@ -1,6 +1,6 @@
 import type { Color } from '../motion/spec.ts';
 import type { LayerAnimations } from './layer-animations.ts';
-import { patchCodes } from './commands.ts';
+import { patchCode, patchCodes } from './commands.ts';
 import { DRAW_COMMAND_STRIDE as stride, DrawOp } from './draw-ops.ts';
 import type { ContentPatch } from './contracts.ts';
 
@@ -28,7 +28,7 @@ export function contentIndex(commands: Float32Array) {
   const patches: Patch[] = [];
   for (let at = 0; at < commands.length; at += stride) {
     const op = commands[at]!;
-    const tag = Math.floor(commands[at + 22]! / 8);
+    const tag = patchCode(commands, at);
     if (tag) {
       const kind = tags.get(tag);
       const layer = stack.at(-1);
@@ -46,16 +46,20 @@ export function contentIndex(commands: Float32Array) {
 }
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
-export function applyPatches(commands: Float32Array, patches: readonly Patch[], animations: LayerAnimations) {
+export function applyPatches(
+  commands: Float32Array,
+  patches: readonly Patch[],
+  animations: LayerAnimations,
+  presented: (layer: number, property: 'cornerRadius') => number | undefined,
+) {
   for (const { layer, at, kind } of patches) {
     const op = commands[at]!;
     const model = commands[at + 23]!;
-    const radius = animations.presented(layer, 'cornerRadius') as number | undefined;
+    const radius = presented(layer, 'cornerRadius');
     if (radius !== undefined) {
-      if (op === DrawOp.Rect || op === DrawOp.Ring)
-        commands[at + 9] = Math.max(0, radius) + (kind === 'focusRing' ? model : 0);
-      if (op === DrawOp.Gradient) commands[at + 13] = Math.max(0, radius);
-      if (op === DrawOp.Image) commands[at + 14] = Math.max(0, radius);
+      if (op === DrawOp.Rect || op === DrawOp.Ring) commands[at + 9] = radius + (kind === 'focusRing' ? model : 0);
+      if (op === DrawOp.Gradient) commands[at + 13] = radius;
+      if (op === DrawOp.Image) commands[at + 14] = radius;
     }
     if (kind === 'fill' || kind === 'progressBar' || kind === 'progressRing') {
       const fraction = clamp(Number(animations.presented(layer, kind) ?? model));
