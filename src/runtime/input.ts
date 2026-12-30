@@ -389,20 +389,30 @@ export class InputSystem extends PointerRouter {
       }
     }
   }
+  /** Where the on-screen keyboard starts, in the root's CSS pixels (undefined: no keyboard). */
+  keyboardTop?: () => number | undefined;
+  /** Reveal the focused text field (after the keyboard appears or resizes). */
+  revealFocused() {
+    for (const node of this.#controls.keys())
+      if (node.focused && node.props.editor && !node.destroyed) this.#reveal(node);
+  }
   #reveal(node: HostNode) {
+    // A region's visible part ends where the keyboard starts: a field under the keyboard is scrolled above it.
+    const keyboard = node.props.editor ? (this.keyboardTop?.() ?? Infinity) : Infinity;
     for (let p = node.parent; p; p = p.parent) {
       if (p.props.style?.overflow !== 'scroll') continue;
       if (p.scrollDriver) {
         const current = Math.max(0, p.scrollDriver.getOffset());
         const top = node.abs.y - p.abs.y + p.paintedScrollY;
         const bottom = top + node.abs.h;
+        const visible = Math.min(p.box.h, Math.max(node.abs.h, keyboard - p.abs.y - 8));
         if (top < current) setScrollPosition(p, top);
-        else if (bottom > current + p.box.h) setScrollPosition(p, bottom - p.box.h);
+        else if (bottom > current + visible) setScrollPosition(p, bottom - visible);
         continue;
       }
       const clip = p.clip,
         top = Math.max(p.abs.y, clip?.y ?? -Infinity),
-        bottom = Math.min(p.abs.y + p.abs.h, clip ? clip.y + clip.h : Infinity);
+        bottom = Math.min(p.abs.y + p.abs.h, clip ? clip.y + clip.h : Infinity, keyboard - 8);
       const dy =
         node.abs.y < top ? node.abs.y - top : node.abs.y + node.abs.h > bottom ? node.abs.y + node.abs.h - bottom : 0;
       p.scrollY = Math.max(

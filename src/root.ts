@@ -11,6 +11,7 @@ import { UiRuntime } from './runtime/runtime.ts';
 import type { UIRoot, UITheme, FrameInfo, FontSource } from './platform/root-types.ts';
 export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImage } from './platform/root-types.ts';
 import { InputSystem } from './runtime/input.ts';
+import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
 import { NativeScrollManager } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
@@ -309,11 +310,29 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         gl!.clear(gl!.COLOR_BUFFER_BIT);
       },
     });
+    const keyboard = new KeyboardInset(canvas);
+    let revealFrame = 0;
+    signal.addEventListener(
+      'abort',
+      () => {
+        cancelAnimationFrame(revealFrame);
+        keyboard.destroy();
+      },
+      { once: true },
+    );
     runtime = new UiRuntime({
       layout,
       fonts,
       onError: report,
-      input: (painter, commit) => new InputSystem(canvas, a11y, painter, commit, nativeScrolling),
+      input: (painter, commit) => {
+        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
+        input.keyboardTop = () => (keyboard.get() ? canvas.getBoundingClientRect().height - keyboard.get() : undefined);
+        keyboard.subscribe(() => {
+          cancelAnimationFrame(revealFrame);
+          if (keyboard.get()) revealFrame = requestAnimationFrame(() => input.revealFocused());
+        });
+        return input;
+      },
       presentation: nativeScrolling,
       scheduler: {
         now: () => performance.now(),
@@ -332,6 +351,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (destroyed) throw new Error('UI has been destroyed');
     };
     const root: UIRoot = {
+      keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {
         ensureAlive();
         ui.render(createElement(UIRootContext.Provider, { value: root }, element));

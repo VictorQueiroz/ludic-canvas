@@ -1,6 +1,7 @@
 export function editingGuide(code, version) {
   const pending = Number(version.split('.')[0]) === 0 && Number(version.split('.')[1]) < 7;
   return `${pending ? '<p><strong>Unreleased:</strong> native fields are available in this source checkout and its local tarball, not npm 0.6.0.</p>' : ''}
+<p>Use <code>useKeyboardInset()</code> inside the root, or subscribe to <code>root.keyboard</code> and read <code>inset()</code>. This estimates how many CSS pixels at the bottom of this canvas a shrinking visual viewport covers. Focused editors scroll into view within their available scroll range. Layout-resizing keyboards, zoomed pages and small viewport changes return zero; this is not a keyboard visibility signal.</p>
 <p><code>TextInput</code> and <code>TextArea</code> combine a Yoga box and WebGL decoration with a persistent native DOM editor. The browser draws field text, placeholder, caret and selection while focused and unfocused. Its editing, direction and fonts are independent of the canvas atlas renderer.</p>${code(
     `const [name, setName] = useState('');
 const [notes, setNotes] = useState('');

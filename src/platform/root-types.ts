@@ -56,6 +56,8 @@ export interface LiveImage {
 
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot {
+  /** Estimated canvas occlusion by the visual viewport, in CSS pixels. Browser roots only. */
+  keyboard?: { inset(): number; subscribe(listener: () => void): () => void };
   /** Schedule an update. State, context and ordinary React hooks work inside the tree. */
   render(element: ReactNode): void;
   /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */
