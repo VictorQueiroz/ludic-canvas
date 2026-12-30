@@ -1,4 +1,5 @@
 #include "shaped-run.hpp"
+#include "tracking.hpp"
 #include "include/core/SkPaint.h"
 #include "include/ports/SkTypeface_mac.h"
 #import <AppKit/AppKit.h>
@@ -76,8 +77,12 @@ NSAttributedString *attributed(const TextRequest &request) {
   NSFont *normal = face(request, false);
   NSFont *bold = nil;
   NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
-  if (request.tracking || !request.kerning)
-    attributes[NSKernAttributeName] = @(request.tracking * request.size);
+  // Core Text's tracking attribute supersedes its kern attribute. Keep pair
+  // adjustments in shaping and apply spacing to the resulting clusters.
+  if (!request.kerning)
+    attributes[NSKernAttributeName] = @0.0;
+  if (request.tracking)
+    attributes[NSLigatureAttributeName] = @0;
 
   auto result = [[NSMutableAttributedString alloc] init];
   NSArray<NSString *> *parts = request.rich ? [text componentsSeparatedByString:@"**"] : @[ text ];
@@ -93,7 +98,51 @@ NSAttributedString *attributed(const TextRequest &request) {
   return result;
 }
 
-void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline) {
+// Map UTF-16 indices to grapheme clusters once for all line-break probes.
+std::vector<size_t> clusterMap(NSString *text) {
+  std::vector<size_t> result(text.length + 1);
+  size_t cluster = 0;
+  for (NSUInteger i = 0; i < text.length;) {
+    const auto end = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:i]);
+    std::fill(result.begin() + i, result.begin() + end, cluster);
+    if (![[NSCharacterSet newlineCharacterSet] characterIsMember:[text characterAtIndex:i]])
+      ++cluster;
+    i = end;
+  }
+  result.back() = cluster;
+  return result;
+}
+
+// A truncation token is shaped from its own string, not the original
+// paragraph. Its indices are local even when it follows a surrogate pair.
+NSAttributedStringKey const tokenKey = @"LudicTruncationToken";
+std::pair<size_t, size_t> clusterSpan(CTRunRef run, const std::vector<size_t> &clusters) {
+  if (clusters.empty())
+    return {};
+  NSDictionary *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
+  if (attributes[tokenKey])
+    return {0, 1};
+  const auto range = CTRunGetStringRange(run);
+  return {clusters.at(range.location), clusters.at(range.location + range.length)};
+}
+
+using Measure = std::pair<double, size_t>;
+Measure measureLine(CTLineRef line, const std::vector<size_t> &clusters) {
+  if (!line)
+    return {};
+  size_t count = 0;
+  const auto runs = CTLineGetGlyphRuns(line);
+  for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
+    auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
+    const auto [first, last] = clusterSpan(run, clusters);
+    count += last - first;
+  }
+  return {CTLineGetTypographicBounds(line, nullptr, nullptr, nullptr), count};
+}
+
+void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
+                  const std::vector<size_t> &clusters, double spacing) {
+  size_t preceding = 0;
   const auto runs = CTLineGetGlyphRuns(line);
   for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
     auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
@@ -115,8 +164,22 @@ void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline) {
     std::vector<CGPoint> positions(count);
     CTRunGetPositions(run, CFRangeMake(0, count), positions.data());
     span.positions.reserve(count);
-    for (const auto &point : positions)
-      span.positions.push_back(SkPoint::Make(x + point.x, baseline - point.y));
+    const auto [first, last] = clusterSpan(run, clusters);
+    std::vector<CFIndex> indices;
+    if (last > first + 1) {
+      indices.resize(count);
+      CTRunGetStringIndices(run, CFRangeMake(0, count), indices.data());
+    }
+    for (CFIndex j = 0; j < count; ++j) {
+      auto visual = preceding;
+      if (!indices.empty()) {
+        const auto index = std::clamp(clusters.at(indices[j]), first, last - 1);
+        visual += (CTRunGetStatus(run) & kCTRunStatusRightToLeft) ? last - 1 - index : index - first;
+      }
+      span.positions.push_back(
+          SkPoint::Make(x + positions[j].x + spacing * visual, baseline - positions[j].y));
+    }
+    preceding += last - first;
     out.glyphs.push_back(std::move(span));
   }
 }
@@ -142,15 +205,26 @@ RunPtr shapeText(const TextRequest &request) {
     const CFIndex length = text.length;
     const float height = request.size * request.lineHeight;
     const bool bounded = std::isfinite(request.width);
+    const auto spacing = request.tracking * request.size;
+    const auto clusters = spacing ? clusterMap(text.string) : std::vector<size_t>{};
     CFIndex start = 0;
     for (uint32_t row = 0;; ++row) {
       @autoreleasepool {
         if (row >= 100000)
           throw std::runtime_error("Native text exceeds the line limit");
         const bool last = request.maxLines && row + 1 == request.maxLines;
-        CFIndex count = start < length ? CTTypesetterSuggestLineBreak(typesetter.get(), start,
-                                                                      bounded ? request.width : 1e15)
-                                       : 0;
+        const auto suggest = [&](double width) {
+          return start < length ? CTTypesetterSuggestLineBreak(typesetter.get(), start, width) : 0;
+        };
+        const auto budget =
+            trackingBudget(request.width, bounded ? spacing : 0, length - start, [&](double width) {
+              const auto n = suggest(width);
+              if (!n)
+                return Measure{};
+              Owned<CTLineRef> probe(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, n)));
+              return measureLine(probe.get(), clusters);
+            });
+        CFIndex count = suggest(bounded ? budget : 1e15);
         if (!count && start < length)
           count = [text.string rangeOfComposedCharacterSequenceAtIndex:start].length;
         const auto end = start + count;
@@ -162,19 +236,30 @@ RunPtr shapeText(const TextRequest &request) {
         const bool truncated = last && request.ellipsis && !request.selection && (end < length || newline);
         float x = 0;
         Owned<CTLineRef> line;
+        std::vector<size_t> tailClusters;
         if (truncated) {
-          auto tail = [[text attributedSubstringFromRange:NSMakeRange(start, stop - start)] mutableCopy];
-          auto token = [[NSAttributedString alloc] initWithString:@"…"
-                                                       attributes:[text attributesAtIndex:start
-                                                                           effectiveRange:nullptr]];
+          NSMutableAttributedString *tail =
+              [[text attributedSubstringFromRange:NSMakeRange(start, stop - start)] mutableCopy];
+          NSMutableDictionary *attrs = [[text attributesAtIndex:start effectiveRange:nullptr] mutableCopy];
+          attrs[tokenKey] = @1;
+          auto token = [[NSAttributedString alloc] initWithString:@"…" attributes:attrs];
           [tail appendAttributedString:token];
+          if (spacing)
+            tailClusters = clusterMap(tail.string);
           Owned<CTLineRef> full(CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)tail));
           Owned<CTLineRef> dots(CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)token));
           if (!bounded)
             line = std::move(full);
-          else if (full && dots)
-            line.reset(
-                CTLineCreateTruncatedLine(full.get(), request.width, kCTLineTruncationEnd, dots.get()));
+          else if (full && dots) {
+            auto truncate = [&](double width) {
+              return Owned<CTLineRef>(
+                  CTLineCreateTruncatedLine(full.get(), width, kCTLineTruncationEnd, dots.get()));
+            };
+            const auto available = trackingBudget(request.width, spacing, tail.length, [&](double width) {
+              return measureLine(truncate(width).get(), tailClusters);
+            });
+            line = truncate(available);
+          }
         } else if (stop > start) {
           line.reset(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, stop - start)));
           if (!line)
@@ -182,11 +267,14 @@ RunPtr shapeText(const TextRequest &request) {
         }
         if (line) {
           CGFloat ascent = 0, descent = 0;
-          const float width = CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr);
+          const auto &map = truncated ? tailClusters : clusters;
+          const float width = CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr) +
+                              (spacing ? spacing * measureLine(line.get(), map).second : 0);
           result->width = std::max(result->width, width);
           if (bounded && request.align != "left")
             x = (request.width - width) * (request.align == "center" ? 0.5 : 1);
-          appendGlyphs(*result, line.get(), x, result->height + (height + ascent - descent) / 2);
+          appendGlyphs(*result, line.get(), x, result->height + (height + ascent - descent) / 2, map,
+                       spacing);
         }
         if (request.selection) {
           TextLine metrics{static_cast<uint32_t>(start), result->height, height, {}};
@@ -199,6 +287,17 @@ RunPtr shapeText(const TextRequest &request) {
             else
               metrics.positions.push_back(
                   x + (line ? CTLineGetOffsetForStringIndex(line.get(), std::min(index, stop), nullptr) : 0));
+          }
+          if (spacing && line) {
+            // Offset caret stops in visual order, retaining shared UTF-16
+            // positions within a composed character or a hard line break.
+            std::vector<float> stops;
+            for (auto i = start; i < stop; ++i)
+              if (clusters[i + 1] != clusters[i])
+                stops.push_back(std::min(metrics.positions[i - start], metrics.positions[i + 1 - start]));
+            std::sort(stops.begin(), stops.end());
+            for (auto &position : metrics.positions)
+              position += spacing * (std::lower_bound(stops.begin(), stops.end(), position) - stops.begin());
           }
           result->lines.push_back(std::move(metrics));
         }

@@ -1,8 +1,10 @@
 #include "display-list.hpp"
+#include "tracking.hpp"
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 using Image = std::shared_ptr<int>;
 using List = lc::DisplayList<Image>;
@@ -25,6 +27,20 @@ static void append(Commands &data, int op, float id = 0) {
 struct TestRun : lc::TextRun {
   void paint(SkCanvas &, const SkPaint &, const SkPaint &) const override {}
 };
+
+static void checkTracking() {
+  // Exercise the native width solver on every break boundary, both with
+  // more clusters fitting the line and with fewer than the untracked run.
+  auto measure = [](double width) {
+    auto n = std::min<size_t>(16, static_cast<size_t>(width / 10));
+    return std::pair{10. * n, n};
+  };
+  for (int gap : {-9, -3, 0, 2, 14})
+    for (int width = 0; width < 400; ++width) {
+      const auto available = lc::trackingBudget(width, gap, 16, measure);
+      check(measure(available).second == std::min<size_t>(16, width / (10 + gap)));
+    }
+}
 
 static void checkText() {
   List list;
@@ -79,6 +95,7 @@ static void checkText() {
 
 int main() {
   try {
+    checkTracking();
     checkText();
     List list;
     std::unordered_map<uint32_t, Image> images{{1, std::make_shared<int>(7)}};

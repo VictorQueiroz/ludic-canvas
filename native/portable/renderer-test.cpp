@@ -6,6 +6,7 @@
 #include "include/core/SkTypeface.h"
 #include "shaped-run.hpp"
 #endif
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <numbers>
@@ -184,6 +185,50 @@ int main() {
     };
     checkCascade("Menlo-Regular", "Monaco");
     checkCascade("Monaco", "Menlo-Regular");
+
+    // Letter spacing must not restore pair kerning. Inspect the actual
+    // retained glyph positions as well as layout and selection metrics.
+    lc::TextRequest pair;
+    pair.text = "AV";
+    pair.families = {"TimesNewRomanPSMT"};
+    pair.size = 64;
+    pair.width = 400;
+    pair.selection = true;
+    const auto kerned = lc::shapeText(pair);
+    pair.kerning = false;
+    const auto plain = lc::shapeText(pair);
+    if (plain->width <= kerned->width + 0.1f)
+      throw std::runtime_error("Expected a kerned AV pair");
+    auto secondGlyphX = [](const lc::RunPtr &run) {
+      return dynamic_cast<const lc::ShapedRun &>(*run).glyphs.back().positions.back().x();
+    };
+    for (double gap : {4., -2.}) {
+      pair.tracking = gap / pair.size;
+      pair.kerning = true;
+      const auto spaced = lc::shapeText(pair);
+      pair.kerning = false;
+      const auto unkerned = lc::shapeText(pair);
+      if (std::abs(unkerned->width - plain->width - 2 * gap) > 0.01 ||
+          std::abs(spaced->width - kerned->width - 2 * gap) > 0.01 ||
+          std::abs(unkerned->carets().at(1) - plain->carets().at(1) - gap) > 0.01 ||
+          std::abs(secondGlyphX(unkerned) - secondGlyphX(plain) - gap) > 0.01)
+        throw std::runtime_error("Letter spacing changed pair kerning");
+    }
+    pair.tracking = 4 / pair.size;
+    pair.width = (plain->width + kerned->width) / 2 + 8;
+    check(lc::shapeText(pair)->height == 2 * pair.size);
+    pair.kerning = true;
+    check(lc::shapeText(pair)->height == pair.size);
+
+    pair.text = "🙂A";
+    pair.kerning = false;
+    pair.width = 400;
+    const auto trackedEmoji = lc::shapeText(pair);
+    pair.tracking = 0;
+    const auto plainEmoji = lc::shapeText(pair);
+    check(trackedEmoji->carets()[0] == trackedEmoji->carets()[1]);
+    check(std::abs(trackedEmoji->width - plainEmoji->width - 8) < 0.01);
+    check(std::abs(trackedEmoji->carets()[2] - plainEmoji->carets()[2] - 4) < 0.01);
 
     lc::TextRequest request;
     request.text = "A🙂 ";
