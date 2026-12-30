@@ -86,6 +86,9 @@ async function run(overrides: Omit<Partial<BenchmarkOptions>, 'signal'> = {}) {
     status.textContent = `Complete: ${report.results.length} workloads and ${report.lifecycle.length} teardown cycles. Qualification: microbenchmark only.`;
     return report;
   } catch (error) {
+    // Fetch may reject with a generic AbortError instead of the visibility
+    // or stop reason supplied by the benchmark controller.
+    if (lifetime.signal.aborted) error = lifetime.signal.reason ?? error;
     status.textContent = `Incomplete: ${error instanceof Error ? error.message : String(error)}. No completed report was produced.`;
     throw error;
   } finally {

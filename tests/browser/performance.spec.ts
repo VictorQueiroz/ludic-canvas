@@ -149,6 +149,7 @@ test('a hidden interval invalidates a run even if visibility returns before the 
     );
   });
   expect(reason).toContain('hidden');
+  await expect(page.locator('#performance-status')).toContainText('Tab became hidden');
   await expect(page.locator('#performance-download')).toBeHidden();
   await expect(page.locator('[data-ludic-canvas]')).toHaveCount(0);
 });
