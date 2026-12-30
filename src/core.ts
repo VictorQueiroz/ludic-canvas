@@ -72,6 +72,8 @@ export type {
 export { View, Text, Image, Line, RectBatch } from './primitives.ts';
 export type {
   ViewProps,
+  ProgressBar,
+  ProgressRing,
   TextProps,
   ImageProps,
   LineProps,

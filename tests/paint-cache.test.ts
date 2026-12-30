@@ -801,3 +801,35 @@ it('does not replace an autoreversed cell endpoint with the default target after
   check(220);
   check(230);
 });
+
+it('aligns portable arc scanlines to the final device grid through nested fractional layers', () => {
+  const s = surface(true, 2);
+  s.frame.dpr = 2;
+  const decoder = new RetainedLayerDecoder();
+  const group = s.add(s.root, { layer: true }, { x: 1.125, y: 2.25, w: 40, h: 40 });
+  s.add(
+    group,
+    { layer: true, progressRing: { value: 0.75, width: 2, color: '#ff000080', trackColor: 'transparent' } },
+    { x: 0.125, y: 1, w: 16, h: 16 },
+  );
+  for (const offset of [0, 0.125, 0.125]) {
+    group.update({ layer: true, style: { translateY: offset } });
+    s.paint();
+    const { commands } = decoder.decode(s.batch.frame);
+    let x = 0,
+      y = 0,
+      count = 0;
+    for (let i = 0; i < commands.length; i += stride) {
+      if (commands[i] === DrawOp.LayerOpen) {
+        x += commands[i + 2]!;
+        y += commands[i + 3]!;
+      }
+      if (commands[i] === DrawOp.Rect) {
+        expect(Number.isInteger(x + commands[i + 1]!)).toBe(true);
+        expect(Number.isInteger(y + commands[i + 2]!)).toBe(true);
+        count++;
+      }
+    }
+    expect(count).toBeGreaterThan(0);
+  }
+});

@@ -40,6 +40,8 @@ export interface CommandRendererOptions {
   surfaceTreatments?: boolean;
   /** A version 2 host that accepts immediate scalar commands and per-frame bindings. */
   values?: (commands: AnimatedValueCommand[]) => void;
+  /** Version 2 consumer with the round-capped arc extension. */
+  arcs?: boolean;
 }
 
 export interface DrawFrame {
@@ -91,6 +93,7 @@ export class CommandRenderer implements RenderContext {
   #timelines: TimelineCommand[] = [];
   #bindings: AnimatedValueBinding[] = [];
   readonly bind?: (binding: AnimatedValueBinding) => void;
+  readonly arc?: RenderContext['arc'];
   readonly animatedValues?: (commands: AnimatedValueCommand[]) => void;
   readonly timeline?: (command: TimelineCommand) => void;
   readonly surface?: RenderContext['surface'];
@@ -120,6 +123,26 @@ export class CommandRenderer implements RenderContext {
           this.#bindings.push({ ...binding });
         };
       }
+      if (options.arcs)
+        this.arc = (cx, cy, radius, width, color, [ux, uy, ex, ey]) => {
+          const half = Math.atan2(ey, ex);
+          const start = Math.atan2(uy, ux) - half;
+          const r = radius + width / 2;
+          // A plain Ring (zero shape header) reserves fields 12 and 13 for
+          // clockwise start and sweep in degrees. Leave content tags untouched.
+          this.#write(DrawOp.Ring, [
+            cx - r,
+            cy - r,
+            2 * r,
+            2 * r,
+            ...color,
+            r,
+            width,
+            0,
+            (start * 180) / Math.PI,
+            (half * 360) / Math.PI,
+          ]);
+        };
       if (options.timelines)
         this.timeline = (command) => {
           if (!this.#open) throw new Error('Timeline command outside a frame');

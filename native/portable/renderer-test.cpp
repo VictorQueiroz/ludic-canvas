@@ -177,6 +177,30 @@ int main() {
     draw(transform, {}, 2);
     check(SkColorGetR(pixel(19, 12)) > 200 && !pixel(9, 12));
     canvas->clear(SK_ColorTRANSPARENT);
+    // One translucent arc under fractional layer placement, then retained and rotated.
+    std::vector<float> arc;
+    append(arc, {9, 7, .25f, .5f, 32, 32, .5f, .5f, 1, 0, 0, 1, 1});
+    append(arc, {1, 0, 0, 32, 32, .5f, 0, 0, .5f, 16, 4, 0, -90, 90});
+    append(arc, {11});
+    draw(arc, {}, 2);
+    auto half = [&](int x, int y) {
+      const auto a = SkColorGetA(pixel(x, y));
+      check(a >= 127 && a <= 129);
+    };
+    half(16, 2);
+    half(26, 6);
+    half(30, 16);
+    check(!pixel(16, 30));
+    canvas->clear(SK_ColorTRANSPARENT);
+    arc.resize(24);
+    arc[0] = 10;
+    arc[13] = std::numbers::pi_v<float> / 2;
+    draw(arc, {}, 2);
+    half(30, 16);
+    half(26, 26);
+    half(16, 30);
+    check(!pixel(16, 2));
+    canvas->clear(SK_ColorTRANSPARENT);
     // Reset the local clip; neither the parent clip nor rounded layer bounds may be reset.
     std::vector<float> group;
     append(group, {7, 1, 0, 0, 32, 14});

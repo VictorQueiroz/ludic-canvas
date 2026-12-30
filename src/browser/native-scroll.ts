@@ -1,6 +1,7 @@
 import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
+import { indeterminate } from '../runtime/progress.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
@@ -631,6 +632,7 @@ export class NativeScrollManager implements ScrollPresentation {
 function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = motionDefaults(frame?.motion)): string {
   const now = frame?.now ?? performance.now();
   const moving =
+    (indeterminate(n.props) && frame?.motion?.animationScale !== 0) ||
     (n.type === 'line' && Boolean(n.props.speed) && Boolean(n.props.dash) && !frame?.reducedMotion) ||
     n.props.style?.breathe ||
     n.props.style?.glow?.pulse ||
@@ -717,6 +719,8 @@ function paintsOverContent(n: HostNode) {
     style.overflow === 'scroll' ||
     style.background ||
     p.fill !== undefined ||
+    p.progressBar ||
+    p.progressRing ||
     (style.borderWidth ?? (style.borderColor ? 1 : 0)) > 0 ||
     style.shadow ||
     style.glow ||

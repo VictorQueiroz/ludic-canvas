@@ -357,6 +357,24 @@ export interface ViewProps extends CommonProps {
   /** 0..1 horizontal fill drawn inside the box (bars). Animated with `transition`. */
   fill?: number;
   fillColor?: string;
+  /** Fill from the left. Without a value, sweep a short bit or pulse in place under reduced motion. */
+  progressBar?: ProgressBar;
+  /** Clockwise from the top. Without a value, turn a three-quarter arc in place. */
+  progressRing?: ProgressRing;
+}
+
+export interface ProgressBar {
+  /** Fraction in [0, 1]. Uses transition.progress, defaulting to 200 ms without a transition. */
+  value?: number;
+  /** Defaults to the theme emphasis color. */
+  color?: string;
+}
+
+export interface ProgressRing extends ProgressBar {
+  /** Defaults to the indicator color at quarter opacity. */
+  trackColor?: string;
+  /** Stroke width in logical units, limited to half the diameter. */
+  width?: number;
 }
 
 export interface TextProps extends CommonProps {

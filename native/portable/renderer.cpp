@@ -151,6 +151,13 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       paint.setStyle(SkPaint::kStroke_Style);
       paint.setStrokeWidth(p[9]);
       rect.inset(p[9] / 2, p[9] / 2);
+      // Arc version 1: a positive sweep on an untreated ring. Rasterize the
+      // stroke after applying the complete layer transform, including subpixels.
+      if (list.version() == 2 && !p[10] && p[12] > 0 && p[12] <= 360) {
+        paint.setStrokeCap(SkPaint::kRound_Cap);
+        canvas->drawArc(rect, p[11], p[12], false, paint);
+        break;
+      }
       canvas->drawRoundRect(rect, std::max(0.f, p[8] - p[9] / 2), std::max(0.f, p[8] - p[9] / 2), paint);
       break;
     }

@@ -95,6 +95,8 @@
 <a href="#NodeHandle">NodeHandle</a>
 <a href="#CommonProps">CommonProps</a>
 <a href="#ViewProps">ViewProps</a>
+<a href="#ProgressBar">ProgressBar</a>
+<a href="#ProgressRing">ProgressRing</a>
 <a href="#TextProps">TextProps</a>
 <a href="#ImageProps">ImageProps</a>
 <a href="#LineProps">LineProps</a>
@@ -1255,6 +1257,28 @@
 <span class="line"><span style="color:#8B949E">    /** 0..1 horizontal fill drawn inside the box (bars). Animated with `transition`. */</span></span>
 <span class="line"><span style="color:#FFA657">    fill</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    fillColor</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Fill from the left. Without a value, sweep a short bit or pulse in place under reduced motion. */</span></span>
+<span class="line"><span style="color:#FFA657">    progressBar</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ProgressBar</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Clockwise from the top. Without a value, turn a three-quarter arc in place. */</span></span>
+<span class="line"><span style="color:#FFA657">    progressRing</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ProgressRing</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="ProgressBar" class="api-entry">
+<h2>ProgressBar<a class="anchor" href="#ProgressBar" aria-label="Link to ProgressBar">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-ProgressBar-caption" class="code-title">ProgressBar</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-ProgressBar" aria-label="Copy ProgressBar code" hidden>Copy</button></span></figcaption><pre id="code-api-ProgressBar" aria-labelledby="code-api-ProgressBar-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> ProgressBar</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Fraction in [0, 1]. Uses transition.progress, defaulting to 200 ms without a transition. */</span></span>
+<span class="line"><span style="color:#FFA657">    value</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Defaults to the theme emphasis color. */</span></span>
+<span class="line"><span style="color:#FFA657">    color</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="ProgressRing" class="api-entry">
+<h2>ProgressRing<a class="anchor" href="#ProgressRing" aria-label="Link to ProgressRing">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-ProgressRing-caption" class="code-title">ProgressRing</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-ProgressRing" aria-label="Copy ProgressRing code" hidden>Copy</button></span></figcaption><pre id="code-api-ProgressRing" aria-labelledby="code-api-ProgressRing-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> ProgressRing</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> ProgressBar</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Defaults to the indicator color at quarter opacity. */</span></span>
+<span class="line"><span style="color:#FFA657">    trackColor</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Stroke width in logical units, limited to half the diameter. */</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
 <section id="TextProps" class="api-entry">

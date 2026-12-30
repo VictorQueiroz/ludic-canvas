@@ -194,6 +194,15 @@ function App() {
             scale: kind === 'scale' ? 0.9 : 1,
           }}
         >
+          {kind === 'progress' ? (
+            <>
+              <View progressBar={{ color: '#ff0000' }} style={{ height: 8, flexShrink: 0 }} />
+              <View
+                progressRing={{ color: '#00ff00', width: 4, trackColor: 'transparent' }}
+                style={{ width: 40, height: 40, flexShrink: 0 }}
+              />
+            </>
+          ) : null}
           {kind === 'jump' ? (
             <View
               enter={{ translateY: 410, duration: 60000 }}

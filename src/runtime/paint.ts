@@ -13,6 +13,7 @@ import { rememberPaint, reusablePaint } from './reusable-paint.ts';
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
@@ -117,7 +118,12 @@ export class Painter {
   // ── Animation ──────────────────────────────────────────────────────────────
 
   /** Returns the displayed value for a channel, starting a tween when the target changes. */
-  #value(node: HostNode, key: AnimatableProperty, target: (number | AnimatedNode)[], transition: Transition): number[] {
+  #value(
+    node: HostNode,
+    key: AnimatableProperty | 'progressBar' | 'progressRing',
+    target: (number | AnimatedNode)[],
+    transition: Transition,
+  ): number[] {
     if (!target.every((value) => typeof value === 'number')) {
       const bound = target[0];
       const system = node.ctx.animatedValues;
@@ -138,10 +144,13 @@ export class Painter {
     if (node.reusablePaint) return target;
     const now = this.#f.now;
     const reducedMotion = this.#f.reducedMotion;
+    const channel = key === 'progressBar' || key === 'progressRing' ? 'progress' : key;
     const pending = node.transactions?.get(key);
     node.transactions?.delete(key);
     const property =
-      pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
+      pending === undefined
+        ? transitionFor(transition, channel)
+        : (transitionFor(node.props.transition, channel) ?? pending);
     let tween = node.tweens.get(key);
     const changed = tween?.to.some((v, i) => v !== target[i]);
     // A completed autoreverse, decay or keyframe may rest away from its model target.
@@ -438,6 +447,48 @@ export class Painter {
       const [fill] = this.#value(node, 'fill', [Math.max(0, Math.min(1, node.props.fill))], duration || 350);
       if (fill! > 0.001)
         b.rect(ax * d, ay * d, w * fill! * d, h * d, fade(this.#color(node.props.fillColor ?? '#3be3c6')), radius);
+    }
+    const { progressRing, progressBar } = node.props;
+    if (progressRing || progressBar) {
+      const amount = (key: 'progressRing' | 'progressBar', value?: number) => {
+        if (value === undefined) return;
+        const target = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+        const [current] = this.#value(node, key, [target], node.props.transition ?? 200);
+        return Math.max(0, Math.min(1, current!));
+      };
+      // Sample offscreen channels too, so re-entering the clip never restarts a tween.
+      const ringValue = amount('progressRing', progressRing?.value);
+      const barValue = amount('progressBar', progressBar?.value);
+      if (b !== emptyRenderer && w > 0 && h > 0) {
+        const box = { x: ax * d, y: ay * d, w: w * d, h: h * d };
+        const time = this.#scale > 0 ? f.now / this.#scale : undefined;
+        if (this.#recording && time !== undefined && indeterminate(node.props)) this.#cache.markChanging();
+        if (progressRing) {
+          const width =
+            progressRing.width === undefined ? Math.max(1.5 * scale, Math.min(w, h) / 8) : progressRing.width * scale;
+          drawProgressRing(
+            b,
+            box,
+            fade(this.#color(progressRing.color ?? f.emphasisColor)),
+            progressRing.trackColor === undefined ? undefined : fade(this.#color(progressRing.trackColor)),
+            width * d,
+            ringValue,
+            time,
+            // Quantize fallback spans on the surface grid, not the layer's local grid.
+            (this.#layer?.matrix[4] ?? 0) * d,
+            (this.#layer?.matrix[5] ?? 0) * d,
+          );
+        }
+        if (progressBar)
+          drawProgressBar(
+            b,
+            box,
+            fade(this.#color(progressBar.color ?? f.emphasisColor)),
+            barValue,
+            time,
+            f.reducedMotion,
+          );
+      }
     }
     const bw = style.borderWidth ?? (style.borderColor ? 1 : 0);
     if (bw > 0 && (style.borderColor || hover?.borderColor)) {

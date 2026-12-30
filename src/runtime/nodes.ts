@@ -330,6 +330,8 @@ export class HostNode {
 
   update(next: AnyProps) {
     const prev = this.props;
+    if (prev.progressRing && next.progressRing?.value === undefined) this.tweens.delete('progressRing');
+    if (prev.progressBar && next.progressBar?.value === undefined) this.tweens.delete('progressBar');
     if (prev.scrollHandle !== next.scrollHandle || next.style?.overflow !== 'scroll')
       detachScroll(prev.scrollHandle, this);
     if (this.type === 'texts' && prev.batch !== next.batch) prev.batch?.detach(this);
