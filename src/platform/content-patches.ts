@@ -1,9 +1,13 @@
 import type { Color } from '../motion/spec.ts';
 import type { LayerAnimations } from './layer-animations.ts';
-import { patchCodes } from './commands.ts';
+import { key } from './layer-animations.ts';
+import { checkId } from './layer-cache.ts';
+import { blendable, blendCodes, patchCodes } from './commands.ts';
 import { DRAW_COMMAND_STRIDE as stride, DrawOp, patchCode } from './draw-ops.ts';
-import type { ContentPatch } from './contracts.ts';
+import type { ContentPatch, StateBlendProperty } from './contracts.ts';
 
+type Blend = { at: number; node: number; property: StateBlendProperty; on: boolean };
+const kinds = new Map(Object.entries(blendCodes).map(([property, n]) => [Number(n), property as StateBlendProperty]));
 type Patch = { layer: number; at: number; kind: ContentPatch };
 const tags = new Map(Object.entries(patchCodes).map(([kind, code]) => [Number(code), kind as ContentPatch]));
 
@@ -28,9 +32,23 @@ export function contentIndex(commands: Float32Array) {
   const layers = new Set<number>();
   const offsets: number[] = [];
   const patches: Patch[] = [];
+  const blends: Blend[] = [];
+  const states = new Set<string>();
   for (let at = 0; at < commands.length; at += stride) {
     const op = commands[at]!;
     const tag = patchCode(commands, at);
+    const code = commands[at + 22]! % 8;
+    if (code) {
+      const property = kinds.get(code % 4),
+        node = commands[at + 21]!;
+      const model = tag ? Math.floor(code / 4) : commands[at + 23]!;
+      if ((!tag && code >= 4) || (model !== 0 && model !== 1)) throw new Error('Invalid state blend');
+      if (!property || !blendable(op) || ((op === DrawOp.Rect || op === DrawOp.Ring) && commands[at + 11]))
+        throw new Error('Invalid state blend');
+      checkId(node);
+      blends.push({ at, node, property, on: model === 1 });
+      states.add(key(node, property));
+    }
     if (tag) {
       const kind = tags.get(tag);
       const layer = stack.at(-1);
@@ -44,9 +62,15 @@ export function contentIndex(commands: Float32Array) {
       offsets.push(at);
     } else if (op === DrawOp.LayerClose) stack.pop();
   }
-  return { layers, offsets, patches };
+  return { layers, offsets, patches, blends, states };
 }
 
+function multiply(commands: Float32Array, at: number, a: number) {
+  for (let i = 0; i < 4; i++) {
+    commands[at + 5 + i] = commands[at + 5 + i]! * a;
+    if (commands[at + 22]! % 8) commands[at + 17 + i] = commands[at + 17 + i]! * a;
+  }
+}
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 export function applyPatches(
   commands: Float32Array,
@@ -84,18 +108,32 @@ export function applyPatches(
     } else if (kind === 'glowPulse') {
       const angle = Number(animations.presented(layer, kind) ?? 0);
       const pulse = 1 + model * Math.sin(angle);
-      for (let i = 5; i <= 8; i++) commands[at + i] = commands[at + i]! * pulse;
+      multiply(commands, at, pulse);
     } else if (kind === 'dashOffset') {
       // Line records encode speed, not displacement. Preserve the ordinary
       // shader contract at the presentation time, including reverse motion.
       commands[at + 11] = now === 0 ? 0 : (Number(animations.presented(layer, kind) ?? 0) * 1000) / now;
     } else if (kind !== 'focusRing' && kind !== 'radius') {
       const color = animations.presented(layer, kind === 'mix' ? 'tint' : kind) as Color | undefined;
-      if (color) commands.set(color, at + 5);
+      // Update the off endpoint before applying the state blend, even
+      // when the submitted primitive is already showing its on color.
+      if (color) commands.set(color, at + (commands[at + 22]! % 8 >= 4 ? 17 : 5));
       if (kind === 'mix') {
         const mix = clamp(Number(animations.presented(layer, 'mix') ?? model));
-        for (let i = 5; i <= 8; i++) commands[at + i] = commands[at + i]! * mix;
+        multiply(commands, at, mix);
       }
+    }
+  }
+}
+
+export function applyBlends(commands: Float32Array, blends: readonly Blend[], animations: LayerAnimations) {
+  for (const { at, node, property, on } of blends) {
+    const sample = animations.presented(node, property);
+    if (typeof sample !== 'number') continue;
+    const mix = clamp(on ? 1 - sample : sample);
+    for (let i = 0; i < 4; i++) {
+      const base = commands[at + 5 + i]!;
+      commands[at + 5 + i] = base + (commands[at + 17 + i]! - base) * mix;
     }
   }
 }

@@ -1,5 +1,5 @@
 import { LayerAnimations } from './layer-animations.ts';
-import { contentIndex, applyPatches } from './content-patches.ts';
+import { contentIndex, applyPatches, applyBlends } from './content-patches.ts';
 import type { LayerValuePlayer } from './layer-values.ts';
 import { Timelines, resolveTimeline, type TimelineCommand } from '../motion/timeline.ts';
 import type { Color, Transform } from '../motion/spec.ts';
@@ -54,6 +54,7 @@ export class LayerTimelinePlayer {
   readonly #clock = new Timelines();
   #model?: DrawFrame;
   readonly #animations = new LayerAnimations();
+  #blends: ReturnType<typeof contentIndex>['blends'] = [];
   #patches: ReturnType<typeof contentIndex>['patches'] = [];
   #layers: number[] = [];
   readonly #values: LayerValuePlayer | undefined;
@@ -81,7 +82,8 @@ export class LayerTimelinePlayer {
     const model = this.#decoder.decode(frame);
     try {
       const index = contentIndex(model.commands);
-      this.#animations.submit(frame.animations, index.layers, now);
+      this.#animations.submit(frame.animations, index.layers, now, index.states);
+      this.#blends = index.blends;
       this.#layers = index.offsets;
       this.#patches = index.patches;
     } catch (error) {
@@ -118,6 +120,7 @@ export class LayerTimelinePlayer {
     const commands = this.#model.commands.slice();
     this.#animations.sample(now);
     applyPatches(commands, this.#patches, this.#animations, this.#presented, now);
+    applyBlends(commands, this.#blends, this.#animations);
     if (this.#clock.size || this.#values || this.#animations.size) {
       for (const at of this.#layers) {
         const layer = commands[at + 1]!;
@@ -166,6 +169,7 @@ export class LayerTimelinePlayer {
   /** Release the retained list and enqueue cancellation events for live handles. */
   clear() {
     this.#animations.clear();
+    this.#blends = [];
     this.#patches = [];
     this.#values?.clear();
     this.#clock.clear();

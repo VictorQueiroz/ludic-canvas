@@ -25,6 +25,9 @@ const scalar = new Set<LayerProperty>([
   'cornerRadius',
   'moveX',
   'moveY',
+  'hover',
+  'press',
+  'focus',
   'glowPulse',
   'dashOffset',
   'fill',
@@ -32,7 +35,7 @@ const scalar = new Set<LayerProperty>([
   'progressRing',
   'mix',
 ]);
-const key = (layer: number, property: LayerProperty) => layer + ':' + property;
+export const key = (layer: number, property: LayerProperty) => layer + ':' + property;
 
 function validate(change: LayerAnimation) {
   checkId(change.layer);
@@ -71,8 +74,17 @@ export class LayerAnimations {
   #events: LayerAnimationEvent[] = [];
   #active = 0;
 
-  submit(changes: readonly LayerAnimation[] = [], layers: ReadonlySet<number>, now: number) {
+  submit(
+    changes: readonly LayerAnimation[] = [],
+    layers: ReadonlySet<number>,
+    now: number,
+    blends?: ReadonlySet<string>,
+  ) {
     if (!changes.length && !this.#runs.size) return;
+    const present = (change: LayerAnimation) =>
+      change.property === 'hover' || change.property === 'press' || change.property === 'focus'
+        ? blends?.has(key(change.layer, change.property))
+        : layers.has(change.layer);
     // Build an entire transaction before installing clocks or publishing events.
     const next = new Map<string, Run>();
     const events: LayerAnimationEvent[] = [];
@@ -80,8 +92,7 @@ export class LayerAnimations {
     for (const input of changes) {
       const change = copyLayerAnimation(input);
       const k = key(change.layer, change.property);
-      if (pending.has(k) || (!layers.has(change.layer) && change.spec))
-        throw new Error('Invalid layer animation target');
+      if (pending.has(k) || (!present(change) && change.spec)) throw new Error('Invalid layer animation target');
       validate(change);
       pending.set(k, change);
     }
@@ -89,8 +100,8 @@ export class LayerAnimations {
     for (const [k, old] of this.#runs) {
       const run = old.sample.settled ? old : { ...old, sample: at(old, now) };
       if (!old.sample.settled && run.sample.settled) report(events, run, 'completed');
-      if (!run.sample.settled && (!layers.has(run.change.layer) || pending.has(k))) report(events, run, 'interrupted');
-      if (layers.has(run.change.layer)) next.set(k, run);
+      if (!run.sample.settled && (!present(run.change) || pending.has(k))) report(events, run, 'interrupted');
+      if (present(run.change)) next.set(k, run);
     }
     for (const [k, change] of pending) {
       const prior = next.get(k);

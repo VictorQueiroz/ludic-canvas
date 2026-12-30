@@ -35,7 +35,7 @@ async function fixture({ transforms = true, timelines = true, hidden = false, in
       player.submit(frame);
       frames.push({ ...frame, commands: frame.commands.slice() });
     },
-    { version: 2, timelines },
+    { version: 2, timelines, motion: interaction === 'color', blends: interaction === 'color' },
   );
   const ui = createPortableUI({ host, layout: new FixedLayout(), renderer, fonts: new FontBook(), retainFrame: true });
   const parent = createRef<NodeHandle>(),
@@ -45,7 +45,9 @@ async function fixture({ transforms = true, timelines = true, hidden = false, in
       <View
         ref={child}
         style={style}
-        hoverStyle={interaction === 'hover' ? { scaleX: 0.5 } : undefined}
+        hoverStyle={
+          interaction === 'hover' ? { scaleX: 0.5 } : interaction === 'color' ? { background: '#ffffff' } : undefined
+        }
         pressStyle={interaction === 'press' ? { scaleY: 0.5 } : undefined}
         label="Target"
         onPress={() => {}}
@@ -392,4 +394,41 @@ test('a delegated translation replaces only local motion, not the layout displac
   f.frame(100);
   f.present(100);
   expectLayer(f.layers.layer(moved), { x: 80, translateX: 40 });
+});
+
+test('a host can present a color interaction alongside a timeline and report each independently', async ({
+  onTestFinished,
+}) => {
+  const f = await fixture({ interaction: 'color' });
+  onTestFinished(f.ui.destroy);
+  f.host.dispatch({
+    type: 'pointermove',
+    pointerId: 1,
+    pointerType: 'mouse',
+    x: 34,
+    y: 20,
+    button: 0,
+    buttons: 0,
+    defaultPrevented: false,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  const action = createTimeline(animate(f.child, { translateX: [0, 20] }, linear));
+  action.play();
+  const model = f.frame(0);
+  expect(model.timelines?.map((c) => c.type)).toEqual(['create', 'play']);
+  f.present(50);
+  const layer = f.layers.layer(f.child);
+  expectLayer(layer, { translateX: 20 });
+  expect(layer.color?.[1]).toBeCloseTo(0.5, 1);
+  expect(f.frame(50)).toBe(model);
+  f.present(600);
+  f.report();
+  expect(await action.finished).toBe(true);
+  const events = f.player.takeAnimationEvents();
+  expect(events.some((event) => event.phase === 'completed' && event.property === 'hover')).toBe(true);
+  for (const event of events) f.ui.animationEvent!(event);
+  f.frame(600);
+  f.present(600);
+  expectLayer(f.layers.layer(f.child), { color: [1, 1, 1, 1] });
 });

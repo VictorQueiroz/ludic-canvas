@@ -4,6 +4,7 @@ import { copyLayerAnimation, copyTimelineCommand, copyValueCommand } from './tim
 import type { Font } from '../gfx/font.ts';
 import type {
   LayerAnimation,
+  StateBlendTag,
   ContentPatch,
   LayerProperties,
   Recording,
@@ -17,6 +18,17 @@ import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun, patchCode } from '
 import { LayerCache } from './layer-cache.ts';
 export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
 
+export function blendable(op: number) {
+  return (
+    op === DrawOp.Rect ||
+    op === DrawOp.Ring ||
+    op === DrawOp.Image ||
+    op === DrawOp.Glyph ||
+    op === DrawOp.Glow ||
+    op === DrawOp.TextRun
+  );
+}
+export const blendCodes = { hover: 1, press: 2, focus: 3 } as const;
 export const patchCodes = {
   radius: 1,
   background: 2,
@@ -36,6 +48,8 @@ export interface CommandRendererOptions {
   version?: 1 | 2;
   /** Accept retained layer animation transactions on a version 2 surface. */
   motion?: boolean;
+  /** Accept node-owned interaction tags alongside layer animations. */
+  blends?: boolean;
   /** Opt into recurring layer effects and shader phase patches with motion. */
   decorations?: boolean;
   /** Opt into ordered timeline sidecars. Requires version 2 and a host playback clock. */
@@ -91,6 +105,8 @@ export class CommandRenderer implements RenderContext {
   readonly submit: (frame: DrawFrame) => void;
   readonly #layers?: LayerCache;
   #animations: LayerAnimation[] = [];
+  #blend?: StateBlendTag;
+  readonly blend?: RenderContext['blend'];
   #patch?: { code: number; model: number };
   readonly beginLoop?: RenderContext['beginLoop'];
   readonly animate?: (change: LayerAnimation) => void;
@@ -111,6 +127,22 @@ export class CommandRenderer implements RenderContext {
           if (!this.#open) throw new Error('Animation outside a frame');
           this.#animations.push(copyLayerAnimation(change));
         };
+        if (options.blends)
+          this.blend = (tag) => {
+            if (
+              !this.#open ||
+              this.#blend ||
+              !Object.hasOwn(blendCodes, tag.property) ||
+              !Number.isInteger(tag.node) ||
+              tag.node <= 0 ||
+              tag.node > 0xffffff ||
+              (tag.model !== 0 && tag.model !== 1) ||
+              tag.other.length !== 4 ||
+              !tag.other.every((c) => Number.isFinite(Math.fround(c)))
+            )
+              throw new Error('Invalid state blend');
+            this.#blend = { ...tag, other: [...tag.other] };
+          };
         this.patch = (kind, model = 0) => {
           if (!this.#open || this.#patch || !Number.isFinite(Math.fround(model)))
             throw new Error('Invalid content patch');
@@ -250,6 +282,20 @@ export class CommandRenderer implements RenderContext {
       this.#data[this.#length + 23] = this.#patch.model;
       this.#patch = undefined;
     }
+    if (this.#blend) {
+      const { node, property, model, other } = this.#blend;
+      if (values.length > 16 || !blendable(op)) throw new Error('Incompatible state blend');
+      this.#data.set(other, this.#length + 17);
+      this.#data[this.#length + 21] = node;
+      // A patch owns the model slot. Pack the endpoint into the
+      // remaining bit below its code only in that case.
+      if (this.#data[this.#length + 22]) this.#data[this.#length + 22]! += blendCodes[property] + 4 * model;
+      else {
+        this.#data[this.#length + 22] = blendCodes[property];
+        this.#data[this.#length + 23] = model;
+      }
+      this.#blend = undefined;
+    }
     this.#length = end;
     if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
   }
@@ -263,6 +309,7 @@ export class CommandRenderer implements RenderContext {
   #replay(start: number, end: number, dx: number, dy: number, fixed?: readonly [number, number, number, number]) {
     if (
       !this.#open ||
+      this.#blend ||
       this.#patch ||
       !Number.isInteger(start) ||
       !Number.isInteger(end) ||
@@ -325,6 +372,7 @@ export class CommandRenderer implements RenderContext {
     const timelines = this.#timelines;
     if (timelines.length) this.#timelines = [];
     try {
+      if (this.#blend) throw new Error('Dangling state blend');
       if (this.#patch) throw new Error('Dangling content patch');
       const full = this.#data.subarray(0, this.#length);
       const commands = this.#layers?.submit(full, this.#resources) ?? full;
@@ -334,6 +382,7 @@ export class CommandRenderer implements RenderContext {
       if (bindings.length) frame.bindings = bindings;
       this.submit(frame);
     } catch (error) {
+      this.#blend = undefined;
       this.#patch = undefined;
       this.#layers?.clear();
       this.#length = 0;
@@ -345,6 +394,7 @@ export class CommandRenderer implements RenderContext {
   dispose() {
     this.destroyed = true;
     this.#animations = [];
+    this.#blend = undefined;
     this.#patch = undefined;
     this.#bindings = [];
     this.#timelines = [];
@@ -361,7 +411,7 @@ export class CommandRenderer implements RenderContext {
     this.#write(DrawOp.Clip, rect ? [1, ...rect] : [0]);
   }
   rects(run: RectRun) {
-    if (this.#patch) return rectsOneByOne(this, run);
+    if (this.#blend || this.#patch) return rectsOneByOne(this, run);
     if (!this.#open) throw new Error('Draw outside a frame');
     // Reserve once for the run. Write packed records without per-rectangle arrays.
     const needed = this.#length + run.count * DRAW_COMMAND_STRIDE;

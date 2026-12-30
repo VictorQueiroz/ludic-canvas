@@ -26,6 +26,8 @@ export type {
   NativeTextRun,
   LayerProperties,
   LayerProperty,
+  StateBlendProperty,
+  StateBlendTag,
   LayerAnimation,
   LayerAnimationEvent,
   ContentPatch,
