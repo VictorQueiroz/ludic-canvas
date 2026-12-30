@@ -1,5 +1,99 @@
 # ludic-canvas
 
+## 0.11.0
+
+### Minor Changes
+
+- ad11947: Add interruptible animated values, derived expressions and a host command adapter to the motion entry point.
+- 814769d: Animate synchronous state changes with withAnimation. Explicit transitions on each node take precedence by property.
+- 9d0e446: Add opt-in atlas text wrapping policies, discretionary breaks and punctuation-aware line layout while preserving default wrapping.
+- 37a047a: Coordinate mounted primitives on a root timeline with state-driven or imperative playback, labelled seeks, staggered groups and automatic cancellation.
+- 106fa67: Opt into Core Text shaping, UTF-16 caret metrics and retained text drawing on the macOS proof host. The atlas path remains the default.
+- 105f266: Add an opt-in WebGPU renderer for dedicated browser canvases with instanced primitives, live images and automatic shader precision selection.
+- 17c1bf9: Read the current device pixels per logical point through ui.deviceScale, including before a resize frame.
+- b539774: Add elastic trackpad scrolling to canvas regions with an elasticScroll root option. Leave pinch zoom to the browser.
+- 7f6fce8: Observe per-root paint, submission, input and scroll-region measurements independently of frame profiles, with optional React render samples.
+  Inspect memo cache counts per root without exposing object contents or installing global hooks.
+- f2a074a: Bind component-owned animated values and derived expressions to opacity, translation and scale without re-rendering React on every frame.
+- 3a21ea5: Add masked backdrop blur to root-owned WebGL and WebGPU canvases.
+- e2be437: Shift a glow vertically with glow.offsetY while preserving layout, clipping, and scroll-tile damage tracking.
+- 6c2709f: Allow automatic renderer selection to prefer WebGPU for dedicated canvas scrolling, retaining WebGL fallbacks.
+- e44c550: Add a manual frame clock, shared native and headless event defaults, and portable composition and caret reporting.
+- 0e36b5c: Negotiate retained layer animation transactions and sample transforms, content patches and lifecycle events on the portable host clock.
+- 4aca97b: Drive timeline targets on capable portable layer hosts, retaining local playback on other surfaces and when layer units change.
+- 1d99665: Submit timeline commands alongside retained layers and sample them on an independent portable host clock.
+- 31e950d: Send animated-value commands independently of retained frames and bind layer channels to host-clock values, expressions and scroll offsets.
+- 05036ee: Add Gaussian inner lighting with fixed or pointer-following centers on WebGL and WebGPU.
+- 00635ea: Expose a root-local keyboard inset estimate and reveal focused fields when the visual viewport shrinks.
+- 75b7064: Add opt-in version 2 drawing commands and a retained layer decoder to the portable core. Keep version 1 and the original native submission signature by default.
+- 3ca054e: Promote animated primitives on retained renderers, reuse transformed local display lists and hit-test rotated controls at their submitted positions.
+- 25537f2: Add an optional linear glow profile for elliptical fades on WebGL, WebGPU and native Skia.
+- 191c99a: Support live canvas textures in browser roots with useLiveImage and createLiveImage.
+- 091018b: Follow browser and portable host motion changes, and let each root update its timing preset with setMotion. Keep explicit reduced-motion overrides and stop active transitions at zero animation scale.
+- ee3d0cb: Use `scrollContent` to place a window of rows inside a larger logical scroll extent without losing layout precision. Automatic presentation uses canvas for these windows.
+- 35c497a: Set `maxBackingDimension` on a managed browser canvas to cap the longer edge in device pixels while keeping layout and input in CSS pixels.
+- 1204a5d: Expose VelocityTracker through the motion entry point and re-export the motion API from core and native.
+- b233ae3: Add a renderer-independent motion entry point for sampling animations and timelines.
+- eca6f83: Add optional nativeElasticScroll for clipped stretch and release on browser-native scroll regions. Browser overscroll remains the default.
+- 062668d: Support optional native bridge hooks for size-specific vector tiles and root-owned RGBA images. Existing hosts can keep using bundled raster assets.
+- d253dde: Enable retained drawing layers on the macOS Skia proof host, preserving the original six-argument submission path.
+- cda59e5: Let native hosts own vertical scrolling while the portable painter draws content. Preserve custom horizontal wheel handling and separate elastic offsets from logical scrolling.
+- 3f330c1: Limit native scroll repaints to changed tiles and expose scroll diagnostics.
+- 7298c43: Negotiate optional surface treatments independently of retained layers. Opted-in command renderers preserve corner, flare and open border data for the native Skia renderer.
+- b5849b9: Add NavigationSplitView with draggable and keyboard-accessible sidebar resizing, trailing placement and a stacked layout.
+- a576dec: Add `PanGlide` for two-axis pan momentum driven by the application's frame clock, with bounded release velocity and reduced-motion cancellation.
+- f251b57: Expose held modifiers and release velocity on pointer events. Inherit control cursors through hover children and support text and resize cursors.
+- 1bea754: Add cancellable portable focus requests, remembered focus scopes, press restoration and nested scroll reveal. Support additional portable semantic roles and presentation-only hotkey targets.
+- d91b797: Let portable roots create and release RGBA image sources through optional image provider hooks. Retained frames update when sources change.
+- 086b21f: Measure unwrapped text and UTF-16 caret stops on a root. Portable hosts can supply native shaping for Text, selections and imperative TextBatch rows.
+- 4e0a539: Add progress bars and rings to View, with independent determinate values, indeterminate motion and a shared progress transition option.
+- 2cfe71a: Use motion specs or individual property maps for painted transitions. Retarget ongoing springs using their current velocity.
+- 037b9d6: Draw dense colored rectangles from packed columns in one RectBatch node, with clipping, rounded corners and palette updates.
+- 3244d80: Allow portable renderers to replay or translate draw ranges from the previous frame while rebuilding texture references.
+- a4a7e26: Add opt-in retained View placement on layer-capable renderers. Portable hosts can report presented transforms for pointer, wheel, touch and semantic geometry.
+- 8b85936: Let portable recording hosts opt into retaining unchanged frames. Poll image and scroll changes and allow busy hosts to postpone periodic maintenance.
+- 38f54b7: Add opt-in reusePaint for layout-only View cells and plain atlas Text labels while preserving live clipping, interaction, selection and child order.
+- 115bd97: Opt into focusable keyboard scrolling on vertical regions across canvas, browser-native and portable hosts.
+- fcd4c0b: Set the first scroll position from the measured viewport with `initialScrollOffset`. Explicit commands take priority, and consecutive virtual row reveals now compose before the next frame.
+- dc51601: Make the canvas scroll indicator draggable. Reveal it on scroll, keep it visible during hover or drag, and release its hit area after it fades.
+- 3508c02: Bind scroll offsets to an animated value for scroll-linked transformations and opacity without a React render per scroll.
+- 6825cfa: Add root-local browser selection for rendered Text, including directional dragging, word and paragraph selection, Shift-click extension, select-all, plain-text copying, scroll-edge dragging and touch long-press endpoints. Add inherited userSelect policies while preserving native editor selection and existing atlas typography limits.
+- ae25f3c: Expose browser text selection controls for reading, selecting, clearing and copying the current root's text.
+- 84a3f52: Match text selection colors and touch controls to the browser platform while preserving per-root overrides.
+- 28f22f2: Opt into device-pixel alignment for flat RectBatch fills with pixelSnap, keeping narrow dividers visible inside the batch.
+- 8af4b5a: Generate tintable RGBA stroke masks from polylines and cubic curves for portable image uploads and browser canvas sources.
+- 033b0bd: Reuse stable portable paint ranges on recording renderers and report walkedNodes separately from paintedNodes in frame profiles.
+- f52c85c: Support round and scooped corners, flared edge ends and open borders in WebGL and WebGPU. Portable renderers may opt in or use the existing rounded rectangle fallback.
+- 225bddd: Add a bounded browser system-font mask for tintable live images when a paragraph exceeds atlas coverage.
+- 71a52f0: Expose a root-local tooltip store with hovered text and logical geometry for application-rendered hints.
+- 009a0f3: VirtualList can retain its overscan window and look up stable keys lazily. Full key validation remains the default.
+- 4ddb1ae: Expose actual row focus as `state.focused` in VirtualList render and style callbacks, separately from selection and the tab stop.
+- 5a39ae3: Allow controlled multi-selection and row key handlers in VirtualList.
+- a2d75f3: Support WebGL 2 and automatic fallback to WebGL 1 with per-context vertex array dispatch. Keep the existing WebGL 1 default.
+- b2a6c4a: Expose direct and momentum phases on wheel callbacks. Forward native trackpad phases and report none when the host supplies no phase.
+- 9c810d6: Run retained rectangle animations on a dedicated canvas with timeline controls, automatic worker negotiation and a local fallback.
+
+### Patch Changes
+
+- b320bd2: Avoid submitting fully clipped decorations, images and glyphs without dropping offscreen interaction state or overflowing descendants.
+- 0ac5666: Cull clipped paint inside settled placement layers on version 2 renderers. Drop empty offscreen layers while preserving visible overflow, moving descendants and focus navigation.
+- adb8ab2: Offer Select all on unselected canvas text and reserve touch menus for long presses.
+- 035481b: Align breathing, pulsing glows and signed dashes with progress timing and let retained surfaces rest when decorations stop.
+- 43a60b0: Reuse Yoga layout and skip box readback on stable frames, paint-only updates and scrolling that does not change the mounted window. Frame profiles now report zero layout passes when boxes were reused.
+- 6e31e6e: Reduce vertex uploads for dense RectBatch runs using WebGL 2 instancing or WebGL 1 with instancing and private vertex arrays. Smaller runs and unsupported contexts retain indexed drawing.
+- c6b7b5a: Skip unchanged layout rows on stable trees with Yoga WASM. Existing bulk-only layout backends remain supported.
+- 36218fe: Skip unchanged accessibility snapshots on the native bridge while preserving controlled editor reconciliation.
+- 9156621: Honor reduced motion when scrolling canvas regions. Cancel active edge bounce and clamp new wheel input without changing native scrolling.
+- 8c8730f: Allow plain native Text labels to reuse the current paint run with reusePaint. Recheck provider ownership and shaping inputs without retaining extra native handles.
+- 43a600d: Include positive trailing margins in the scroll range of in-flow children without clipping content for negative margins.
+- 7c90121: Settle scroll commands from synchronous subscribers before paint, even without a React commit. Bound layout and notification work separately so a final stable snapshot can complete the frame.
+- ae8afaa: Keep touch selection handles aligned with native scrolling text and preserve the selected range when releasing a long press.
+- 5392fa9: Show selected line breaks and blank lines in canvas text, including native scroll tiles.
+- f8631a6: Sample hover, press and focus on the frame clock, respect the platform animation scale and blend interaction colors over the transitioning base.
+- f598519: Keep small text fields at their requested visual size while using a focus-safe internal font size on touch screens.
+- a4adc09: Toggle the selection menu by tapping selected text. Hide it during scrolling and handle drags and restore it once both handles settle in view.
+- 8bee8d7: Respect both caret positions when double-clicking a space between words in Chromium and desktop Safari.
+
 ## 0.10.3
 
 ### Patch Changes
