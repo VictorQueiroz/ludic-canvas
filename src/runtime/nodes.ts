@@ -169,7 +169,15 @@ export class HostNode {
   focusT = 0;
 
   #nativeRuns: (
-    | { text: string; style: TextStyle; width: number; weight: number; selection: boolean; run: NativeTextRun }
+    | {
+        provider: NativeTextProvider;
+        text: string;
+        style: TextStyle;
+        width: number;
+        weight: number;
+        selection: boolean;
+        run: NativeTextRun;
+      }
     | undefined
   )[] = [];
   /** The shaped texts of a TextBatch. */
@@ -247,6 +255,21 @@ export class HostNode {
     });
   }
 
+  /** Only the current paint slot is stable across independent layout probes. */
+  plainNativePaintRun(): NativeTextRun | undefined {
+    const entry = this.#nativeRuns[1];
+    if (
+      entry &&
+      entry.provider === this.ctx.nativeText &&
+      entry.text === this.#textCache &&
+      entry.width === this.box.w &&
+      entry.weight === 0 &&
+      !entry.selection &&
+      entry.style === this.textStyle()
+    )
+      return entry.run;
+  }
+
   nativeShape(width: number, slot: 0 | 1): NativeTextRun | undefined {
     const provider = this.ctx.nativeText;
     if (!provider) return;
@@ -258,6 +281,7 @@ export class HostNode {
     const cached = this.#nativeRuns.find(
       (entry) =>
         entry &&
+        entry.provider === provider &&
         entry.text === text &&
         entry.style === style &&
         entry.width === width &&
@@ -275,9 +299,9 @@ export class HostNode {
     }
     const run = provider.shape(text, style, width, weight, selection);
     const previous = this.#nativeRuns[slot];
-    this.#nativeRuns[slot] = { text, style, width, weight, selection, run };
+    this.#nativeRuns[slot] = { provider, text, style, width, weight, selection, run };
     if (previous) {
-      provider.release(previous.run.id);
+      previous.provider.release(previous.run.id);
     }
     return run;
   }
@@ -374,7 +398,8 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
-    for (const entry of this.#nativeRuns) if (entry) this.ctx.nativeText?.release(entry.run.id);
+    for (const entry of this.#nativeRuns) if (entry) entry.provider.release(entry.run.id);
+    this.#nativeRuns.length = 0;
     this.batchRuns?.release(this.ctx.nativeText);
     this.props.batch?.detach(this);
 

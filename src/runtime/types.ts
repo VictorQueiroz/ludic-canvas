@@ -396,7 +396,7 @@ export interface ProgressRing extends ProgressBar {
 export interface TextProps extends CommonProps {
   /** UTF-16 selection or collapsed caret on hosts with native text. */
   nativeSelection?: { start: number; end: number; color: string; caretColor: string };
-  /** Opt into reuse for plain atlas labels. Unsupported styles use normal painting. */
+  /** Opt into reuse for plain atlas or native labels. Unsupported styles use normal painting. */
   reusePaint?: boolean;
   style?: TextStyleProp;
   /** Parse **emphasis** markup. */

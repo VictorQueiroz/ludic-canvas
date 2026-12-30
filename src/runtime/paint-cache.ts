@@ -169,6 +169,8 @@ export class PaintCache {
       frame.reducedMotion,
       frame.motion?.animationScale,
       root.ctx.textScale,
+      root.ctx.nativeText,
+      !!frame.batch.textRun,
       frame.fonts,
       ...frame.fonts.all(),
     ];

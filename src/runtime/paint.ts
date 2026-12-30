@@ -8,7 +8,7 @@ import type { PlatformMotion } from './types.ts';
 import { intersect, layerBounds, layerTransform, unproject, type LayerTransform } from '../platform/layer-geometry.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
-import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
+import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import { rememberPaint, reusablePaint } from './reusable-paint.ts';
 import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
@@ -792,13 +792,16 @@ export class Painter {
     opacity: number,
     stateColor: (k: 'color', base: string | undefined) => Rgba,
     clip: Box | undefined,
-    cached?: ShapedText,
+    cached?: ShapedText | NativeTextRun,
   ) {
     const f = this.#f;
     const d = f.dpr;
-    const ts = node.textStyle();
     if (node.ctx.nativeText) {
       if (!f.batch.textRun) return;
+      if (cached && 'id' in cached && opacity === 1) {
+        f.batch.textRun(cached.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
+        return;
+      }
       const run = node.nativeShape(node.box.w, 1)!;
       const fade = (color: Rgba): Rgba => [
         color[0] * opacity,
@@ -822,14 +825,22 @@ export class Painter {
       }
       if (style.shadow) {
         const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
-        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, ts.size * scale * 0.04)) * d, scale * d, shadow, shadow);
+        f.batch.textRun(
+          run.id,
+          x * d,
+          (y + Math.max(1.5, node.textStyle().size * scale * 0.04)) * d,
+          scale * d,
+          shadow,
+          shadow,
+        );
       }
       const color = fade(stateColor('color', style.color ?? f.textColor));
       const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
       f.batch.textRun(run.id, x * d, y * d, scale * d, color, emphasis);
       return;
     }
-    const shaped = cached ?? f.fonts.shape(node.text, ts, node.box.w);
+    const ts = node.textStyle();
+    const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>
       Math.max(1, font.distanceRange * ((size * d) / font.atlasEm));
