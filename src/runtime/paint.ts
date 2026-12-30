@@ -1,3 +1,4 @@
+import { geometry, showThumb } from './scroll-thumb.ts';
 import type { PlatformMotion } from './types.ts';
 // The painter: walks the host tree after layout and turns it into batched
 // draw calls. It also owns per-node animation (transitions, enter, hover and
@@ -306,13 +307,20 @@ export class Painter {
     }
     if (childClip !== clip) b.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
-    // Scroll affordance: a thin teal thumb when content overflows.
-    if (!native && style.overflow === 'scroll' && node.contentHeight > node.box.h + 1) {
-      const ratio = node.box.h / node.contentHeight;
-      const th = Math.max(24, h * ratio);
-      const tyy = ay + (h - th) * (node.scrollY / (node.contentHeight - node.box.h));
-      b.rect((ax + w - 3) * d, tyy * d, 2 * d, th * d, fade(this.#color('#3be3c655')), d);
-    }
+    if (!native && style.overflow === 'scroll' && h > 0 && node.contentHeight > node.box.h + 1) {
+      const shown = showThumb(node, f.now, this.#defaults, this.#scale);
+      if (shown > 0) {
+        const { length, top, track, width, inset } = geometry(node);
+        b.rect(
+          (ax + w - (track + width) / 2) * d,
+          (ay + top + inset) * d,
+          width * d,
+          (length - 2 * inset) * d,
+          fade(this.#color('#80808073'), opacity * shown),
+          (width * d) / 2,
+        );
+      }
+    } else node.thumb = undefined;
   }
 
   #text(

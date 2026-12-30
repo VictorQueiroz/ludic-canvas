@@ -1,0 +1,57 @@
+import type { HostNode } from './nodes.ts';
+import { sampleVector } from '../motion/sample.ts';
+import type { MotionDefaults } from '../motion/spec.ts';
+
+export interface ScrollThumb {
+  offset: number;
+  paintedAt: number;
+  rested?: number;
+  visible: boolean;
+}
+
+export function geometry(node: HostNode) {
+  const { h, w } = node.abs;
+  const scale = h / node.box.h;
+  const extent = node.contentHeight - node.box.h;
+  const length = Math.min(h, Math.max(20 * scale, (h * node.box.h) / node.contentHeight));
+  const travel = h - length;
+  const track = Math.min(w, 14 * scale);
+  const width = Math.min(track, 8 * scale);
+  return {
+    length,
+    travel,
+    extent,
+    top: (travel * node.scrollY) / extent,
+    track,
+    width,
+    inset: Math.min(2 * scale, length / 4),
+  };
+}
+
+export function showThumb(node: HostNode, now: number, defaults: MotionDefaults, scale: number) {
+  const state = (node.thumb ??= { offset: node.scrollY, paintedAt: now, rested: now, visible: true });
+  state.paintedAt = now;
+  if (node.scrollY !== state.offset) {
+    state.offset = node.scrollY;
+    if (state.rested !== undefined) state.rested = now;
+  }
+  const idle = state.rested === undefined ? 0 : now - state.rested;
+  // Duration scaling changes the fade but not the rest before it.
+  const opacity =
+    idle < 500
+      ? 1
+      : sampleVector(
+          { type: 'timing', duration: defaults.duration * scale, curve: { cubicBezier: defaults.curve } },
+          [1],
+          [0],
+          idle - 500,
+        ).value[0]!;
+  state.visible = opacity > 0;
+  return opacity;
+}
+
+export function holdThumb(node: HostNode | undefined, held: boolean) {
+  const thumb = node?.thumb;
+  if (!thumb || held === (thumb.rested === undefined)) return;
+  thumb.rested = held ? undefined : thumb.paintedAt;
+}

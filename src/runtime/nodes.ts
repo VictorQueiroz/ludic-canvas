@@ -92,6 +92,7 @@ export class HostNode {
   scrollSnapshot?: ScrollSnapshot;
   scrollEventQueued = false;
   mountedAt: number;
+  thumb?: import('./scroll-thumb.ts').ScrollThumb;
   tweens = new Map<string, import('./motion/channel.ts').Tween>();
   hoverT = 0;
   pressT = 0;

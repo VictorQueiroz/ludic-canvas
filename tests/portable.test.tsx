@@ -61,6 +61,79 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
   stopPropagation() {},
 });
 
+describe('canvas scroll thumb', () => {
+  async function region() {
+    const { ui, renderer, host } = await fixture();
+    const scroll = createScrollHandle();
+    let presses = 0;
+    ui.render(
+      <ScrollArea label="Rows" scrollHandle={scroll} style={{ width: 200, height: 100 }}>
+        <View onPress={() => presses++} style={{ height: 400, width: 200, flexShrink: 0 }} />
+      </ScrollArea>,
+    );
+    await settle();
+    ui.frame(0);
+    const pointer = (type: 'pointermove' | 'pointerdown' | 'pointerup', y: number, x = 193, pointerType = 'mouse') => {
+      host.dispatch({ ...key(''), type, pointerId: 1, isPrimary: true, pointerType, button: 0, buttons: 1, x, y });
+    };
+    const alpha = () => {
+      const { commands } = renderer.frame;
+      for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE)
+        if (commands[at] === DrawOp.Rect && commands[at + 3] === 8) return commands[at + 8]!;
+      return 0;
+    };
+    return { ui, scroll, pointer, alpha, presses: () => presses };
+  }
+  it('fades after rest and restores opacity on a new offset', async () => {
+    const { ui, scroll, alpha } = await region();
+    const full = alpha();
+    expect(full).toBeGreaterThan(0);
+    ui.frame(500);
+    expect(alpha()).toBe(full);
+    ui.frame(550);
+    expect(alpha()).toBeGreaterThan(0);
+    expect(alpha()).toBeLessThan(full);
+    ui.frame(1100);
+    expect(alpha()).toBe(0);
+    scroll.scrollTo(80);
+    ui.frame(1200);
+    expect(alpha()).toBe(full);
+    ui.destroy();
+  });
+  it('keeps grip across a mouse drag, centers track presses and releases hidden tracks', async () => {
+    const { ui, pointer, scroll, alpha, presses } = await region();
+    pointer('pointermove', 5);
+    ui.frame(1200);
+    expect(alpha()).toBeGreaterThan(0);
+    pointer('pointerdown', 5);
+    pointer('pointermove', 30, 10);
+    ui.frame(1210);
+    expect(scroll.getSnapshot().offset).toBeCloseTo(100);
+    pointer('pointerup', 30, 10);
+    pointer('pointerdown', 62.5);
+    pointer('pointerup', 62.5);
+    ui.frame(1220);
+    expect(scroll.getSnapshot().offset).toBeCloseTo(200);
+    expect(presses()).toBe(0);
+    pointer('pointermove', 10, 20);
+    ui.frame(2600);
+    expect(alpha()).toBe(0);
+    pointer('pointerdown', 20);
+    pointer('pointerup', 20);
+    expect(presses()).toBe(1);
+    ui.destroy();
+  });
+  it('drops touch hover on release', async () => {
+    const { ui, pointer, alpha, scroll } = await region();
+    pointer('pointerdown', 62.5, 193, 'touch');
+    pointer('pointerup', 62.5, 193, 'touch');
+    ui.frame(10);
+    expect(scroll.getSnapshot().offset).toBeCloseTo(200);
+    ui.frame(1200);
+    expect(alpha()).toBe(0);
+    ui.destroy();
+  });
+});
 describe('portable UI contract', () => {
   it('fits logical image dimensions independently of raster storage on portable hosts', async () => {
     const owned = await services();

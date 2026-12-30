@@ -96,3 +96,13 @@ GPU completion or presentation; zero retained surfaces does not prove memory
 reclamation. Stopping automatic frames does not stop browser physics, so an
 application must keep supplying frames to refresh content and virtual windows.
 Prepared content can be exhausted during a long task or paused application.
+
+### Canvas scroll indicator
+
+An overflowing canvas region shows an inset thumb. Drag it to keep the
+grabbed point under the pointer, or press elsewhere on the visible track
+to center the thumb. The hit track spans the rightmost 14 layout units
+and scales with the region. A hidden thumb leaves the content clickable.
+The indicator waits 500 ms at rest before using the platform fade duration.
+Hover or drag holds it open. A touch release does not retain hover.
+Platform-owned scroll regions keep their own scrollbars.

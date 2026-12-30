@@ -1,6 +1,7 @@
+import { geometry, holdThumb } from '../runtime/scroll-thumb.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
-import { wheelScroll } from '../scroll.ts';
+import { setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { UIPointerEvent, UIWheelEvent } from '../runtime/types.ts';
 
@@ -64,6 +65,28 @@ export class PointerRouter {
   protected readonly surface: PointerSurface;
   protected enabled = true;
   protected modal: HostNode | undefined;
+  #thumb?: { node: HostNode; grip: number };
+  #held?: HostNode;
+  #track(x: number, y: number) {
+    for (let n = this.surfaceAt(x, y); n; n = n.parent) {
+      if (!n.thumb?.visible || n.scrollDriver || n.props.disabled || !this.contains(n, x, y)) continue;
+      const { travel, extent, track } = geometry(n);
+      if (travel > 0 && extent > 0 && x >= n.abs.x + n.abs.w - track) return n;
+    }
+  }
+  #hold(next?: HostNode) {
+    if (next === this.#held) return;
+    holdThumb(this.#held, false);
+    this.#held = next;
+    holdThumb(next, true);
+  }
+  #moveThumb(y: number) {
+    if (!this.#thumb) return;
+    const { node, grip } = this.#thumb;
+    if (node.destroyed || node.scrollDriver || !node.thumb) return;
+    const { travel, extent, length } = geometry(node);
+    if (travel > 0 && extent > 0) setScrollPosition(node, ((y - node.abs.y - grip * length) * extent) / travel);
+  }
   #hovered = new Set<HostNode>();
   #pressed: HostNode | undefined;
   #capture: HostNode | undefined;
@@ -79,7 +102,7 @@ export class PointerRouter {
     this.surface = surface;
   }
   protected refreshPointer() {
-    if (this.#capture?.destroyed || this.#pressed?.destroyed) this.cancelPointer();
+    if (this.#thumb?.node.destroyed || this.#capture?.destroyed || this.#pressed?.destroyed) this.cancelPointer();
     if (this.enabled && this.#pointer && !this.#drag) this.hover(...this.#pointer);
   }
   pointerCancel(e: HostPointerEvent) {
@@ -89,6 +112,7 @@ export class PointerRouter {
     if (this.#pointerId === undefined) this.resetHover();
   }
   protected resetHover() {
+    this.#hold();
     this.#pointer = undefined;
     this.setHovered(new Set());
   }
@@ -145,6 +169,7 @@ export class PointerRouter {
     }
   }
   hover(x: number, y: number) {
+    if (!this.#thumb) this.#hold(this.#track(x, y));
     const top = this.hit(x, y, (n) => pointerTarget(n) || Boolean(n.props.onHover));
     const path = new Set<HostNode>();
     for (let n = top; n && inside(n, this.modal); n = n.parent) if (pointerTarget(n) || n.props.onHover) path.add(n);
@@ -234,6 +259,10 @@ export class PointerRouter {
     const r = this.surface.size();
     if (r.width && r.height) this.onPointer((x / r.width) * 2 - 1, (y / r.height) * 2 - 1);
     if (this.#pointerId === e.pointerId) this.#sample(e);
+    if (this.#thumb) {
+      this.#moveThumb(y);
+      return;
+    }
     const prevented = this.dispatchPointer('onPointerMove', this.#capture ?? this.hit(x, y, pointerTarget), e);
     if (this.#drag && !prevented) {
       const dy = y - this.#drag.startY;
@@ -253,6 +282,16 @@ export class PointerRouter {
     this.#pointer = [x, y];
     this.#lastEvent = e;
     this.hover(x, y);
+    if (this.#held) {
+      const node = this.#held;
+      const { top, length } = geometry(node);
+      const offset = y - node.abs.y - top;
+      this.#thumb = { node, grip: offset >= 0 && offset <= length ? offset / length : 0.5 };
+      this.#pointerId = e.pointerId;
+      this.#moveThumb(y);
+      this.surface.capturePointer(e.pointerId);
+      return;
+    }
     const target = this.hit(x, y, pointerTarget);
     const scroller = this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false);
     this.#pointerId = e.pointerId;
@@ -270,6 +309,13 @@ export class PointerRouter {
   }
   pointerUp(e: HostPointerEvent) {
     if (e.pointerId !== this.#pointerId || e.button !== 0) return;
+    if (this.#thumb) {
+      this.#moveThumb(e.y);
+      this.cancelPointer(undefined, false);
+      if (e.pointerType === 'mouse') this.hover(e.x, e.y);
+      else this.resetHover();
+      return;
+    }
     const [x, y] = [e.x, e.y],
       pressed = this.#pressed,
       dragged = this.#drag?.moved;
@@ -287,6 +333,11 @@ export class PointerRouter {
     this.#tracker.addPosition(e.timeStamp ?? this.surface.scheduler?.now() ?? 0, e.x, e.y);
   }
   cancelPointer(event = this.#lastEvent, dispatch = true) {
+    if (this.#thumb) {
+      this.#thumb = undefined;
+      this.resetHover();
+      dispatch = false;
+    }
     if (dispatch && event) this.dispatchPointer('onPointerCancel', this.#capture, event);
     if (this.#pressed) this.#pressed.pressed = false;
     const id = this.#pointerId;
