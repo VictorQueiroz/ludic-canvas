@@ -80,6 +80,7 @@ export class HostNode {
   set hidden(value: boolean) {
     if (value === this.#hidden) return;
     this.#hidden = value;
+    if (value) this.ctx.touchGlide?.interrupt(this);
     this.#touch();
   }
   destroyed = false;

@@ -5,23 +5,41 @@ const rate = 0.998;
 const rest = 20; // logical pixels per second
 const scale = (node: HostNode) => (node.layerBox ?? node.abs).h / node.box.h || 1;
 
-export function canGlide(node: HostNode) {
+function participates(node: HostNode) {
   return (
     node.props.touchMomentum &&
     node.props.style?.overflow === 'scroll' &&
     !node.scrollDriver &&
-    !node.destroyed &&
-    !node.hidden &&
+    (node.props.pointerEvents ?? 'auto') === 'auto' &&
     !node.props.disabled &&
     node.box.h > 0
   );
+}
+
+export function canGlide(node: HostNode) {
+  if (!participates(node)) return false;
+  // A release runs before paint, so the previous hit list can still include
+  // descendants of a hidden Activity or a container which just stopped input.
+  for (let n: HostNode | undefined = node; n; n = n.parent) {
+    const style = n.props.style;
+    if (n.destroyed || n.hidden || n.props.pointerEvents === 'none' || style?.display === 'none') return false;
+    // The host may still be presenting a fully visible timeline over a
+    // transparent model. Local timelines likewise override the base style.
+    if (n.ctx.timelines?.holds(n)) continue;
+    if (n.paintedOpacity <= 0.003 || n.paintedScale <= 0 || style?.scaleX === 0 || style?.scaleY === 0) return false;
+    if (style?.opacity === 0 || style?.scale === 0) {
+      const presented = n.ctx.timelines?.values(n);
+      if ((presented?.opacity ?? style.opacity) === 0 || (presented?.scale ?? style.scale) === 0) return false;
+    }
+  }
+  return true;
 }
 
 function parentOf(node: HostNode) {
   for (let p = node; !p.props.modal && p.parent;) {
     p = p.parent;
     // Across distinct transformed layers the vertical axes need not agree.
-    if (p.props.style?.overflow === 'scroll') return p.hitLayer === node.hitLayer && canGlide(p) ? p : undefined;
+    if (p.props.style?.overflow === 'scroll') return p.hitLayer === node.hitLayer && participates(p) ? p : undefined;
   }
 }
 

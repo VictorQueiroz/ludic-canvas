@@ -1,7 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { useEffect } from 'react';
+import { Activity, createRef, useEffect } from 'react';
+import type { HostNode } from '../src/runtime/nodes.ts';
+import { createMotionHarness } from './support/motion-harness.ts';
 import { expect, it, onTestFinished } from 'vitest';
 import {
+  animate,
+  createTimeline,
   createHeadlessHost,
   createPortableUI,
   createScrollHandle,
@@ -216,3 +220,70 @@ it.each(['continue', 'pinch', 'pre-cancelled'])(
     expect(frame(250)).toBe(expected);
   },
 );
+
+it.each(['activity', 'display', 'opacity', 'scale', 'pointerEvents'])(
+  'cancels a nested coast without handing off or restarting when an ancestor changes %s',
+  async (kind) => {
+    const ui = createMotionHarness({ retainFrame: true });
+    onTestFinished(ui.destroy);
+    const outer = createScrollHandle(),
+      inner = createScrollHandle();
+    const draw = (hide: boolean) =>
+      ui.render(
+        <ScrollArea touchMomentum label="Outer" scrollHandle={outer} style={{ height: 120 }}>
+          <Activity mode={hide && kind === 'activity' ? 'hidden' : 'visible'}>
+            <View
+              pointerEvents={hide && kind === 'pointerEvents' ? 'none' : 'auto'}
+              style={{
+                height: 800,
+                display: hide && kind === 'display' ? 'none' : 'flex',
+                opacity: hide && kind === 'opacity' ? 0 : 1,
+                scale: hide && kind === 'scale' ? 0 : 1,
+              }}
+            >
+              <ScrollArea touchMomentum label="Inner" scrollHandle={inner} style={{ height: 100 }}>
+                <View style={{ height: 180 }} />
+              </ScrollArea>
+            </View>
+          </Activity>
+        </ScrollArea>,
+      );
+    await draw(false);
+    const touch = (type: string, timeStamp: number, y: number) => {
+      ui.clock.set(timeStamp);
+      ui.host.dispatch({ type, timeStamp, pointerType: 'touch', x: 20, y });
+    };
+    touch('pointerdown', 0, 90);
+    touch('pointermove', 50, 40);
+    touch('pointerup', 50, 40);
+    ui.frame();
+    const offsets = () => [inner.getSnapshot().offset, outer.getSnapshot().offset];
+    expect(offsets()).toEqual([50, 0]);
+    ui.clock.set(250);
+    await draw(true);
+    expect(offsets()).toEqual([50, 0]);
+    await draw(false);
+    ui.at(500);
+    expect(offsets()).toEqual([50, 0]);
+  },
+);
+
+it('does not resume when an ancestor hides and returns between frame samples', async () => {
+  const ref = createRef<HostNode>();
+  const { flick, frame, outer } = await fixture({ ref }, 180, true);
+  expect(flick()).toBe(50);
+  const ancestor = ref.current!.parent!;
+  ancestor.hidden = true;
+  ancestor.hidden = false;
+  expect(frame(250)).toBe(50);
+  expect(outer.getSnapshot().offset).toBe(0);
+});
+
+it('keeps moving when a visible presentation overrides a transparent model', async () => {
+  const ref = createRef<HostNode>();
+  const { flick, frame } = await fixture({ ref, style: { opacity: 0 } });
+  createTimeline(animate(ref, { opacity: [1, 1] }, { type: 'timing', duration: 1000, curve: 'linear' })).play();
+  frame(0);
+  expect(flick()).toBe(50);
+  expect(frame(250)).toBeGreaterThan(200);
+});

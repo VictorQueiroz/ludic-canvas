@@ -514,7 +514,7 @@ export class PointerRouter {
       target.pressed = true;
     }
     if (!prevented && scroller && !scroller.scrollDriver && e.pointerType !== 'mouse') {
-      const momentum = e.pointerType === 'touch' && Boolean(canGlide(scroller));
+      const momentum = e.pointerType === 'touch' && canGlide(scroller);
       this.#drag = { node: scroller, startX: x, startY: y, scroll: scroller.scrollY, moved: false, momentum };
       if (momentum) {
         this.#drag.velocity = new VelocityTracker();
