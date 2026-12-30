@@ -108,6 +108,8 @@ export type PortableUIRoot = UIRoot & PortableFocus;
 
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot extends Partial<PortableFocus> {
+  /** Return terminal events from the negotiated layer timeline clock. */
+  timelineEvent?(event: import('../motion/timeline.ts').TimelineEvent): void;
   /** Browser-only controls over selectable text in the current painted tree. */
   readonly selection?: {
     text(): string;

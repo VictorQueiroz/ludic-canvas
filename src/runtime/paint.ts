@@ -307,6 +307,7 @@ export class Painter {
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
+    const hosted = node.ctx.timelines?.holds(node);
     const timeline = node.ctx.timelines?.values(node);
     let opacity = (timeline?.opacity ?? this.#enter(node, 'opacity', pick('opacity', baseOpacity!))) * parentOpacity;
     if (style.breathe && !this.#f.reducedMotion)
@@ -365,6 +366,7 @@ export class Painter {
       typeof style.translateX === 'object' ||
       typeof style.translateY === 'object' ||
       typeof style.rotate === 'object' ||
+      hosted ||
       (f.batch.openLayer && transformChannels.some((key) => node.tweens.get(key)?.spec)) ||
       transitions ||
       node.props.enter ||
@@ -377,8 +379,7 @@ export class Painter {
       f.batch.closeLayer &&
       node.type !== 'line' &&
       node.id <= 0xffffff &&
-      alpha > 0.003 &&
-      scale > 0 &&
+      (hosted || (alpha > 0.003 && scale > 0)) &&
       (node.props.layer || group)
     ) {
       if (group) {
@@ -386,16 +387,19 @@ export class Painter {
         w = node.box.w * scale;
         h = node.box.h * scale;
       }
+      // The compositor replaces translation without disturbing layout placement.
+      const originX = hosted ? px + node.box.x * parentScale : group ? x : ax;
+      const originY = hosted ? py + node.box.y * parentScale : group ? y : ay;
       const props = {
-        x: (group ? x : ax) * d,
-        y: (group ? y : ay) * d,
+        x: originX * d,
+        y: originY * d,
         w: w * d,
         h: h * d,
         anchorX,
         anchorY,
         opacity: group ? opacity : 1,
-        translateX: 0,
-        translateY: 0,
+        translateX: hosted ? (x - originX) * d : 0,
+        translateY: hosted ? (y - originY) * d : 0,
         scaleX: group ? sx : 1,
         scaleY: group ? sy : 1,
         rotation,
@@ -408,7 +412,7 @@ export class Painter {
         id: node.id,
         matrix: node.layerMatrix,
         clip: node.clip,
-        alpha: group ? alpha : (parent?.alpha ?? 1),
+        alpha: group && !hosted ? alpha : (parent?.alpha ?? 1),
         scale: worldScale / scale,
       };
       if (group) opacity = 1;
@@ -423,7 +427,7 @@ export class Painter {
     node.paintedScale = worldScale;
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
-    if (alpha <= 0.003 || scale <= 0) return;
+    if (!hosted && (alpha <= 0.003 || scale <= 0)) return;
     this.visible.push(node);
     const pe = node.props.pointerEvents ?? 'auto';
     if (

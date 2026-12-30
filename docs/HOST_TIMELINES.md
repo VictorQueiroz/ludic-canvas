@@ -1,8 +1,11 @@
 # Host timeline sidecars
 
 A portable producer can send timeline commands in the **same submission** as
-its layers. Only opt in when the receiver runs a clock. This low-level protocol
-does not automatically move React timelines off the root.
+its layers. Only opt in when the receiver runs a clock. For automatic
+routing from a portable root, also supply `host.presentedTransforms()` with
+the currently visible layer matrices in logical units. Exclude transparent
+and collapsed branches. A renderer without either layer method, the timeline
+method or a geometry provider uses ordinary root sampling.
 
 ```ts
 import { CommandRenderer, LayerTimelinePlayer } from 'ludic-canvas/core';
@@ -136,3 +139,25 @@ A native bridge opts in with `drawVersion === 2`, `motionVersion === 1` and
 `animatedValues(surface, commands)`. A submission with only value bindings
 appends `null, bindings`; a submission without any sidecars keeps the old
 arity. A timeline version is not required to animate values.
+
+## Routing root timelines
+
+A capable portable root submits each timeline and its controls together with
+the target layers, including model layers that would normally be culled for
+zero opacity or uniform scale. Uniform scale becomes two axis tracks. With
+`retainFrame` enabled, the root can skip painting while the host refreshes.
+Use the same clock origin for the scheduler, frame calls and host refreshes.
+Return each terminal event to `root.timelineEvent?.(event)` on the owning
+surface; native listeners use events with `type: 'timeline'`. The registry
+rejects superseded replies. Removing any target cancels the whole timeline.
+After a synchronous submission rejection, retry the root frame: controls
+are retired only on acceptance. Clear the player when destroying its surface.
+
+To avoid mixing clock owners, the entire root switches back to local sampling
+when a target cannot be represented faithfully. This includes lines, IDs outside
+the draw protocol, disabled or breathing targets, separate axis scales and
+flattened ancestors with opacity, scale or interaction effects. A device scale
+change during playback also returns the root to local sampling. The handoff
+cancels submitted host timelines and continues from their accepted controls;
+it does not restart the animations or change hook ownership. Browser roots
+and the bundled native proof host keep local playback.
