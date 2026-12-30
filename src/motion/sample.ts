@@ -39,6 +39,7 @@ function run(
       ? initialVelocity.map((v) => v / speed)
       : initialVelocity;
   const n = from.length;
+  const localVelocityLimit = (i: number) => velocityThreshold(thresholds[i]!) / (speed > 0 ? speed : 1);
   switch (spec.type) {
     case 'timing': {
       const duration = spec.duration === 'platform' ? defaults.duration : spec.duration;
@@ -92,7 +93,7 @@ function run(
           const bound = motion.bound(x, v0[i]!);
           return [
             { terms: bound.displacement, threshold: thresholds[i]! },
-            { terms: bound.velocity, threshold: velocityThreshold(thresholds[i]!) },
+            { terms: bound.velocity, threshold: localVelocityLimit(i) },
           ];
         }),
       );
@@ -114,11 +115,11 @@ function run(
     case 'decay': {
       const rate = Math.min(0.999999, Math.max(1e-6, spec.rate ?? DEFAULT_DECAY_RATE));
       const log = Math.log(rate);
-      // Milliseconds until every component's speed falls under its threshold.
+      // Remaining displacement equals |velocity| / (-1000 * log(rate)).
       const length = Math.max(
         0,
         ...v0.map((v, i) => {
-          const threshold = velocityThreshold(thresholds[i]!);
+          const threshold = Math.min(localVelocityLimit(i), -1000 * log * thresholds[i]!);
           return Math.abs(v) < threshold ? 0 : Math.log(threshold / Math.abs(v)) / log;
         }),
       );

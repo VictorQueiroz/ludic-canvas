@@ -147,3 +147,21 @@ test('physical velocity stays in real seconds at different playback speeds', () 
       assert.equal(sample<number>(spec, 20, 100, duration - 0.01, 30).settled, false);
     }
 });
+
+test('playback speed does not prematurely settle physical velocity', () => {
+  const result = sample<number>({ type: 'decay', speed: 2 }, 0, 0, 0, 0.1);
+  assert.equal(result.settled, false);
+  assert.equal(result.velocity, 0.1);
+});
+test('decay stays within position tolerance when it settles', () => {
+  const spec = { type: 'decay', rate: 0.999999 } as const;
+  const end = activeDuration(spec, [0], [0], [1000]);
+  const position = (time: number) => sample<number>(spec, 0, 0, time, 1000).value;
+  assert.ok(Math.abs(position(end) - position(end - 0.01)) < 0.00101);
+});
+test('stationary linear Bézier handles keep the velocity at the midpoint', () => {
+  assert.equal(
+    sample<number>({ type: 'timing', duration: 1000, curve: { cubicBezier: [1, 1, 0, 0] } }, 0, 100, 500).velocity,
+    100,
+  );
+});

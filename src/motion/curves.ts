@@ -22,6 +22,7 @@ const axisSlope = (a: number, b: number, t: number) =>
 
 /** A CSS cubic-bezier(x1, y1, x2, y2). */
 export function cubicBezier([x1, y1, x2, y2]: readonly [number, number, number, number]): Easing {
+  if (x1 === y1 && x2 === y2) return linear;
   // The curve's parameter for an x: Newton's method, then bisection where it stalls.
   const solve = (x: number) => {
     let t = x;
