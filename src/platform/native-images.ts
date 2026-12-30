@@ -34,11 +34,15 @@ export function nativeImages(surface: number, bridge: ImageBridge, options: Nati
   let pixelBytes = 0,
     disposed = false;
   const vectors = new VectorTiles();
-  let vectorBytes = 0;
+  let vectorBytes = 0,
+    revision = 0;
   const provider: PortableImages & {
     create(pixels: Uint8Array, width: number, height: number): string;
     release(id: string): void;
   } = {
+    get revision() {
+      return revision;
+    },
     get bytes() {
       return [...images.values()].reduce((sum, image) => sum + image.bytes, vectorBytes + pixelBytes);
     },
@@ -81,6 +85,7 @@ export function nativeImages(surface: number, bridge: ImageBridge, options: Nati
         throw new Error('Invalid RGBA dimensions');
       const image = bridge.createImage(surface, pixels, width, height);
       const id = pixelPrefix + nextPixel++;
+      revision++;
       pixelImages.set(id, image);
       pixelBytes += image.bytes;
       return id;
@@ -88,15 +93,19 @@ export function nativeImages(surface: number, bridge: ImageBridge, options: Nati
     release(id) {
       const image = pixelImages.get(id);
       if (!image) return;
+      revision++;
       pixelImages.delete(id);
       pixelBytes -= image.bytes;
       bridge.releaseImage(surface, Number(image.handle));
     },
-    tick: () => vectors.next(),
+    tick() {
+      if (vectors.next()) revision++;
+    },
     async preload(ids) {
       for (const id of ids) this.get(id);
     },
     invalidate(ids) {
+      revision++;
       for (const id of ids ?? images.keys()) {
         const image = images.get(id);
         if (image) bridge.releaseImage(surface, Number(image.handle));

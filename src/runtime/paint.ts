@@ -55,6 +55,14 @@ export class Painter {
   #recording = false;
   walked = 0;
 
+  canRetain(stableImages: boolean) {
+    return this.#recording && this.#cache.canRetain(stableImages);
+  }
+
+  invalidateRecording() {
+    this.#cache.invalidate();
+  }
+
   paint(root: HostNode, frame: PaintFrame) {
     this.#f = frame;
     this.imageBounds.clear();
@@ -112,6 +120,7 @@ export class Painter {
     if (this.#f.reducedMotion || !enter || enter[key] === undefined) return value;
     const t = (this.#f.now - node.mountedAt - (enter.delay ?? 0)) / (enter.duration ?? 420);
     if (t >= 1) return value;
+    if (this.#recording) this.#cache.markChanging();
     return enter[key]! + (value - enter[key]!) * ease(Math.max(0, t));
   }
 

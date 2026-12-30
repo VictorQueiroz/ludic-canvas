@@ -71,6 +71,31 @@ export class UiRuntime {
     return walk(this.#root.root);
   }
 
+  get revision() {
+    return this.#revision;
+  }
+
+  canRetain(stableImages: boolean) {
+    if (
+      !this.#layout.canReuseLayout ||
+      this.#layoutDirty ||
+      this.#root.root.needsPaint ||
+      !this.#painter.canRetain(stableImages)
+    )
+      return false;
+    if (this.#presentation && this.#presentation.moved?.() !== false) return false;
+    for (const node of this.#scrollNodes) {
+      if (node.overscrollY || node.scrollY !== node.paintedScrollY) return false;
+      if (node.props.scrollHandle && hasPendingScroll(node.props.scrollHandle)) return false;
+      if (node.scrollSnapshot?.mode !== (node.scrollDriver ? 'native' : 'canvas')) return false;
+    }
+    return true;
+  }
+
+  repaintAll() {
+    this.#painter.invalidateRecording();
+  }
+
   render(element: ReactNode) {
     this.#root.render(element);
   }
