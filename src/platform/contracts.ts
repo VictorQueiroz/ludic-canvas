@@ -5,6 +5,8 @@ import type { ScrollPresentation } from '../runtime/presentation.ts';
 /** Renderer-owned resource. Its opaque handle never crosses into the UI model. */
 export interface TextureResource {
   readonly handle: unknown;
+  /** Host-rasterized coverage texture, tinted by the image command. */
+  readonly mask?: boolean;
   readonly width: number;
   readonly height: number;
   /** Optional positive source dimensions for fitting. Supply both, independent of raster/cache size. */
@@ -63,9 +65,33 @@ export interface Recording {
   ): boolean;
 }
 
+/** Device pixels relative to the parent. Map each local point p to (x,y) +
+ * A + translation + rotate(scale(p - A)); A is (anchorX * w, anchorY * h).
+ * Rotation is clockwise in radians. Clip applies to local bounds. */
+export interface LayerProperties {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  anchorX: number;
+  anchorY: number;
+  opacity: number;
+  translateX: number;
+  translateY: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  cornerRadius: number;
+  clip: boolean;
+}
+
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
   readonly recording?: Recording;
+  /** Present only with layer support. Subsequent commands are in local device pixels. */
+  openLayer?(id: number, layer: LayerProperties): void;
+  /** Close a layer; returns true if its content matched the preceding submission. */
+  closeLayer?(omitIfEmpty?: boolean): boolean;
   readonly drawCalls: number;
   readonly submittedQuads: number;
   begin(width: number, height: number, time: number, physicalWidth?: number, physicalHeight?: number): void;

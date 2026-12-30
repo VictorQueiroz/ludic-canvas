@@ -134,6 +134,111 @@ Pointer hits and wheel routing share the same paint-order logic on both hosts.
 use `clientX/clientY`, including when they also expose `x/y` aliases. A host
 without browser viewport coordinates treats the compatibility form as root-local.
 
+## Retained layer protocol
+
+Version 1 remains the default (`DRAW_COMMAND_VERSION`), including on the bundled
+native proof host. Version 2 is opt-in for a producer and consumer that share
+a lifetime. It adds **display list** reuse; neither React layer promotion nor a
+native compositor is enabled by this protocol. The portable decoder reconstructs
+a complete list, not pixels.
+
+```ts
+import { CommandRenderer, RetainedLayerDecoder } from 'ludic-canvas/core';
+
+const decoder = new RetainedLayerDecoder(); // one per surface
+const writer = new CommandRenderer(
+  (submission) => {
+    const full = decoder.decode(submission);
+    // Store or draw the complete balanced list, including local transforms.
+    present(full);
+  },
+  { version: 2 },
+);
+```
+
+The native adapter opts in only for a bridge with `drawVersion === 2`, passing
+the draw version as a seventh argument to `submit`. Otherwise it sends the six
+original arguments. The bridge ABI version is independent. A host must not opt
+in unless it understands retained lists and local drawing state.
+
+Every record still occupies 24 floats. Operations 0–7 keep their version 1
+layout; 8 is reserved. Version 2 adds these records:
+
+- **9 — LayerOpen.** Fields 1–15 are id, x, y, width, height, anchorX, anchorY,
+  opacity, translateX, translateY, scaleX, scaleY, rotation, corner radius and
+  clip (0 or 1). IDs are positive 24-bit integers, stable for a layer's lifetime
+  and unique within a surface submission. Subsequent records are in local
+  device pixels. For anchor A = (anchorX × width, anchorY × height), map a
+  point p into its parent as (x, y) + A + translation + rotate(scale(p − A)).
+  Rotation is clockwise in radians. Apply opacity to the group and, when
+  requested, clip to its local rounded bounds. Local clip resets do not remove
+  ancestor clips.
+- **10 — LayerReuse.** The same header, with current placement and the previous
+  successful submission's content, including nested layers. No matching close.
+- **11 — LayerClose.** End the most recent open layer and restore parent state.
+
+Use `openLayer(id, properties)` and `closeLayer()` inside a frame only when the
+methods are present. Submit all content each time; the writer compares nested
+branches and texture identities, not transient resource slots. It compacts only
+the submission, so replay ranges keep addressing the full source. A replay can
+include balanced layer pairs, but moving a range with layer records requires
+a new walk. Layer records do not contribute to the quad count.
+
+Decode each submission **once, in order**, even if no drawable is available.
+Re-present the returned owned frame instead of decoding the same delta again.
+Keep referenced textures alive until no retained or displayed list needs them.
+Absent layers expire at the next successful submission. Throw synchronously
+from the submission callback on rejection; the writer then sends full content
+next time. Invalid streams clear decoder state. On teardown or loss of continuity,
+clear the decoder and recreate the writer before resuming.
+
+## Portable subtree replay
+
+A recording renderer still receives a complete logical scene every frame (with
+references allowed for version 2). The
+painter always visits the root. It can copy a stable branch from the preceding
+submission instead of constructing its commands again. With profiling enabled,
+`walkedNodes` counts actual visits and `paintedNodes` counts visible nodes in
+paint order, including replay. Neither is a timing measurement.
+
+Each record indexes commands, visible nodes, ordered pointer targets and image
+requests relative to its parent. A parent token identifies the walk that made
+those offsets valid. This keeps unchanged descendants addressable when an earlier
+sibling grows, without accidentally using ranges from detached children. Focus and
+accessibility read current node props from the resulting lists. Image requests
+are repeated at their original pixel sizes; a changed resource, including a newly
+ready or released image, requires drawing again. Treat styles and texture metadata
+as immutable and replace a texture object when its geometry or mask changes.
+
+Reuse requires contiguous recording generations, a completed paint, matching
+frame and parent inputs, and a clean path through the tree. A failed submission,
+a backward clock step or changing font registrations breaks continuity. Scroll
+containers, editors, lines, entry effects and active interpolation are walked.
+Only plain, unscaled view branches with exact integer translations at unit DPR
+can move as a block. Each descendant must fit inside the same external clip before
+and after the move. Internal clips, text, decoration overhang and partial visibility
+fall back to traversal. Renderers without recording and native scroll tile passes
+do not use the cache. No browser swap-chain contents are assumed to persist.
+
+## Optional native image hooks
+
+A host implementing `loadVector(surface, path, width, height, mask)` can serve
+`vectors: { icon: { path: 'icon.svg', mask: true } }` from `createNativeUI`.
+Supply a matching `assets.icon` raster fallback for hosts without the hook,
+including the bundled proof host. Preloading does not choose a vector size.
+Each paint requests each rounded device-pixel size once. Return `undefined`
+while pending, then a texture with `cachedBytes` for the whole vector cache.
+Manual roots must run another frame when ready. The host owns tile retirement
+and must supply fallback artwork on errors. Mask tiles use image command
+slot 16 set to -1 for tintable coverage instead of darkening.
+
+With the optional `createImage` host hook, call
+`const src = root.createImage(rgba, width, height)`, pass the returned source
+to `Image`, and call `root.releaseImage(src)` after removing it. The host
+copies top-down straight RGBA bytes and uses nearest-neighbor sampling.
+Calls to create pixels on hosts without the hook throw. Releasing a source
+twice is harmless; destroying the root releases any remaining pixel images.
+
 ## Native editing and accessibility boundary
 
 AppKit owns editable text, selection, caret and undo. Yoga supplies the boxes and
