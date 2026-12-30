@@ -1,5 +1,14 @@
 export { createUI } from './root.ts';
-export type { UIRoot, UIOptions, UITheme, FontSource, FrameInfo, NativeScrollInfo, LiveImage } from './root.ts';
+export type {
+  UIRoot,
+  UIOptions,
+  TextSelectionOptions,
+  UITheme,
+  FontSource,
+  FrameInfo,
+  NativeScrollInfo,
+  LiveImage,
+} from './root.ts';
 export { useLiveImage, type LiveDraw } from './live-image.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export type { SurfacePoint, ClientPoint } from './platform/contracts.ts';

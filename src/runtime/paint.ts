@@ -34,6 +34,7 @@ export interface PaintFrame {
 }
 
 export class Painter {
+  selectionColor?: string;
   /** Interactive nodes in paint order, for hit-testing (last = topmost). */
   /** Image quads that actually drew, after loading and object-fit. */
   readonly imageBounds = new Map<HostNode, Box[]>();
@@ -371,6 +372,7 @@ export class Painter {
     const oy = 0;
     const selected = node.textSelection;
     if (selected) {
+      const [r, g, b, a] = this.selectionColor ? this.#color(this.selectionColor) : [0.16, 0.36, 0.75, 1];
       let cellIndex = 0;
       for (let i = 0; i < shaped.selection.lines.length; i++) {
         const line = shaped.selection.lines[i]!;
@@ -388,7 +390,7 @@ export class Painter {
           (y + line.y * scale) * d,
           (right - left) * scale * d,
           line.height * scale * d,
-          [0.16 * opacity, 0.36 * opacity, 0.75 * opacity, opacity],
+          [r * opacity, g * opacity, b * opacity, a * opacity],
           0,
         );
       }

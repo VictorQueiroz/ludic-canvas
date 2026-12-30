@@ -1,3 +1,4 @@
+import type { TextSelectionOptions } from '../root.ts';
 import type { TextSelectionLayout } from '../gfx/font.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -41,6 +42,8 @@ export class TextSelectionManager {
     (/Macintosh.*AppleWebKit.*Version\/.*Safari\//.test(navigator.userAgent) && !/Mobile\//.test(navigator.userAgent));
   #lastFrame = 0;
   #enabled = true;
+  readonly #allowed: boolean;
+  readonly #style: TextSelectionOptions;
   #modal?: HostNode;
   #longPress?: ReturnType<typeof setTimeout>;
   #touch?: { id: number; x: number; y: number; node?: HostNode; text?: string };
@@ -53,7 +56,11 @@ export class TextSelectionManager {
     painter: Painter,
     accepts: (node: HostNode, x: number, y: number) => boolean,
     activity: () => void,
+    config?: boolean | TextSelectionOptions,
   ) {
+    this.#allowed = this.#enabled = config !== false;
+    this.#style = typeof config === 'object' ? { ...config } : {};
+    painter.selectionColor = this.#style.color;
     this.canvas = canvas;
     this.container = container;
     this.painter = painter;
@@ -154,10 +161,11 @@ export class TextSelectionManager {
     return 'text';
   }
   setEnabled(enabled: boolean) {
-    this.#enabled = enabled;
+    this.#enabled = enabled && this.#allowed;
     if (!enabled) this.clear();
   }
   sync(enabled: boolean, modal: HostNode | undefined) {
+    if (!this.#allowed) return;
     this.setEnabled(enabled);
     if (modal !== this.#modal) this.clear();
     this.#modal = modal;
@@ -568,6 +576,9 @@ export class TextSelectionManager {
       handle.dataset.ludicSelectionHandle = endpoint;
       handle.style.cssText =
         'position:absolute;width:22px;height:22px;padding:0;margin:0;border:2px solid white;border-radius:50%;background:#295cc0;pointer-events:auto;touch-action:none;transform:translate(-50%,0);z-index:2147483647';
+      if (this.#style.handleColor) handle.style.backgroundColor = this.#style.handleColor;
+      if (this.#style.platform === 'android') handle.style.borderTopLeftRadius = '0';
+      if (this.#style.platform === 'ios') handle.style.borderWidth = '4px';
       handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -644,6 +655,8 @@ export class TextSelectionManager {
     menu.setAttribute('aria-label', 'Text selection');
     const rect = this.canvas.getBoundingClientRect();
     menu.style.cssText = `position:absolute;left:${Math.max(0, Math.min(x, rect.width - 170))}px;top:${Math.max(0, Math.min(y, rect.height - 44))}px;display:flex;gap:4px;padding:4px;background:#18253c;border:1px solid #61718f;border-radius:6px;pointer-events:auto;user-select:none;z-index:2147483647`;
+    if (this.#style.platform === 'ios') menu.style.borderRadius = '12px';
+    if (this.#style.platform === 'android') menu.style.borderRadius = '2px';
     const button = (label: string, action: () => void) => {
       const control = document.createElement('button');
       control.type = 'button';

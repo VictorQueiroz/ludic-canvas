@@ -583,3 +583,27 @@ test('root selection controls respect ownership, fallback copy and teardown', as
   expect(result.native).toBe(result.other);
   expect(result.empty).toEqual(['', '', '']);
 });
+
+test('selection settings stay local to each canvas', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection requires CDP');
+  await page.goto('/tests/browser/selection/?customSelection');
+  await page.waitForFunction(() => (window as any).selectionDemo?.ready);
+  const point = await textPoint(page, 'first');
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    const handle = page.locator('[data-ludic-selection-handle]').first();
+    await expect(handle).toHaveCSS('background-color', 'rgb(0, 238, 68)');
+    await expect(handle).toHaveCSS('border-top-left-radius', '0px');
+    const selected = await page.evaluate(() => {
+      const [enabled, disabled] = (window as any).selectionDemo.roots;
+      disabled.selection.selectAll();
+      return [enabled.selection.text(), disabled.selection.text()];
+    });
+    expect(selected[0]).not.toBe('');
+    expect(selected[1]).toBe('');
+  } finally {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await session.detach();
+  }
+});

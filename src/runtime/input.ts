@@ -1,3 +1,4 @@
+import type { TextSelectionOptions } from '../root.ts';
 // Per-root pointer capture, keyboard routing, modal focus and DOM semantics.
 import { HostNode } from './nodes.ts';
 import type { Painter } from './paint.ts';
@@ -47,6 +48,7 @@ export class InputSystem extends PointerRouter {
     painter: Painter,
     commit: (callback: () => void) => void,
     nativeScrolling?: NativeScrollManager,
+    selection?: boolean | TextSelectionOptions,
   ) {
     super(painter, {
       size: () => canvas.getBoundingClientRect(),
@@ -106,6 +108,7 @@ export class InputSystem extends PointerRouter {
         return true;
       },
       () => this.onActivity(),
+      selection,
     );
     this.#editors = new EditorManager(
       a11y,
