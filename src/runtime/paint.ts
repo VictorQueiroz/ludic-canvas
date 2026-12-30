@@ -3,7 +3,9 @@ import type { PlatformMotion } from './types.ts';
 // draw calls. It also owns per-node animation (transitions, enter, hover and
 // press blending) so React never re-renders for motion.
 
-import type { RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
+import { rectsOneByOne } from '../platform/commands.ts';
+import type { RectBatchProps } from './types.ts';
+import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import type { FontBook } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
@@ -13,10 +15,16 @@ import { emptyRenderer } from './empty-renderer.ts';
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 const mixN = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
-const evaluate = (t: { from: number[]; to: number[]; start: number; duration: number }, now: number) =>
-  t.duration > 0 && now - t.start < t.duration
-    ? mixN(t.from, t.to, ease(Math.max(0, (now - t.start) / t.duration)))
-    : t.to;
+import { defaultMotion } from '../motion/spec.ts';
+import {
+  animationScale,
+  motionDefaults,
+  resolveSpec,
+  transitionFor,
+  type AnimatableProperty,
+  type Transition,
+} from './motion/transition-spec.ts';
+import { retarget, settledTween, sampleTween } from './motion/channel.ts';
 
 export interface PaintFrame {
   batch: RenderContext;
@@ -53,11 +61,26 @@ export class Painter {
     return result;
   }
   #f!: PaintFrame;
+  #scale = 1;
+  #defaults = defaultMotion;
+  #configureMotion({ motion }: PaintFrame) {
+    this.#scale = motion ? animationScale(motion) : 1;
+    this.#defaults = motionDefaults(motion);
+  }
   readonly #cache = new PaintCache();
   #recording = false;
   walked = 0;
 
+  canRetain(stableImages: boolean) {
+    return this.#recording && this.#cache.canRetain(stableImages);
+  }
+
+  invalidateRecording() {
+    this.#cache.invalidate();
+  }
+
   paint(root: HostNode, frame: PaintFrame) {
+    this.#configureMotion(frame);
     this.#f = frame;
     this.imageBounds.clear();
     this.hitList = [];
@@ -74,6 +97,7 @@ export class Painter {
 
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
   paintScrollContent(node: HostNode, frame: PaintFrame, offset: number, height: number) {
+    this.#configureMotion(frame);
     this.#recording = false;
     this.#f = { ...frame, dt: 0, nativeScrolling: undefined };
     this.imageBounds.clear();
@@ -87,34 +111,39 @@ export class Painter {
   // ── Animation ──────────────────────────────────────────────────────────────
 
   /** Returns the displayed value for a channel, starting a tween when the target changes. */
-  #value(node: HostNode, key: string, target: number[], duration: number): number[] {
+  #value(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition): number[] {
     const now = this.#f.now;
-    if (this.#f.reducedMotion) {
-      node.tweens.delete(key);
+    const reducedMotion = this.#f.reducedMotion;
+    const property = transitionFor(transition, key);
+    // Preserve instant changes for legacy numeric transitions under reduced motion.
+    if (!this.#scale || (reducedMotion && !(typeof property === 'object' && property.reducedMotion === 'keep'))) {
+      // A temporarily disabled scale can recover on the same frame as a new target.
+      if (!this.#scale) node.tweens.set(key, settledTween(target, now));
+      else node.tweens.delete(key);
       return target;
     }
     let tween = node.tweens.get(key);
     if (!tween) {
-      node.tweens.set(key, { from: target, to: target, start: now, duration: 0 });
+      node.tweens.set(key, settledTween(target, now));
       return target;
     }
     if (tween.to.some((v, i) => v !== target[i])) {
-      const current = evaluate(tween, now);
-      duration *= this.#f.motion?.animationScale ?? 1;
-      tween =
-        duration > 0
-          ? { from: current, to: target, start: now, duration }
-          : { from: target, to: target, start: now, duration: 0 };
+      const spec = resolveSpec(property, { defaults: this.#defaults, scale: this.#scale, reducedMotion });
+      tween = retarget(tween, target, spec, now, this.#defaults);
       node.tweens.set(key, tween);
     }
-    return evaluate(tween, now);
+    if (!tween.spec) return tween.from;
+    const sample = sampleTween(tween, now, this.#defaults);
+    if (this.#recording && sample.running) this.#cache.markChanging();
+    return sample.value;
   }
 
   #enter(node: HostNode, key: 'opacity' | 'translateX' | 'translateY' | 'scale', value: number): number {
     const enter = node.props.enter;
-    if (this.#f.reducedMotion || !enter || enter[key] === undefined) return value;
-    const t = (this.#f.now - node.mountedAt - (enter.delay ?? 0)) / (enter.duration ?? 420);
+    if (!this.#scale || this.#f.reducedMotion || !enter || enter[key] === undefined) return value;
+    const t = ((this.#f.now - node.mountedAt) / this.#scale - (enter.delay ?? 0)) / (enter.duration ?? 420);
     if (t >= 1) return value;
+    if (this.#recording) this.#cache.markChanging();
     return enter[key]! + (value - enter[key]!) * ease(Math.max(0, t));
   }
 
@@ -193,8 +222,8 @@ export class Painter {
     };
 
     const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
-    const [tx] = this.#value(node, 'tx', [style.translateX ?? 0], duration);
-    const [ty] = this.#value(node, 'ty', [style.translateY ?? 0], duration);
+    const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
+    const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
     let opacity = this.#enter(node, 'opacity', pick('opacity', baseOpacity!)) * parentOpacity;
     if (style.breathe && !this.#f.reducedMotion)
@@ -211,6 +240,7 @@ export class Painter {
     node.abs = { x: ax, y: ay, w, h };
     node.clip = clip;
     node.paintedOpacity = opacity;
+    node.paintedScale = scale;
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
 
     if (opacity <= 0.003 || scale <= 0) return;
@@ -242,12 +272,18 @@ export class Painter {
     // Keep walking for focus, overflow, and transition sampling. Suppress only
     // paint that cannot contribute to the inherited clip.
     const b = this.#overlaps(clip, ax, ay, ax + w, ay + h) ? f.batch : emptyRenderer;
-    const radius = (style.borderRadius ?? 0) * d * scale;
+    const radius =
+      Math.max(
+        0,
+        this.#value(node, 'borderRadius', [style.borderRadius ?? 0], typeof duration === 'number' ? 0 : duration)[0]!,
+      ) *
+      d *
+      scale;
     const hoverColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
       let c = this.#color(base);
       const h = hover?.[key];
       if (typeof h === 'string' && node.hoverT > 0.001) c = mixN(c, this.#color(h), node.hoverT) as unknown as Rgba;
-      return this.#value(node, `c:${key}`, [...c], duration) as unknown as Rgba;
+      return this.#value(node, key, [...c], duration) as unknown as Rgba;
     };
     const fade = (c: Rgba, a = opacity): Rgba => [c[0] * a, c[1] * a, c[2] * a, c[3] * a];
 
@@ -326,6 +362,7 @@ export class Painter {
       f.batch.setClip(childClip ? [childClip.x * d, childClip.y * d, childClip.w * d, childClip.h * d] : undefined);
     // Content.
     if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor, childClip);
+    else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
@@ -521,6 +558,55 @@ export class Painter {
     const [mix] = this.#value(node, 'mix', [props.mix ?? 0], props.transition ?? 600);
     draw(props.src, 1);
     if (props.src2) draw(props.src2, mix!);
+  }
+
+  #rects(
+    node: HostNode,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    scale: number,
+    opacity: number,
+    drawClip: Box | undefined,
+  ) {
+    const p = node.props as unknown as RectBatchProps;
+    const { x: xs, y: ys, width, height, colorIndex, palette } = p;
+    if (!xs || !ys || !width || !height || !colorIndex || !palette) return;
+    if (w <= 0 || h <= 0 || scale <= 0 || opacity <= 0) return;
+    const d = this.#f.dpr;
+    const colors = palette.map((color): Rgba | undefined => {
+      const c = this.#color(color);
+      return c[3] * opacity > 0 ? [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity] : undefined;
+    });
+    const run: RectRun = {
+      x: xs,
+      y: ys,
+      width,
+      height,
+      colorIndex,
+      colors,
+      count: Math.min(p.count ?? Infinity, xs.length, ys.length, width.length, height.length, colorIndex.length),
+      originX: x * d,
+      originY: y * d,
+      scale: scale * d,
+      right: w / scale,
+      bottom: h / scale,
+      radius: (p.radius ?? 0) * scale * d,
+    };
+    if (!Number.isSafeInteger(run.count) || run.count < 0 || !Number.isFinite(run.radius) || run.radius < 0)
+      throw new Error('Invalid rectangle batch count or radius');
+    if (!this.#overlaps(drawClip, x, y, x + w, y + h)) return;
+    const batch = this.#f.batch;
+    // Rounded rectangles keep their shape, so the node's bounds clip them.
+    const bounded = run.radius ? intersect(drawClip ?? { x, y, w, h }, { x, y, w, h }) : undefined;
+    if (bounded) {
+      if (bounded.w <= 0 || bounded.h <= 0) return;
+      batch.setClip([bounded.x * d, bounded.y * d, bounded.w * d, bounded.h * d]);
+    }
+    if (batch.rects) batch.rects(run);
+    else rectsOneByOne(batch, run);
+    if (bounded) batch.setClip(drawClip ? [drawClip.x * d, drawClip.y * d, drawClip.w * d, drawClip.h * d] : undefined);
   }
 
   #line(node: HostNode, px: number, py: number, opacity: number, parent: Box | undefined, scale: number) {

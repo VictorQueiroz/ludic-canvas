@@ -43,8 +43,26 @@ export interface LayoutBackend {
   readLayouts(nodes: Uint32Array, out: Float32Array): void;
 }
 
+export interface RectRun {
+  x: ArrayLike<number>;
+  y: ArrayLike<number>;
+  width: ArrayLike<number>;
+  height: ArrayLike<number>;
+  colorIndex: ArrayLike<number>;
+  colors: readonly (Rgba | undefined)[];
+  count: number;
+  originX: number;
+  originY: number;
+  scale: number;
+  right: number;
+  bottom: number;
+  radius: number;
+}
+
 export interface ImageProvider {
   get(id: string, pixelWidth?: number, pixelHeight?: number): TextureResource | undefined;
+  /** Moves when what `get` shows for the id changes (a load completes, a live image is redrawn). */
+  version?(id: string): number;
 }
 
 /** Copy complete command ranges from the preceding frame on this renderer. */
@@ -65,9 +83,34 @@ export interface Recording {
   ): boolean;
 }
 
+/** Device pixels relative to the parent. Map each local point p to (x,y) +
+ * A + translation + rotate(scale(p - A)); A is (anchorX * w, anchorY * h).
+ * Rotation is clockwise in radians. Clip applies to local bounds. */
+export interface LayerProperties {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  anchorX: number;
+  anchorY: number;
+  opacity: number;
+  translateX: number;
+  translateY: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  cornerRadius: number;
+  clip: boolean;
+}
+
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
   readonly recording?: Recording;
+  rects?(run: RectRun): void;
+  /** Present only with layer support. Subsequent commands are in local device pixels. */
+  openLayer?(id: number, layer: LayerProperties): void;
+  /** Close a layer; returns true if its content matched the preceding submission. */
+  closeLayer?(omitIfEmpty?: boolean): boolean;
   readonly drawCalls: number;
   readonly submittedQuads: number;
   begin(width: number, height: number, time: number, physicalWidth?: number, physicalHeight?: number): void;

@@ -10,6 +10,9 @@ import type { UITheme, UIRoot } from './root-types.ts';
 
 export interface PortableImages extends ImageProvider {
   readonly bytes: number;
+  /** Advance on readiness, eviction or pixel changes, even at unchanged byte size.
+   * Without a revision, a frame that requested images is always resubmitted. */
+  readonly revision?: number;
   tick(): void;
   preload(ids: readonly string[]): Promise<void>;
   invalidate(ids?: readonly string[]): void;
@@ -29,6 +32,10 @@ export interface PortableUIOptions {
   motion?: PlatformMotion;
   autoStart?: boolean;
   profile?: boolean;
+  /** Only for recording targets that preserve the last submission between frames. */
+  retainFrame?: boolean;
+  /** Postpone periodic maintenance, never a changed frame. */
+  deferQuietPaint?: () => boolean;
   presentation?: import('../runtime/presentation.ts').ScrollPresentation;
   onError?: (error: unknown) => void;
 }
@@ -87,6 +94,19 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
   const alive = () => {
     if (destroyed) throw new Error('UI has been destroyed');
   };
+  const retaining = options.retainFrame === true && !!renderer.recording;
+  let painted:
+    | {
+        at: number;
+        width: number;
+        height: number;
+        scale: number;
+        revision: number;
+        images: number | undefined;
+        faces: ReturnType<FontBook['all']>;
+      }
+    | undefined;
+  if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
   const root: UIRoot = {
     render(element) {
       alive();
@@ -94,6 +114,9 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
     frame(now = host.scheduler.now()) {
       alive();
+      // A failed draw, suspension or callback must not leave a reusable frame.
+      const previous = painted;
+      painted = undefined;
       const size = host.size();
       if (
         ![size.width, size.height, size.scale, now].every(Number.isFinite) ||
@@ -123,9 +146,52 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       options.presentation?.setEnabled(true);
       runtime.input.setEnabled(true);
       images.tick();
+      if (retaining && !previous) runtime.repaintAll();
+      if (previous && last !== undefined) {
+        const maintenance = now - previous.at >= 1000;
+        const unchanged = () => {
+          if (previous.revision !== runtime.revision || previous.images !== images.revision) return false;
+          const faces = fonts.all();
+          return (
+            faces.length === previous.faces.length &&
+            faces.every((font, i) => font === previous.faces[i]) &&
+            runtime.canRetain(Number.isFinite(images.revision))
+          );
+        };
+        if (
+          now >= last &&
+          previous.width === size.width &&
+          previous.height === size.height &&
+          previous.scale === size.scale &&
+          unchanged()
+        ) {
+          const postpone = maintenance && options.deferQuietPaint?.();
+          alive();
+          // A host callback may itself issue new scroll or resource commands.
+          if (!maintenance || (postpone && unchanged())) {
+            last = now;
+            painted = previous;
+            return { ...frame, textureBytes: images.bytes };
+          }
+        }
+        if (maintenance || previous.images !== images.revision || now < last) runtime.repaintAll();
+      }
       const dt = last === undefined ? 0 : Math.min(0.1, Math.max(0, now - last) / 1000);
       last = now;
+      // Snapshot before callbacks: an input or commit during paint must wake the next frame.
+      const current = retaining
+        ? {
+            at: now,
+            width: size.width,
+            height: size.height,
+            scale: size.scale,
+            revision: runtime.revision,
+            images: images.revision,
+            faces: fonts.all(),
+          }
+        : undefined;
       const profile = runtime.frame(renderer, images, fonts, frame, now, dt, options.profile);
+      painted = current;
       return {
         ...frame,
         ...(options.presentation ? { nativeScroll: { ...options.presentation.info } } : {}),
@@ -154,6 +220,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
     stop() {
       running = false;
+      painted = undefined;
       const pending = scheduled;
       scheduled = undefined;
       last = undefined;
@@ -192,21 +259,33 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     setReducedMotion(enabled) {
       alive();
       runtime.preferences.override = enabled;
+      if (retaining) runtime.ctx.invalidate();
     },
     setMotion(motion) {
       alive();
       runtime.preferences.setMotion(motion);
+      if (retaining) runtime.ctx.invalidate();
     },
     setTheme(theme) {
       alive();
       Object.assign(runtime.theme, theme);
+      if (retaining) runtime.ctx.invalidate();
     },
     preloadImages(ids) {
       alive();
-      return images.preload(ids);
+      const ready = images.preload(ids);
+      return retaining
+        ? ready.finally(() => {
+            if (!destroyed) runtime.ctx.invalidate();
+          })
+        : ready;
     },
     invalidateImages(ids) {
       alive();
+      if (retaining) {
+        runtime.ctx.invalidate();
+        runtime.repaintAll();
+      }
       images.invalidate(ids);
     },
     focus: (id) => !destroyed && runtime.input.focus(id),
@@ -218,7 +297,9 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
   try {
     if (options.motion) root.setMotion(options.motion);
     unsubscribeMotion = host.subscribeMotion?.((motion) => {
-      if (!destroyed) runtime.preferences.setHostMotion(motion);
+      if (destroyed) return;
+      runtime.preferences.setHostMotion(motion);
+      if (retaining) runtime.ctx.invalidate();
     });
     if (options.autoStart) root.start();
   } catch (error) {

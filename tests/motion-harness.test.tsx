@@ -209,3 +209,19 @@ test('rejects a layout feedback loop and releases the React flush guard', async 
   const result = await ui.render(card(0));
   expect(commands(result, DrawOp.Rect)).toHaveLength(1);
 });
+
+test('a stepped property reaches its endpoint on a fractional frame boundary', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ start: 24.1 });
+  onTestFinished(ui.destroy);
+  const step = (translateX: number) => (
+    <View
+      transition={{ translateX: { duration: 1000, curve: { steps: 1 } } }}
+      style={{ width: 50, height: 50, background: '#ffffff', translateX }}
+    />
+  );
+  await ui.render(step(0));
+  await ui.render(step(100));
+  const x = (time: number) => commands(ui.at(time), DrawOp.Rect)[0]![1];
+  expect(x(1024.099)).toBe(0);
+  expect(x(1024.1)).toBe(100);
+});

@@ -39,6 +39,8 @@ interface LiveSlot {
   source: LiveImageSource;
   texture?: Texture;
   dirty: boolean;
+  /** Counts changes, so presentations that cache painted pixels know to repaint. */
+  version: number;
 }
 
 export class TextureStore {
@@ -47,6 +49,9 @@ export class TextureStore {
   readonly #queue: LoadQueue;
   #frame = 0;
   #disposed = false;
+  // Different SVG sizes arrive independently. Keep one generation per resident asset.
+  readonly #resident = new Map<string, { count: number; version: number }>();
+  #generation = 0;
   #bytes = 0;
   #maxTextureSize: number | undefined;
   #onLoad: () => void = () => {};
@@ -125,6 +130,8 @@ export class TextureStore {
             throw abort.signal.reason ?? new DOMException('Aborted', 'AbortError');
           }
           target.texture = texture;
+          const count = (this.#resident.get(id)?.count ?? 0) + 1;
+          this.#resident.set(id, { count, version: ++this.#generation });
           this.#bytes += texture.bytes;
           this.#evict();
           this.#onLoad();
@@ -149,12 +156,22 @@ export class TextureStore {
     if (slot) {
       slot.source = source;
       slot.dirty = true;
-    } else this.#live.set(id, { source, dirty: true });
+      slot.version++;
+    } else this.#live.set(id, { source, dirty: true, version: 1 });
   }
   /** Mark a live image's pixels changed. */
   touchLive(id: string) {
     const slot = this.#live.get(id);
-    if (slot) slot.dirty = true;
+    if (slot) {
+      slot.dirty = true;
+      slot.version++;
+    }
+  }
+  /** Moves when what get(id) shows changes: a live image's redraw, or a loaded image becoming resident. */
+  version(id: string) {
+    const live = this.#live.get(id);
+    if (live) return live.version;
+    return this.#resident.get(id)?.version ?? 0;
   }
   /** Stop showing a live image and free its texture. */
   deleteLive(id: string) {
@@ -217,7 +234,11 @@ export class TextureStore {
     if (!ids) this.#maxTextureSize = undefined;
     const selected = ids ? new Set(ids) : undefined;
     // Live images keep their source: the next paint uploads them again (context restoration included).
-    for (const [id, slot] of this.#live) if (!selected || selected.has(id)) this.#releaseLive(slot);
+    for (const [id, slot] of this.#live) {
+      if (selected && !selected.has(id)) continue;
+      this.#releaseLive(slot);
+      slot.version++;
+    }
     for (const slot of this.#slots.values()) if (!selected || selected.has(slot.id)) this.#remove(slot);
   }
 
@@ -304,6 +325,9 @@ export class TextureStore {
   #remove(slot: Slot) {
     slot.abort.abort();
     if (slot.texture) {
+      const asset = this.#resident.get(slot.id)!;
+      if (--asset.count === 0) this.#resident.delete(slot.id);
+      else asset.version = ++this.#generation;
       this.#uploader.release(slot.texture.handle);
       this.#bytes -= slot.texture.bytes;
     }

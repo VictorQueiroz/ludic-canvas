@@ -1,12 +1,20 @@
-/** Platform timing defaults in milliseconds, cubic Bézier coordinates and accessibility settings. */
+// Prop types for the four host primitives of the WebGL UI. Styles mix
+// Yoga layout properties with visual ones, React-Native style.
+
+import type { ReactNode } from 'react';
+import type { FontFamily } from '../gfx/font.ts';
+import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
+import type { EditorProps } from '../platform/editor-types.ts';
+import type { Transition } from './motion/transition-spec.ts';
+
 export interface PlatformMotion {
   duration: number;
   curve: readonly [number, number, number, number];
   reducedMotion: boolean;
-  /** Optional platform spring parameters. */
+  /** The spring a parameterless spring spec takes; defaultMotion's when absent. */
   spring?: { response: number; dampingFraction: number };
   /**
-   * Multiplies new numeric transition durations; 0 turns
+   * Multiplies every duration, as Android's animator duration scale does; 0 turns
    * animations off. 1 when absent.
    */
   animationScale?: number;
@@ -19,14 +27,6 @@ export const defaultPlatformMotion: PlatformMotion = {
   spring: { response: 500, dampingFraction: 1 },
   animationScale: 1,
 };
-
-// Prop types for the four host primitives of the WebGL UI. Styles mix
-// Yoga layout properties with visual ones, React-Native style.
-
-import type { ReactNode } from 'react';
-import type { FontFamily } from '../gfx/font.ts';
-import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
-import type { EditorProps } from '../platform/editor-types.ts';
 
 export type Dim = number | `${number}%` | 'auto';
 
@@ -273,8 +273,8 @@ export interface CommonProps extends Interactive {
   userSelect?: 'auto' | 'text' | 'none' | 'all';
   /** Called (asynchronously) when the node's laid-out size or position changes. */
   onLayout?: (box: { x: number; y: number; width: number; height: number }) => void;
-  /** Milliseconds; animates opacity/transform/colour changes. */
-  transition?: number;
+  /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */
+  transition?: Transition;
   enter?: Enter;
   /** Draw order among siblings (higher on top). */
   zIndex?: number;
@@ -325,5 +325,31 @@ export interface LineProps extends CommonProps {
   speed?: number;
 }
 
-export type HostType = 'view' | 'text' | 'image' | 'line';
+/**
+ * Many rectangles from packed columns, drawn as `Rect` records without a node per rectangle: flame
+ * graphs, heat maps and timelines. Rectangle `i` is (`x[i]`, `y[i]`, `width[i]`, `height[i]`) in
+ * the batch's own coordinates, filled with `palette[colorIndex[i]]`. Rectangles are clipped to the
+ * batch's box and those outside it are skipped. The batch draws nothing else and does no hit
+ * testing: its pointer events carry the local point, and the caller finds the rectangle there.
+ * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.
+ */
+export interface RectBatchProps extends CommonProps {
+  style?: ViewStyle;
+  x: ArrayLike<number>;
+  y: ArrayLike<number>;
+  width: ArrayLike<number>;
+  height: ArrayLike<number>;
+  /** Indexes into `palette`; one out of range, or a transparent color, skips the rectangle. */
+  colorIndex: ArrayLike<number>;
+  /** Colors, such as theme tokens' values. */
+  palette: readonly string[];
+  /** How many rectangles to draw; the shortest column by default. */
+  count?: number;
+  /** Corner radius of every rectangle. */
+  radius?: number;
+  /** Changes when the columns change in place, so the batch draws again. */
+  version?: number;
+}
+
+export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects';
 export type AnyProps = ViewProps & TextProps & Partial<ImageProps> & Partial<LineProps> & { editor?: EditorProps };

@@ -1272,3 +1272,68 @@ main h1,
 .document h1 {
   letter-spacing: -0.035em;
 }
+.hero:has(.motion-study:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
+  padding-block: 48px;
+}
+.motion-study:not([hidden]) + .hero-system {
+  display: none;
+}
+.motion-study {
+  margin: 0;
+  min-width: 0;
+}
+.motion-study canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8/7;
+  background: radial-gradient(ellipse at center, #8cbf7612, transparent 67%);
+}
+.motion-study figcaption {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  color: var(--text);
+  font:
+    11px ui-monospace,
+    monospace;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.motion-study figcaption span {
+  color: var(--muted);
+  padding-left: 6px;
+}
+.motion-study button {
+  cursor: pointer;
+  padding: 10px 7px;
+  min-height: 36px;
+  background: none;
+  color: var(--muted);
+  border: none;
+}
+.motion-study button:hover,
+.hero-note a {
+  color: var(--blue);
+}
+.motion-study [data-play] {
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding-inline: 12px;
+  margin-left: 6px;
+  min-width: 112px;
+}
+@media (max-width: 760px) {
+  .hero:has(.motion-study:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 36px;
+    gap: 12px;
+  }
+  .hero h1 {
+    font-size: clamp(43px, 12vw, 70px);
+  }
+}
