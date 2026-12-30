@@ -160,7 +160,8 @@ const writer = new CommandRenderer(
 The native adapter opts in only for a bridge with `drawVersion === 2`, passing
 the draw version as a seventh argument to `submit`. Otherwise it sends the six
 original arguments. The bridge ABI version is independent. A host must not opt
-in unless it understands retained lists and local drawing state.
+in unless it understands retained lists and local drawing state. Timeline
+playback requires a separate [sidecar negotiation](HOST_TIMELINES.md).
 
 The bundled macOS proof host advertises version 2 while still accepting the
 original six arguments as version 1. Each surface retains one expanded frame

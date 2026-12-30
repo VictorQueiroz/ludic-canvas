@@ -1,4 +1,5 @@
 import type { Font, FontBook } from '../gfx/font.ts';
+import type { TimelineCommand } from '../motion/timeline.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { Treatments } from '../runtime/treatments.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
@@ -118,6 +119,8 @@ export interface RenderContext {
     treatment: Treatments,
     stroke: number,
   ): void;
+  /** Submit once with this frame. Present only on a timeline-capable layer host. */
+  timeline?(command: TimelineCommand): void;
   rects?(run: RectRun): void;
   /** Present only with layer support. Subsequent commands are in local device pixels. */
   openLayer?(id: number, layer: LayerProperties): void;

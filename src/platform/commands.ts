@@ -1,3 +1,5 @@
+import type { TimelineCommand } from '../motion/timeline.ts';
+import { copyTimelineCommand } from './timeline-command.ts';
 import type { Font } from '../gfx/font.ts';
 import type { LayerProperties, Recording, RectRun, RenderContext, Rgba, TextureResource } from './contracts.ts';
 
@@ -8,6 +10,8 @@ export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts
 export interface CommandRendererOptions {
   /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
   version?: 1 | 2;
+  /** Opt into ordered timeline sidecars. Requires version 2 and a host playback clock. */
+  timelines?: boolean;
 }
 
 export interface DrawFrame {
@@ -20,6 +24,8 @@ export interface DrawFrame {
   /** Borrowed until the next begin(). A retaining renderer must copy. */
   commands: Float32Array;
   resources: readonly TextureResource[];
+  /** Immutable commands to apply once at this submission's time, never on redraw. */
+  timelines?: readonly TimelineCommand[];
 }
 
 /** Reusable command writer. Resource handles remain in a separate root-local table. */
@@ -47,10 +53,17 @@ export class CommandRenderer implements RenderContext {
   };
   readonly submit: (frame: DrawFrame) => void;
   readonly #layers?: LayerCache;
+  #timelines: TimelineCommand[] = [];
+  readonly timeline?: (command: TimelineCommand) => void;
   readonly openLayer?: (id: number, layer: LayerProperties) => void;
   readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
   constructor(submit: (frame: DrawFrame) => void, options: CommandRendererOptions = {}) {
     if (options.version === 2) {
+      if (options.timelines)
+        this.timeline = (command) => {
+          if (!this.#open) throw new Error('Timeline command outside a frame');
+          this.#timelines.push(copyTimelineCommand(command));
+        };
       const layers = (this.#layers = new LayerCache());
       this.openLayer = (id, p) => {
         if (!this.#open) throw new Error('Draw outside a frame');
@@ -184,10 +197,14 @@ export class CommandRenderer implements RenderContext {
   end() {
     if (!this.#open) return;
     this.#open = false;
+    const timelines = this.#timelines;
+    if (timelines.length) this.#timelines = [];
     try {
       const full = this.#data.subarray(0, this.#length);
       const commands = this.#layers?.submit(full, this.#resources) ?? full;
-      this.submit({ ...this.#frame, commands, resources: this.#resources });
+      const frame: DrawFrame = { ...this.#frame, commands, resources: this.#resources };
+      if (timelines.length) frame.timelines = timelines;
+      this.submit(frame);
     } catch (error) {
       this.#layers?.clear();
       this.#length = 0;
@@ -198,6 +215,7 @@ export class CommandRenderer implements RenderContext {
   }
   dispose() {
     this.destroyed = true;
+    this.#timelines = [];
     this.#layers?.clear();
     this.#previousResources = [];
     this.#previous = new Float32Array(0);
@@ -315,7 +333,7 @@ export class RecordingRenderer extends CommandRenderer {
   }
   override dispose() {
     super.dispose();
-    this.frame = { ...this.frame, commands: new Float32Array(), resources: [] };
+    this.frame = { ...this.frame, commands: new Float32Array(), resources: [], timelines: undefined };
   }
 }
 
