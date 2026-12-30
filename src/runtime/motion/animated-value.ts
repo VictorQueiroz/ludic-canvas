@@ -1,4 +1,4 @@
-import { sample } from '../../motion/sample.ts';
+import { sampleOnClock } from '../../motion/sample.ts';
 import { carriesVelocity, type AnimationSpec } from '../../motion/spec.ts';
 import { evaluateExpression, validateExpression, type ExpressionStep } from '../../motion/expression.ts';
 import type { AnimatedValueEvent, AnimatedValueSystem } from './values.ts';
@@ -266,11 +266,12 @@ export class AnimatedValue extends AnimatedNode {
   }
 
   #sample(animation: LocalAnimation, now: number) {
-    return sample(
+    return sampleOnClock(
       animation.spec,
       animation.from,
       animation.target,
-      Math.max(0, now - animation.start),
+      Math.max(now, animation.start),
+      animation.start,
       animation.initialVelocity,
       this.system.defaults(),
     );
