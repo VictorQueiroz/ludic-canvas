@@ -17,6 +17,7 @@ if (query.get('embed') === '1') {
       image.decode().catch(() => undefined),
     ),
   ]);
+  const stacked = matchMedia('(max-width: 1100px)');
   let selected = '';
   let selection = 0;
   const select = (id: string | null, navigate: boolean) => {
@@ -37,10 +38,12 @@ if (query.get('embed') === '1') {
     player.dataset.example = game;
     void galleryReady.then(() => {
       if (revision !== selection) return;
-      if (requested && matchMedia('(max-width: 1100px)').matches) {
+      if (requested && stacked.matches) {
         // Reveal against settled gallery dimensions before starting the game.
-        viewer.style.scrollMarginTop = `${document.querySelector('header')!.getBoundingClientRect().height + 12}px`;
-        viewer.scrollIntoView({ block: 'start', behavior: 'instant' });
+        // The document already reserves anchor padding. Position relative to
+        // the actual sticky header instead of adding both offsets.
+        const top = document.querySelector('header')!.getBoundingClientRect().bottom + 12;
+        window.scrollBy({ top: viewer.getBoundingClientRect().top - top, behavior: 'instant' });
       }
       // A fresh frame loads its declared URL as its initial document. This
       // avoids blank-frame restoration on reload and extra child history.
@@ -58,6 +61,9 @@ if (query.get('embed') === '1') {
       url.searchParams.set('example', game);
       history.pushState(null, '', url);
     }
+    // A restored card-click offset would override the reveal after popstate
+    // and hide the iframe. Leave desktop and unselected entries to the browser.
+    history.scrollRestoration = requested && stacked.matches ? 'manual' : 'auto';
   };
   cards.forEach((card) => card.addEventListener('click', () => select(card.dataset.game!, true)));
   window.addEventListener('popstate', () => select(new URLSearchParams(location.search).get('example'), false));
