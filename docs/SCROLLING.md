@@ -16,6 +16,16 @@ and clears pending commands. A detached handle may be attached to a new region.
 CSS pixels before visual transforms, independent of DPR. Resizing, wheel, touch,
 focus reveal and programmatic commands all use the same layout and clamping.
 
+The content extent includes the furthest child bottom edge plus the region's
+bottom padding. An in-flow child also contributes its positive bottom margin
+(percentage margins use Yoga's resolved value, including when the available
+width exceeds a shrink-wrapped region's final width). Custom layout backends
+can supply `marginBottom(node)`; older backends and layout modules fall back
+to an estimate based on the region's inner width. Absolute children contribute
+their box, not extra margin. Negative margins can move siblings but never shorten
+the scroll range below a child's bottom edge. An explicit `scrollContent.height`
+still owns the extent of a logical window.
+
 `subscribe(listener)` is a synchronous external-store subscription and returns
 an unsubscribe function. Listeners may read the snapshot; use React's
 `useSyncExternalStore` for a component subscription. Application notifications can

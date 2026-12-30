@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { NativeYogaLayout } from '../src/platform/native-layout.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 import { EnumProp, LengthProp, NumberProp, FLEX_DIRECTION, Unit, Edge } from '../src/wasm/abi.ts';
 const bytes = readFileSync(new URL('../assets/layout.wasm', import.meta.url));
@@ -76,4 +77,37 @@ describe('committed Yoga reactor', () => {
     layout.free(root);
     layout.dispose();
   });
+});
+
+it('loads earlier ABI-compatible reactors without the optional margin export', async () => {
+  const legacy = Buffer.from(bytes);
+  // Rename the optional export in a copy, leaving its signature and module layout intact.
+  const index = legacy.indexOf('lcl_margin_bottom');
+  expect(index).toBeGreaterThan(0);
+  legacy.write('old_margin_bottom', index);
+  const layout = await YogaLayout.load(legacy);
+  const root = layout.create();
+  layout.calculate(root, 400, 200);
+  expect(layout.marginBottom(root)).toBeUndefined();
+  expect(layout.paddingBottom(root)).toBe(0);
+  layout.free(root);
+  layout.dispose();
+});
+
+it('guards the optional native margin accessor without adding an operation to legacy bindings', () => {
+  const binding = {
+    createLayout: () => 4,
+    layout: (context: number, operation: number) => {
+      expect([context, operation]).toEqual([4, 0]); // dispose only
+      return 0;
+    },
+    readLayouts: () => {},
+  };
+  const legacy = new NativeYogaLayout(binding);
+  expect(legacy.marginBottom(6)).toBeUndefined();
+  legacy.dispose();
+  const current = new NativeYogaLayout({ ...binding, layoutMarginBottom: (context, node) => context * 10 + node });
+  expect(current.marginBottom(6)).toBe(46);
+  current.dispose();
+  expect(() => current.marginBottom(6)).toThrow(/destroyed/);
 });

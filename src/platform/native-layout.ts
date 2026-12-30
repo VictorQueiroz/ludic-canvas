@@ -7,6 +7,7 @@ export interface NativeLayoutBinding {
     measure: (id: number, width: number, widthMode: number, height: number, heightMode: number) => [number, number],
   ): number;
   layout(context: number, operation: number, ...args: number[]): number;
+  layoutMarginBottom?(context: number, node: number): number;
   readLayouts(context: number, nodes: Uint32Array, boxes: Float32Array): void;
 }
 
@@ -81,6 +82,10 @@ export class NativeYogaLayout implements LayoutBackend {
   }
   paddingBottom(n: number) {
     return this.#call(14, n);
+  }
+  marginBottom(node: number) {
+    if (this.#disposed) throw new Error('Layout context destroyed');
+    return this.#binding.layoutMarginBottom?.(this.#context, node);
   }
   readLayouts(nodes: Uint32Array, boxes: Float32Array) {
     if (this.#disposed) throw new Error('Layout context destroyed');

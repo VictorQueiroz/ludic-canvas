@@ -39,6 +39,7 @@ export class UiRuntime {
   #revision = 0;
   readonly #values: AnimatedValueSystem;
   #layoutDirty = true;
+  #layoutVersion = 0;
   #treeDirty = true;
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
@@ -300,6 +301,7 @@ export class UiRuntime {
         const readAt = timed ? this.ctx.scheduler!.now() : 0;
         if (this.#treeDirty) this.#collect(root);
         this.#readback.update(this.#layout, this.#nodes, changed);
+        this.#layoutVersion++;
         // A failed calculation or read must be retried even at the same viewport size.
         this.#layoutDirty = false;
         if (timed) {
@@ -312,7 +314,7 @@ export class UiRuntime {
       const notifications: (() => void)[] = [];
       let followers: Map<AnimatedValue, HostNode> | undefined;
       for (const n of this.#scrollNodes) {
-        prepareScroll(n);
+        prepareScroll(n, this.#layoutVersion);
         const value = n.props.scrollValue;
         if (value === undefined) continue;
         if (!(value instanceof AnimatedValue) || !value.belongsTo(this.#values))

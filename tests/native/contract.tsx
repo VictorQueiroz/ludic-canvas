@@ -8,6 +8,7 @@ import {
   RecordingRenderer,
   type LayoutBackend,
 } from '../../src/core.ts';
+import { Edge, LengthProp, Unit } from '../../src/wasm/abi.ts';
 import metrics from '../../assets/default-font.json';
 import { App } from '../../examples/portable/App.tsx';
 
@@ -17,6 +18,18 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     checks++;
     if (!value) throw new Error(message);
   };
+  const layout = await createLayout();
+  const parent = layout.create(),
+    child = layout.create();
+  layout.setLength(child, LengthProp.Margin, Edge.Bottom, 10, Unit.Percent);
+  layout.insert(parent, child, 0);
+  layout.calculate(parent, 400, 200);
+  check(layout.marginBottom?.(child) === 40, 'Resolved percentage margin');
+  layout.remove(parent, child);
+  layout.free(child);
+  layout.free(parent);
+  layout.dispose();
+
   const roots = [];
   const failures: unknown[] = [];
   for (let i = 0; i < 2; i++) {
