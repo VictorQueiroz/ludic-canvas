@@ -238,7 +238,7 @@ export class UiRuntime {
     batch: RenderContext,
     textures: ImageProvider,
     fonts: FontBook,
-    size: { width: number; height: number; dpr: number; cssWidth?: number; cssHeight?: number },
+    size: { width: number; height: number; dpr: number; layoutScale?: number; cssWidth?: number; cssHeight?: number },
     now: number,
     dt: number,
     profile = false,
@@ -248,9 +248,10 @@ export class UiRuntime {
     const startedAt = timed ? this.ctx.scheduler!.now() : 0;
     const { width, height, dpr } = size;
     if (this.#values.animating) this.#values.tick(now);
-    if (this.#scale !== dpr) {
-      this.#layout.setPointScale(dpr);
-      this.#scale = dpr;
+    const layoutScale = size.layoutScale ?? dpr;
+    if (this.#scale !== layoutScale) {
+      this.#layout.setPointScale(layoutScale);
+      this.#scale = layoutScale;
       this.#layoutDirty = true;
     }
     const cssW = size.cssWidth ?? width / dpr;
