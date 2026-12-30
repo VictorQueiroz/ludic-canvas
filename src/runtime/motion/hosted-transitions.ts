@@ -2,7 +2,8 @@ import type { LayerAnimation, LayerAnimationEvent, LayerProperty, RenderContext 
 import type { AnimationSpec, MotionValue } from '../../motion/spec.ts';
 import type { HostNode } from '../nodes.ts';
 import type { PaintFrame } from '../paint.ts';
-import { settledTween } from './channel.ts';
+import { nonnegativeScale } from './scale.ts';
+import { retarget, settledTween, type Tween } from './channel.ts';
 import {
   animationScale,
   motionDefaults,
@@ -12,7 +13,8 @@ import {
   type Transition,
 } from './transition-spec.ts';
 
-type Held = { node: HostNode; channels: Map<LayerProperty, LayerAnimation> };
+type Playback = { key: AnimatableProperty; tween: Tween };
+type Held = { node: HostNode; channels: Map<LayerProperty, LayerAnimation & Playback> };
 
 const properties = (key: AnimatableProperty): LayerProperty[] => {
   switch (key) {
@@ -64,6 +66,31 @@ export class HostedTransitions {
     this.#commit = [];
     this.#moving.clear();
   }
+  #safeScale(node: HostNode, held?: Held) {
+    const { style, transition } = node.props;
+    let uniform = false,
+      axes = false;
+    for (const key of ['scale', 'scaleX', 'scaleY'] as const) {
+      const from = node.tweens.get(key)?.to[0] ?? 1;
+      const to = style?.[key] ?? 1;
+      const active = held?.channels.get(key === 'scale' ? 'scaleX' : key)?.key === key;
+      if (from === 1 && to === 1 && !active) continue;
+      if (key === 'scale') uniform = true;
+      else axes = true;
+      // The host cannot compose the uniform factor and an axis in one track.
+      if (uniform && axes) return false;
+      if (from === to || typeof to !== 'number') continue;
+      if (from < 0 || to < 0) return false;
+      const policy = transitionFor(transition, key) ?? node.transactions?.get(key);
+      const spec = resolveSpec(policy, {
+        defaults: motionDefaults(this.#frame.motion),
+        scale: 1,
+        reducedMotion: false,
+      });
+      if (spec && !nonnegativeScale(from, to, spec)) return false;
+    }
+    return true;
+  }
   prepare(node: HostNode, parentOpacity: number, parentScale: number) {
     const { style, transition, enter, disabled, hoverStyle, pressStyle } = node.props;
     const held = this.#held.get(node.id);
@@ -104,10 +131,15 @@ export class HostedTransitions {
       !style?.edges &&
       !style?.breathe &&
       !(style?.scale !== undefined && (style.scaleX !== undefined || style.scaleY !== undefined)) &&
+      this.#safeScale(node, held) &&
       (!held || this.#dpr === this.#frame.dpr);
     if (!eligible && held) {
-      for (const { property, target } of held.channels.values())
+      // Restore the accepted clock only on handoff. A retarget in this same
+      // paint must sample the presentation, not the settled model header.
+      for (const { property, target, key, tween } of held.channels.values()) {
+        node.tweens.set(key, { ...tween });
         this.#changes.push({ layer: node.id, property, target });
+      }
       this.#commit.push(() => this.#held.delete(node.id));
     }
     return eligible;
@@ -115,14 +147,14 @@ export class HostedTransitions {
   moving(node: HostNode) {
     return this.#held.has(node.id) || this.#moving.has(node.id);
   }
-  #stage(node: HostNode, change: LayerAnimation) {
+  #stage(node: HostNode, change: LayerAnimation, playback?: Playback) {
     this.#changes.push(change);
     if (change.id !== undefined) this.#moving.add(node.id);
     this.#commit.push(() => {
       let held = this.#held.get(node.id);
       if (change.id !== undefined) {
         if (!held) this.#held.set(node.id, (held = { node, channels: new Map() }));
-        held.channels.set(change.property, change);
+        held.channels.set(change.property, { ...change, ...playback! });
       } else if (held) {
         held.channels.delete(change.property);
         if (!held.channels.size) this.#held.delete(node.id);
@@ -165,13 +197,19 @@ export class HostedTransitions {
         dampingFraction: spec.dampingFraction ?? defaults.spring.dampingFraction,
       };
     for (const property of properties(key)) {
-      if (same && !held?.channels.has(property)) continue;
-      this.#stage(node, {
-        layer: node.id,
-        property,
-        target: value(target, unit),
-        ...(spec ? { from: value(before, unit), spec, id: ++this.#next } : {}),
-      });
+      const previous = held?.channels.get(property);
+      if (same && previous?.key !== key) continue;
+      const origin = previous?.key === key ? { ...previous.tween } : settledTween(before, now);
+      this.#stage(
+        node,
+        {
+          layer: node.id,
+          property,
+          target: value(target, unit),
+          ...(spec ? { from: value(before, unit), spec, id: ++this.#next } : {}),
+        },
+        spec ? { key, tween: retarget(origin, target, spec, now, defaults) } : undefined,
+      );
     }
   }
 
