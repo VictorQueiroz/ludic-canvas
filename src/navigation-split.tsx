@@ -35,8 +35,8 @@ export function NavigationSplitView({
   )
     throw new RangeError('Expected a nonnegative sidebar width and a positive stacked height');
   const [width, setWidth] = useState(sidebarWidth);
-  const [available, setAvailable] = useState(0);
-  const maximum = available ? Math.max(0, Math.min(available * 0.55, 480)) : sidebarWidth;
+  const [available, setAvailable] = useState<number>();
+  const maximum = available !== undefined ? Math.max(0, Math.min(available * 0.55, 480)) : sidebarWidth;
   const minimum = Math.min(130, maximum);
   const extent = Math.min(maximum, Math.max(minimum, width));
   const drag = useRef<{ x: number; width: number; scale: number } | null>(null);
@@ -46,7 +46,7 @@ export function NavigationSplitView({
   useEffect(() => {
     drag.current = null;
   }, [trailing, stackedHeight, sidebarWidth]);
-  const handle = !stackedHeight && (
+  const handle = !stackedHeight && available !== 0 && (
     <View
       role="slider"
       focusable
@@ -92,7 +92,8 @@ export function NavigationSplitView({
         background: sidebarColor,
         width: stackedHeight ? '100%' : extent,
         height: stackedHeight,
-        flexShrink: 0,
+        flexShrink: stackedHeight ? 1 : 0,
+        overflow: 'hidden',
         minHeight: 0,
       }}
     >
@@ -108,7 +109,10 @@ export function NavigationSplitView({
   return (
     <View
       role="region"
-      onLayout={(box) => setAvailable(box.width)}
+      onLayout={(box) => {
+        if (!box.width) drag.current = null;
+        setAvailable(box.width);
+      }}
       style={{
         flexDirection: stackedHeight ? 'column' : 'row',
         flexGrow: 1,
@@ -116,6 +120,7 @@ export function NavigationSplitView({
         flexBasis: 0,
         minHeight: 0,
         minWidth: 0,
+        overflow: 'hidden',
         gap: 1,
         background: dividerColor,
       }}

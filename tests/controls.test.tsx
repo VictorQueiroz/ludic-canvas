@@ -38,6 +38,12 @@ async function setup() {
     render: (element: React.ReactNode) =>
       tree.render(<UIRootContext.Provider value={owner}>{element}</UIRootContext.Provider>),
     nodes,
+    measure(node: HostNode, width: number, height: number) {
+      layout.calculate(tree.root.yoga, width, height);
+      const box = new Float32Array(4);
+      layout.readLayouts(new Uint32Array([node.yoga]), box);
+      return Array.from(box);
+    },
     focus,
     onError,
   };
@@ -232,5 +238,37 @@ for (const trailing of [false, true]) {
     render(pane(80));
     await vi.waitFor(() => expect(nodes('slider')).toHaveLength(0));
     expect(nodes('region')[0]!.props.style?.flexDirection).toBe('column');
+  });
+}
+
+for (const trailing of [false, true]) {
+  it('collapses and restores a measured zero-width split, trailing=' + trailing, async () => {
+    const { render, nodes, measure } = await setup();
+    render(
+      <NavigationSplitView sidebar={<View />} sidebarWidth={180} trailing={trailing}>
+        <View />
+      </NavigationSplitView>,
+    );
+    await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
+    const region = nodes('region')[0]!;
+    const sidebar = region.children[trailing ? 1 : 0] as HostNode;
+    for (const width of [600, 0, 600]) {
+      region.props.onLayout!({ x: 0, y: 0, width, height: 60 });
+      await vi.waitFor(() => expect(measure(sidebar, width, 60)[2]).toBe(width ? 180 : 0));
+      expect(nodes('slider')).toHaveLength(width ? 1 : 0);
+    }
+  });
+  it('fits a stacked sidebar and gap into a short viewport, trailing=' + trailing, async () => {
+    const { render, nodes, measure } = await setup();
+    render(
+      <NavigationSplitView sidebar={<View />} sidebarWidth={180} stackedHeight={80} trailing={trailing}>
+        <View />
+      </NavigationSplitView>,
+    );
+    await vi.waitFor(() => expect(nodes('region')).toHaveLength(1));
+    const region = nodes('region')[0]!;
+    const sidebar = region.children[trailing ? 1 : 0] as HostNode;
+    expect(measure(sidebar, 320, 60)[3]).toBe(59);
+    expect(measure(sidebar, 320, 300)[3]).toBe(80);
   });
 }
