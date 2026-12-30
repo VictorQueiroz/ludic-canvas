@@ -24,6 +24,8 @@ export interface ScrollPresentation {
   ): boolean;
   capture(frame: PaintFrame, size: PresentationSize): void;
   afterPaint(): void;
+  /** Without an offset change signal the root must prepare every frame. */
+  moved?(): boolean;
   setEnabled(enabled: boolean): void;
   destroy(): void;
 }

@@ -44,6 +44,33 @@ export interface NativeScrollInfo {
   submittedQuads: number;
 }
 
+/** One scroll region on screen: how it scrolls, what it costs, and advice that would serve the user better. */
+export interface ScrollDiagnostics {
+  id: number;
+  label?: string;
+  /** "native": the browser scrolls it (momentum, iOS bounce); "canvas": the root scrolls it. */
+  presentation: 'native' | 'canvas';
+  /** Why a scrolling region is not native (what native scrolling needs). */
+  canvasReason?: string;
+  /** The node that keeps it off native scrolling (an overlapping view, a slider, an editor), when one does. */
+  culprit?: string;
+  viewport: { width: number; height: number };
+  contentHeight: number;
+  /** Content height in viewports. */
+  viewports: number;
+  /** Host nodes mounted inside (a VirtualList mounts only the visible rows). */
+  nodes: number;
+  images: number;
+  /** Nodes that change their pixels every frame (pulses, tweens, flowing lines). */
+  animatedNodes: number;
+  tiles: number;
+  rasterBytes: number;
+  /** Re-rasterization over the last second: full (content changed), partial (a node changed), tiles drawn. */
+  rasterPerSecond: { full: number; partial: number; tiles: number; causes: Record<string, number> };
+  /** What to change, in words; empty when the region serves the user well. */
+  advice: string[];
+}
+
 /** An application-drawn canvas shown by `<Image src={image.id} />`. */
 export interface LiveImage {
   /** The Image `src` that shows it. */
@@ -63,6 +90,8 @@ export interface UIRoot {
     clear(): void;
     copy(): Promise<void>;
   };
+  /** Estimated canvas occlusion by the visual viewport, in CSS pixels. Browser roots only. */
+  keyboard?: { inset(): number; subscribe(listener: () => void): () => void };
   /** Schedule an update. State, context and ordinary React hooks work inside the tree. */
   render(element: ReactNode): void;
   /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */
@@ -88,6 +117,8 @@ export interface UIRoot {
     source:
       HTMLCanvasElement | (typeof globalThis extends { OffscreenCanvas: { prototype: infer Canvas } } ? Canvas : never),
   ): LiveImage;
+  /** Inspect visible scroll regions and raster costs. Browser roots only. */
+  scrollDiagnostics?(): ScrollDiagnostics[];
   /** Focus a named pressable, or navigate spatially from a gamepad adapter. */
   focus(id: string): boolean;
   /** Navigate mounted geometry or an owning collection's logical items. Accepted collection focus settles in a frame. */

@@ -146,11 +146,28 @@ test('native scroll tiles retain selection and selectable text occupies UI input
   );
   const geometry = await page.evaluate(() => (window as any).selectionDemo.boxes['one:scroll']);
   const p = await point(page, 'one', geometry.x + 25, geometry.y + 20);
+  // Check actual cached tile pixels, not just the browser's clipboard proxy.
+  const highlighted = () =>
+    page.locator('section:has(#one) [data-ludic-scroll-tile="0"]').evaluate((tile: HTMLCanvasElement) => {
+      const pixels = tile.getContext('2d')!.getImageData(0, 0, 100, 70).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (Math.abs(pixels[i]! - 41) <= 2 && Math.abs(pixels[i + 1]! - 92) <= 2 && Math.abs(pixels[i + 2]! - 191) <= 2)
+          return true;
+      }
+      return false;
+    });
+  expect(await highlighted()).toBe(false);
   await page.mouse.dblclick(p.x, p.y);
   await expect.poll(() => selected(page)).toBe('Log');
-  await page.evaluate(() => (window as any).selectionDemo.scrolls.one.scrollTo(70));
-  await expect.poll(() => page.evaluate(() => (window as any).selectionDemo.scrolls.one.getSnapshot().offset)).toBe(70);
+  await expect.poll(highlighted).toBe(true);
+  // Use an exact offset on native viewports that snap to 0.8 CSS pixel steps.
+  await page.evaluate(() => (window as any).selectionDemo.scrolls.one.scrollTo(72));
+  await expect.poll(() => page.evaluate(() => (window as any).selectionDemo.scrolls.one.getSnapshot().offset)).toBe(72);
   expect(await selected(page)).toBe('Log');
+  await expect.poll(highlighted).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => selected(page)).toBe('');
+  await expect.poll(highlighted).toBe(false);
   const first = await textPoint(page, 'first');
   expect(
     await page.evaluate(

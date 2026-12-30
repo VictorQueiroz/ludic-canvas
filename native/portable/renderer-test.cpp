@@ -2,6 +2,7 @@
 #include "include/core/SkSurface.h"
 #include "renderer.hpp"
 #include <iostream>
+#include <numbers>
 #include <stdexcept>
 
 int main() {
@@ -14,6 +15,11 @@ int main() {
     auto image =
         SkImages::RasterFromPixmapCopy(SkPixmap(SkImageInfo::MakeN32Premul(16, 16), white.data(), 64));
     std::unordered_map<uint32_t, sk_sp<SkImage>> images{{1, image}};
+    lc::SkiaList list;
+    auto draw = [&](const std::vector<float> &data, const std::vector<uint32_t> &ids, int version = 1) {
+      list.submit(version, data, ids, images);
+      renderer.draw(surface->getCanvas(), list, 0);
+    };
     auto pixel = [&](int x, int y) {
       SkPixmap pixels;
       if (!surface->peekPixels(&pixels))
@@ -52,7 +58,7 @@ int main() {
         p[2] = 15;
         p[8] = 2;
       }
-      renderer.draw(surface->getCanvas(), cmd, {1}, images, 0);
+      draw(cmd, {1});
       if (op == 1) {
         check(SkColorGetR(pixel(1, 8)) > 200);
         check(SkColorGetA(pixel(8, 8)) == 0);
@@ -72,7 +78,7 @@ int main() {
     clipped[24] = 0;
     clipped[27] = clipped[28] = 32;
     clipped[29] = clipped[32] = 1;
-    renderer.draw(surface->getCanvas(), clipped, {}, images, 0);
+    draw(clipped, {});
     check(SkColorGetR(pixel(8, 8)) > 200);
     check(SkColorGetA(pixel(2, 2)) == 0);
     // A rejected frame must not leave its clip/save stack on the caller's canvas.
@@ -81,15 +87,72 @@ int main() {
     rejected[24] = 3; // Image command, but no resource table entry.
     bool threw = false;
     try {
-      renderer.draw(surface->getCanvas(), rejected, {}, images, 0);
+      draw(rejected, {});
     } catch (const std::runtime_error &) {
       threw = true;
     }
     if (!threw || surface->getCanvas()->getSaveCount() != saves)
       throw std::runtime_error("Rejected frame leaked canvas state");
     std::vector<float> next(clipped.begin() + 24, clipped.end());
-    renderer.draw(surface->getCanvas(), next, {}, images, 0);
+    draw(next, {});
     check(SkColorGetR(pixel(2, 2)) > 200);
+    auto append = [](std::vector<float> &data, std::initializer_list<float> record) {
+      auto end = data.size() + 24;
+      data.insert(data.end(), record);
+      data.resize(end);
+    };
+    auto canvas = surface->getCanvas();
+    canvas->clear(SK_ColorTRANSPARENT);
+    std::vector<float> transform;
+    append(transform, {9, 1, 4, 5, 8, 8, .5f, .5f, 1, 3, 1, 2, 1, std::numbers::pi_v<float> / 2});
+    append(transform, {0, 4, 4, 2, 3, 1, 0, 0, 1});
+    append(transform, {11});
+    draw(transform, {}, 2);
+    check(SkColorGetR(pixel(9, 12)) > 200 && !pixel(5, 5));
+    transform.resize(24);
+    transform[0] = 10;
+    transform[2] += 10;
+    canvas->clear(SK_ColorTRANSPARENT);
+    draw(transform, {}, 2);
+    check(SkColorGetR(pixel(19, 12)) > 200 && !pixel(9, 12));
+    canvas->clear(SK_ColorTRANSPARENT);
+    // Reset the local clip; neither the parent clip nor rounded layer bounds may be reset.
+    std::vector<float> group;
+    append(group, {7, 1, 0, 0, 32, 14});
+    append(group, {9, 1, 4, 4, 16, 16, 0, 0, .5f, 0, 0, 1, 1, 0, 6, 1});
+    append(group, {7, 1, 0, 0, 1, 1});
+    append(group, {7, 0});
+    for (int i = 0; i < 2; i++)
+      append(group, {0, 0, 0, 24, 24, 1, 0, 0, 1});
+    append(group, {11});
+    append(group, {0, 24, 0, 8, 32, 0, 1, 0, 1});
+    draw(group, {}, 2);
+    const auto alpha = SkColorGetA(pixel(12, 10));
+    check(alpha >= 127 && alpha <= 129);
+    check(!pixel(4, 4) && !pixel(12, 16) && !pixel(21, 10));
+    check(SkColorGetG(pixel(28, 10)) > 200 && !pixel(28, 16));
+    // A queued submission may be replaced before presentation, after releasing
+    // the producer's registration. Drawing the retained frame twice is safe.
+    std::vector<float> queued;
+    append(queued, {9, 1, 0, 0, 8, 8, 0, 0, 1, 0, 0, 1, 1});
+    append(queued, {9, 2, 2, 3, 8, 8, 0, 0, 1, 0, 0, 1, 1});
+    append(queued, {3, 0, 0, 8, 8, 1, 0, 0, 1, 0, 0, 1, 1, 0});
+    append(queued, {11});
+    append(queued, {11});
+    list.submit(2, queued, {1}, images);
+    images.clear();
+    image.reset();
+    queued.resize(24);
+    queued[0] = 10;
+    queued[2] = 10;
+    list.submit(2, queued, {}, images);
+    for (int i = 0; i < 2; i++) {
+      canvas->clear(SK_ColorTRANSPARENT);
+      renderer.draw(canvas, list, 0);
+      check(SkColorGetR(pixel(14, 5)) > 200 && !pixel(4, 5));
+      check(canvas->getSaveCount() == saves);
+    }
+    std::cout << "Skia retained layers: transforms, clip, opacity and texture replay passed.\n";
     std::cout << "Skia raster: all eight drawing operations passed pixel checks.\n";
     std::cout << "Skia error recovery: rejected frame restores canvas state.\n";
     return 0;
