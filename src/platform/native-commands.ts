@@ -1,7 +1,10 @@
+import type { TimelineCommand } from '../motion/timeline.ts';
 import { CommandRenderer } from './commands.ts';
 
 export interface DrawBridge {
   drawVersion?: number;
+  motionVersion?: number;
+  timelineVersion?: number;
   submit(
     surface: number,
     commands: Float32Array,
@@ -10,6 +13,9 @@ export interface DrawBridge {
     height: number,
     time: number,
     version?: 2,
+    animations?: null,
+    bindings?: null,
+    timelines?: readonly TimelineCommand[],
   ): void;
 }
 
@@ -19,10 +25,23 @@ export function nativeCommands(bridge: DrawBridge, surface: number) {
   return new CommandRenderer(
     (frame) => {
       const resources = frame.resources.map((resource) => Number(resource.handle));
-      if (frame.version === 2)
+      if (frame.version === 2 && frame.timelines?.length)
+        bridge.submit(
+          surface,
+          frame.commands,
+          resources,
+          frame.width,
+          frame.height,
+          frame.time,
+          2,
+          null,
+          null,
+          frame.timelines,
+        );
+      else if (frame.version === 2)
         bridge.submit(surface, frame.commands, resources, frame.width, frame.height, frame.time, 2);
       else bridge.submit(surface, frame.commands, resources, frame.width, frame.height, frame.time);
     },
-    { version },
+    { version, timelines: version === 2 && bridge.motionVersion === 1 && bridge.timelineVersion === 1 },
   );
 }
