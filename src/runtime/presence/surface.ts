@@ -40,6 +40,14 @@ export class SurfaceJournal {
   readonly #slots = new WeakMap<HostNode, Entry>();
   readonly #layers = new Map<HostNode, LayerSpace>();
 
+  #branches?: HostNode[];
+  begin(root: HostNode) {
+    // Accept the entire replacement even when visibility or clipping
+    // prunes a changed parent. Keep the previous branches on rejection.
+    const pending = root.ctx.pendingBranches;
+    this.#branches = pending?.size ? [...pending] : undefined;
+  }
+
   track(node: HostNode, layer: LayerSpace) {
     this.#layers.set(node, layer);
   }
@@ -87,7 +95,6 @@ export class SurfaceJournal {
         this.#slots.delete(node);
         continue;
       }
-      if (accepted) node.releasePreviousChildren();
       if (!accepted) {
         node.shown = entry.pose;
         node.shownOrigin = entry.origin;
@@ -122,6 +129,8 @@ export class SurfaceJournal {
       }
       entry.rows = entry.rects = entry.line = entry.phase = entry.colors = entry.timeline = undefined;
     }
+    if (accepted && this.#branches) for (const parent of this.#branches) parent.releasePreviousChildren();
+    this.#branches = undefined;
     if (accepted) for (const [node, layer] of this.#layers) node.ctx.timelines?.trackLayer(node, layer);
     if (accepted) for (const [origin, suppressed] of this.#visibility) origin.suppressed = suppressed;
     if (accepted) for (const [origin, basis] of this.#scroll) origin.scroll = basis;

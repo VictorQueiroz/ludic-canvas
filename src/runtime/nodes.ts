@@ -53,6 +53,7 @@ export interface RuntimeContext {
   onError?: (error: unknown) => void;
   nextNodeId?: number;
   exits?: Set<HostNode>;
+  pendingBranches?: Set<HostNode>;
   nativeScrollSupported?: boolean;
   hostPlacesLayers?: boolean;
 }
@@ -168,12 +169,24 @@ export class HostNode {
   // accepted paint. Moves retain their mount; actual removals immediately
   // detach controls and Yoga, keeping only a paintable branch until submit.
   declare private priorChildren?: Set<HostNode>;
+  #rememberChildren(sample: HostNode) {
+    this.priorChildren = new Set(sample.children.filter((c): c is HostNode => c instanceof HostNode));
+    (this.ctx.pendingBranches ??= new Set()).add(this);
+  }
   #beforeMutation() {
-    if (this.shownLayout && !this.priorChildren)
-      this.priorChildren = new Set(this.children.filter((c): c is HostNode => c instanceof HostNode));
+    if (this.shownLayout && !this.priorChildren) this.#rememberChildren(this);
+  }
+  #park() {
+    // A detached rollback snapshot has no frame clock. Nested exits must
+    // not pin command production either; reclaim their original phases
+    // only if the branch becomes the selected presentation again.
+    if (!this.ctx.exits?.size) return;
+    this.ctx.exits.delete(this);
+    for (const child of this.children) if (child instanceof HostNode && child.parent === this) child.#park();
   }
   releasePreviousChildren() {
     if (!this.priorChildren) return;
+    this.ctx.pendingBranches?.delete(this);
     for (const child of this.priorChildren) if (!child.parent && child.retained) child.destroy();
     this.priorChildren = undefined;
   }
@@ -182,11 +195,13 @@ export class HostNode {
   // may still reference them, but must not free them on a successful retry.
   #claimPaint(parent: HostNode) {
     this.parent = parent;
+    if (this.exiting) (this.ctx.exits ??= new Set()).add(this);
     for (const child of this.children) if (child instanceof HostNode) child.#claimPaint(this);
   }
   #retireChildren() {
     const prior = this.priorChildren;
     if (prior) {
+      this.ctx.pendingBranches?.delete(this);
       this.priorChildren = undefined;
       for (const child of prior) {
         if (child.destroyed) prior.delete(child);
@@ -307,7 +322,11 @@ export class HostNode {
       // accepted frame, its previous descendants are still the painted ones.
       // Freeing the old Yoga node unlinks any remaining layout children;
       // a previous exit may already have detached them for painting.
-      for (const c of old.children) if (c.parent === old) c.parent = undefined;
+      for (const c of old.children)
+        if (c.parent === old) {
+          c.parent = undefined;
+          if (c instanceof HostNode) c.#park();
+        }
       old.children.length = 0;
     }
     this.remove(old);
@@ -342,8 +361,7 @@ export class HostNode {
     child.shownColors = old.shownColors && { ...old.shownColors };
     if (recovery) child.phase.recovery = { owner: recovery, colors: old.shownColors };
     child.rememberLayout(old);
-    if (old.children.length || child.children.length)
-      child.priorChildren = new Set(old.children.filter((c): c is HostNode => c instanceof HostNode));
+    if (old.children.length || child.children.length) child.#rememberChildren(old);
     if (!old.children.length || !child.children.length) return;
 
     // Each host parent is a separate React key scope. Index the slots so a
@@ -657,8 +675,10 @@ export class HostNode {
     if (child instanceof HostNode) {
       if (!child.exiting && this.type !== 'text') this.ctx.layout.remove(this.yoga, child.yoga);
       if (destroy) {
-        if (this.priorChildren?.has(child)) child.#retire();
-        else child.destroy();
+        if (this.priorChildren?.has(child)) {
+          child.#retire();
+          child.#park();
+        } else child.destroy();
       }
     } else {
       this.textChanged();

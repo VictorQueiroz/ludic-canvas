@@ -134,6 +134,7 @@ export class Painter {
     this.visible = [];
     this.walked = 0;
     this.#surface = frame.batch !== emptyRenderer && frame.batch !== measureLayers;
+    if (this.#surface) this.surface.begin(root);
     if (root.ctx.exits?.size) {
       this.#cache.invalidate();
       this.#recording = false;

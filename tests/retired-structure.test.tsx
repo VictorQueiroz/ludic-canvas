@@ -12,6 +12,7 @@ import {
   Text,
   View,
 } from '../src/core.ts';
+import type { HostNode } from '../src/runtime/nodes.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 import { FixedText } from './support/fixed-text.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
@@ -370,4 +371,103 @@ test('a rejected second removal cannot steal the accepted descendants from an ea
   await ui.render(null);
   expect(commands(ui.at(50), DrawOp.Rect).map((row) => [...row.slice(5, 9)])).toEqual([[0.375, 0, 0, 0.375]]);
   expect(commands(ui.at(100), DrawOp.Rect)).toHaveLength(0);
+});
+
+test.for(['hidden', 'disarmed', 'visible'])(
+  'a rejected revival cannot leave a detached exit active after an accepted %s update',
+  async (mode, { onTestFinished }) => {
+    const ui = createMotionHarness({ retainFrame: true });
+    onTestFinished(ui.destroy);
+    const ref = createRef<NodeHandle>();
+    const scene = (present: boolean, accept = false) => (
+      <View style={accept && mode === 'hidden' ? { display: 'none' } : undefined}>
+        <View exit={accept && mode === 'disarmed' ? undefined : exit}>
+          {present && <View key="tile" ref={ref} exit={exit} style={{ ...box, background: red }} />}
+        </View>
+      </View>
+    );
+    await ui.render(scene(true));
+    const original = ref.current as HostNode;
+    await ui.render(scene(false));
+    expect(commands(ui.at(25), DrawOp.Rect)[0]?.[8]).toBe(0.75);
+    rejectNext(ui.renderer);
+    await expect(ui.render(scene(true))).rejects.toThrow('rejected');
+    expect(original.parent).toBeUndefined();
+    await ui.render(scene(true, true));
+    const rows = commands(ui.at(200), DrawOp.Rect);
+    expect(rows.map((row) => row[8])).toEqual(mode === 'hidden' ? [] : [1]);
+    expect(original.ctx.exits?.size).toBe(0);
+    expect(original.destroyed).toBe(true);
+  },
+);
+
+test.for(['hidden', 'disarmed', 'visible'])(
+  'a rejected replacement releases previous non-exiting native content on %s acceptance',
+  async (mode, { onTestFinished }) => {
+    const nativeText = new FixedText();
+    const ui = createMotionHarness({ retainFrame: true, nativeText });
+    onTestFinished(ui.destroy);
+    const scene = (name: string, accept = false) => (
+      <View style={accept && mode === 'hidden' ? { display: 'none' } : undefined}>
+        <View exit={accept && mode === 'disarmed' ? undefined : exit}>
+          <Text key={name} style={{ width: 100, height: 20 }}>
+            {name}
+          </Text>
+        </View>
+      </View>
+    );
+    const first = commands(await ui.render(scene('first')), DrawOp.TextRun)[0]![1]!;
+    expect(nativeText.runs.get(first)?.text).toBe('first');
+    rejectNext(ui.renderer);
+    await expect(ui.render(scene('next'))).rejects.toThrow('rejected');
+    const shown = commands(await ui.render(scene('next', true)), DrawOp.TextRun);
+    expect(shown.map((row) => nativeText.runs.get(row[1]!)?.text)).toEqual(mode === 'hidden' ? [] : ['next']);
+    expect(nativeText.runs.has(first)).toBe(false);
+    expect([...nativeText.runs.values()].some((run) => run.text === 'first')).toBe(false);
+    ui.destroy();
+    expect(nativeText.runs.size).toBe(0);
+  },
+);
+
+test('a rejected revival parks nested clocks and a retiring ancestor reclaims their original deadlines', async ({
+  onTestFinished,
+}) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const tile = createRef<NodeHandle>();
+  const leaf = createRef<NodeHandle>();
+  const scene = (outer: boolean, inner: boolean) => (
+    <View exit={exit}>
+      {outer && (
+        <View key="tile" ref={tile} exit={exit}>
+          {inner && <View key="leaf" ref={leaf} style={{ ...box, background: red }} exit={exit} />}
+        </View>
+      )}
+    </View>
+  );
+  const alpha = (time: number) => commands(ui.at(time), DrawOp.Rect).map((row) => row[8]);
+  await ui.render(scene(true, true));
+  const oldTile = tile.current as HostNode;
+  const oldLeaf = leaf.current as HostNode;
+  const ctx = oldTile.ctx;
+  await ui.render(scene(true, false));
+  expect(alpha(25)).toEqual([0.75]);
+  await ui.render(scene(false, false));
+  expect(alpha(50)).toEqual([0.375]);
+  expect(ctx.exits?.size).toBe(2);
+  rejectNext(ui.renderer);
+  await expect(ui.render(scene(true, true))).rejects.toThrow('rejected');
+  expect(ctx.exits?.size).toBe(0);
+  expect(oldTile.destroyed).toBe(false);
+  expect(oldLeaf.destroyed).toBe(false);
+  await ui.render(null);
+  expect(ctx.exits?.has(oldTile)).toBe(true);
+  expect(ctx.exits?.has(oldLeaf)).toBe(true);
+  expect(alpha(75)).toEqual([0.09375]);
+  expect(alpha(100)).toEqual([]);
+  expect(oldLeaf.destroyed).toBe(true);
+  ui.at(125);
+  expect(oldTile.destroyed).toBe(true);
+  ui.at(150);
+  expect(ctx.exits?.size).toBe(0);
 });
