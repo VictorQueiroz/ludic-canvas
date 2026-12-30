@@ -28,10 +28,16 @@ function run(
   spec: VectorSpec,
   from: readonly number[],
   to: readonly number[],
-  v0: readonly number[],
+  initialVelocity: readonly number[],
   thresholds: readonly number[],
   defaults: MotionDefaults,
 ): Run {
+  // Convert real-time velocity to the local clock shared by sampling and duration.
+  const speed = spec.speed ?? 1;
+  const v0 =
+    speed > 0 && speed !== 1 && (spec.type === 'spring' || spec.type === 'decay')
+      ? initialVelocity.map((v) => v / speed)
+      : initialVelocity;
   const n = from.length;
   switch (spec.type) {
     case 'timing': {

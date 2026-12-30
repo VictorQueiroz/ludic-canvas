@@ -1,7 +1,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import vectors from '../fixtures/motion/vectors.json' with { type: 'json' };
-import { sample, sampleVector, type VectorSpec } from '../../src/motion/sample.ts';
+import { activeDuration, sample, sampleVector, type VectorSpec } from '../../src/motion/sample.ts';
 import { oscillator, springParameters } from '../../src/motion/spring.ts';
 import { defaultMotion, type AnimationSpec, type MotionValue } from '../../src/motion/spec.ts';
 import { toVector } from '../../src/motion/values.ts';
@@ -134,4 +134,16 @@ test('coincident endpoint handles retain the limiting Bézier slope', () => {
   assert.equal(sample<number>(spec, 0, 100, 0).velocity, 100);
   assert.equal(sample<number>(spec, 0, 100, 500, 100).value, 50);
   assert.equal(sample<number>({ ...spec, autoreverse: true, repeat: 1 }, 0, 100, 1000).velocity, -100);
+});
+
+test('physical velocity stays in real seconds at different playback speeds', () => {
+  for (const type of ['spring', 'decay'] as const)
+    for (const speed of [0.5, 2]) {
+      const spec = type === 'spring' ? ({ type, speed } as const) : ({ type, speed } as const);
+      const start = sample<number>(spec, 20, 100, 0, 30);
+      assert.ok(Math.abs(start.velocity - 30) < 1e-8);
+      const duration = activeDuration(spec, [20], [100], [30]);
+      assert.equal(sample<number>(spec, 20, 100, duration, 30).settled, true);
+      assert.equal(sample<number>(spec, 20, 100, duration - 0.01, 30).settled, false);
+    }
 });
