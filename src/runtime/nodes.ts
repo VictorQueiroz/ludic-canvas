@@ -142,6 +142,45 @@ export class HostNode {
   get unmounted() {
     return this.destroyed || this.retained;
   }
+  // Only fork the child list on the first structural change after an
+  // accepted paint. Moves retain their mount; actual removals immediately
+  // detach controls and Yoga, keeping only a paintable branch until submit.
+  declare private priorChildren?: Set<HostNode>;
+  #beforeMutation() {
+    if (this.shownLayout && !this.priorChildren)
+      this.priorChildren = new Set(this.children.filter((c): c is HostNode => c instanceof HostNode));
+  }
+  releasePreviousChildren() {
+    if (!this.priorChildren) return;
+    for (const child of this.priorChildren) if (!child.parent && child.retained) child.destroy();
+    this.priorChildren = undefined;
+  }
+  // A keyed return can leave again before the host accepts it. Only the
+  // selected presentation owns these retired children; an older snapshot
+  // may still reference them, but must not free them on a successful retry.
+  #claimPaint(parent: HostNode) {
+    this.parent = parent;
+    for (const child of this.children) if (child instanceof HostNode) child.#claimPaint(this);
+  }
+  #retireChildren() {
+    const prior = this.priorChildren;
+    if (prior) {
+      this.priorChildren = undefined;
+      for (const child of prior) {
+        if (child.destroyed) prior.delete(child);
+        else if (child.retained) child.#claimPaint(this);
+      }
+      for (const child of this.children) {
+        if (child instanceof HostNode && prior.has(child)) continue;
+        child.parent = undefined;
+        if (child instanceof HostNode) child.destroy();
+      }
+      // Paint only. Do not put these children back in Yoga or React.
+      this.children = Array.from(prior);
+      for (const child of this.children) child.parent = this;
+    }
+    for (const child of this.children) if (child instanceof HostNode) child.#retire();
+  }
   #retire() {
     if (this.retained) return;
     this.retained = true;
@@ -202,7 +241,7 @@ export class HostNode {
     }
     if (this.spareRects) this.spareRects = undefined;
     detachContent(this);
-    for (const c of this.children) if (c instanceof HostNode) c.#retire();
+    this.#retireChildren();
   }
 
   beginExit() {
@@ -235,6 +274,14 @@ export class HostNode {
     );
     if (!old?.shown) return;
     this.#restore(child, old);
+    if (child.priorChildren && !this.priorChildren?.has(old) && old.children.length) {
+      // When the returning parent itself is withdrawn before its first
+      // accepted frame, its previous descendants are still the painted ones.
+      // Freeing the old Yoga node unlinks any remaining layout children;
+      // a previous exit may already have detached them for painting.
+      for (const c of old.children) if (c.parent === old) c.parent = undefined;
+      old.children.length = 0;
+    }
     this.remove(old);
   }
 
@@ -242,13 +289,19 @@ export class HostNode {
     if (!old.shown || old.destroyed || old.hidden || old.props.style?.display === 'none') return;
     // Transfer presentation only. The replacement owns its own Yoga node,
     // props, input handlers, bindings, editor, text runs and scroll handles.
-    const empty = child.tweens;
+    // A retiring ancestor can still need the old branch after a rejected
+    // return. Never advance its suspended clocks or mutate its placement.
+    for (const [key, tween] of old.tweens) child.tweens.set(key, { ...tween });
     child.id = old.id;
     child.mountedAt = -Infinity;
-    child.tweens = old.tweens;
     child.phase = { exit: false, from: { ...old.shown } };
-    child.shown = old.shown;
-    child.shownOrigin = old.shownOrigin;
+    child.shown = { ...old.shown };
+    const origin = old.shownOrigin;
+    child.shownOrigin = origin && {
+      ...origin,
+      line: origin.line && { ...origin.line },
+      scroll: origin.scroll && { ...origin.scroll },
+    };
     child.shownLine = old.shownLine;
     child.shownRects = old.shownRects;
     if (child.batchRuns && old.batchRuns) {
@@ -258,12 +311,11 @@ export class HostNode {
     // The old hover/press/focus clocks belong to controls which have left.
     // Keep model tweens; the first new sample identifies any remaining gap.
     for (const key of ['blend:hover', 'blend:press', 'blend:focus']) child.tweens.delete(key);
-    child.shownColors = old.shownColors;
+    child.shownColors = old.shownColors && { ...old.shownColors };
     if (recovery) child.phase.recovery = { owner: recovery, colors: old.shownColors };
     child.rememberLayout(old);
-    old.tweens = empty;
-    old.shown = undefined;
-    old.shownOrigin = undefined;
+    if (old.children.length || child.children.length)
+      child.priorChildren = new Set(old.children.filter((c): c is HostNode => c instanceof HostNode));
     if (!old.children.length || !child.children.length) return;
 
     // Each host parent is a separate React key scope. Index the slots so a
@@ -547,6 +599,7 @@ export class HostNode {
   }
 
   insert(child: HostNode | TextInstance, before: HostNode | TextInstance | undefined) {
+    this.#beforeMutation();
     if (child.parent) child.parent.remove(child, false);
     else if (child instanceof HostNode) this.#revive(child);
     const index = before ? this.children.indexOf(before) : -1;
@@ -566,14 +619,19 @@ export class HostNode {
     this.ctx.invalidate(child instanceof HostNode ? 'tree' : undefined);
   }
 
-  remove(child: HostNode | TextInstance, destroy = true) {
+  remove(child: HostNode | TextInstance, destroy: boolean | 'completed' = true) {
     const i = this.children.indexOf(child);
     if (i < 0) return;
+    if (destroy === 'completed' && child instanceof HostNode) this.priorChildren?.delete(child);
+    else this.#beforeMutation();
     this.children.splice(i, 1);
     child.parent = undefined;
     if (child instanceof HostNode) {
       if (!child.exiting && this.type !== 'text') this.ctx.layout.remove(this.yoga, child.yoga);
-      if (destroy) child.destroy();
+      if (destroy) {
+        if (this.priorChildren?.has(child)) child.#retire();
+        else child.destroy();
+      }
     } else {
       this.textChanged();
     }
@@ -629,6 +687,7 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.releasePreviousChildren();
     for (const entry of this.#nativeRuns) if (entry) entry.provider.release(entry.run.id);
     this.#nativeRuns.length = 0;
     this.batchRuns?.release(this.ctx.nativeText);
@@ -643,6 +702,7 @@ export class HostNode {
     this.ctx.timelines?.remove(this);
     this.releaseEditor?.();
     for (const c of this.children) {
+      if (c.parent !== this) continue;
       c.parent = undefined;
       if (c instanceof HostNode) c.destroy();
     }

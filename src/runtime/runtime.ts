@@ -438,7 +438,7 @@ export class UiRuntime {
       : undefined;
     this.input.afterPaint();
     if (this.#destroyed) return;
-    if (completed) for (const node of completed) node.parent?.remove(node);
+    if (completed) for (const node of completed) node.parent?.remove(node, 'completed');
     this.#presentation?.afterPaint();
     const afterPaintMs = observer ? this.ctx.scheduler!.now() - paintedAt : 0;
     for (const node of this.#scrollNodes) finishScrollFrame(node);

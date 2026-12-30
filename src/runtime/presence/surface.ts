@@ -74,6 +74,7 @@ export class SurfaceJournal {
         this.#slots.delete(node);
         continue;
       }
+      if (accepted) node.releasePreviousChildren();
       if (!accepted) {
         node.shown = entry.pose;
         node.shownOrigin = entry.origin;
