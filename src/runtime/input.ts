@@ -111,7 +111,6 @@ export class InputSystem extends PointerRouter {
     listen(canvas, 'pointermove', (e) => {
       if (!this.#selection.pointerMove(e)) {
         this.pointerMove(this.#pointerEvent(e));
-        this.#selection.hover(e);
       }
     });
     listen(canvas, 'pointerdown', (e) => {
@@ -255,6 +254,10 @@ export class InputSystem extends PointerRouter {
     const x = point.clientX - rect.left,
       y = point.clientY - rect.top;
     return this.isSurfaceOccupied(x, y) || this.#selection.contains(x, y);
+  }
+  override hover(x: number, y: number) {
+    super.hover(x, y);
+    this.#selection.hover(x, y);
   }
   #pointerEvent(e: PointerEvent): HostPointerEvent {
     const [x, y] = this.#local(e);

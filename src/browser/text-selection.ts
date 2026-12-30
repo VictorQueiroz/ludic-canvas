@@ -363,9 +363,8 @@ export class TextSelectionManager {
     this.cancel();
     return true;
   }
-  hover(event: PointerEvent) {
-    const rect = this.canvas.getBoundingClientRect();
-    if (this.#at(event.clientX - rect.left, event.clientY - rect.top)) this.canvas.style.cursor = 'text';
+  hover(x: number, y: number) {
+    if (this.#enabled && this.#at(x, y)) this.canvas.style.cursor = 'text';
   }
   contains(x: number, y: number) {
     const bounds = this.canvas.getBoundingClientRect();

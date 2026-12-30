@@ -208,3 +208,11 @@ test('appending unrelated text preserves a selected word', async ({ page, isMobi
   await page.waitForFunction(() => (window as any).appended);
   expect(await selected(page)).toBe('Front');
 });
+
+test('selectable text keeps its cursor across frame refreshes', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse hover requires a desktop pointer.');
+  const p = await point(page);
+  await page.mouse.move(p.x, p.y);
+  await page.evaluate(() => (window as any).selectionDemo.roots[0].frame());
+  expect(await page.locator('#one').evaluate((el) => el.style.cursor)).toBe('text');
+});
