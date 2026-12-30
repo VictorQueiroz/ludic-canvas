@@ -6,6 +6,20 @@ source.getContext('2d')!.fillRect(0, 0, 4, 4);
 const opaque = source.toDataURL();
 
 Object.assign(window, {
+  renderHint(root: UIRoot, ancestor: boolean) {
+    root.render(
+      <View tooltip={ancestor ? 'Container' : undefined} style={{ width: 240, height: 60 }}>
+        <Text
+          tooltip={ancestor ? undefined : 'Text'}
+          style={{ width: 220, fontSize: 20 }}
+          userSelect="text"
+          onLayout={() => Object.assign(window, { hintReady: true })}
+        >
+          Select this label
+        </Text>
+      </View>,
+    );
+  },
   renderTrack(root: UIRoot, passThrough: boolean) {
     const scroll = createScrollHandle();
     root.stop();

@@ -789,3 +789,29 @@ for (const state of ['visible', 'hidden', 'box-none', 'blurred', 'background']) 
     }
   });
 }
+
+for (const owner of ['Text', 'Container']) {
+  test('a selection press dismisses the ' + owner + ' tooltip until exit', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Mouse selection gesture');
+    await page.evaluate((ancestor) => {
+      const w = window as any;
+      w.renderHint(w.selectionDemo.roots[0], ancestor);
+    }, owner === 'Container');
+    await page.waitForFunction(() => (window as any).hintReady);
+    const hint = () => page.evaluate(() => (window as any).selectionDemo.roots[0].tooltips.getSnapshot()?.text);
+    const p = await point(page, 'one', 4, 12);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(hint).toBe(owner);
+    await page.mouse.down();
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 65, p.y, { steps: 5 });
+    await expect.poll(() => selected(page)).not.toBe('');
+    expect(await hint()).toBeUndefined();
+    await page.mouse.up();
+    await page.mouse.move(p.x + 40, p.y);
+    expect(await hint()).toBeUndefined();
+    await page.mouse.move(p.x + 300, p.y);
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(hint).toBe(owner);
+  });
+}
