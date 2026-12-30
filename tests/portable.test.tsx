@@ -669,6 +669,30 @@ it('binds animation to transforms and opacity without rendering React per frame'
   expect(() => position.snapTo(5)).toThrow(/destroyed/);
 });
 
+it('settles an active binding on the next frame when motion scale becomes zero', async ({ onTestFinished }) => {
+  const { ui, renderer, host } = await fixture();
+  onTestFinished(() => ui.destroy());
+  vi.spyOn(host.scheduler, 'now').mockReturnValue(0);
+  let offset!: ReturnType<typeof useAnimatedValue>;
+  function Row() {
+    offset = useAnimatedValue(0);
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: offset }} />;
+  }
+  ui.render(<Row />);
+  await settle();
+  ui.frame(0);
+  const done = offset.animateTo(100, { type: 'timing', duration: 1000, curve: 'linear', reducedMotion: 'keep' });
+  ui.frame(250);
+  expect(renderer.frame.commands[1]).toBeCloseTo(25);
+  ui.setMotion({ ...defaultPlatformMotion, animationScale: 0 });
+  ui.frame(251);
+  expect(renderer.frame.commands[1]).toBe(100);
+  await expect(done).resolves.toEqual({ value: 100, velocity: 0 });
+  ui.setMotion(defaultPlatformMotion);
+  ui.frame(300);
+  expect(offset.value).toBe(100);
+});
+
 it('takes the last bound sample as the starting point for a later transaction', async () => {
   const { ui, renderer } = await fixture();
   let bind!: (enabled: boolean) => void;

@@ -257,7 +257,11 @@ export class AnimatedValue extends AnimatedNode {
   tick(now: number): boolean {
     const animation = this.#local;
     if (!animation) return false;
-    const { value, velocity, settled } = this.#sample(animation, now);
+    // A live zero scale completes the original promise, unlike an interrupting snapTo.
+    const { value, velocity, settled } =
+      this.system.animationScale() === 0
+        ? { value: animation.target, velocity: 0, settled: true }
+        : this.#sample(animation, now);
     this.#value = value;
     this.#velocity = velocity;
     if (!settled) return true;
