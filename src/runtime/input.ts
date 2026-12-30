@@ -127,7 +127,13 @@ export class InputSystem extends PointerRouter {
     listen(a11y, 'pointermove', (event) => {
       if (overlay(event)) this.overlayTooltip(...this.#local(event));
     });
-    listen(a11y, 'pointerleave', () => this.pointerLeave());
+    // Editors and painted content share a tooltip owner even across DOM boundaries.
+    const leave = (event: PointerEvent) => {
+      const next = event.relatedTarget;
+      if (next === canvas || (next instanceof Node && a11y.contains(next))) return;
+      this.pointerLeave();
+    };
+    listen(a11y, 'pointerleave', leave);
     listen(a11y, 'pointerdown', (event) => {
       if (overlay(event)) this.overlayTooltip(...this.#local(event), true);
       nativePointer(event, 'onPointerDown');
@@ -136,7 +142,7 @@ export class InputSystem extends PointerRouter {
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
     window.addEventListener('pointercancel', (event) => nativePointer(event, 'onPointerCancel'), options);
-    listen(canvas, 'pointerleave', () => this.pointerLeave());
+    listen(canvas, 'pointerleave', leave);
     listen(canvas, 'wheel', (e) => this.wheel(this.#wheelEvent(e)), false);
     listen(canvas, 'keydown', (e) => this.#key(e));
     listen(a11y, 'keydown', (e) => this.#key(e));
