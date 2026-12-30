@@ -435,41 +435,74 @@ test('native buttons allow explicit label selection and preserve ordinary activa
   expect(await page.evaluate(() => (window as any).presses)).toBe(1);
 });
 
+async function checkMenuTaps(
+  page: Page,
+  p: { x: number; y: number },
+  word: string,
+  checkControl?: () => Promise<void>,
+) {
+  // Layout is ready. Paint at gesture boundaries instead of letting clock
+  // ticks queue two full WebGL redraws per frame ahead of trusted input.
+  await page.evaluate(() => {
+    for (const root of (window as any).selectionDemo.roots) root.stop();
+  });
+  const paint = () =>
+    page.evaluate(() => {
+      (window as any).selectionDemo.roots[0].frame();
+    });
+  const cdp = await page.context().newCDPSession(page);
+  const start = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 27 }] });
+  const end = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  const handles = page.locator('[data-ludic-selection-handle]');
+  try {
+    await start();
+    await expect(menu).toBeVisible();
+    await expect(handles).toHaveCount(2);
+    await end();
+    await paint();
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    expect(await selected(page)).toBe(word);
+    await checkControl?.();
+
+    // Keep the first long press real. Slow CDP acknowledgements must not
+    // stretch subsequent short taps past the 500 ms long-press threshold.
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 5000)));
+    for (const visible of [false, true]) {
+      await start();
+      await page.clock.runFor(40);
+      await end();
+      // Allow any stale hold timer or compatibility click to surface.
+      await page.clock.runFor(600);
+      await paint();
+      await expect(menu).toHaveCount(Number(visible));
+      await expect(page.locator('[data-ludic-selection-menu]')).toHaveCount(Number(visible));
+      await expect(handles).toHaveCount(2);
+      expect(await selected(page)).toBe(word);
+      await checkControl?.();
+    }
+    await page.clock.resume();
+    await expect(menu).toBeVisible();
+  } finally {
+    await cdp.detach();
+  }
+}
+
 for (const mode of ['canvas', 'native'] as const)
-  test(mode + ' long press selects a label without activating its control', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  touchTest(mode + ' long press selects a label without activating its control', async ({ page, browserName }) => {
+    touchTest.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
     await page.evaluate((mode) => (window as any).nativeLabels((window as any).selectionDemo.roots[0], mode), mode);
     await expect(page.getByRole('button', { name: 'Selectable' })).toBeAttached();
     if (mode === 'native')
       await page.locator('[data-ludic-scroll]').getByRole('button', { name: 'Selectable' }).focus();
-    const cdp = await page.context().newCDPSession(page);
-    const p = await point(page, 'one', 12, 10);
-    try {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 21 }] });
-      await expect(page.locator('[data-ludic-selection-handle]')).toHaveCount(2);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await page.evaluate(
-        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-      );
-      expect(await selected(page)).toBe('Target');
-      await expect(page.locator('#one')).toBeFocused();
+    await checkMenuTaps(page, await point(page, 'one', 12, 10), 'Target', async () => {
       expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
-      for (const visible of [false, true]) {
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 22 }] });
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await expect(page.locator('[data-ludic-selection-menu]')).toHaveCount(Number(visible));
-        await page.evaluate(
-          () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-        );
-        expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
-        expect(await selected(page)).toBe('Target');
-        await expect(page.locator('#one')).toBeFocused();
-      }
-      await page.keyboard.press('Escape');
-      await expect.poll(() => selected(page)).toBe('');
-    } finally {
-      await cdp.detach();
-    }
+      await expect(page.locator('#one')).toBeFocused();
+    });
+    await page.keyboard.press('Escape');
+    await expect.poll(() => selected(page)).toBe('');
   });
 
 test('dragging either handle inside an atomic selection keeps the full text', async ({ page, browserName }) => {
@@ -695,30 +728,13 @@ test('native scroll tiles use the root selection highlight and clear it again', 
   await expect.poll(hasHighlight).toBe(false);
 });
 
-test('tapping a selected word toggles the touch menu without clearing the range', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
-  const cdp = await page.context().newCDPSession(page);
-  const p = await textPoint(page, 'first');
-  const start = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 27 }] });
-  const end = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  const menu = page.getByRole('menu', { name: 'Text selection' });
-  try {
-    await start();
-    await expect(menu).toBeVisible();
-    await end();
-    const word = await selected(page);
-    expect(word).not.toBe('');
-    for (const visible of [false, true]) {
-      await start();
-      await end();
-      await expect(menu).toHaveCount(Number(visible));
-      await expect(page.locator('[data-ludic-selection-handle]')).toHaveCount(2);
-      expect(await selected(page)).toBe(word);
-    }
-  } finally {
-    await cdp.detach();
-  }
-});
+touchTest(
+  'tapping a selected word toggles the touch menu without clearing the range',
+  async ({ page, browserName }) => {
+    touchTest.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+    await checkMenuTaps(page, await textPoint(page, 'first'), 'Alpha');
+  },
+);
 
 test('scrolling the selected word out of view hides its menu until the handles settle back', async ({
   page,
