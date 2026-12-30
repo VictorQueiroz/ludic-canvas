@@ -13,8 +13,17 @@ interface Slot {
   abort: AbortController;
 }
 
+/** A canvas the application draws into, shown under its id and uploaded synchronously when marked changed. */
+export type LiveImageSource = HTMLCanvasElement | OffscreenCanvas;
+interface LiveSlot {
+  source: LiveImageSource;
+  texture?: Texture;
+  dirty: boolean;
+}
+
 export class TextureStore {
   readonly #slots = new Map<string, Slot>();
+  readonly #live = new Map<string, LiveSlot>();
   readonly #queue: LoadQueue;
   #frame = 0;
   #disposed = false;
@@ -53,7 +62,7 @@ export class TextureStore {
   }
 
   #slot(id: string, pixelWidth = 0, pixelHeight = 0): Slot | undefined {
-    if (this.#disposed) return undefined;
+    if (this.#disposed || /^ludic-live:[1-9][0-9]*$/.test(id)) return undefined;
     const entry = this.resolve(id);
     if (!entry) return undefined;
     const vector = entry.kind === 'vector';
@@ -110,7 +119,59 @@ export class TextureStore {
     return slot;
   }
 
+  /**
+   * Show an application-drawn canvas as `id` (replacing any earlier source). Unlike URL images it never loads
+   * asynchronously: the first paint uploads it, and after `touchLive` the next paint re-uploads it in place.
+   */
+  setLive(id: string, source: LiveImageSource) {
+    if (this.#disposed) throw new Error('UI has been destroyed');
+    const slot = this.#live.get(id);
+    if (slot) {
+      slot.source = source;
+      slot.dirty = true;
+    } else this.#live.set(id, { source, dirty: true });
+  }
+  /** Mark a live image's pixels changed. */
+  touchLive(id: string) {
+    const slot = this.#live.get(id);
+    if (slot) slot.dirty = true;
+  }
+  /** Stop showing a live image and free its texture. */
+  deleteLive(id: string) {
+    const slot = this.#live.get(id);
+    if (!slot) return;
+    this.#releaseLive(slot);
+    this.#live.delete(id);
+  }
+  #uploadLive(slot: LiveSlot) {
+    if (!slot.dirty) return slot.texture;
+    slot.dirty = false;
+    try {
+      const previous = slot.texture;
+      const texture = createTexture(this.gl, slot.source, {
+        premultiply: true,
+        maxSize: this.limits.maxTextureSize,
+        ...(previous ? { into: previous.handle } : {}),
+      });
+      this.#bytes += texture.bytes - (previous?.bytes ?? 0);
+      slot.texture = texture;
+    } catch (error) {
+      this.onError(error);
+    }
+    return slot.texture;
+  }
+  #releaseLive(slot: LiveSlot) {
+    if (slot.texture) {
+      this.gl.deleteTexture(slot.texture.handle);
+      this.#bytes -= slot.texture.bytes;
+      slot.texture = undefined;
+    }
+    slot.dirty = true;
+  }
+
   get(id: string, pixelWidth = 0, pixelHeight = 0): Texture | undefined {
+    const live = this.#live.get(id);
+    if (live) return this.#disposed ? undefined : this.#uploadLive(live);
     return this.#slot(id, pixelWidth, pixelHeight)?.texture;
   }
 
@@ -135,6 +196,8 @@ export class TextureStore {
   invalidate(ids?: readonly string[]) {
     if (!ids) this.#maxTextureSize = undefined;
     const selected = ids ? new Set(ids) : undefined;
+    // Live images keep their source: the next paint uploads them again (context restoration included).
+    for (const [id, slot] of this.#live) if (!selected || selected.has(id)) this.#releaseLive(slot);
     for (const slot of this.#slots.values()) if (!selected || selected.has(slot.id)) this.#remove(slot);
   }
 
@@ -210,6 +273,7 @@ export class TextureStore {
     if (this.#disposed) return;
     this.#disposed = true;
     this.invalidate();
+    this.#live.clear();
   }
 
   #touch(slot: Slot) {

@@ -9,7 +9,7 @@ import { createTexture, parseColor } from './gfx/gl.ts';
 import { TextureStore } from './gfx/textures.ts';
 import { UiRuntime } from './runtime/runtime.ts';
 import type { UIRoot, UITheme, FrameInfo, FontSource } from './platform/root-types.ts';
-export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo } from './platform/root-types.ts';
+export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImage } from './platform/root-types.ts';
 import { InputSystem } from './runtime/input.ts';
 import { YogaLayout } from './wasm/layout.ts';
 import { NativeScrollManager } from './browser/native-scroll.ts';
@@ -148,6 +148,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   let destroyed = false,
     lost = false,
     generation = 0,
+    liveImages = 0,
     raf = 0,
     running = false,
     last = 0;
@@ -453,6 +454,29 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       invalidateImages(ids) {
         ensureAlive();
         cache.invalidate(ids);
+      },
+      createLiveImage(source) {
+        ensureAlive();
+        const id = `ludic-live:${++liveImages}`;
+        cache.setLive(id, source);
+        let disposed = false;
+        return {
+          id,
+          update() {
+            if (disposed || destroyed) return;
+            cache.touchLive(id);
+            // Native scroll tiles cache painted content by revision: repaint them too.
+            ui.ctx.invalidate();
+          },
+          dispose() {
+            if (disposed) return;
+            disposed = true;
+            if (!destroyed) {
+              cache.deleteLive(id);
+              ui.ctx.invalidate();
+            }
+          },
+        };
       },
       focus(id) {
         ensureAlive();
