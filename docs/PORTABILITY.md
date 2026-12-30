@@ -140,8 +140,8 @@ without browser viewport coordinates treats the compatibility form as root-local
 Version 1 remains the default (`DRAW_COMMAND_VERSION`).
 Version 2 is opt-in for a producer and consumer that share
 a lifetime. It adds **display list** reuse; neither React layer promotion nor a
-native compositor is enabled by this protocol. The portable decoder reconstructs
-a complete list, not pixels.
+native compositor is automatic. The portable decoder reconstructs a complete
+list, not pixels.
 
 ```ts
 import { CommandRenderer, RetainedLayerDecoder } from 'ludic-canvas/core';
@@ -160,7 +160,8 @@ const writer = new CommandRenderer(
 The native adapter opts in only for a bridge with `drawVersion === 2`, passing
 the draw version as a seventh argument to `submit`. Otherwise it sends the six
 original arguments. The bridge ABI version is independent. A host must not opt
-in unless it understands retained lists and local drawing state.
+in unless it understands retained lists and local drawing state. Timeline
+playback requires a separate [sidecar negotiation](HOST_TIMELINES.md).
 
 The bundled macOS proof host advertises version 2 while still accepting the
 original six arguments as version 1. Each surface retains one expanded frame
@@ -170,7 +171,11 @@ Both submitted and expanded command buffers are limited to 64 MiB. A version 1
 submission replaces all retained layers. A rejected submission clears the frame.
 
 Every record still occupies 24 floats. Operations 0–7 keep their version 1
-layout; 8 is reserved. Version 2 adds these records:
+layout. Both versions allow **8 — TextRun** only on hosts with native text.
+Fields 1–4 hold a positive 24-bit run ID, x, y and positive draw scale. Fields
+5–12 carry premultiplied RGBA for the base and emphasis colors. Run IDs are
+not texture slots. Do not reassign an ID while a displayed or retained frame
+can still reference it. Version 2 adds these records:
 
 - **9 — LayerOpen.** Fields 1–15 are id, x, y, width, height, anchorX, anchorY,
   opacity, translateX, translateY, scaleX, scaleY, rotation, corner radius and
@@ -199,6 +204,35 @@ Absent layers expire at the next successful submission. Throw synchronously
 from the submission callback on rejection; the writer then sends full content
 next time. Invalid streams clear decoder state. On teardown or loss of continuity,
 clear the decoder and recreate the writer before resuming.
+
+### Retain a View
+
+```tsx
+<View layer style={{ width: 200, height: 80, translateX: offset, overflow: 'hidden' }}>
+  <Text>Moves as one display list</Text>
+</View>
+```
+
+A layer-capable renderer records this View and its descendants in local
+coordinates. Changing placement alone can reuse the entire list. Scaling,
+opacity and effects stay in the draw commands, as they do inline. Nested
+layers retain their own IDs and clips. Removing `layer` folds the content
+back into its parent. Renderers without layer methods, including the browser
+batches, continue to paint inline. This is not a bitmap cache.
+
+A host presenting different transforms between frames can implement
+`PlatformHost.presentedTransforms()`. Return a snapshot keyed by layer ID,
+including each ancestor layer. Values are **composed** CSS-space affine
+transforms `[a,b,c,d,tx,ty]`, mapping local CSS point `(x,y)` to surface
+point `(a*x+c*y+tx,b*x+d*y+ty)`. Convert device translations to surface
+units before reporting. Return `undefined` to use submitted geometry;
+missing or singular layers in a supplied snapshot are not hit targets.
+
+Pointer and wheel events sample the presentation at dispatch. Each control
+and clipping ancestor is tested in its own coordinates. On each painted
+frame the host receives axis-aligned semantic and editor rectangles; this
+does not rotate platform editor widgets. Submit a frame to resynchronize
+them after host-side motion.
 
 ## Portable subtree replay
 
@@ -349,3 +383,28 @@ Glow and focus outlines use their expanded bounds. This reduces submissions
 without changing layout, keyboard traversal, image requests or transition
 sampling. A clipped parent is not in itself proof that its children are
 invisible: an overflowing child may reach back into the viewport.
+
+## Text runs and batches
+
+Use `ui.measureText(text, style)` for unwrapped width, height and a caret
+offset for each UTF-16 boundary. Atlas roots include trailing spaces; reuse results
+for unchanged strings. A portable root can instead supply a `nativeText`
+provider with `shape`, `carets`, `range` and `release`, paired with a renderer
+that supports `textRun`. The native entry accepts `nativeText: true` only
+with the corresponding bridge hooks and a renderer supporting opcode 8.
+The bundled proof host keeps the atlas path. A host must retain submitted
+runs until the frames that reference them have finished. Replay a range only
+while its native runs remain live. Movable replay translates each run's origin
+in device pixels, leaving the host ID and draw scale intact.
+
+A native text node shares a matching measurement with its painted run. Later
+width probes cannot evict that run while command replay still needs it.
+`reusePaint` is an atlas-only hint for text; on a shaping host, the provider
+owns the runs. A native selection uses UTF-16 offsets into plain, unwrapped
+text. Keep rich markup and uppercase transformation off for that text.
+
+On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`
+from the core entry. Give the node an explicit size, then call
+`handle.set({ rects, texts })` to replace its rows without rendering React
+again. Rectangles draw first. Identical text shares one shaped run per
+batch and style. The batch does not create a semantic control for each row.

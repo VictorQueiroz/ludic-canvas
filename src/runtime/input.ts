@@ -653,6 +653,11 @@ export class InputSystem extends PointerRouter {
         previousControl?.remove();
         button = document.createElement('button');
         button.type = 'button';
+        // A compatibility mouse press after selecting a native label must
+        // not steal keyboard focus (including Escape) from its canvas.
+        button.addEventListener('mousedown', (event) => {
+          if (event.currentTarget === this.#selectedButton) event.preventDefault();
+        });
         button.addEventListener('click', (event) => {
           if (event.detail && event.currentTarget === this.#selectedButton) return;
           if (this.enabled && !n.destroyed && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
@@ -701,7 +706,7 @@ export class InputSystem extends PointerRouter {
       const a = n.abs;
       const nativePosition = this.#native?.placement(n);
       // Page button rules must not resize or transform the Yoga-owned hit/focus box.
-      const style = `position:absolute;box-sizing:border-box;min-width:0;min-height:0;max-width:none;max-height:none;inset:auto;transform:none;translate:none;rotate:none;scale:none;zoom:1;animation:none;transition:none;opacity:0;pointer-events:${nativePosition ? 'auto' : 'none'};${nativePosition ? 'touch-action:pan-y pinch-zoom;' : ''}margin:0;padding:0;border:0;left:${nativePosition?.x ?? a.x}px;top:${nativePosition?.y ?? a.y}px;width:${Math.max(0, a.w)}px;height:${Math.max(0, a.h)}px`;
+      const style = `position:absolute;box-sizing:border-box;min-width:0;min-height:0;max-width:none;max-height:none;inset:auto;transform:none;translate:none;rotate:none;scale:none;zoom:1;animation:none;transition:none;opacity:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;pointer-events:${nativePosition ? 'auto' : 'none'};${nativePosition ? 'touch-action:pan-y pinch-zoom;' : ''}margin:0;padding:0;border:0;left:${nativePosition?.x ?? a.x}px;top:${nativePosition?.y ?? a.y}px;width:${Math.max(0, a.w)}px;height:${Math.max(0, a.h)}px`;
       if (button.dataset.box !== style) {
         button.dataset.box = style;
         button.style.cssText = style;

@@ -1,3 +1,4 @@
+import { layerBounds, projectLayers, verticalRange } from './layer-geometry.ts';
 import { setScrollPosition } from '../scroll.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -35,6 +36,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #announced = '';
   #textCaret?: TextCaretRect;
   #destroyed = false;
+  #projected: ReturnType<typeof projectLayers> | undefined;
+  #present(node: HostNode) {
+    return !this.#projected || node.hitLayer === undefined || this.#projected.has(node);
+  }
   constructor(painter: Painter, host: PlatformHost, commit: (callback: () => void) => void) {
     super(painter, host);
     this.#host = host;
@@ -95,6 +100,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     return Boolean(
       this.enabled &&
       node &&
+      this.#present(node) &&
       !node.destroyed &&
       !node.props.disabled &&
       inside(node, this.modal) &&
@@ -124,11 +130,30 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #reveal(node: HostNode) {
     for (let p = node.parent; p; p = p.parent) {
       if (p.props.style?.overflow !== 'scroll') continue;
-      const top = Math.max(p.abs.y, p.clip?.y ?? -Infinity),
-        bottom = Math.min(p.abs.y + p.abs.h, p.clip ? p.clip.y + p.clip.h : Infinity);
-      const dy =
-        node.abs.y < top ? node.abs.y - top : node.abs.y + node.abs.h > bottom ? node.abs.y + node.abs.h - bottom : 0;
-      if (dy) setScrollPosition(p, p.scrollY + dy / (p.abs.h / p.box.h || 1));
+      // Scroll offsets follow the viewport's local Y axis, even if the
+      // presentation rotates it or moves the target independently.
+      const viewport = this.#projected?.get(p);
+      const range = (n: HostNode) => {
+        const projected = this.#projected?.get(n);
+        return verticalRange(viewport?.matrix, projected?.matrix, projected ? n.layerBox! : n.abs);
+      };
+      const box = viewport ? p.layerBox! : p.abs;
+      let top = box.y,
+        bottom = box.y + box.h;
+      if (!viewport && p.clip) {
+        top = Math.max(top, p.clip.y);
+        bottom = Math.min(bottom, p.clip.y + p.clip.h);
+      }
+      for (let parent = viewport ? p.parent : undefined; parent; parent = parent.parent) {
+        const overflow = parent.props.style?.overflow;
+        if (overflow !== 'scroll' && overflow !== 'hidden') continue;
+        const clip = range(parent);
+        top = Math.max(top, clip.top);
+        bottom = Math.min(bottom, clip.bottom);
+      }
+      const target = range(node);
+      const dy = target.top < top ? target.top - top : Math.max(0, target.bottom - bottom);
+      if (dy) setScrollPosition(p, p.scrollY + dy / (box.h / p.box.h || 1));
     }
   }
   focus(id: string) {
@@ -146,12 +171,14 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     const current = this.#focused;
     for (let n = current; n && inside(n, this.modal); n = n.parent) if (n.props.onNavigate?.(direction)) return true;
     if (!current) return this.#host.focus(candidates[0]!.id);
+    const from = this.#projected?.get(current)?.abs ?? current.abs;
     let best: HostNode | undefined,
       score = Infinity;
     for (const n of candidates) {
       if (n === current) continue;
-      const dx = n.abs.x + n.abs.w / 2 - current.abs.x - current.abs.w / 2,
-        dy = n.abs.y + n.abs.h / 2 - current.abs.y - current.abs.h / 2;
+      const to = this.#projected?.get(n)?.abs ?? n.abs;
+      const dx = to.x + to.w / 2 - from.x - from.w / 2,
+        dy = to.y + to.h / 2 - from.y - from.h / 2;
       const forward = direction === 'right' ? dx : direction === 'left' ? -dx : direction === 'down' ? dy : -dy;
       const cross = direction === 'right' || direction === 'left' ? Math.abs(dy) : Math.abs(dx);
       const distance = forward + cross * 2 + (cross * cross) / Math.max(1, forward);
@@ -280,20 +307,21 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     while (parent && !group(parent)) parent = parent.parent;
     const p = n.props,
       editor = p.editor;
+    const { abs, clip } = this.#projected?.get(n) ?? n;
     const result: SemanticNode = {
       key: n.id,
       parent: parent?.id,
       id: p.id,
       role: editor ? 'textbox' : (p.role ?? (n.type === 'text' ? 'text' : 'button')),
       label: labelOf(n),
-      x: n.abs.x,
-      y: n.abs.y,
-      width: n.abs.w,
-      height: n.abs.h,
-      clip: n.clip,
+      x: abs.x,
+      y: abs.y,
+      width: abs.w,
+      height: abs.h,
+      clip,
       opacity: n.paintedOpacity,
       disabled: !this.enabled || Boolean(p.disabled),
-      hidden,
+      hidden: hidden || !this.#present(n),
       tabIndex: p.tabIndex ?? 0,
       checked: p.checked,
       selected: p.selected,
@@ -317,9 +345,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         foreground: parseColor(editor.textStyle?.color ?? '#edf2ff'),
         textStyle: {
           ...editor.textStyle,
-          fontSize: (editor.textStyle?.fontSize ?? 16) * n.ctx.textScale * (n.abs.w / n.box.w || 1),
-          letterSpacing: (editor.textStyle?.letterSpacing ?? 0) * n.ctx.textScale * (n.abs.w / n.box.w || 1),
-          padding: (editor.textStyle?.padding ?? 10) * (n.abs.w / n.box.w || 1),
+          fontSize: (editor.textStyle?.fontSize ?? 16) * n.ctx.textScale * (abs.w / n.box.w || 1),
+          letterSpacing: (editor.textStyle?.letterSpacing ?? 0) * n.ctx.textScale * (abs.w / n.box.w || 1),
+          padding: (editor.textStyle?.padding ?? 10) * (abs.w / n.box.w || 1),
         },
       };
       if (!composition) this.#reported.set(n.id, editor.value);
@@ -333,14 +361,13 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       caret = typeof place === 'function' ? place() : place;
     let next: TextCaretRect | undefined;
     if (node && caret && this.#eligible(node)) {
-      const scaleX = node.abs.w / node.box.w || 1,
-        scaleY = node.abs.h / node.box.h || 1;
-      next = {
-        x: node.abs.x + caret.x * scaleX,
-        y: node.abs.y + caret.y * scaleY,
-        width: scaleX,
-        height: caret.height * scaleY,
-      };
+      const projected = this.#projected?.get(node);
+      const box = projected ? node.layerBox! : node.abs;
+      const scaleX = box.w / node.box.w || 1,
+        scaleY = box.h / node.box.h || 1;
+      const local = { x: box.x + caret.x * scaleX, y: box.y + caret.y * scaleY, w: scaleX, h: caret.height * scaleY };
+      const { x, y, w, h } = projected ? layerBounds(projected.matrix, local) : local;
+      next = { x, y, width: w, height: h };
     }
     const last = this.#textCaret;
     if (last?.x === next?.x && last?.y === next?.y && last?.width === next?.width && last?.height === next?.height)
@@ -349,18 +376,18 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#host.syncTextCaret?.(next);
   }
   afterPaint() {
-    const modal = this.painter.visible.findLast((n) => Boolean(n.props.modal));
+    const transforms = this.#host.presentedTransforms?.();
+    this.#projected = transforms ? projectLayers(this.painter.visible, transforms) : undefined;
+    const modal = this.painter.visible.findLast((n) => this.#present(n) && Boolean(n.props.modal));
     const changed = modal !== this.modal;
     const restore: number[] = [];
     if (changed) {
       this.cancelPointer();
+      const removed = (n: HostNode) => !this.#present(n) || !this.painter.visible.includes(n);
       if (modal && !this.#returns.has(modal))
-        this.#returns.set(
-          modal,
-          this.modal && !this.painter.visible.includes(this.modal) ? this.#returns.get(this.modal) : this.#focused?.id,
-        );
+        this.#returns.set(modal, this.modal && removed(this.modal) ? this.#returns.get(this.modal) : this.#focused?.id);
       for (const [scope, target] of [...this.#returns].reverse())
-        if (!this.painter.visible.includes(scope)) {
+        if (removed(scope)) {
           if (target !== undefined) restore.push(target);
           this.#returns.delete(scope);
         }
@@ -441,6 +468,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#unsubscribe();
     this.#host.syncSemantics([]);
     for (const n of this.#editors.values()) if (n.props.editor) n.props.editor.binding.current = null;
+    this.#projected = undefined;
     this.#editors.clear();
     this.#nodes.clear();
     this.#returns.clear();

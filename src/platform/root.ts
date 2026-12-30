@@ -1,4 +1,5 @@
 import { noTooltips } from './tooltip.ts';
+import { measureText } from '../runtime/text-metrics.ts';
 import type { PlatformMotion } from '../runtime/types.ts';
 import { createElement } from 'react';
 import { UIRootContext } from '../context.ts';
@@ -25,6 +26,7 @@ export interface PortableUIOptions {
   renderer: RenderContext;
   layout: LayoutBackend;
   fonts: FontBook;
+  nativeText?: import('./contracts.ts').NativeTextProvider | undefined;
   images?: PortableImages;
   theme?: Partial<UITheme>;
   textScale?: number;
@@ -32,6 +34,7 @@ export interface PortableUIOptions {
   motion?: PlatformMotion;
   autoStart?: boolean;
   profile?: boolean;
+  observer?: import('../runtime/observer.ts').FrameObserver;
   /** Only for recording targets that preserve the last submission between frames. */
   retainFrame?: boolean;
   /** Postpone periodic maintenance, never a changed frame. */
@@ -57,15 +60,18 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
   };
   let runtime: UiRuntime;
   try {
+    if (options.nativeText && !renderer.textRun) throw new Error('Native text requires a textRun renderer');
     if (!Number.isFinite(options.textScale ?? 1) || (options.textScale ?? 1) <= 0)
       throw new Error('textScale must be positive');
     runtime = new UiRuntime({
+      nativeText: options.nativeText,
       layout,
       ...(options.presentation ? { presentation: options.presentation } : {}),
       fonts,
       scheduler: host.scheduler,
       input: (painter, commit) => new PlatformInput(painter, host, commit),
       onError: options.onError,
+      ...(options.observer ? { observer: options.observer } : {}),
     });
   } catch (error) {
     try {
@@ -172,6 +178,8 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
           if (!maintenance || (postpone && unchanged())) {
             last = now;
             painted = previous;
+            // The compositor can move controls independently of the retained draw list.
+            if (host.presentedTransforms) runtime.input.afterPaint();
             return { ...frame, textureBytes: images.bytes };
           }
         }
@@ -282,8 +290,16 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
     focus: (id) => !destroyed && runtime.input.focus(id),
     navigate: (direction) => !destroyed && runtime.input.navigate(direction),
+    inspectReactCaches() {
+      alive();
+      return runtime.inspectReactCaches();
+    },
     activateFocused: () => !destroyed && runtime.input.activateFocused(),
     isPointerOverUI: (point) => !destroyed && runtime.input.isPointerOverUI(point),
+    measureText(text, style) {
+      alive();
+      return measureText(runtime.ctx, text, style);
+    },
     inspect: () => runtime.dump(),
   };
   if (options.autoStart) {

@@ -1,17 +1,22 @@
+import { FixedText } from './support/fixed-text.ts';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { Font, FontBook } from '../src/gfx/font.ts';
+import { RetainedLayerDecoder } from '../src/platform/layer-decoder.ts';
+import { DRAW_COMMAND_STRIDE as stride, DrawOp } from '../src/platform/draw-ops.ts';
 import { RecordingRenderer } from '../src/platform/commands.ts';
 import type { TextureResource } from '../src/platform/contracts.ts';
+import { AnimatedValue } from '../src/runtime/motion/animated-value.ts';
+import { AnimatedValueSystem } from '../src/runtime/motion/values.ts';
 import { HostNode, type RuntimeContext, type Box } from '../src/runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../src/runtime/paint.ts';
 import type { AnyProps, HostType } from '../src/runtime/types.ts';
 
 const metrics = JSON.parse(readFileSync(new URL('../assets/default-font.json', import.meta.url), 'utf8'));
 const texture = (handle: string): TextureResource => ({ width: 8, height: 8, bytes: 256, handle });
-function surface(cached = true) {
+function surface(cached = true, version: 1 | 2 = 1) {
   const painter = new Painter(),
-    batch = new RecordingRenderer();
+    batch = new RecordingRenderer({ version });
   if (!cached) Object.defineProperty(batch, 'recording', { value: undefined });
   const fonts = new FontBook();
   fonts.add(
@@ -150,6 +155,65 @@ function table(cached: boolean) {
   return { ...s, scroll, rows };
 }
 
+it('matches inline commands, resource slots, visible bounds and hits through retained placement and demotion', () => {
+  function scene(version: 1 | 2) {
+    const s = surface(version === 2, version);
+    const decoder = new RetainedLayerDecoder();
+    const group = s.add(s.root, {}, { x: 10, y: 20, w: 200, h: 160 });
+    const nested = s.add(
+      group,
+      { layer: true, style: { background: '#fff', borderColor: '#00ff00', borderWidth: 2 } },
+      { x: 12, y: 18, w: 120, h: 100 },
+    );
+    s.add(nested, { children: 'Hi', style: { fontSize: 14 } }, undefined, 'text');
+    s.add(nested, { src: 'image', style: { fit: 'contain' } }, { x: 12, y: 30, w: 70, h: 40 }, 'image');
+    s.add(nested, { from: [0, 0], to: [40, 20] }, undefined, 'line');
+    s.add(nested, button(), { x: 8, y: 62, w: 30, h: 16 });
+    return (layer: boolean, x: number) => {
+      group.update({
+        layer,
+        style: { translateX: x, scale: 1.25, opacity: 0.75, overflow: 'hidden', background: ['#fff', '#000'] },
+      });
+      const { visible, hits } = s.paint();
+      const { commands, resources } = decoder.decode(s.batch.frame);
+      const stack = [[0, 0]];
+      const absolute: number[] = [];
+      for (let i = 0; i < commands.length; i += stride) {
+        const op = commands[i]!,
+          [dx, dy] = stack.at(-1)!;
+        if (op === DrawOp.LayerOpen) stack.push([dx! + commands[i + 2]!, dy! + commands[i + 3]!]);
+        else if (op === DrawOp.LayerClose) stack.pop();
+        else {
+          const row = [...commands.slice(i, i + stride)];
+          if (op !== DrawOp.Clip || row[1]) {
+            const at = op === DrawOp.Clip ? 2 : 1;
+            row[at] = row[at]! + dx!;
+            row[at + 1] = row[at + 1]! + dy!;
+            if (op === DrawOp.Line) {
+              row[3] = row[3]! + dx!;
+              row[4] = row[4]! + dy!;
+            }
+          }
+          absolute.push(...row);
+        }
+      }
+      return { visible, hits, resources: resources.map((r) => r.handle), absolute };
+    };
+  }
+  const retained = scene(2),
+    inline = scene(1);
+  for (const [layer, x] of [
+    [true, 1],
+    [true, 1],
+    [true, 21],
+    [false, 21],
+    [true, 12],
+  ] as const) {
+    const expected = inline(layer, x);
+    expect(retained(layer, x)).toEqual({ ...expected, absolute: expected.absolute.map((v) => expect.closeTo(v, 4)) });
+  }
+});
+
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
   const a = table(true),
     b = table(false);
@@ -214,6 +278,42 @@ it('does not reuse when a glyph, clip, theme, font, text scale or input space ch
   }
   expect(a.painter.hitList).toHaveLength(0);
 });
+
+it.each(['opacity', 'translateX', 'translateY', 'scale'] as const)(
+  'refreshes nested %s bindings without replaying stale geometry or rewalking still siblings',
+  (channel) => {
+    const scene = (cached: boolean) => {
+      const s = surface(cached);
+      const system = new AnimatedValueSystem(() => 0);
+      s.root.ctx.animatedValues = system;
+      const source = new AnimatedValue(system, 1);
+      const group = s.add(s.root);
+      const node = s.add(group, { style: { [channel]: source.linear(0.5) } });
+      const target = s.add(node, button());
+      s.add(s.root, button('#00ff00'));
+      const sample = () => {
+        const { commands } = s.paint(10);
+        return {
+          commands,
+          box: { ...target.abs },
+          opacity: target.paintedOpacity,
+          hit: s.painter.hitList.includes(target),
+        };
+      };
+      return { sample, source, painter: s.painter };
+    };
+    const cached = scene(true),
+      full = scene(false);
+    const before = cached.sample();
+    expect(before).toEqual(full.sample());
+    cached.source.snapTo(2);
+    full.source.snapTo(2);
+    const after = cached.sample();
+    expect(after).not.toEqual(before);
+    expect(after).toEqual(full.sample());
+    expect(cached.painter.walked).toBe(4);
+  },
+);
 
 it('keeps focus and hover settling after input stops and does not freeze effects', () => {
   function scene(cached: boolean) {
@@ -545,11 +645,22 @@ it('rebuilds nested content across independent updates, decoration and input cha
   }
 });
 
-it('rejects native text, custom props and styled or interactive labels', () => {
+it('keeps native text runs out of reusable atlas cells', () => {
+  const s = cells(true);
+  const provider = new FixedText();
+  s.root.ctx.nativeText = provider;
+  const shape = vi.spyOn(s.frame.fonts, 'shape');
+  const first = s.paint();
+  expect(s.paint()).toEqual(first);
+  expect(shape).not.toHaveBeenCalled();
+  expect(s.label.reusablePaint).toBeUndefined();
+  expect(provider.runs.size).toBe(1);
+  s.root.destroy();
+  expect(provider.runs.size).toBe(0);
+});
+
+it('rejects custom props and styled or interactive labels', () => {
   for (const change of [
-    (s: ReturnType<typeof cells>) => {
-      Object.assign(s.root.ctx, { nativeText: {} });
-    },
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, onPress() {} }),
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, rich: true }),
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: { color: '#77aa88', shadow: true } }),

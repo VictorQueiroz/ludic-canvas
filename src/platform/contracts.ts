@@ -1,4 +1,22 @@
+import type { TextStyle } from '../gfx/font.ts';
+export interface NativeTextRun {
+  /** Positive 24-bit run ID. Do not recycle it while a frame may still reference it. */
+  id: number;
+  width: number;
+  height: number;
+}
+
+export interface NativeTextProvider {
+  shape(text: string, style: TextStyle, width: number, weight: number, selection: boolean): NativeTextRun;
+  release(id: number): void;
+  range(id: number, start: number, end: number): readonly (readonly [number, number, number, number])[];
+  /** The x of the caret before each UTF-16 unit of a run shaped for a selection, and after the last. */
+  carets(id: number): number[];
+}
+
 import type { Font, FontBook } from '../gfx/font.ts';
+import type { TimelineCommand } from '../motion/timeline.ts';
+import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
 
@@ -105,7 +123,14 @@ export interface LayerProperties {
 
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
+  textRun?(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba): void;
   readonly recording?: Recording;
+  /** Submit once with this frame. Present only on a timeline-capable layer host. */
+  timeline?(command: TimelineCommand): void;
+  /** Set this submission's complete animated-value bindings, even on layer reuse. */
+  bind?(binding: AnimatedValueBinding): void;
+  /** Immediate commands on the host's animation clock, independent of frame submission. */
+  animatedValues?(commands: AnimatedValueCommand[]): void;
   rects?(run: RectRun): void;
   /** Present only with layer support. Subsequent commands are in local device pixels. */
   openLayer?(id: number, layer: LayerProperties): void;
@@ -186,8 +211,10 @@ export interface Scheduler {
 }
 
 export interface RuntimeDependencies {
+  nativeText?: NativeTextProvider | undefined;
   layout: LayoutBackend;
   fonts: FontBook;
+  observer?: import('../runtime/observer.ts').FrameObserver;
   input: InputFactory;
   scheduler: Scheduler;
   onError?: (error: unknown) => void;

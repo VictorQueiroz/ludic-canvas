@@ -1,0 +1,103 @@
+import type { Box, HostNode } from '../runtime/nodes.ts';
+import type { LayerProperties } from './contracts.ts';
+
+/** Layer-local to surface CSS coordinates: (a*x+c*y+tx, b*x+d*y+ty). */
+export type LayerTransform = readonly [a: number, b: number, c: number, d: number, tx: number, ty: number];
+export type PresentedTransforms = Readonly<Record<number, LayerTransform>>;
+
+/** Compose device-pixel placement with the parent's CSS-space transform. */
+export function layerTransform(layer: LayerProperties, dpr: number, parent?: LayerTransform): LayerTransform {
+  const sin = Math.sin(layer.rotation),
+    cos = Math.cos(layer.rotation);
+  const a = cos * layer.scaleX,
+    b = sin * layer.scaleX,
+    c = -sin * layer.scaleY,
+    d = cos * layer.scaleY;
+  const x = layer.anchorX * layer.w,
+    y = layer.anchorY * layer.h;
+  const tx = (layer.x + layer.translateX + x - a * x - c * y) / dpr;
+  const ty = (layer.y + layer.translateY + y - b * x - d * y) / dpr;
+  if (!parent) return [a, b, c, d, tx, ty];
+  const [p, q, r, s, u, v] = parent;
+  return [p * a + r * b, q * a + s * b, p * c + r * d, q * c + s * d, p * tx + r * ty + u, q * tx + s * ty + v];
+}
+
+/** Axis-aligned envelope for host surfaces, not for testing rotated hit targets. */
+export function layerBounds([a, b, c, d, tx, ty]: LayerTransform, box: Box): Box {
+  const x = a * box.x + c * box.y + tx,
+    y = b * box.x + d * box.y + ty;
+  const wx = a * box.w,
+    wy = b * box.w,
+    hx = c * box.h,
+    hy = d * box.h;
+  return {
+    x: x + Math.min(0, wx) + Math.min(0, hx),
+    y: y + Math.min(0, wy) + Math.min(0, hy),
+    w: Math.abs(wx) + Math.abs(hx),
+    h: Math.abs(wy) + Math.abs(hy),
+  };
+}
+
+/** A layer that disappeared or collapsed on the compositor is not hittable. */
+export function unproject(matrix: LayerTransform | undefined, x: number, y: number) {
+  if (!matrix) return;
+  const [a, b, c, d, tx, ty] = matrix;
+  const det = a * d - b * c;
+  if (!Number.isFinite(det) || det === 0) return;
+  const dx = x - tx,
+    dy = y - ty;
+  const localX = (d * dx - c * dy) / det,
+    localY = (a * dy - b * dx) / det;
+  if (Number.isFinite(localX) && Number.isFinite(localY)) return { x: localX, y: localY };
+}
+
+export function intersect(a: Box, b: Box): Box {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return {
+    x,
+    y,
+    w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x),
+    h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y),
+  };
+}
+
+type Presentation = { matrix: LayerTransform; abs: Box; clip: Box | undefined };
+
+/** Project host rectangles in parent-first paint order. Never overwrite the painter's
+ * original geometry: a retained frame may outlive the host's temporary transform. */
+export function projectLayers(nodes: readonly HostNode[], transforms: PresentedTransforms) {
+  const result = new Map<HostNode, Presentation>();
+  for (const node of nodes) {
+    if (node.hitLayer === undefined || !node.layerBox) continue;
+    const matrix = transforms[node.hitLayer];
+    if (!matrix || !unproject(matrix, 0, 0)) continue;
+    const parent = node.parent;
+    const geometry = parent?.hitLayer === undefined ? parent : result.get(parent);
+    if (parent && !geometry) continue;
+    let clip = geometry?.clip;
+    const overflow = parent?.props.style?.overflow;
+    if (geometry && (overflow === 'hidden' || overflow === 'scroll'))
+      clip = clip ? intersect(clip, geometry.abs) : geometry.abs;
+    result.set(node, { matrix, abs: layerBounds(matrix, node.layerBox), clip });
+  }
+  return result;
+}
+
+const identity: LayerTransform = [1, 0, 0, 1, 0, 0];
+
+/** Project the corners onto a scroll layer's Y axis, not the screen Y axis.
+ * Matrices come from projectLayers, which excludes singular transforms. */
+export function verticalRange(viewport: LayerTransform = identity, target: LayerTransform = identity, box: Box) {
+  if (viewport === target) return { top: box.y, bottom: box.y + box.h };
+  const [a, b, c, d, x, y] = viewport;
+  const [p, q, r, s, u, v] = target;
+  const det = a * d - b * c;
+  const dx = (a * q - b * p) / det,
+    dy = (a * s - b * r) / det;
+  const origin = dx * box.x + dy * box.y + (a * (v - y) - b * (u - x)) / det;
+  return {
+    top: origin + Math.min(0, dx * box.w) + Math.min(0, dy * box.h),
+    bottom: origin + Math.max(0, dx * box.w) + Math.max(0, dy * box.h),
+  };
+}

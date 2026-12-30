@@ -4,11 +4,16 @@ import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { nativeCommands, type DrawBridge } from './native-commands.ts';
 import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
+import type { NativeTextProvider } from './contracts.ts';
 import { createPortableUI, type PortableUIOptions } from './root.ts';
 import { nativeImages, type ImageBridge, type NativeAssets } from './native-images.ts';
 import type { UIRoot } from './root-types.ts';
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
+  shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
+  releaseText(surface: number, id: number): void;
+  textRange(surface: number, id: number, start: number, end: number): ReturnType<NativeTextProvider['range']>;
+  textCarets(surface: number, id: number): ReturnType<NativeTextProvider['carets']>;
   scrollRegions?(surface: number, geometry: number[]): void;
   scrollOffset?(surface: number, id: number): number | undefined;
   /** `contentHeight`, when given, is the region's extent now, ahead of its next published geometry. */
@@ -19,6 +24,7 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
+  presentedTransforms?(surface: number): import('./layer-geometry.ts').PresentedTransforms | undefined;
   listen(
     surface: number,
     callback: ((event: Record<string, unknown> & { type: PlatformEvent['type'] | 'close' }) => boolean) | null,
@@ -40,11 +46,13 @@ declare const cancelAnimationFrame: (id: number) => void;
 export interface NativeUIOptions
   extends
     NativeAssets,
-    Pick<PortableUIOptions, 'theme' | 'textScale' | 'motion' | 'reducedMotion' | 'profile' | 'onError'> {
+    Pick<PortableUIOptions, 'theme' | 'textScale' | 'motion' | 'reducedMotion' | 'profile' | 'observer' | 'onError'> {
   title?: string;
   width?: number;
   height?: number;
   fonts?: readonly { name: string; atlas: string; metrics: string }[];
+  /** Requires host shaping and text-run commands. */
+  nativeText?: boolean;
   autoStart?: boolean;
 }
 
@@ -59,6 +67,13 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   if (typeof __ludicNative === 'undefined' || __ludicNative.version !== 1)
     throw new Error('A compatible Ludic native host is required');
   const bridge = __ludicNative;
+  if (
+    options.nativeText &&
+    ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
+      (method) => typeof method === 'function',
+    )
+  )
+    throw new Error('Native text unavailable');
   const surface = bridge.createSurface(options.title ?? 'Ludic Canvas', options.width ?? 720, options.height ?? 640);
   let captured: number | undefined,
     disposed = false;
@@ -72,6 +87,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       microtask: (callback) => queueMicrotask(callback),
     },
     size: () => bridge.size(surface),
+    ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
         if (raw.type === 'close') {
@@ -109,8 +125,18 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   };
   const provider = nativeImages(surface, bridge, options);
   const fonts = new FontBook();
-  const sources = options.fonts ?? [{ name: 'default', atlas: 'default-font.png', metrics: 'default-font.json' }];
-  if (sources.length < 1 || sources.length > 4) {
+  const nativeText: NativeTextProvider | undefined = options.nativeText
+    ? {
+        shape: (...args) => bridge.shapeText(surface, ...args),
+        release: (id) => bridge.releaseText(surface, id),
+        range: (id, start, end) => bridge.textRange(surface, id, start, end),
+        carets: (id) => bridge.textCarets(surface, id),
+      }
+    : undefined;
+  const sources = nativeText
+    ? []
+    : (options.fonts ?? [{ name: 'default', atlas: 'default-font.png', metrics: 'default-font.json' }]);
+  if ((!nativeText && sources.length < 1) || sources.length > 4) {
     host.destroy();
     throw new Error('Provide between one and four font atlases');
   }
@@ -144,6 +170,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       layout,
       renderer,
       fonts,
+      nativeText,
       images: provider,
       autoStart: options.autoStart ?? true,
     });

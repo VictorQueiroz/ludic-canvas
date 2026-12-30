@@ -28,6 +28,20 @@ static NSString *ns(const std::string &s) {
   return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
 }
 static std::string utf8(NSString *s) { return s ? std::string(s.UTF8String ?: "") : std::string(); }
+static NSString *wheelPhase(NSEventPhase phase) {
+  if (phase & NSEventPhaseCancelled)
+    return @"cancelled";
+  if (phase & NSEventPhaseEnded)
+    return @"ended";
+  if (phase & NSEventPhaseBegan)
+    return @"began";
+  if (phase & (NSEventPhaseChanged | NSEventPhaseStationary))
+    return @"changed";
+  if (phase & NSEventPhaseMayBegin)
+    return @"mayBegin";
+  return @"none";
+}
+
 static NSString *role(NSString *value) {
   return (@{
     @"text" : NSAccessibilityStaticTextRole,
@@ -232,6 +246,8 @@ static NSString *role(NSString *value) {
   NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
   [self emit:@{
     @"type" : @"wheel",
+    @"phase" : wheelPhase(e.phase),
+    @"momentumPhase" : wheelPhase(e.momentumPhase),
     @"x" : @(p.x),
     @"y" : @(p.y),
     @"deltaX" : @(-e.scrollingDeltaX),

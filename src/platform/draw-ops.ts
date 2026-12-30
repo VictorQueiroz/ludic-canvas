@@ -10,9 +10,16 @@ export const DrawOp = {
   Glow: 5,
   Line: 6,
   Clip: 7,
-  // 8 is reserved for native text runs.
+  TextRun: 8,
   LayerOpen: 9,
   LayerReuse: 10,
   LayerClose: 11,
 } as const;
 export const textured = (op: number) => op === DrawOp.Image || op === DrawOp.Glyph;
+
+export function checkTextRun(id: number, scale: number) {
+  // Validate before conversion: a larger or fractional ID could round to a live run.
+  if (!Number.isInteger(id) || id < 1 || id > 0xffffff) throw new Error('Invalid native text run ID');
+  if (!(Math.fround(scale) > 0) || !Number.isFinite(Math.fround(scale)))
+    throw new Error('Invalid native text draw scale');
+}

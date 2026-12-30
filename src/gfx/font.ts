@@ -415,17 +415,41 @@ export class FontBook {
     return { code: 63, font, glyph: font.glyph(63), emphasis };
   }
 
-  #layout(raw: string, style: TextStyle, maxWidth: number, fonts: Font[]): ShapedText {
-    const primary = fonts[0]!;
-    const size = style.size;
-    const tracking = (style.tracking ?? 0) * size;
-    const advance = (previous: ResolvedChar | undefined, char: ResolvedChar) => {
+  #advance(style: TextStyle) {
+    const size = style.size,
+      tracking = (style.tracking ?? 0) * size;
+    return (previous: ResolvedChar | undefined, char: ResolvedChar) => {
       const pair =
         style.kerning !== false && previous?.font === char.font
           ? char.font.kerning(previous.code, char.code) * size
           : 0;
       return pair + char.glyph.advance * size + tracking;
     };
+  }
+
+  /** Single-line editing uses every advance, including spaces omitted at a wrapping boundary. */
+  measureLine(text: string, style: TextStyle) {
+    const { height } = this.shape(text, style);
+    const fonts = this.#styleKeys.get(style)!.fonts;
+    const advance = this.#advance(style);
+    let width = 0,
+      previous: ResolvedChar | undefined;
+    const offsets = [0];
+    for (const character of text) {
+      const current = this.#resolve(character.codePointAt(0)!, false, fonts);
+      if (character.length === 2) offsets.push(width);
+      width += advance(previous, current);
+      previous = current;
+      offsets.push(width);
+    }
+    return { width, height, offsets };
+  }
+
+  #layout(raw: string, style: TextStyle, maxWidth: number, fonts: Font[]): ShapedText {
+    const primary = fonts[0]!;
+    const size = style.size;
+    const tracking = (style.tracking ?? 0) * size;
+    const advance = this.#advance(style);
     const measure = (chars: ResolvedChar[], previous?: ResolvedChar) => {
       let width = 0;
       for (const char of chars) {

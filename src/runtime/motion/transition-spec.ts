@@ -113,7 +113,7 @@ export function resolveSpec(
 }
 
 /** The spec played `scale` times as long: its delay longer and its speed slower. */
-function scaled(spec: AnimationSpec, scale: number): AnimationSpec {
+export function scaled<V>(spec: AnimationSpec<V>, scale: number): AnimationSpec<V> {
   return {
     ...spec,
     ...(spec.delay === undefined ? {} : { delay: spec.delay * scale }),

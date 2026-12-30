@@ -24,9 +24,15 @@ type LayerTarget = number | Handle | { readonly current: Handle | null };
 export class LayerSnapshots {
   readonly #decoder = new RetainedLayerDecoder();
   #layers = new Map<number, LayerSnapshot>();
+  #expanded?: DrawFrame;
+  /** The most recent complete presentation; no new decode is needed for a redraw. */
+  get frame() {
+    return this.#expanded;
+  }
 
   clear() {
     this.#decoder.clear();
+    this.#expanded = undefined;
     this.#layers = new Map();
   }
 
@@ -40,8 +46,10 @@ export class LayerSnapshots {
   read(frame: DrawFrame): ReadonlyMap<number, LayerSnapshot> {
     // Validate and expand through the production decoder. Clear the visible
     // snapshot first so a rejected frame cannot leave a stale observation.
-    const layers = (this.#layers = new Map<number, LayerSnapshot>());
-    const { commands } = this.#decoder.decode(frame);
+    this.#layers = new Map();
+    this.#expanded = undefined;
+    this.#expanded = this.#decoder.decode(frame);
+    const { commands } = this.#expanded;
     const references = new Set<number>();
     for (let i = 0; i < frame.commands.length; i += stride)
       if (frame.commands[i] === DrawOp.LayerReuse) references.add(frame.commands[i + 1]!);
@@ -70,7 +78,7 @@ export class LayerSnapshots {
             cornerRadius: field(14),
             clip: !!field(15),
           };
-          layers.set(layer.id, layer);
+          this.#layers.set(layer.id, layer);
           stack.push(layer);
           break;
         }
@@ -82,7 +90,7 @@ export class LayerSnapshots {
           break;
       }
     }
-    return layers;
+    return this.#layers;
   }
 }
 
