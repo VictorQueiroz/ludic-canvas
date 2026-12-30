@@ -149,6 +149,7 @@ export class UiRuntime {
       textures,
       fonts,
       dpr,
+      pixelSize: Math.max(1 / dpr, cssW / width, cssH / height),
       now,
       time: now / 1000,
       dt,
