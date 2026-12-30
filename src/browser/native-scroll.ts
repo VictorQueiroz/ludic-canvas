@@ -717,7 +717,7 @@ function paintsOverContent(n: HostNode) {
   const p = n.props;
   const style = p.style ?? {};
   return Boolean(
-    n.focusT > 0.01 ||
+    n.focusT > 0 ||
     style.overflow === 'scroll' ||
     style.background ||
     p.fill !== undefined ||
@@ -737,7 +737,7 @@ function paintsOverContent(n: HostNode) {
 function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   // Include both old and new hover states, so fading effects clear their outer pixels.
   const scale = node.paintedScale;
-  const extra = node.focusT > 0.01 ? Math.max(0, 3 - margin) : 0;
+  const extra = node.focusT > 0 ? Math.max(0, 3 - margin) : 0;
   let left = node.abs.x - extra;
   let right = node.abs.x + node.abs.w + extra;
   let top = node.abs.y - extra;
@@ -804,7 +804,7 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
     const strokeBottom = y + Math.max(from[1], to[1]) * unit * scale + radius;
     // An undecorated moving stroke should not dirty every tile back to its layout origin.
     const { style, pressStyle, hoverStyle, fill } = node.props;
-    if (!style && !pressStyle && !hoverStyle && fill === undefined && !node.focused && node.focusT <= 0.01)
+    if (!style && !pressStyle && !hoverStyle && fill === undefined && !node.focused && node.focusT === 0)
       return { x: strokeLeft, y: strokeTop, w: strokeRight - strokeLeft, h: strokeBottom - strokeTop };
     left = Math.min(left, strokeLeft);
     right = Math.max(right, strokeRight);
