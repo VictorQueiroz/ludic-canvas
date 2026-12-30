@@ -1,5 +1,20 @@
 # ludic-canvas
 
+## 0.12.0
+
+### Minor Changes
+
+- e6e4e69: Let compatible layer players animate phase-aligned decorative effects and indeterminate progress without continuous painter submissions.
+- d26c982: Animate local layout changes with the move prop, including interrupted spring velocity, while respecting reduced motion and viewport resizing.
+- 9fa2859: Add exit transitions and composable presence helpers. Removed content leaves layout and interaction immediately, and a matching React element can return from its last painted pose.
+- 0129b2a: Allow retained presenters to sample hover, press and focus colors between submissions and return completion reports to the owning root.
+- c192553: Opt into bounded touch momentum for canvas scroll regions with nested edge handoff and live reduced-motion cancellation.
+- fe0eb00: Let virtual lists define entry, exit and layout moves per mounted row.
+
+### Patch Changes
+
+- a7e43d7: Hand off isolated hover and press fades to retained presenters while preserving local hit testing and group opacity for overlapping paint.
+
 ## 0.11.0
 
 ### Minor Changes
