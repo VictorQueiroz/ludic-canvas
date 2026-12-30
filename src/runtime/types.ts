@@ -291,6 +291,8 @@ export interface CommonProps extends Interactive {
 }
 
 export interface ViewProps extends CommonProps {
+  /** Keep this subtree in its own local display list on retained-layer hosts. Inline otherwise. */
+  layer?: boolean;
   /** Opt into reuse for layout-only cells. Unsupported styles use normal painting. */
   reusePaint?: boolean;
   style?: ViewStyle;

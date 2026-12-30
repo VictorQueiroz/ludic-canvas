@@ -40,6 +40,7 @@ export {
   DRAW_COMMAND_STRIDE,
   DRAW_COMMAND_VERSION,
 } from './platform/commands.ts';
+export type { LayerTransform, PresentedTransforms } from './platform/layer-geometry.ts';
 export { RetainedLayerDecoder } from './platform/layer-decoder.ts';
 export { LayerTimelinePlayer } from './platform/layer-timeline.ts';
 export { LayerValuePlayer } from './platform/layer-values.ts';

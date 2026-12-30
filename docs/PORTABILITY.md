@@ -140,8 +140,8 @@ without browser viewport coordinates treats the compatibility form as root-local
 Version 1 remains the default (`DRAW_COMMAND_VERSION`).
 Version 2 is opt-in for a producer and consumer that share
 a lifetime. It adds **display list** reuse; neither React layer promotion nor a
-native compositor is enabled by this protocol. The portable decoder reconstructs
-a complete list, not pixels.
+native compositor is automatic. The portable decoder reconstructs a complete
+list, not pixels.
 
 ```ts
 import { CommandRenderer, RetainedLayerDecoder } from 'ludic-canvas/core';
@@ -204,6 +204,35 @@ Absent layers expire at the next successful submission. Throw synchronously
 from the submission callback on rejection; the writer then sends full content
 next time. Invalid streams clear decoder state. On teardown or loss of continuity,
 clear the decoder and recreate the writer before resuming.
+
+### Retain a View
+
+```tsx
+<View layer style={{ width: 200, height: 80, translateX: offset, overflow: 'hidden' }}>
+  <Text>Moves as one display list</Text>
+</View>
+```
+
+A layer-capable renderer records this View and its descendants in local
+coordinates. Changing placement alone can reuse the entire list. Scaling,
+opacity and effects stay in the draw commands, as they do inline. Nested
+layers retain their own IDs and clips. Removing `layer` folds the content
+back into its parent. Renderers without layer methods, including the browser
+batches, continue to paint inline. This is not a bitmap cache.
+
+A host presenting different transforms between frames can implement
+`PlatformHost.presentedTransforms()`. Return a snapshot keyed by layer ID,
+including each ancestor layer. Values are **composed** CSS-space affine
+transforms `[a,b,c,d,tx,ty]`, mapping local CSS point `(x,y)` to surface
+point `(a*x+c*y+tx,b*x+d*y+ty)`. Convert device translations to surface
+units before reporting. Return `undefined` to use submitted geometry;
+missing or singular layers in a supplied snapshot are not hit targets.
+
+Pointer and wheel events sample the presentation at dispatch. Each control
+and clipping ancestor is tested in its own coordinates. On each painted
+frame the host receives axis-aligned semantic and editor rectangles; this
+does not rotate platform editor widgets. Submit a frame to resynchronize
+them after host-side motion.
 
 ## Portable subtree replay
 

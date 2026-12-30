@@ -85,6 +85,9 @@ export class HostNode {
   box: Box = { x: 0, y: 0, w: 0, h: 0 };
   abs: Box = { x: 0, y: 0, w: 0, h: 0 };
   clip: Box | undefined;
+  /** Nearest retained layer and this node's box in its CSS coordinate system. */
+  hitLayer: number | undefined;
+  layerBox: Box | undefined;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;
   /** Inherited scale, even when both layout dimensions are zero. */

@@ -1,3 +1,4 @@
+import { unproject, type PresentedTransforms } from './layer-geometry.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
 import { wheelScroll } from '../scroll.ts';
@@ -41,6 +42,8 @@ export interface HostWheelEvent extends HostEvent {
   nativeScroll?: () => boolean;
 }
 export interface PointerSurface {
+  /** Current layer-local to surface CSS transforms, composed through all ancestors. */
+  presentedTransforms?(): PresentedTransforms | undefined;
   size(): { width: number; height: number };
   focusSurface(): void;
   setCursor(cursor: string): void;
@@ -70,7 +73,9 @@ export class PointerRouter {
   #pointerId: number | undefined;
   readonly #tracker = new VelocityTracker();
   #lastEvent: HostPointerEvent | undefined;
-  #drag: { node: HostNode; startY: number; scroll: number; moved: boolean } | undefined;
+  // Cancellation still belongs to the captured route if its layer vanishes.
+  readonly #lastLocal = new Map<HostNode, { localX: number; localY: number; scaleX: number }>();
+  #drag: { node: HostNode; startX: number; startY: number; scroll: number; moved: boolean } | undefined;
   #pointer: [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void = () => {};
   onActivity: () => void = () => {};
@@ -78,12 +83,26 @@ export class PointerRouter {
     this.painter = painter;
     this.surface = surface;
   }
+  #transforms: PresentedTransforms | undefined;
+  #readPresentation() {
+    this.#transforms = this.surface.presentedTransforms?.();
+  }
+  #lostCapture() {
+    if (!this.#transforms || this.#capture?.hitLayer === undefined) return false;
+    for (let node: HostNode | undefined = this.#capture; node?.hitLayer !== undefined; node = node.parent)
+      if (node.hitLayer === node.id && !unproject(this.#transforms[node.id], 0, 0)) return true;
+    return false;
+  }
   protected refreshPointer() {
-    if (this.#capture?.destroyed || this.#pressed?.destroyed) this.cancelPointer();
+    this.#readPresentation();
+    if (this.#capture?.destroyed || this.#pressed?.destroyed || this.#lostCapture()) this.cancelPointer();
     if (this.enabled && this.#pointer && !this.#drag) this.hover(...this.#pointer);
   }
   pointerCancel(e: HostPointerEvent) {
-    if (e.pointerId === this.#pointerId) this.cancelPointer(e);
+    if (e.pointerId === this.#pointerId) {
+      this.#readPresentation();
+      this.cancelPointer(e);
+    }
   }
   pointerLeave() {
     if (this.#pointerId === undefined) this.resetHover();
@@ -96,6 +115,7 @@ export class PointerRouter {
     const { width, height } = this.surface.size();
     if (!this.enabled || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= width || y >= height)
       return false;
+    this.#readPresentation();
     return Boolean((this.modal && !this.modal.destroyed) || this.surfaceAt(x, y));
   }
   report(error: unknown) {
@@ -110,7 +130,42 @@ export class PointerRouter {
       this.report(error);
     }
   }
+  #point(n: HostNode, x: number, y: number) {
+    let box = n.abs;
+    const matrix = n.hitLayer === undefined ? undefined : this.#transforms?.[n.hitLayer];
+    if (this.#transforms && n.hitLayer !== undefined) {
+      const point = unproject(matrix, x, y);
+      if (!point || !n.layerBox) return;
+      box = n.layerBox;
+      x = point.x;
+      y = point.y;
+    }
+    return { x: x - box.x, y: y - box.y, box, matrix };
+  }
+  #insideBox(n: HostNode, x: number, y: number) {
+    const point = this.#point(n, x, y);
+    return (
+      !!point &&
+      point.box.w > 0 &&
+      point.box.h > 0 &&
+      point.x >= 0 &&
+      point.y >= 0 &&
+      point.x <= point.box.w &&
+      point.y <= point.box.h
+    );
+  }
   contains(n: HostNode, x: number, y: number): boolean {
+    if (this.#transforms && n.hitLayer !== undefined) {
+      if (n.destroyed || !inside(n, this.modal) || !this.#insideBox(n, x, y)) return false;
+      // Test each clip in its own space; a rotated clip's bounding box is too large.
+      for (let p = n.parent; p; p = p.parent) {
+        const overflow = p.props.style?.overflow;
+        if (overflow === 'hidden' || overflow === 'scroll') {
+          if (!this.#insideBox(p, x, y)) return false;
+        } else if (p.hitLayer === p.id && !this.#point(p, x, y)) return false;
+      }
+      return true;
+    }
     const a = n.abs,
       c = n.clip;
     return (
@@ -188,12 +243,28 @@ export class PointerRouter {
     let stopped = false,
       prevented = false;
     for (let n: HostNode | undefined = target; n && inside(n, this.modal); n = n.parent) {
+      const point = this.#point(n, x, y);
+      const local = point
+        ? {
+            // Measure the presented local X axis, even after rotation.
+            scaleX:
+              (n.box.w ? point.box.w / n.box.w || 1 : 1) *
+              (point.matrix ? Math.hypot(point.matrix[0], point.matrix[1]) : 1),
+            localX: point.x / (point.box.w / n.box.w || 1),
+            localY: point.y / (point.box.h / n.box.h || 1),
+          }
+        : type === 'onPointerCancel'
+          ? this.#lastLocal.get(n)
+          : undefined;
+      if (!local) break;
+      // A captured inline node may be promoted before the next event.
+      if (target === this.#capture && type !== 'onPointerCancel') this.#lastLocal.set(n, local);
       const event: UIPointerEvent = {
-        scaleX: n.box.w ? n.abs.w / n.box.w || 1 : 1,
+        scaleX: local.scaleX,
         x,
         y,
-        localX: (x - n.abs.x) / (n.abs.w / n.box.w || 1),
-        localY: (y - n.abs.y) / (n.abs.h / n.box.h || 1),
+        localX: local.localX,
+        localY: local.localY,
         pointerId: e.pointerId,
         pointerType: e.pointerType,
         velocityX: velocity.x,
@@ -230,6 +301,8 @@ export class PointerRouter {
     )
       return;
     const [x, y] = [e.x, e.y];
+    this.#readPresentation();
+    if (this.#lostCapture()) return this.cancelPointer(e);
     this.#pointer = [x, y];
     this.#lastEvent = e;
     const r = this.surface.size();
@@ -237,8 +310,18 @@ export class PointerRouter {
     if (this.#pointerId === e.pointerId) this.#sample(e);
     const prevented = this.dispatchPointer('onPointerMove', this.#capture ?? this.hit(x, y, pointerTarget), e);
     if (this.#drag && !prevented) {
-      const dy = y - this.#drag.startY;
-      if (Math.abs(dy) > 8) {
+      const { node, startX, startY } = this.#drag;
+      const matrix = node.hitLayer === undefined ? undefined : this.#transforms?.[node.hitLayer];
+      let dy = y - startY,
+        distance = Math.abs(dy);
+      if (node.hitLayer !== undefined && this.#transforms) {
+        const start = unproject(matrix, startX, startY),
+          end = unproject(matrix, x, y);
+        if (!matrix || !start || !end) return this.cancelPointer(e);
+        dy = end.y - start.y;
+        distance = Math.abs(dy) * Math.hypot(matrix[2], matrix[3]);
+      }
+      if (distance > 8) {
         this.#drag.moved = true;
         if (this.#pressed) this.#pressed.pressed = false;
       }
@@ -248,6 +331,7 @@ export class PointerRouter {
   }
   pointerDown(e: HostPointerEvent) {
     if (!this.enabled || e.isPrimary === false || e.button !== 0 || this.#pointerId !== undefined) return;
+    this.#readPresentation();
     this.surface.focusSurface();
     this.onActivity();
     const [x, y] = [e.x, e.y];
@@ -266,11 +350,13 @@ export class PointerRouter {
       target.pressed = true;
     }
     if (!prevented && scroller && !scroller.scrollDriver && e.pointerType !== 'mouse')
-      this.#drag = { node: scroller, startY: y, scroll: scroller.scrollY, moved: false };
+      this.#drag = { node: scroller, startX: x, startY: y, scroll: scroller.scrollY, moved: false };
     this.surface.capturePointer(e.pointerId);
   }
   pointerUp(e: HostPointerEvent) {
     if (e.pointerId !== this.#pointerId || e.button !== 0) return;
+    this.#readPresentation();
+    if (this.#lostCapture()) return this.cancelPointer(e);
     const [x, y] = [e.x, e.y],
       pressed = this.#pressed,
       dragged = this.#drag?.moved;
@@ -293,12 +379,15 @@ export class PointerRouter {
     const id = this.#pointerId;
     this.#pointerId = undefined;
     this.#capture = undefined;
+    this.#lastLocal.clear();
     this.#pressed = undefined;
     this.#drag = undefined;
     this.#lastEvent = undefined;
     if (id !== undefined && this.surface.hasPointerCapture(id)) this.surface.releasePointer(id);
+    if (dispatch && event && event.pointerType !== 'mouse') this.resetHover();
   }
   wheel(e: HostWheelEvent) {
+    this.#readPresentation();
     const deltaMode = e.deltaMode;
     const [x, y] = [e.x, e.y];
     const target = this.surfaceAt(x, y);
@@ -315,11 +404,13 @@ export class PointerRouter {
     for (const n of path) {
       if (!this.enabled) return;
       if (n.destroyed) continue;
+      const point = this.#point(n, x, y);
+      if (!point) break;
       const event: UIWheelEvent = {
         x,
         y,
-        localX: (x - n.abs.x) / (n.abs.w / n.box.w || 1),
-        localY: (y - n.abs.y) / (n.abs.h / n.box.h || 1),
+        localX: point.x / (point.box.w / n.box.w || 1),
+        localY: point.y / (point.box.h / n.box.h || 1),
         deltaX: e.deltaX,
         deltaY: e.deltaY,
         deltaZ: e.deltaZ,

@@ -176,6 +176,8 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
           if (!maintenance || (postpone && unchanged())) {
             last = now;
             painted = previous;
+            // The compositor can move controls independently of the retained draw list.
+            if (host.presentedTransforms) runtime.input.afterPaint();
             return { ...frame, textureBytes: images.bytes };
           }
         }

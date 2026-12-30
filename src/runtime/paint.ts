@@ -3,6 +3,7 @@ import type { PlatformMotion } from './types.ts';
 // draw calls. It also owns per-node animation (transitions, enter, hover and
 // press blending) so React never re-renders for motion.
 
+import { intersect, layerBounds, layerTransform, type LayerTransform } from '../platform/layer-geometry.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
@@ -72,6 +73,7 @@ export class Painter {
   }
   readonly #cache = new PaintCache();
   #recording = false;
+  #layer: { id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
   walked = 0;
 
   canRetain(stableImages: boolean) {
@@ -214,11 +216,27 @@ export class Painter {
   ) {
     if (
       this.#recording &&
-      this.#cache.enter(node, { x: px, y: py, opacity: parentOpacity, scale: parentScale, clip, input: inputEnabled })
+      this.#cache.enter(node, {
+        layer: this.#layer,
+        x: px,
+        y: py,
+        opacity: parentOpacity,
+        scale: parentScale,
+        clip,
+        input: inputEnabled,
+      })
     )
       return;
     this.walked++;
-    this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
+    const parent = this.#layer;
+    try {
+      this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
+    } finally {
+      if (parent !== this.#layer) {
+        this.#layer = parent;
+        this.#f.batch.closeLayer!();
+      }
+    }
     if (this.#recording) this.#cache.leave(node);
   }
 
@@ -272,10 +290,50 @@ export class Painter {
       (node.box.y + (timeline?.translateY ?? this.#enter(node, 'translateY', pick('translateY', ty!)))) * parentScale;
     const w = node.box.w * scale;
     const h = node.box.h * scale;
-    const ax = x + (node.box.w * parentScale - w) / 2;
-    const ay = y + (node.box.h * parentScale - h) / 2;
-    node.abs = { x: ax, y: ay, w, h };
-    node.clip = clip;
+    let ax = x + (node.box.w * parentScale - w) / 2;
+    let ay = y + (node.box.h * parentScale - h) / 2;
+    const f = this.#f;
+    const d = f.dpr;
+    const parent = this.#layer;
+    const parentClip = parent && clip ? layerBounds(parent.matrix, clip) : clip;
+    node.clip = parent?.clip ? (parentClip ? intersect(parent.clip, parentClip) : parent.clip) : parentClip;
+    // Keep scale, per-primitive opacity and effects baked exactly as inline paint.
+    // Only placement changes when this display list moves. The host preserves the
+    // inherited clip around the layer, so child clip commands start in local space.
+    if (
+      node.props.layer &&
+      node.type === 'view' &&
+      f.batch.openLayer &&
+      f.batch.closeLayer &&
+      node.id <= 0xffffff &&
+      opacity > 0.003 &&
+      scale > 0
+    ) {
+      const props = {
+        x: ax * d,
+        y: ay * d,
+        w: w * d,
+        h: h * d,
+        anchorX: 0,
+        anchorY: 0,
+        opacity: 1,
+        translateX: 0,
+        translateY: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        cornerRadius: 0,
+        clip: false,
+      };
+      f.batch.openLayer(node.id, props);
+      this.#layer = { id: node.id, matrix: layerTransform(props, d, parent?.matrix), clip: node.clip };
+      ax = ay = 0;
+      clip = undefined;
+    }
+    const box = { x: ax, y: ay, w, h };
+    node.hitLayer = this.#layer?.id;
+    node.layerBox = this.#layer && box;
+    node.abs = this.#layer ? layerBounds(this.#layer.matrix, box) : box;
     node.paintedOpacity = opacity;
     node.paintedScale = scale;
     node.paintedScrollY = node.scrollY + (node.scrollDriver?.elasticOffset?.(node.scrollY) ?? node.overscrollY);
@@ -304,8 +362,6 @@ export class Painter {
     )
       this.hitList.push(node);
 
-    const f = this.#f;
-    const d = f.dpr;
     // Keep walking for focus, overflow, and transition sampling. Suppress only
     // paint that cannot contribute to the inherited clip.
     const b = this.#overlaps(clip, ax, ay, ax + w, ay + h) ? f.batch : emptyRenderer;
@@ -413,7 +469,7 @@ export class Painter {
       );
     else if (node.type === 'texts') this.#texts(node, style, ax, ay, scale, opacity);
     else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
-    else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
+    else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor, clip);
     else if (node.type === 'line')
       this.#line(
         node,
@@ -607,6 +663,7 @@ export class Painter {
     radius: number,
     opacity: number,
     hoverColor: (k: 'tint', base: string | undefined) => Rgba,
+    clip: Box | undefined,
   ) {
     const f = this.#f;
     const d = f.dpr;
@@ -655,12 +712,13 @@ export class Painter {
       if (style.flipY) uv = [uv[0], uv[3], uv[2], uv[1]];
       const a = opacity * alpha;
       if (a * tint[3] > 0.003) {
-        const bounds = { x: dx, y: dy, w: dw, h: dh };
+        const local = { x: dx, y: dy, w: dw, h: dh };
+        const bounds = this.#layer ? layerBounds(this.#layer.matrix, local) : local;
         const previous = this.imageBounds.get(node);
         if (previous) previous.push(bounds);
         else this.imageBounds.set(node, [bounds]);
       }
-      if (!this.#overlaps(node.clip, dx, dy, dx + dw, dy + dh)) return;
+      if (!this.#overlaps(clip, dx, dy, dx + dw, dy + dh)) return;
       f.batch.image(
         tex,
         dx * d,
@@ -762,15 +820,4 @@ export class Painter {
       (f.reducedMotion ? 0 : (p.speed ?? 0)) * d,
     );
   }
-}
-
-function intersect(a: Box, b: Box): Box {
-  const x = Math.max(a.x, b.x);
-  const y = Math.max(a.y, b.y);
-  return {
-    x,
-    y,
-    w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x),
-    h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y),
-  };
 }
