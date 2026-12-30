@@ -10,7 +10,7 @@ import { TooltipTracker } from './tooltip.ts';
 import { canGlide, TouchGlide } from './touch-glide.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
 import { HostNode } from '../runtime/nodes.ts';
-import { scrollStep, stepTarget } from './scroll-steps.ts';
+import { interruptAncestorSeeks, scrollStep, stepTarget } from './scroll-steps.ts';
 import { interruptScrollPath, setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { UIPointerEvent, UIWheelEvent, WheelPhase } from '../runtime/types.ts';
@@ -592,6 +592,7 @@ export class PointerRouter {
       const node = this.#held;
       const point = this.#point(node, x, y);
       if (!point) return;
+      interruptScrollPath(node);
       const { top, length } = geometry(node, point.box);
       const offset = point.y - top;
       this.#thumb = { node, grip: offset >= 0 && offset <= length ? offset / length : 0.5 };
@@ -783,7 +784,10 @@ export class PointerRouter {
       if (discrete) {
         const current = stepTarget(n);
         handled = scrollStep(n, current + delta, current);
-      } else handled = wheelScroll(n, delta, Boolean(e.elastic) && deltaMode === 0, e.timeStamp ?? 0);
+      } else {
+        handled = wheelScroll(n, delta, Boolean(e.elastic) && deltaMode === 0, e.timeStamp ?? 0);
+        if (handled && !n.unmounted) interruptAncestorSeeks(n);
+      }
       if (handled) {
         e.preventDefault();
         return;

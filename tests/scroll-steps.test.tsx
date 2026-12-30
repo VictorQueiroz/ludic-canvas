@@ -669,3 +669,53 @@ it.each(['edit', 'composition', 'compositionend', 'ArrowLeft', 'PageDown', 'draf
     expect(frame(1000)).toBe(offset);
   },
 );
+
+it.each(['pixel', 'phase', 'momentum', 'touch', 'mouse', 'discrete'])(
+  'interrupts an outer destination when an inner viewport owns %s input',
+  async (action) => {
+    const inner = createScrollHandle();
+    const { frame, key, wheel, host } = await fixture(
+      {},
+      undefined,
+      undefined,
+      <ScrollArea
+        label="Inner"
+        scrollHandle={inner}
+        smoothScrollSteps
+        style={{ position: 'absolute', top: 150, width: 140, height: 90 }}
+      >
+        <View style={{ height: 400, flexShrink: 0 }} />
+      </ScrollArea>,
+    );
+    key('End');
+    const before = frame(20);
+    expect(before).toBeGreaterThan(150);
+    if (action === 'touch' || action === 'mouse')
+      host.dispatch({ type: 'pointerdown', pointerType: action, x: 50, y: 50 });
+    else
+      expect(
+        wheel(
+          1,
+          action === 'pixel' ? 0 : 1,
+          action === 'phase' ? { phase: 'changed' } : action === 'momentum' ? { momentumPhase: 'changed' } : {},
+        ),
+      ).toBe(true);
+    expect(frame(1000)).toBe(before);
+    expect(inner.getSnapshot().offset).toBe(action === 'touch' || action === 'mouse' ? 0 : action === 'pixel' ? 1 : 32);
+  },
+);
+
+it('retains the outer destination when a line wheel chains through an inner boundary', async () => {
+  const { frame, key, wheel } = await fixture(
+    {},
+    undefined,
+    undefined,
+    <ScrollArea label="Inner" style={{ position: 'absolute', top: 150, width: 140, height: 90 }}>
+      <View style={{ height: 400, flexShrink: 0 }} />
+    </ScrollArea>,
+  );
+  key('End');
+  expect(frame(20)).toBeGreaterThan(150);
+  expect(wheel(-1, 1)).toBe(true);
+  expect(frame(1000)).toBe(468);
+});

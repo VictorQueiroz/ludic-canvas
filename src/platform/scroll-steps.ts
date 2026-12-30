@@ -45,13 +45,23 @@ function sample(node: HostNode, seek: Running | undefined, now: number) {
   } else node.scrollY = seek.target - remaining;
 }
 
+/** Keep an inner viewport stationary under the gesture. Do not reset its
+ * own accumulating destination or cross a modal boundary. */
+export function interruptAncestorSeeks(node: HostNode) {
+  for (let current = node; current.parent && !current.props.modal; current = current.parent) {
+    if (current.parent.scrollSeek) current.parent.scrollSeek = undefined;
+  }
+}
+
 /** Keyboard and discrete wheel input share a clamped destination. */
 export function scrollStep(node: HostNode, offset: number, current: number) {
   if (node.unmounted || !Number.isFinite(offset) || node.box.h <= 0) return false;
   if (node.props.smoothScrollSteps && !node.scrollDriver && !scrollRouteVisible(node, false)) return false;
   const target = clamp(node, offset);
   // Do not scroll the page behind a region that is still approaching its limit.
-  if (current === target) return !!node.scrollSeek && !node.scrollDriver && node.scrollY !== target;
+  if (current === target && (!node.scrollSeek || node.scrollDriver || node.scrollY === target)) return false;
+  interruptAncestorSeeks(node);
+  if (current === target) return true;
   if (!node.props.smoothScrollSteps || node.scrollDriver) {
     setScrollPosition(node, target);
     return true;
