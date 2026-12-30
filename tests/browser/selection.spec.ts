@@ -422,6 +422,17 @@ for (const mode of ['canvas', 'native'] as const)
       expect(await selected(page)).toBe('Target');
       await expect(page.locator('#one')).toBeFocused();
       expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
+      for (const visible of [false, true]) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 22 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await expect(page.locator('[data-ludic-selection-menu]')).toHaveCount(Number(visible));
+        await page.evaluate(
+          () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+        );
+        expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
+        expect(await selected(page)).toBe('Target');
+        await expect(page.locator('#one')).toBeFocused();
+      }
       await page.keyboard.press('Escape');
       await expect.poll(() => selected(page)).toBe('');
     } finally {

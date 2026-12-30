@@ -48,7 +48,15 @@ export class TextSelectionManager {
   readonly #style: TextSelectionOptions;
   #modal?: HostNode;
   #longPress?: ReturnType<typeof setTimeout>;
-  #touch?: { id: number; x: number; y: number; node?: HostNode; text?: string; menuOpen?: boolean };
+  #touch?: {
+    id: number;
+    x: number;
+    y: number;
+    node?: HostNode;
+    text?: string;
+    menuOpen?: boolean;
+    onSelection?: () => void;
+  };
   #handles: HTMLButtonElement[] = [];
   #menu?: HTMLDivElement;
   #settle?: ReturnType<typeof setTimeout>;
@@ -367,7 +375,7 @@ export class TextSelectionManager {
     this.#focus = reverse ? start : end;
     this.#paint();
   }
-  pointerDown(event: PointerEvent, onLongPress?: () => void): boolean {
+  pointerDown(event: PointerEvent, onSelection?: () => void): boolean {
     if (!this.#enabled || event.button !== 0 || !event.isPrimary) return false;
     const rect = this.canvas.getBoundingClientRect(),
       x = event.clientX - rect.left,
@@ -384,6 +392,7 @@ export class TextSelectionManager {
         x,
         y,
         menuOpen: !!this.#menu,
+        onSelection,
         node: point.node,
         text: this.#hits.get(point.node)!.layout.text,
       };
@@ -400,7 +409,7 @@ export class TextSelectionManager {
         this.#paint();
         this.#showHandles();
         this.#showTouchMenu(x, y);
-        onLongPress?.();
+        onSelection?.();
         if (event.target === this.canvas && this.#touch) {
           // Transfer capture from the pressed control to selection without dropping the finger.
           this.canvas.setPointerCapture(event.pointerId);
@@ -481,8 +490,14 @@ export class TextSelectionManager {
             (this.#compare(focus, hit) <= 0 && this.#compare(hit, anchor) < 0))
         ) {
           this.cancel();
+          // Claim the gesture before the press router or the native
+          // compatibility click can activate the selected label.
+          touch.onSelection?.();
+          this.canvas.focus({ preventScroll: true });
           if (touch.menuOpen) this.#hideMenu();
           else this.#showTouchMenu(touch.x, touch.y);
+          this.activity();
+          return true;
         } else this.clear();
         this.activity();
       } else this.cancel();
