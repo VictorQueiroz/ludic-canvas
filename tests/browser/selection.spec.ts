@@ -361,6 +361,15 @@ const touchTest = test.extend({
 for (const target of ['blank space', 'other text'])
   touchTest(`a tap on ${target} dismisses touch handles but panning preserves them`, async ({ page, browserName }) => {
     touchTest.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+    // Layout is ready. Don't let controlled clock ticks queue two full WebGL
+    // repaints per frame ahead of trusted touch input on software renderers.
+    await page.evaluate(() => {
+      for (const root of (window as any).selectionDemo.roots) root.stop();
+    });
+    const paint = () =>
+      page.evaluate(() => {
+        (window as any).selectionDemo.roots[0].frame();
+      });
     const cdp = await page.context().newCDPSession(page);
     const start = await textPoint(page, 'first'),
       other = target === 'blank space' ? await point(page, 'one', 505, 20) : await textPoint(page, 'second');
@@ -369,6 +378,7 @@ for (const target of ['blank space', 'other text'])
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 19 }] });
       await expect(handles).toHaveCount(2);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await paint();
       expect(await selected(page)).toBe('Alpha');
 
       // Keep the initial long press real. Slow CDP acknowledgements must not stretch
@@ -382,6 +392,7 @@ for (const target of ['blank space', 'other text'])
       });
       await page.clock.runFor(40);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await paint();
       await expect(handles).toHaveCount(2);
       expect(await selected(page)).toBe('Alpha');
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...other, id: 21 }] });
@@ -390,6 +401,7 @@ for (const target of ['blank space', 'other text'])
       // A stale long-press timer must not restore selection after release.
       await page.clock.runFor(600);
       await page.clock.resume();
+      await paint();
       await expect(handles).toHaveCount(0);
       expect(await selected(page)).toBe('');
     } finally {
