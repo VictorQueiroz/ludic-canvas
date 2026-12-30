@@ -490,8 +490,13 @@ export class TextSelectionManager {
           point = this.#at(e.clientX - rect.left, e.clientY - rect.top - 10, true);
         if (point) {
           this.#made = undefined;
-          if (endpoint === 'anchor') this.#anchor = point;
-          else this.#focus = point;
+          const other = endpoint === 'anchor' ? this.#focus : this.#anchor;
+          if (!other) return;
+          const [start, end] = this.#bounds(point, 'character');
+          // Select the entire atomic scope, including when a handle crosses its peer.
+          const edge = this.#compare(start, other) < 0 ? start : end;
+          if (endpoint === 'anchor') this.#anchor = edge;
+          else this.#focus = edge;
           this.#paint();
           this.#placeHandles();
           this.activity();

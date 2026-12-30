@@ -405,3 +405,30 @@ for (const mode of ['canvas', 'native'] as const)
       await cdp.detach();
     }
   });
+
+test('dragging either handle inside an atomic selection keeps the full text', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const p = await textPoint(page, 'all', 44);
+    const expected = 'Select this whole reference: LC-2048';
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 5 }] });
+    await expect.poll(() => selected(page)).toBe(expected);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    for (const endpoint of ['focus', 'anchor']) {
+      const handle = await page.locator('[data-ludic-selection-handle="' + endpoint + '"]').boundingBox();
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: handle!.x + 10, y: handle!.y + 10, id: 7 }],
+      });
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: p.x + 50, y: p.y + 10, id: 7 }],
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(await selected(page)).toBe(expected);
+    }
+  } finally {
+    await cdp.detach();
+  }
+});
