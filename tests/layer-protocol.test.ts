@@ -291,3 +291,33 @@ it('keeps native text IDs distinct from texture indices when decoding reused lay
     expect(frame.resources).toHaveLength(0);
   }
 });
+
+it('retains loop signatures through replay, but not through rejected or absent layers', () => {
+  const submit = vi.fn();
+  const r = new CommandRenderer(submit, { version: 2, motion: true, decorations: true });
+  const start = vi.fn(() => ({ layer: 1, property: 'opacity' as const, target: 1 }));
+  function frame(time: number) {
+    r.begin(30, 40, time);
+    r.beginLoop!(1, box, 'fixed', start);
+    r.rect(1, 2, 3, 4, white);
+    r.closeLayer!();
+    r.end();
+  }
+  frame(0);
+  const end = r.recording.position;
+  r.begin(30, 40, 1);
+  expect(r.recording.replay(0, end)).toBe(true);
+  r.end();
+  submit.mockImplementationOnce(() => {
+    throw new Error('rejected');
+  });
+  expect(() => frame(2)).toThrow('rejected');
+  expect(start).toHaveBeenCalledTimes(1);
+  frame(3);
+  expect(start).toHaveBeenCalledTimes(2);
+  r.begin(30, 40, 4);
+  r.end();
+  frame(5);
+  expect(start).toHaveBeenCalledTimes(3);
+  r.dispose();
+});

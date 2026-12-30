@@ -28,12 +28,16 @@ export const patchCodes = {
   fill: 8,
   progressBar: 9,
   progressRing: 10,
+  glowPulse: 11,
+  dashOffset: 12,
 } as const;
 export interface CommandRendererOptions {
   /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
   version?: 1 | 2;
   /** Accept retained layer animation transactions on a version 2 surface. */
   motion?: boolean;
+  /** Opt into recurring layer effects and shader phase patches with motion. */
+  decorations?: boolean;
   /** Opt into ordered timeline sidecars. Requires version 2 and a host playback clock. */
   timelines?: boolean;
   /** Enable treated shape payloads only for a version 2 consumer supporting surface version 1. */
@@ -88,6 +92,7 @@ export class CommandRenderer implements RenderContext {
   readonly #layers?: LayerCache;
   #animations: LayerAnimation[] = [];
   #patch?: { code: number; model: number };
+  readonly beginLoop?: RenderContext['beginLoop'];
   readonly animate?: (change: LayerAnimation) => void;
   readonly patch?: (kind: ContentPatch, model?: number) => void;
   #timelines: TimelineCommand[] = [];
@@ -188,6 +193,11 @@ export class CommandRenderer implements RenderContext {
         layers.open(id, this.#length);
         this.#write(DrawOp.LayerOpen, values);
       };
+      if (options.motion && options.decorations)
+        this.beginLoop = (id, placement, signature, create) => {
+          this.openLayer!(id, placement);
+          if (layers.startLoop(id, signature)) this.animate!(create());
+        };
       this.closeLayer = (omitIfEmpty = false) => {
         if (!this.#open) throw new Error('Draw outside a frame');
         const reuse = layers.close(this.#data, this.#resources, this.#length, omitIfEmpty);
