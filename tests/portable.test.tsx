@@ -1,5 +1,6 @@
+import { TextBatch, TextBatchHandle, type NativeTextProvider } from '../src/core.ts';
 import { readFile } from 'node:fs/promises';
-import { createElement, createRef, useLayoutEffect, useState } from 'react';
+import { createElement, createRef, useLayoutEffect, useState, StrictMode } from 'react';
 import assert from 'node:assert/strict';
 import { describe, expect, it, vi, test } from 'vitest';
 import {
@@ -19,6 +20,7 @@ import {
   RectBatch,
   DRAW_COMMAND_STRIDE,
   createPortableUI,
+  useAnimatedValue,
   ManualClock,
   withAnimation,
   createHeadlessHost,
@@ -88,8 +90,9 @@ describe('clipped paint', () => {
   });
   it('bounds draw volume by the viewport rather than the number of mounted rows', async () => {
     const { ui, renderer, host } = await fixture();
+    const scrollHandle = createScrollHandle();
     ui.render(
-      <ScrollArea label="Rows" style={{ width: 200, height: 100 }}>
+      <ScrollArea scrollHandle={scrollHandle} label="Rows" style={{ width: 200, height: 100 }}>
         {Array.from({ length: 100 }, (_, i) => (
           <View key={i} style={{ height: 20, flexShrink: 0, background: '#fff' }}>
             <Text style={{ fontSize: 12 }}>Row</Text>
@@ -97,8 +100,10 @@ describe('clipped paint', () => {
         ))}
       </ScrollArea>,
     );
-    await settle();
-    ui.frame(0);
+    await vi.waitFor(() => {
+      ui.frame(0);
+      expect(scrollHandle.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 100 });
+    });
     expect(renderer.submittedQuads).toBeGreaterThanOrEqual(20);
     expect(renderer.submittedQuads).toBeLessThan(30);
     host.dispatch({ ...key(''), type: 'wheel', x: 30, y: 30, deltaX: 0, deltaY: 710, deltaZ: 0, deltaMode: 0 });
@@ -129,6 +134,114 @@ describe('clipped paint', () => {
     ui.destroy();
   });
 });
+it('times command-only retries and reports replayed nodes without enabling a public profile', async ({
+  onTestFinished,
+}) => {
+  const owned = await services();
+  const clock = new ManualClock();
+  owned.host.scheduler.now = () => clock.now();
+  const frames: import('../src/core.ts').FrameMetrics[] = [];
+  const ui = createPortableUI({ ...owned, observer: { frame: (metrics) => frames.push(metrics) } });
+  onTestFinished(() => ui.destroy());
+  const handle = createScrollHandle();
+  ui.render(
+    <ScrollArea scrollHandle={handle} label="Rows" style={{ height: 80 }}>
+      <View style={{ height: 500, flexShrink: 0, background: '#ffee00' }} />
+    </ScrollArea>,
+  );
+  await settle();
+  ui.frame();
+  const unsubscribe = handle.subscribe(() => {
+    clock.advance(3);
+    if (handle.getSnapshot().offset === 10) handle.scrollTo(40);
+  });
+  handle.scrollTo(10);
+  expect(ui.frame().profile).toBeUndefined();
+  unsubscribe();
+  ui.frame();
+  expect(frames).toHaveLength(3);
+  expect(frames[1]).toMatchObject({ scrollCommitMs: 6, layoutPasses: 0, regions: [{ offset: 40 }] });
+  expect(frames[2]!.walkedNodes).toBeLessThan(frames[2]!.paintedNodes);
+  expect(frames[2]!.scrollCommitMs).toBe(0);
+});
+
+it('reports per-root frame regions independently of public profiles and isolates observer failures', async () => {
+  const owned = await services();
+  const frames: import('../src/core.ts').FrameMetrics[] = [];
+  const onError = vi.fn();
+  const ui = createPortableUI({
+    ...owned,
+    onError,
+    observer: {
+      react: true,
+      frame(metrics) {
+        frames.push(metrics);
+        if (metrics.update === 1) throw new Error('observer failed');
+      },
+    },
+  });
+  const handle = createScrollHandle();
+  ui.render(
+    <ScrollArea scrollHandle={handle} label="items" style={{ height: 120 }}>
+      <View style={{ height: 900, flexShrink: 0 }} />
+    </ScrollArea>,
+  );
+  await settle();
+  expect(ui.frame().profile).toBeUndefined();
+  expect(onError).toHaveBeenCalledOnce();
+  handle.scrollTo(25);
+  ui.frame();
+  expect(frames.map((frame) => frame.update)).toEqual([1, 2]);
+  expect(frames[0]!.regions[0]?.offset).toBe(0);
+  expect(frames[1]!.regions[0]).toMatchObject({ label: 'items', offset: 25, id: frames[0]!.regions[0]?.id });
+  expect(frames[1]!.regions[0]?.handle).toBe(handle);
+  expect(frames[1]!.painterMs).toBeGreaterThanOrEqual(0);
+  expect(frames[1]!.batchEndMs).toBeGreaterThanOrEqual(0);
+  expect(frames[1]!.afterPaintMs).toBeGreaterThanOrEqual(0);
+  expect(Array.isArray(ui.inspectReactCaches())).toBe(true);
+  ui.destroy();
+  expect(frames).toHaveLength(2);
+});
+
+it('reports the painted offset before automatic focus reveals the next frame', async () => {
+  const owned = await services();
+  const offsets: number[] = [];
+  const ui = createPortableUI({
+    ...owned,
+    observer: { frame: ({ regions }) => offsets.push(regions.find((r) => r.label === 'items')!.offset) },
+  });
+  ui.render(
+    <Dialog label="Dialog" open onOpenChange={() => {}}>
+      <ScrollArea label="items" style={{ height: 120 }}>
+        <View style={{ height: 500, flexShrink: 0 }} />
+        <Button label="Last" onPress={() => {}} />
+      </ScrollArea>
+    </Dialog>,
+  );
+  await settle();
+  ui.frame(0);
+  ui.frame(16);
+  expect(offsets[0]).toBe(0);
+  expect(offsets[1]).toBeGreaterThan(0);
+  ui.destroy();
+});
+
+it('does not notify an observer after focus destroys the root', async () => {
+  const owned = await services();
+  const frame = vi.fn();
+  const ui = createPortableUI({ ...owned, observer: { frame } });
+  const focus = vi.fn(() => ui.destroy());
+  ui.render(
+    <Dialog label="Dialog" open onOpenChange={() => {}}>
+      <Button label="Close" onFocus={focus} onPress={() => {}} />
+    </Dialog>,
+  );
+  await settle();
+  ui.frame(0);
+  expect(focus).toHaveBeenCalledOnce();
+  expect(frame).not.toHaveBeenCalled();
+});
+
 describe('portable UI contract', () => {
   it.each([
     [240, undefined, 240],
@@ -244,8 +357,12 @@ describe('portable UI contract', () => {
         style={{ height: 100 }}
       />,
     );
-    await settle();
-    ui.frame(0);
+    // A timer tick need not flush the concurrent mount. Observe the initial
+    // viewport before issuing both commands, without a frame between them.
+    await vi.waitFor(() => {
+      ui.frame(0);
+      expect(handle.scroll.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 100 });
+    });
     expect(handle.scrollToIndex(40, 'start')).toBe(true);
     expect(handle.scrollToIndex(41)).toBe(true);
     expect(handle.scroll.getSnapshot().offset).toBe(0);
@@ -513,6 +630,123 @@ describe('portable UI contract', () => {
   });
 });
 
+it('binds animation to transforms and opacity without rendering React per frame', async () => {
+  const { ui, renderer, host } = await fixture();
+  let now = 0;
+  vi.spyOn(host.scheduler, 'now').mockImplementation(() => now);
+  let position!: import('../src/motion/index.ts').AnimatedValue;
+  let renders = 0;
+  function Row() {
+    renders++;
+    position = useAnimatedValue(0);
+    return (
+      <View
+        transition={500}
+        style={{ width: 20, height: 20, background: '#fff', translateX: position, opacity: position.linear(-0.005, 1) }}
+      />
+    );
+  }
+  ui.render(
+    <StrictMode>
+      <Row />
+    </StrictMode>,
+  );
+  await settle();
+  ui.frame(0);
+  const count = renders;
+  const done = position.animateTo(100, { type: 'timing', duration: 100, curve: 'linear' });
+  ui.frame((now = 50));
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.75);
+  ui.frame((now = 100));
+  await done;
+  expect(renderer.frame.commands[1]).toBe(100);
+  expect(renders).toBe(count);
+  position.snapTo(10);
+  ui.frame((now = 120));
+  expect(renderer.frame.commands[1]).toBe(10);
+  ui.destroy();
+  expect(() => position.snapTo(5)).toThrow(/destroyed/);
+});
+
+it('takes the last bound sample as the starting point for a later transaction', async () => {
+  const { ui, renderer } = await fixture();
+  let bind!: (enabled: boolean) => void;
+  let offset!: ReturnType<typeof useAnimatedValue>;
+  function Item() {
+    const [bound, set] = useState(false);
+    bind = set;
+    offset = useAnimatedValue(20);
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: bound ? offset : 100 }} />;
+  }
+  ui.render(<Item />);
+  await vi.waitFor(() => expect(bind).toBeDefined(), { interval: 5 });
+  ui.frame(0);
+  withAnimation(500, () => bind(true));
+  ui.frame(10);
+  expect(renderer.frame.commands[1]).toBe(20);
+  offset.snapTo(40);
+  ui.frame(20);
+  expect(renderer.frame.commands[1]).toBe(40);
+  withAnimation({ duration: 100, curve: 'linear' }, () => bind(false));
+  ui.frame(30);
+  expect(renderer.frame.commands[1]).toBe(40);
+  ui.frame(80);
+  expect(renderer.frame.commands[1]).toBeCloseTo(70);
+  ui.frame(130);
+  expect(renderer.frame.commands[1]).toBe(100);
+  ui.destroy();
+});
+
+it.each([0, 2])('uses platform timing and motion scale %i for a bound value', async (animationScale) => {
+  const owned = await services();
+  const ui = createPortableUI({
+    ...owned,
+    motion: { duration: 100, curve: [0, 0, 1, 1], reducedMotion: false, animationScale },
+  });
+  vi.spyOn(owned.host.scheduler, 'now').mockReturnValue(0);
+  let value!: ReturnType<typeof useAnimatedValue>;
+  function Item() {
+    value = useAnimatedValue(0);
+    return (
+      <View transition={{ translateX: 200 }} style={{ width: 10, height: 10, background: '#fff', translateX: value }} />
+    );
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  const done = value.animateTo(100, { type: 'timing', duration: 'platform', curve: 'platform' });
+  ui.frame(100);
+  expect(owned.renderer.frame.commands[1]).toBeCloseTo(animationScale ? 50 : 100);
+  ui.frame(200);
+  await done;
+  expect(owned.renderer.frame.commands[1]).toBe(100);
+  ui.destroy();
+});
+
+it('interrupts animations on unmount and honors root-local motion preferences', async () => {
+  const { ui, renderer } = await fixture();
+  let value!: import('../src/motion/index.ts').AnimatedValue;
+  function Item() {
+    value = useAnimatedValue(2);
+    return <View style={{ width: 20, height: 20, background: '#fff', translateX: value }} />;
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  ui.setReducedMotion(true);
+  await value.animateTo(12, { type: 'timing', duration: 200, reducedMotion: 'instant' });
+  ui.frame(1);
+  expect(renderer.frame.commands[1]).toBe(12);
+  ui.setReducedMotion(false);
+  const aborted = expect(value.animateTo(90, { type: 'timing', duration: 200 })).rejects.toMatchObject({
+    name: 'AnimationInterrupted',
+  });
+  ui.render(null);
+  await settle();
+  await aborted;
+  ui.destroy();
+});
 async function batchFixture(scale = 1) {
   const { ui, host, renderer } = await fixture();
   host.resize(400, 300, scale);
@@ -898,6 +1132,113 @@ it('never rewinds the manual clock or accepts nonfinite steps', () => {
   expect(() => clock.set(16)).toThrow();
   expect(() => clock.advance(Infinity)).toThrow();
   expect(clock.now()).toBe(18);
+});
+
+async function textFixture() {
+  const owned = await services();
+  const ids = new Set<number>();
+  let count = 0;
+  const nativeText: NativeTextProvider = {
+    shape(value, style) {
+      const id = ++count;
+      ids.add(id);
+      return { id, width: value.length * 5, height: style.size };
+    },
+    release(id) {
+      expect(ids.delete(id)).toBe(true);
+    },
+    range() {
+      return [[2, 0, 8, 10]];
+    },
+    carets() {
+      return [0, 5, 10];
+    },
+  };
+  owned.host.resize(400, 300, 2);
+  const ui = createPortableUI({ ...owned, nativeText });
+  return {
+    ui,
+    renderer: owned.renderer,
+    ids,
+    frame: () => ui.frame(),
+    destroy() {
+      ui.destroy();
+      expect(ids.size).toBe(0);
+    },
+  };
+}
+
+it('releases transient caret runs and paints native selection before the run', async () => {
+  const fixture = await textFixture();
+  expect(fixture.ui.measureText('AB').offsets).toEqual([0, 5, 10]);
+  expect(fixture.ids.size).toBe(0);
+  fixture.ui.render(<Text nativeSelection={{ start: 0, end: 1, color: '#fff', caretColor: '#fff' }}>AB</Text>);
+  await settle();
+  fixture.frame();
+  expect(fixture.renderer.frame.commands[0]).toBe(DrawOp.Rect);
+  expect(fixture.renderer.frame.commands[DRAW_COMMAND_STRIDE]).toBe(DrawOp.TextRun);
+  expect(fixture.renderer.frame.commands[DRAW_COMMAND_STRIDE + 4]).toBe(2);
+  fixture.destroy();
+});
+function records(ui: Awaited<ReturnType<typeof textFixture>>) {
+  const { commands } = ui.renderer.frame;
+  const found: { op: string; x: number; y: number; id: number }[] = [];
+  for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE) {
+    const op = commands[at];
+    if (op === DrawOp.Rect) found.push({ op: 'rect', x: commands[at + 1]!, y: commands[at + 2]!, id: 0 });
+    if (op === DrawOp.TextRun)
+      found.push({ op: 'text', id: commands[at + 1]!, x: commands[at + 2]!, y: commands[at + 3]! });
+  }
+  return found;
+}
+
+const text = (value: string, y: number) => ({ x: 5, y, height: 20, text: value, color: '#ff0000' });
+const render = async (batch: TextBatchHandle) => {
+  const fixture = await textFixture();
+  fixture.ui.render(<TextBatch batch={batch} style={{ left: 10, top: 20, width: 100, height: 50, fontSize: 10 }} />);
+  await settle();
+  fixture.frame();
+  return fixture;
+};
+it('a batch draws new content without a render, rectangles first and text centered in its row', async () => {
+  const batch = new TextBatchHandle();
+  const ui = await render(batch);
+  assert.deepEqual(records(ui), []);
+  batch.set({ rects: [{ x: 1, y: 2, width: 3, height: 4, color: '#00ff00' }], texts: [text('one', 0)] });
+  await ui.frame();
+  assert.deepEqual(
+    records(ui).map(({ op, x, y }) => [op, x, y]),
+    [
+      ['rect', 22, 44],
+      ['text', 30, 50],
+    ],
+  );
+  ui.destroy();
+});
+
+it('unchanged texts keep their shaped runs', async () => {
+  const batch = new TextBatchHandle();
+  const ui = await render(batch);
+  batch.set({ rects: [], texts: [text('one', 0), text('two', 20)] });
+  await ui.frame();
+  const [one, two] = records(ui);
+  batch.set({ rects: [], texts: [text('one', 0), text('twos', 20)] });
+  await ui.frame();
+  const [same, other] = records(ui);
+  assert.equal(same!.id, one!.id);
+  assert.notEqual(other!.id, two!.id);
+  ui.destroy();
+});
+
+it('atlas caret stops preserve trailing and repeated whitespace', async () => {
+  const { ui } = await fixture();
+  const spaces = ui.measureText('  ');
+  expect(spaces.offsets[1]).toBeGreaterThan(0);
+  expect(spaces.width).toBeCloseTo(2 * spaces.offsets[1]!);
+  const word = ui.measureText('A B');
+  expect(word.offsets[2]).toBeGreaterThan(word.offsets[1]!);
+  expect(word.offsets.at(-1)).toBe(word.width);
+  ui.destroy();
 });
 
 it('preserves focus, current handlers and selection across replay', async ({ onTestFinished }) => {

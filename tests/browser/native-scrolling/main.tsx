@@ -1,6 +1,7 @@
 import { Activity, createRef, useLayoutEffect, useState } from 'react';
 import {
   createUI,
+  useAnimatedValue,
   createTimeline,
   animate,
   type NodeHandle,
@@ -54,13 +55,16 @@ redraw();
 const STATIC_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNg+M+AghEEGBgAAP0GAf8w4XqVAAAAAElFTkSuQmCC';
 let committed = 0;
+let snap = () => {};
 const marker = <View style={{ height: 32, flexShrink: 0, background: '#ff0000' }} />;
 function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
+  const offset = useAnimatedValue(0);
   const [selected, select] = useState(-1);
   const [outside, setOutside] = useState(0);
   useLayoutEffect(() => {
     change = setKind;
+    snap = () => offset.snapTo(-40);
     bump = () => setOutside((n) => n + 1);
     committed++;
   });
@@ -81,6 +85,7 @@ function App() {
             : undefined
       }
       style={{
+        translateY: kind === 'bound-row' && index === 1 ? offset : undefined,
         height: 40,
         flexShrink: 0,
         opacity: kind === 'transition-hidden' ? 0 : 1,
@@ -331,6 +336,7 @@ Object.assign(window, {
     virtual,
     errors,
     hoverEvents,
+    snap: () => snap(),
     frame,
     lineMotion: () =>
       createTimeline(

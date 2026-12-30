@@ -1,9 +1,11 @@
+import { cacheInventory } from './react-cache.ts';
 import { stageTransaction, inTransaction } from './motion/transaction.ts';
 import type { Transition } from './motion/transition-spec.ts';
 // A React 19 custom renderer: React components → host nodes backed by Yoga,
 // painted by WebGL. Mutation mode, no hydration, no portals to the DOM.
 
-import { createContext, type ReactNode } from 'react';
+import { AnimatedContext } from '../context.ts';
+import { createContext, createElement, type ReactNode } from 'react';
 import Reconciler from 'react-reconciler';
 import { ConcurrentRoot, DefaultEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
 import { HostNode, TextInstance, type RuntimeContext } from './nodes.ts';
@@ -26,8 +28,8 @@ const hostConfig = {
   extraDevToolsConfig: null,
 
   createInstance(type: HostType, props: AnyProps, container: Container): HostNode {
-    if (!['view', 'text', 'image', 'line', 'rects'].includes(type))
-      throw new Error(`Unsupported canvas host type: ${type}. Use View, Text, Image, Line or RectBatch.`);
+    if (!['view', 'text', 'image', 'line', 'texts', 'rects'].includes(type))
+      throw new Error(`Unsupported canvas host type: ${type}. Use View, Text, Image, Line, RectBatch or TextBatch.`);
     return new HostNode(type, props, container.ctx);
   },
   createTextInstance(text: string): TextInstance {
@@ -145,6 +147,7 @@ const reconciler = Reconciler(hostConfig as unknown as Parameters<typeof Reconci
 
 export interface UiRoot {
   readonly root: HostNode;
+  inspectReactCaches(): ReturnType<typeof cacheInventory>;
   render(element: ReactNode): void;
   flushSync(callback: () => void): void;
   destroy(): void;
@@ -177,6 +180,7 @@ export function createUiRoot(ctx: RuntimeContext): UiRoot {
   );
   return {
     root,
+    inspectReactCaches: () => cacheInventory(fiberRoot),
     flushSync(callback) {
       reconciler.flushSyncFromReconciler(callback);
     },
@@ -187,7 +191,10 @@ export function createUiRoot(ctx: RuntimeContext): UiRoot {
       root.destroy();
     },
     render(element: ReactNode) {
-      reconciler.updateContainer(element, fiberRoot, null, null);
+      const tree = ctx.animatedValues
+        ? createElement(AnimatedContext.Provider, { value: ctx.animatedValues }, element)
+        : element;
+      reconciler.updateContainer(tree, fiberRoot, null, null);
     },
   };
 }

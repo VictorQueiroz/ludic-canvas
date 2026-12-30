@@ -1,6 +1,6 @@
 import { nativeImages } from '../src/platform/native-images.ts';
 import { test, expect, vi } from 'vitest';
-import { createScrollHandle, DrawOp, Image, Text, View, type PortableImages } from '../src/core.ts';
+import { useAnimatedValue, createScrollHandle, DrawOp, Image, Text, View, type PortableImages } from '../src/core.ts';
 import { NativeScrollPresentation } from '../src/platform/native-scroll.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
 
@@ -157,6 +157,32 @@ test('polls image readiness and never assumes a silent provider has immutable pi
   expect(legacy.advance(1)).not.toBe(original);
 });
 
+test('observes only submitted frames and wakes on scroll commands from the observer', async ({ onTestFinished }) => {
+  const handle = createScrollHandle();
+  const frames: import('../src/core.ts').FrameMetrics[] = [];
+  const ui = createMotionHarness({
+    retainFrame: true,
+    observer: {
+      frame(metrics) {
+        frames.push(metrics);
+        if (metrics.update === 1) handle.scrollTo(50);
+      },
+    },
+  });
+  onTestFinished(ui.destroy);
+  await ui.render(
+    <View scrollHandle={handle} style={{ height: 80, overflow: 'scroll' }}>
+      <View style={{ height: 500, background: '#ff0000' }} />
+    </View>,
+  );
+  const moved = ui.advance(1);
+  expect(ui.advance(1)).toBe(moved);
+  expect(frames.map(({ update, regions }) => [update, regions[0]?.offset])).toEqual([
+    [1, 0],
+    [2, 50],
+  ]);
+});
+
 test('a command issued while postponing maintenance reaches that same frame', async ({ onTestFinished }) => {
   const handle = createScrollHandle();
   const ui = createMotionHarness({
@@ -260,6 +286,28 @@ test('a layout backend without a reuse guarantee still calculates on every tick'
   const next = ui.advance(10);
   expect(calculate).toHaveBeenCalledOnce();
   expect(next).not.toBe(first);
+});
+
+test('retaining roots wake on a binding snap or animation and sleep when it settles', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  let value!: ReturnType<typeof useAnimatedValue>;
+  function Bar() {
+    value = useAnimatedValue(0);
+    return <View style={{ width: 40, height: 20, background: '#fff', translateX: value.linear(2) }} />;
+  }
+  const first = await ui.render(<Bar />);
+  expect(ui.advance(1)).toBe(first);
+  value.snapTo(4);
+  const snapped = ui.advance(0);
+  expect(commands(snapped, DrawOp.Rect)[0]?.[1]).toBe(8);
+  expect(ui.advance(1)).toBe(snapped);
+  const done = value.animateTo(14, { type: 'timing', duration: 100, curve: 'linear' });
+  expect(commands(ui.advance(50), DrawOp.Rect)[0]?.[1]).toBe(18);
+  const last = ui.advance(50);
+  expect(commands(last, DrawOp.Rect)[0]?.[1]).toBe(28);
+  await done;
+  expect(ui.advance(1)).toBe(last);
 });
 
 test('defers quiet reuse until a stepped property transition settles', async ({ onTestFinished }) => {

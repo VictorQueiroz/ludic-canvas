@@ -160,7 +160,8 @@ const writer = new CommandRenderer(
 The native adapter opts in only for a bridge with `drawVersion === 2`, passing
 the draw version as a seventh argument to `submit`. Otherwise it sends the six
 original arguments. The bridge ABI version is independent. A host must not opt
-in unless it understands retained lists and local drawing state.
+in unless it understands retained lists and local drawing state. Timeline
+playback requires a separate [sidecar negotiation](HOST_TIMELINES.md).
 
 The bundled macOS proof host advertises version 2 while still accepting the
 original six arguments as version 1. Each surface retains one expanded frame
@@ -170,7 +171,11 @@ Both submitted and expanded command buffers are limited to 64 MiB. A version 1
 submission replaces all retained layers. A rejected submission clears the frame.
 
 Every record still occupies 24 floats. Operations 0–7 keep their version 1
-layout; 8 is reserved. Version 2 adds these records:
+layout. Both versions allow **8 — TextRun** only on hosts with native text.
+Fields 1–4 hold a positive 24-bit run ID, x, y and positive draw scale. Fields
+5–12 carry premultiplied RGBA for the base and emphasis colors. Run IDs are
+not texture slots. Do not reassign an ID while a displayed or retained frame
+can still reference it. Version 2 adds these records:
 
 - **9 — LayerOpen.** Fields 1–15 are id, x, y, width, height, anchorX, anchorY,
   opacity, translateX, translateY, scaleX, scaleY, rotation, corner radius and
@@ -349,3 +354,28 @@ Glow and focus outlines use their expanded bounds. This reduces submissions
 without changing layout, keyboard traversal, image requests or transition
 sampling. A clipped parent is not in itself proof that its children are
 invisible: an overflowing child may reach back into the viewport.
+
+## Text runs and batches
+
+Use `ui.measureText(text, style)` for unwrapped width, height and a caret
+offset for each UTF-16 boundary. Atlas roots include trailing spaces; reuse results
+for unchanged strings. A portable root can instead supply a `nativeText`
+provider with `shape`, `carets`, `range` and `release`, paired with a renderer
+that supports `textRun`. The native entry accepts `nativeText: true` only
+with the corresponding bridge hooks and a renderer supporting opcode 8.
+The bundled proof host keeps the atlas path. A host must retain submitted
+runs until the frames that reference them have finished. Replay a range only
+while its native runs remain live. Movable replay translates each run's origin
+in device pixels, leaving the host ID and draw scale intact.
+
+A native text node shares a matching measurement with its painted run. Later
+width probes cannot evict that run while command replay still needs it.
+`reusePaint` is an atlas-only hint for text; on a shaping host, the provider
+owns the runs. A native selection uses UTF-16 offsets into plain, unwrapped
+text. Keep rich markup and uppercase transformation off for that text.
+
+On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`
+from the core entry. Give the node an explicit size, then call
+`handle.set({ rects, texts })` to replace its rows without rendering React
+again. Rectangles draw first. Identical text shares one shaped run per
+batch and style. The batch does not create a semantic control for each row.

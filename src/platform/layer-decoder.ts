@@ -1,4 +1,4 @@
-import { DRAW_COMMAND_STRIDE as stride, DrawOp, textured } from './draw-ops.ts';
+import { DRAW_COMMAND_STRIDE as stride, DrawOp, textured, checkTextRun } from './draw-ops.ts';
 import { checkId, type LayerRange } from './layer-cache.ts';
 import type { DrawFrame } from './commands.ts';
 import type { TextureResource } from './contracts.ts';
@@ -37,12 +37,13 @@ export class RetainedLayerDecoder {
       if (
         !Number.isInteger(op) ||
         op < 0 ||
-        (op > DrawOp.Clip &&
+        (op > DrawOp.TextRun &&
           !(version === 2 && (op === DrawOp.LayerOpen || op === DrawOp.LayerReuse || op === DrawOp.LayerClose)))
       )
         throw new Error('Unsupported draw operation');
       for (let j = 0; j < stride; j++)
         if (!Number.isFinite(source[at + j])) throw new Error('Non-finite drawing command');
+      if (op === DrawOp.TextRun) checkTextRun(source[at + 1]!, source[at + 4]!);
       if (op === DrawOp.LayerOpen || op === DrawOp.LayerReuse) {
         const id = source[at + 1]!;
         checkId(id);

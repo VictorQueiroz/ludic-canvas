@@ -49,7 +49,7 @@ export function commands(frame: DrawFrame, op: (typeof DrawOp)[keyof typeof Draw
 
 interface MotionHarnessOptions extends Pick<
   PortableUIOptions,
-  'retainFrame' | 'deferQuietPaint' | 'images' | 'presentation'
+  'observer' | 'retainFrame' | 'deferQuietPaint' | 'images' | 'presentation' | 'motion'
 > {
   width?: number;
   height?: number;
@@ -57,6 +57,7 @@ interface MotionHarnessOptions extends Pick<
   start?: number;
   reducedMotion?: boolean;
   blankImages?: boolean;
+  nativeText?: PortableUIOptions['nativeText'];
 }
 
 // React has a single act queue. Keep the testing flag scoped to that queue.
@@ -94,12 +95,13 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
   const renderer = new RecordingRenderer();
   const layout = new FixedLayout();
   const errors: unknown[] = [];
-  const fonts = fixedFonts();
+  const fonts = options.nativeText ? new FontBook() : fixedFonts();
   const root = createPortableUI({
     host,
     renderer,
     layout,
     fonts,
+    nativeText: options.nativeText,
     retainFrame: options.retainFrame,
     deferQuietPaint: options.deferQuietPaint,
     presentation: options.presentation,
@@ -107,6 +109,8 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
       ? { bytes: 0, get: () => undefined, tick() {}, invalidate() {}, dispose() {}, async preload() {} }
       : options.images,
     reducedMotion: options.reducedMotion,
+    observer: options.observer,
+    motion: options.motion,
     onError: (error) => errors.push(error),
   });
   function check() {
@@ -163,4 +167,21 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
     sample: (times: readonly number[]) => times.map(at),
     destroy: () => root.destroy(),
   };
+}
+
+/** Paint each step at its absolute time. A render replaces the model before
+ * painting, without inserting a sample at the interruption first. Repeating
+ * the time records the presentation on both sides of a commit. */
+export async function recordTransitions(
+  ui: ReturnType<typeof createMotionHarness>,
+  steps: readonly ({ time: number } & (
+    { render?: ReactNode; action?: never } | { render?: never; action: () => unknown }
+  ))[],
+) {
+  const frames: DrawFrame[] = [];
+  for (const step of steps) {
+    ui.clock.set(step.time);
+    frames.push('render' in step ? await ui.render(step.render) : await ui.flush(step.action));
+  }
+  return frames;
 }

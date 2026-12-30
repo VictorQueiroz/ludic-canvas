@@ -1,8 +1,13 @@
 import { MotionPreferences } from './motion-preferences.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
+import type { FrameObserver, ReactWork } from './observer.ts';
+import { ReactTrace } from './react-profile.ts';
+import * as React from 'react';
 import { TimelineRegistry } from './timelines.ts';
 import type { ReactNode } from 'react';
+import { animationScale, motionDefaults } from './motion/transition-spec.ts';
+import { AnimatedValueSystem } from './motion/values.ts';
 import type {
   RenderContext,
   ImageProvider,
@@ -30,6 +35,7 @@ export class UiRuntime {
   #size = [0, 0];
   #scale = 0;
   #revision = 0;
+  readonly #values: AnimatedValueSystem;
   #layoutDirty = true;
   #treeDirty = true;
   #nodes: HostNode[] = [];
@@ -44,10 +50,18 @@ export class UiRuntime {
     return this.preferences.reducedMotion;
   }
 
+  #observer: FrameObserver | undefined;
   constructor(options: RuntimeDependencies) {
+    this.#observer = options.observer;
+    this.#profilesReact = options.observer?.react ?? false;
     this.#layout = options.layout;
     this.#presentation = options.presentation;
+    this.#values = new AnimatedValueSystem(() => options.scheduler.now());
+    this.#values.reducedMotion = () => this.reducedMotion;
+    this.#values.defaults = () => motionDefaults(this.motion);
+    this.#values.animationScale = () => (this.motion ? animationScale(this.motion) : 1);
     this.ctx = {
+      animatedValues: this.#values,
       layout: options.layout,
       fonts: options.fonts,
       textScale: 1,
@@ -63,6 +77,7 @@ export class UiRuntime {
         if (change === 'tree') this.#treeDirty = true;
         this.#revision++;
       },
+      nativeText: options.nativeText,
       onError: options.onError,
       nativeScrollSupported: Boolean(options.presentation),
     };
@@ -80,6 +95,10 @@ export class UiRuntime {
     return this.#painter.visible;
   }
 
+  inspectReactCaches() {
+    return this.#root.inspectReactCaches();
+  }
+
   /** Development aid: the host tree with computed boxes. */
   dump(): unknown {
     const walk = (n: HostNode): unknown => ({
@@ -91,6 +110,13 @@ export class UiRuntime {
     return walk(this.#root.root);
   }
 
+  #updates = 0;
+  readonly #profilesReact: boolean;
+  /** React's profiler answered: mounting always calls it, unless React was built without it. */
+  #reactMeasured = false;
+  #reactMs = 0;
+  #commits = 0;
+
   get revision() {
     return this.#revision;
   }
@@ -101,6 +127,7 @@ export class UiRuntime {
       !this.#layout.canReuseLayout ||
       this.#layoutDirty ||
       this.#root.root.needsPaint ||
+      this.#values.animating ||
       !this.#painter.canRetain(stableImages)
     )
       return false;
@@ -118,10 +145,40 @@ export class UiRuntime {
   }
 
   render(element: ReactNode) {
-    this.#root.render(element);
+    if (!this.#profilesReact) return this.#root.render(element);
+    this.#root.render(
+      React.createElement(
+        ReactTrace.Provider,
+        { value: this.#recordRender },
+        React.createElement(React.Profiler, { id: 'interface', onRender: this.#recordRoot }, element),
+      ),
+    );
+  }
+
+  #renders: Parameters<React.ProfilerOnRenderCallback>[] = [];
+  #recordRender: React.ProfilerOnRenderCallback = (...sample) => {
+    this.#reactMeasured = true;
+    this.#renders.push(sample);
+  };
+  #recordRoot: React.ProfilerOnRenderCallback = (...sample) => {
+    this.#reactMeasured = true;
+    this.#reactMs += sample[2];
+    this.#commits++;
+    this.#renders.push(sample);
+  };
+
+  /** What React did since the last call, or nothing when it is not measured. */
+  #takeReact(): { react?: ReactWork } {
+    if (!this.#reactMeasured) return {};
+    const react = { ms: this.#reactMs, commits: this.#commits, renders: this.#renders };
+    this.#renders = [];
+    this.#reactMs = 0;
+    this.#commits = 0;
+    return { react };
   }
 
   destroy() {
+    this.#observer = undefined;
     this.#readback.clear();
     this.#nodes = [];
     this.#scrollNodes = [];
@@ -177,8 +234,11 @@ export class UiRuntime {
     dt: number,
     profile = false,
   ): FrameProfile | undefined {
-    const startedAt = profile ? this.ctx.scheduler!.now() : 0;
+    const observer = this.#observer;
+    const timed = profile || !!observer;
+    const startedAt = timed ? this.ctx.scheduler!.now() : 0;
     const { width, height, dpr } = size;
+    if (this.#values.animating) this.#values.tick(now);
     if (this.#scale !== dpr) {
       this.#layout.setPointScale(dpr);
       this.#scale = dpr;
@@ -223,20 +283,20 @@ export class UiRuntime {
         if (layoutPasses === settlementLimit)
           throw new Error('Scroll subscriptions did not settle within the layout budget');
         layoutPasses++;
-        const layoutAt = profile ? this.ctx.scheduler!.now() : 0;
+        const layoutAt = timed ? this.ctx.scheduler!.now() : 0;
         this.#layout.calculate(root.yoga, cssW, cssH);
-        const readAt = profile ? this.ctx.scheduler!.now() : 0;
+        const readAt = timed ? this.ctx.scheduler!.now() : 0;
         if (this.#treeDirty) this.#collect(root);
         this.#readback.update(this.#layout, this.#nodes, changed);
         // A failed calculation or read must be retried even at the same viewport size.
         this.#layoutDirty = false;
-        if (profile) {
+        if (timed) {
           layoutMs += readAt - layoutAt;
           readLayoutMs += this.ctx.scheduler!.now() - readAt;
         }
       }
       // Scroll offsets and hit geometry change independently of relative layout boxes.
-      const commitAt = profile ? this.ctx.scheduler!.now() : 0;
+      const commitAt = timed ? this.ctx.scheduler!.now() : 0;
       const notifications: (() => void)[] = [];
       for (const n of this.#scrollNodes) prepareScroll(n);
       if (this.#presentation)
@@ -258,7 +318,7 @@ export class UiRuntime {
         this.#root.flushSync(() => {
           for (const notify of notifications) notify();
         });
-      if (profile) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
+      if (timed) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
       commandsOnly = revision === this.#revision;
       if (!commandsOnly) continue;
       // Subscribers can queue commands on any region without a React commit.
@@ -283,19 +343,32 @@ export class UiRuntime {
       });
     }
 
-    const readAt = profile ? this.ctx.scheduler!.now() : 0;
+    const readAt = timed ? this.ctx.scheduler!.now() : 0;
     // Stretched canvas regions spring back (the rubber band, scroll.ts).
     for (const n of this.#scrollNodes) if (n.overscrollY !== 0) stepOverscroll(n, now);
     this.#presentation?.capture(paintFrame, size);
+    let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, now / 1000, width, height);
+    const paintStart = observer ? this.ctx.scheduler!.now() : 0;
     try {
       this.#painter.paint(root, { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active });
     } finally {
+      if (observer) paintEnd = this.ctx.scheduler!.now();
       batch.end();
     }
-    const paintedAt = profile ? this.ctx.scheduler!.now() : 0;
+    const paintedAt = timed ? this.ctx.scheduler!.now() : 0;
+    // Focusing a control after paint can reveal it for the next frame.
+    const regions = observer
+      ? this.#scrollNodes.map(({ id, props, scrollY }) => ({
+          id,
+          handle: props.scrollHandle,
+          label: props.label,
+          offset: scrollY,
+        }))
+      : undefined;
     this.input.afterPaint();
     this.#presentation?.afterPaint();
+    const afterPaintMs = observer ? this.ctx.scheduler!.now() - paintedAt : 0;
     for (const node of this.#scrollNodes) finishScrollFrame(node);
 
     // Live region: the newest announced text.
@@ -310,9 +383,9 @@ export class UiRuntime {
         break;
       }
     }
-    if (profile) {
+    if (timed) {
       const endedAt = this.ctx.scheduler!.now();
-      return {
+      const measurements = {
         layoutMs,
         readLayoutMs,
         scrollCommitMs,
@@ -325,6 +398,23 @@ export class UiRuntime {
         paintedNodes: this.#painter.visible.length,
         submittedQuads: batch.submittedQuads + (this.#presentation?.info.submittedQuads ?? 0),
       };
+      if (this.#observer && regions) {
+        try {
+          this.#observer.frame({
+            ...measurements,
+            update: ++this.#updates,
+            regions,
+            painterMs: paintEnd - paintStart,
+            batchEndMs: paintedAt - paintEnd,
+            afterPaintMs,
+            ...this.#takeReact(),
+          });
+        } catch (error) {
+          if (this.ctx.onError) this.ctx.onError(error);
+          else console.error(error);
+        }
+      }
+      return profile ? measurements : undefined;
     }
   }
 }

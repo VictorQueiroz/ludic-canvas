@@ -275,3 +275,19 @@ it('handles deep nesting iteratively and detects changes at the innermost level'
     expect(decoder.decode(r.frame).commands.length).toBe(size);
   }
 });
+
+it('keeps native text IDs distinct from texture indices when decoding reused layers', () => {
+  const r = new RecordingRenderer({ version: 2 });
+  const decoder = new RetainedLayerDecoder();
+  for (const time of [0, 1]) {
+    r.begin(80, 80, time);
+    r.openLayer!(1, { ...box, x: time });
+    r.textRun(37, 4, 9, 2, white, white);
+    r.closeLayer!();
+    r.end();
+    if (time) expect(ops(r.frame)).toEqual([DrawOp.LayerReuse]);
+    const frame = decoder.decode(r.frame);
+    expect([...frame.commands.slice(stride, stride + 5)]).toEqual([DrawOp.TextRun, 37, 4, 9, 2]);
+    expect(frame.resources).toHaveLength(0);
+  }
+});
