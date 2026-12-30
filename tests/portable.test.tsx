@@ -62,6 +62,64 @@ const key = (value: string): HostKeyEvent & { type: 'keydown' } => ({
   stopPropagation() {},
 });
 
+describe('clipped paint', () => {
+  it('keeps decorations touching a fractional scissor edge', async () => {
+    const { ui, renderer } = await fixture();
+    ui.render(
+      <View style={{ width: 100, height: 100, translateX: 10.75, overflow: 'hidden' }}>
+        <View style={{ width: 10, height: 20, translateX: -10, background: '#fff' }} />
+      </View>,
+    );
+    await settle();
+    ui.frame(0);
+    const { commands } = renderer.frame;
+    expect(commands[DRAW_COMMAND_STRIDE]).toBe(DrawOp.Rect);
+    expect(commands[DRAW_COMMAND_STRIDE + 1]).toBe(0.75);
+    ui.destroy();
+  });
+  it('bounds draw volume by the viewport rather than the number of mounted rows', async () => {
+    const { ui, renderer, host } = await fixture();
+    ui.render(
+      <ScrollArea label="Rows" style={{ width: 200, height: 100 }}>
+        {Array.from({ length: 100 }, (_, i) => (
+          <View key={i} style={{ height: 20, flexShrink: 0, background: '#fff' }}>
+            <Text style={{ fontSize: 12 }}>Row</Text>
+          </View>
+        ))}
+      </ScrollArea>,
+    );
+    await settle();
+    ui.frame(0);
+    expect(renderer.submittedQuads).toBeGreaterThanOrEqual(20);
+    expect(renderer.submittedQuads).toBeLessThan(30);
+    host.dispatch({ ...key(''), type: 'wheel', x: 30, y: 30, deltaX: 0, deltaY: 710, deltaZ: 0, deltaMode: 0 });
+    ui.frame(16);
+    expect(renderer.submittedQuads).toBeGreaterThanOrEqual(20);
+    expect(renderer.submittedQuads).toBeLessThan(30);
+    ui.destroy();
+  });
+
+  it('keeps overflowing children and glows but omits fully clipped paint', async () => {
+    const { ui, renderer } = await fixture();
+    ui.render(
+      <View style={{ width: 100, height: 100, overflow: 'hidden' }}>
+        <View style={{ position: 'absolute', top: 150, width: 20, height: 20, background: '#fff' }}>
+          <View style={{ position: 'absolute', top: -100, width: 10, height: 10, background: '#fff' }} />
+        </View>
+        <View style={{ position: 'absolute', top: 150, width: 20, height: 20, overflow: 'hidden' }}>
+          <View style={{ position: 'absolute', top: -100, width: 10, height: 10, background: '#fff' }} />
+        </View>
+        <View style={{ position: 'absolute', top: 110, width: 20, height: 20, glow: { color: '#fff', spread: 24 } }} />
+      </View>,
+    );
+    await settle();
+    ui.frame(0);
+    const ops = renderer.frame.commands.filter((_, i) => i % DRAW_COMMAND_STRIDE === 0);
+    expect([...ops].filter((op) => op === DrawOp.Rect)).toHaveLength(1);
+    expect([...ops]).toContain(DrawOp.Glow);
+    ui.destroy();
+  });
+});
 describe('portable UI contract', () => {
   it('fits logical image dimensions independently of raster storage on portable hosts', async () => {
     const owned = await services();
