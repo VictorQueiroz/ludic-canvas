@@ -259,6 +259,10 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
         }
       }
     },
+    get deviceScale() {
+      alive();
+      return host.size().scale;
+    },
     setTextScale(scale) {
       alive();
       if (!Number.isFinite(scale) || scale <= 0) throw new Error('textScale must be positive');

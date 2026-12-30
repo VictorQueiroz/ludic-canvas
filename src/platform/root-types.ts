@@ -93,6 +93,8 @@ export interface UIRoot {
   };
   /** Estimated canvas occlusion by the visual viewport, in CSS pixels. Browser roots only. */
   keyboard?: { inset(): number; subscribe(listener: () => void): () => void };
+  /** Device pixels per logical point at the current size. Reading this never resizes or draws the surface. */
+  readonly deviceScale: number;
   /** Schedule an update. State, context and ordinary React hooks work inside the tree. */
   render(element: ReactNode): void;
   /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */

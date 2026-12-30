@@ -427,6 +427,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     const ensureAlive = () => {
       if (destroyed) throw new Error('UI has been destroyed');
     };
+    const managed = () => options.manageCanvasSize ?? !options.context;
+    const targetScale = () => Math.min(options.maxDpr ?? 2, window.devicePixelRatio || 1);
+    const pixels = (length: number, scale: number) => Math.max(1, Math.round(length * scale));
+    const ratio = (width: number, cssWidth: number) => (cssWidth > 0 ? width / cssWidth : 1);
     const root: UIRoot = {
       selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
@@ -438,16 +442,16 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         ensureAlive();
         const rect = canvas.getBoundingClientRect();
         keyboard.update(rect);
-        if (options.manageCanvasSize ?? !options.context) {
-          const scale = Math.min(options.maxDpr ?? 2, window.devicePixelRatio || 1);
-          const width = Math.max(1, Math.round(rect.width * scale)),
-            height = Math.max(1, Math.round(rect.height * scale));
+        if (managed()) {
+          const scale = targetScale();
+          const width = pixels(rect.width, scale),
+            height = pixels(rect.height, scale);
           if (canvas.width !== width) canvas.width = width;
           if (canvas.height !== height) canvas.height = height;
         }
         const width = canvas.width,
           height = canvas.height,
-          dpr = rect.width > 0 ? width / rect.width : 1;
+          dpr = ratio(width, rect.width);
         const suspended =
           lost || Boolean(context?.isContextLost()) || rect.width <= 0 || rect.height <= 0 || width <= 0 || height <= 0;
         ui.input.setEnabled(!suspended);
@@ -541,6 +545,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         last = 0;
       },
       destroy: cleanup,
+      get deviceScale() {
+        ensureAlive();
+        const { width } = canvas.getBoundingClientRect();
+        return ratio(managed() ? pixels(width, targetScale()) : canvas.width, width);
+      },
       setTextScale(scale) {
         ensureAlive();
         positive(scale, 'textScale');
