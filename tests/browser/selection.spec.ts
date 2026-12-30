@@ -757,6 +757,69 @@ test('native handles travel with the selected tile before the next application f
   }
 });
 
+test('native selection keeps edge grips usable without extending the viewport or owning the menu', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  await page.evaluate(() => (window as any).nativeEdges((window as any).selectionDemo.roots[0]));
+  const viewport = page.locator('section:has(#one) [data-ludic-scroll]');
+  const handles = viewport.locator('[data-ludic-selection-handle]');
+  const menu = page.getByRole('menu', { name: 'Text selection' });
+  await expect(viewport).toBeVisible();
+  const box = (await viewport.boundingBox())!;
+  const extent = () => viewport.evaluate((v) => v.scrollHeight);
+  const height = await extent();
+  const cdp = await page.context().newCDPSession(page);
+  const press = (x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 9 }] });
+  const release = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  try {
+    for (const bottom of [false, true]) {
+      if (bottom) {
+        await page.evaluate(() => {
+          (window as any).selectionDemo.roots[0].selection.clear();
+          (window as any).edgeScroll.scrollTo(200);
+        });
+        await expect.poll(() => page.evaluate(() => (window as any).edgeScroll.getSnapshot().offset)).toBe(200);
+      }
+      await press(box.x + (bottom ? 216 : 2), box.y + (bottom ? 89 : 11));
+      await expect(menu).toBeVisible();
+      await release();
+      await expect(handles).toHaveCount(2);
+      expect(await selected(page)).toBe(bottom ? 'Evening' : 'I');
+      expect(await extent()).toBe(height);
+      await expect(viewport.getByRole('menu')).toHaveCount(0);
+      for (const handle of await handles.all()) {
+        const rect = (await handle.boundingBox())!;
+        expect(rect.x).toBeGreaterThanOrEqual(box.x - 0.1);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(box.x + 240.1);
+        expect(rect.y).toBeGreaterThanOrEqual(box.y - 0.1);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(box.y + 100.1);
+        expect(
+          await handle.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+          }),
+        ).toBe(true);
+      }
+    }
+    const end = (await handles.last().boundingBox())!;
+    await press(end.x + end.width / 2, end.y + end.height / 2);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: end.x - 20, y: end.y + end.height / 2, id: 9 }],
+    });
+    await release();
+    await expect.poll(() => selected(page)).toMatch(/^Eve(n(in?)?)?$/);
+    await expect(menu).toBeVisible();
+    await expect(viewport.getByRole('menu')).toHaveCount(0);
+    expect(await extent()).toBe(height);
+  } finally {
+    await cdp.detach();
+  }
+});
+
 test('a touch handle grows by words and shrinks by characters', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
   const cdp = await page.context().newCDPSession(page);
