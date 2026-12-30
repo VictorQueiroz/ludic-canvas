@@ -32,6 +32,26 @@ snapshot still needs another round, the frame throws rather than hanging.
 An ordinary ScrollArea retains all its children. Clipping and scrolling alone do
 not virtualize content or reduce the number of Yoga nodes.
 
+## Canvas touch momentum
+
+Set `touchMomentum` on a `ScrollArea`, `VirtualList`, or `View` with
+`overflow: 'scroll'` to coast after a touch drag. It defaults to off and
+does not select a presentation mode. Browser-native and host-driven scrolling
+keep their own momentum. Mouse, pen, wheel and thumb drags do not launch a coast.
+
+The last 90 ms of accepted movement determine release velocity. A pause longer
+than 90 ms, a second contact, cancellation or prevented movement/release
+suppresses the coast. Speed is capped at 8,000 logical pixels/second and
+decays by a factor of 0.998 per millisecond down to 20 pixels/second. The
+root samples travel on its frame clock, before publishing offsets. A new
+press, an explicit scroll command on the active region, or reduced motion
+interrupts it. No timer or application animation loop beyond normal frames
+is needed.
+
+Offsets stay bounded. At an edge, only unused travel continues into the
+nearest enclosing scroll region, and only when it also opts in, uses canvas
+scrolling and shares the same layer. Travel stops at modal boundaries.
+
 ## Browser-native presentation
 
 WebGPU roots use canvas scrolling. Their diagnostics report visible regions

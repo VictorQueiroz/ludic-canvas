@@ -1,0 +1,98 @@
+import { sampleVector } from '../motion/sample.ts';
+import type { HostNode } from '../runtime/nodes.ts';
+
+const rate = 0.998;
+const rest = 20; // logical pixels per second
+const scale = (node: HostNode) => (node.layerBox ?? node.abs).h / node.box.h || 1;
+
+export function canGlide(node: HostNode) {
+  return (
+    node.props.touchMomentum &&
+    node.props.style?.overflow === 'scroll' &&
+    !node.scrollDriver &&
+    !node.destroyed &&
+    !node.hidden &&
+    !node.props.disabled &&
+    node.box.h > 0
+  );
+}
+
+function parentOf(node: HostNode) {
+  for (let p = node; !p.props.modal && p.parent;) {
+    p = p.parent;
+    // Across distinct transformed layers the vertical axes need not agree.
+    if (p.props.style?.overflow === 'scroll') return p.hitLayer === node.hitLayer && canGlide(p) ? p : undefined;
+  }
+}
+
+/** One canvas release per root. Travel is sampled on the frame clock, not integrated per paint. */
+export class TouchGlide {
+  #node: HostNode;
+  readonly #speed: number;
+  readonly #start: number;
+  readonly #duration: number;
+  #elapsed = 0;
+  #travel = 0;
+  #ratio = 1;
+  private constructor(node: HostNode, speed: number, now: number) {
+    this.#node = node;
+    this.#speed = speed;
+    this.#start = now;
+    this.#duration = Math.log(rest / Math.abs(speed)) / Math.log(rate);
+  }
+
+  static release(node: HostNode, velocity: number) {
+    const speed = Math.max(-8000, Math.min(8000, velocity));
+    if (
+      !Number.isFinite(speed) ||
+      Math.abs(speed) <= rest ||
+      !canGlide(node) ||
+      node.ctx.motionPreferences?.reducedMotion
+    )
+      return;
+    node.ctx.touchGlide = new TouchGlide(node, speed, node.ctx.scheduler!.now());
+    node.ctx.invalidate();
+  }
+
+  interrupt(node: HostNode) {
+    for (let n: HostNode | undefined = this.#node; n; n = n.parent)
+      if (n === node) {
+        node.ctx.touchGlide = undefined;
+        return;
+      }
+  }
+
+  step(now: number) {
+    const ctx = this.#node.ctx;
+    if (ctx.motionPreferences?.reducedMotion || !canGlide(this.#node)) {
+      ctx.touchGlide = undefined;
+      return;
+    }
+    const elapsed = Math.min(this.#duration, now - this.#start);
+    if (elapsed <= this.#elapsed) return;
+    this.#elapsed = elapsed;
+    const travel = sampleVector({ type: 'decay', rate }, [0], [0], elapsed, [this.#speed]).value[0]!;
+    let delta = (travel - this.#travel) * this.#ratio;
+    this.#travel = travel;
+    while (delta) {
+      const node = this.#node;
+      const target = node.scrollY + delta;
+      const max = Math.max(0, node.contentHeight - node.box.h);
+      node.elastic = undefined;
+      node.overscrollY = 0;
+      node.scrollY = Math.max(0, Math.min(max, target));
+      if (delta > 0 ? node.scrollY < max : node.scrollY > 0) break;
+      // Pass only the unused distance. Never synthesize a wheel or write to a native viewport.
+      const parent = parentOf(node);
+      if (!parent) {
+        ctx.touchGlide = undefined;
+        return;
+      }
+      const ratio = scale(node) / scale(parent);
+      this.#ratio *= ratio;
+      delta = (target - node.scrollY) * ratio;
+      this.#node = parent;
+    }
+    if (elapsed === this.#duration) ctx.touchGlide = undefined;
+  }
+}

@@ -140,6 +140,7 @@ export class UiRuntime {
       !this.#painter.canRetain(stableImages)
     )
       return false;
+    if (this.ctx.touchGlide) return false;
     if (this.#presentation && this.#presentation.moved?.() !== false) return false;
     for (const node of this.#scrollNodes) {
       if (node.overscrollY || node.scrollY !== node.paintedScrollY) return false;
@@ -320,6 +321,7 @@ export class UiRuntime {
         if (followers?.has(value)) throw new Error('A scrollValue can follow only one scroll region');
         (followers ??= new Map()).set(value, n);
       }
+      this.ctx.touchGlide?.step(now);
       // Sample before measuring, not during traversal: an earlier sibling or
       // native tile may read a derived value from a later scroll region.
       if (followers) for (const [value, node] of followers) value.follow(node.scrollY, now);

@@ -154,6 +154,7 @@ export function prepareScroll(node: HostNode) {
 
 /** @internal Commands/focus share one writer; gestures are read without echoing scrollTop. */
 export function setScrollPosition(node: HostNode, offset: number) {
+  node.ctx?.touchGlide?.interrupt(node);
   node.elastic = undefined;
   node.overscrollY = 0;
   node.scrollY = Math.max(0, Math.min(offset, Math.max(0, node.contentHeight - node.box.h)));
@@ -276,6 +277,7 @@ export function wheelScroll(node: HostNode, delta: number, elastic: boolean, now
   const max = Math.max(0, node.contentHeight - node.box.h);
   const extent = node.box.h;
   if (!delta || !Number.isFinite(delta)) return false;
+  node.ctx?.touchGlide?.interrupt(node);
   if (!elastic || node.ctx.motionPreferences?.reducedMotion || node.scrollDriver || max === 0 || extent <= 0) {
     const before = node.scrollY;
     setScrollPosition(node, before + delta);

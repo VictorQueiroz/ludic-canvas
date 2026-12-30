@@ -48,6 +48,7 @@ export interface RuntimeContext {
   invalidate(change?: 'layout' | 'tree'): void;
   onError?: (error: unknown) => void;
   nextNodeId?: number;
+  touchGlide?: import('../platform/touch-glide.ts').TouchGlide | undefined;
   nativeScrollSupported?: boolean;
   hostPlacesLayers?: boolean;
 }

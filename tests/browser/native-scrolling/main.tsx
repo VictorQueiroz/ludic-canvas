@@ -203,6 +203,7 @@ function App() {
           scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
+          touchMomentum={params.has('coast')}
           scrollHandle={scroll}
           style={{
             flex: kind === 'viewport-resize' ? undefined : 1,
