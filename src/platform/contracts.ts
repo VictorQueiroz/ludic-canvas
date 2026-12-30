@@ -129,7 +129,16 @@ export interface LayerProperties {
   clip: boolean;
 }
 
+export type StateBlendProperty = 'hover' | 'press' | 'focus';
+export interface StateBlendTag {
+  node: number;
+  property: StateBlendProperty;
+  model: 0 | 1;
+  other: Rgba;
+}
+
 export type LayerProperty =
+  | StateBlendProperty
   | 'opacity'
   | 'transform'
   | 'cornerRadius'
@@ -225,6 +234,8 @@ export interface RenderContext {
   animatedValues?(commands: AnimatedValueCommand[]): void;
   /** Stage a layer change with this frame, before binding and timeline overrides. */
   animate?(change: LayerAnimation): void;
+  /** Tag the next color with the opposite endpoint of a node-owned interaction. */
+  blend?(tag: StateBlendTag): void;
   /** Tag the next drawing primitive in the current layer. */
   patch?(kind: ContentPatch, model?: number): void;
   rects?(run: RectRun): void;

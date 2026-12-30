@@ -48,3 +48,29 @@ accepted submission into the same player before presenting samples, even
 when skipping intermediate displays. Do not advertise this capability
 for a renderer that only decodes layers or cannot run the repeats. This
 path is tested with the portable player, not a device compositor.
+
+## Interaction colors
+
+A retained presenter may opt into `blends: true` (native bridge:
+`blendVersion: 1` in addition to draw v2 and motion v1). The interaction
+owner is a **node**, not necessarily an enclosing layer. Its hover, press
+and focus clocks can drive multiple primitives, including a separately
+layered glow. Words 17–20 hold the opposite premultiplied
+RGBA endpoint; word 21 holds the owner ID. Word 22 carries hover (1),
+press (2) or focus (3). Zero means ordinary paint. Word 23 records
+whether the submitted color is the on endpoint (1) or off (0). When
+combined with a content patch, word 23 retains the patch model instead:
+pack word 22 as eight times the patch code plus the interaction code
+plus four times the endpoint bit. Sample any base color before mixing
+the interaction, and apply image/pulse multipliers to both endpoints.
+
+Use one `LayerTimelinePlayer` per surface. Submit every model, sample at
+display time and pass `takeAnimationEvents()` reports to
+`root.animationEvent?.(event)` (native listen event type `animation`).
+Completion retires outgoing geometry; interruption of a superseded run
+does not retire the replacement. The root need not submit every display
+frame. Do not advertise this capability without event delivery.
+Numeric interaction styles, overlapping hover and press colors, shaped
+surface styles and roots with a scroll presentation stay on the local
+sampler. This contract is tested with the portable player; it does not
+imply device compositor support.

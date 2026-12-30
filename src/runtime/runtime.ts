@@ -44,6 +44,7 @@ export class UiRuntime {
   #treeDirty = true;
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
+  blends?: import('./motion/hosted-blends.ts').HostedBlends;
   selectionColor?: string;
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
   readonly preferences = new MotionPreferences();
@@ -196,6 +197,7 @@ export class UiRuntime {
     this.#nodes = [];
     this.#scrollNodes = [];
     try {
+      this.blends?.clear();
       this.input.destroy();
     } finally {
       try {
@@ -266,6 +268,7 @@ export class UiRuntime {
     }
     const root = this.#root.root;
     const paintFrame: PaintFrame = {
+      blends: this.blends,
       resized: this.#presentedSize[0] !== cssW || this.#presentedSize[1] !== cssH,
       batch,
       textures,
@@ -405,6 +408,7 @@ export class UiRuntime {
     this.#presentation?.capture(paintFrame, size);
     let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
+    this.blends?.begin();
     const paintStart = observer ? this.ctx.scheduler!.now() : 0;
     let accepted: (() => void) | undefined;
     try {
@@ -420,12 +424,14 @@ export class UiRuntime {
         batch.end();
       }
     } catch (error) {
+      this.blends?.finish(false);
       this.#painter.surface.finish(false);
       this.#painter.invalidateRecording();
       throw error;
     }
     this.#presentedSize = this.#size;
     this.#painter.surface.finish(true);
+    this.blends?.finish(true);
     accepted?.();
     // Input must release capture before even an instantaneous exit is freed.
     // Take a snapshot: input callbacks can start other exits during this pass.
