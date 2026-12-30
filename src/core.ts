@@ -5,6 +5,7 @@ export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImag
 export type {
   LayoutBackend,
   RenderContext,
+  Recording,
   TextureResource,
   ImageProvider,
   Scheduler,
