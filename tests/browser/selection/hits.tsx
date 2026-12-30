@@ -1,4 +1,4 @@
-import { Image, View, Text, type UIRoot } from 'ludic-canvas';
+import { ScrollArea, Button, Image, View, Text, type UIRoot } from 'ludic-canvas';
 
 const source = document.createElement('canvas');
 source.width = source.height = 4;
@@ -55,6 +55,27 @@ Object.assign(window, {
       >
         {'words here\n'.repeat(45)}
       </Text>,
+    );
+  },
+});
+
+Object.assign(window, {
+  nativeLabels(root: UIRoot) {
+    const press = () => {
+      (window as any).presses = ((window as any).presses ?? 0) + 1;
+    };
+    root.render(
+      <ScrollArea label="Labels" scrollMode="native" style={{ height: 150, width: 300 }}>
+        <Button label="Selectable" onPress={press} style={{ height: 50, flexShrink: 0 }}>
+          <Text userSelect="text" style={{ fontSize: 20 }}>
+            Target
+          </Text>
+        </Button>
+        <Button label="Default" onPress={press} style={{ height: 50, flexShrink: 0 }}>
+          <Text>Normal</Text>
+        </Button>
+        <View style={{ height: 500, flexShrink: 0 }} />
+      </ScrollArea>,
     );
   },
 });

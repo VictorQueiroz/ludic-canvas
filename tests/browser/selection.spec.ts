@@ -371,3 +371,16 @@ test('shift click extends a word selection by whole words in both directions', a
   await page.keyboard.up('Shift');
   expect(await selected(page)).toBe('Alpha bravo');
 });
+
+test('native buttons allow explicit label selection and preserve ordinary activation', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Mouse gestures');
+  await page.goto('/tests/browser/selection/?scroll=native');
+  await page.waitForFunction(() => (window as any).selectionDemo?.ready);
+  await page.evaluate(() => (window as any).nativeLabels((window as any).selectionDemo.roots[0]));
+  const target = page.locator('[data-ludic-scroll]').getByRole('button', { name: 'Selectable' });
+  await target.dblclick({ position: { x: 12, y: 10 } });
+  await expect.poll(() => selected(page)).toBe('Target');
+  expect(await page.evaluate(() => (window as any).presses ?? 0)).toBe(0);
+  await page.getByRole('button', { name: 'Default', exact: true }).click();
+  expect(await page.evaluate(() => (window as any).presses)).toBe(1);
+});

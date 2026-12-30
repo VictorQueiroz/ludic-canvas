@@ -25,6 +25,7 @@ export class InputSystem extends PointerRouter {
   readonly #groups = new Map<HostNode, HTMLDivElement>();
   readonly #controlNodes = new WeakMap<HTMLElement, HostNode>();
   readonly #native?: NativeScrollManager;
+  #selectedButton?: Element | null;
   readonly #selection: TextSelectionManager;
   #nativePressed?: { node: HostNode; event: HostPointerEvent };
   #announced = '';
@@ -172,13 +173,21 @@ export class InputSystem extends PointerRouter {
       this.#nativePressed = { node, event: input };
       this.dispatchPointer(handler, node, input);
     };
-    listen(a11y, 'pointerdown', (event) => nativePointer(event, 'onPointerDown'));
     // Native scroll viewports receive events instead of the canvas. Share text gestures
     // while preserving browser touch panning and the existing control mirrors.
     listen(a11y, 'pointerdown', (event) => {
       if (!this.#native?.containsTarget(event.target)) return;
-      if (event.target instanceof Element && event.target.closest('button,input,textarea')) return;
-      this.#selection.pointerDown(event);
+      if (event.target instanceof Element && event.target.closest('input,textarea')) return;
+      // Default control labels opt out in the selection policy. An explicit opt-in
+      // takes capture on the canvas before a mirrored button can start its press.
+      const button = event.target instanceof Element ? event.target.closest('button') : null;
+      this.#selectedButton = null;
+      const selected = () => {
+        this.#selectedButton = button;
+        this.#cancelNativePointer();
+      };
+      if (this.#selection.pointerDown(event, selected)) selected();
+      else nativePointer(event, 'onPointerDown');
     });
     listen(a11y, 'pointermove', (event) => {
       if (this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
@@ -621,7 +630,8 @@ export class InputSystem extends PointerRouter {
         previousControl?.remove();
         button = document.createElement('button');
         button.type = 'button';
-        button.addEventListener('click', () => {
+        button.addEventListener('click', (event) => {
+          if (event.detail && event.currentTarget === this.#selectedButton) return;
           if (this.enabled && !n.destroyed && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
         });
         button.addEventListener('focus', () => {

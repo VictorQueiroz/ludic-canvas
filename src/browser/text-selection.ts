@@ -306,7 +306,7 @@ export class TextSelectionManager {
     this.#focus = reverse ? start : end;
     this.#paint();
   }
-  pointerDown(event: PointerEvent): boolean {
+  pointerDown(event: PointerEvent, onLongPress?: () => void): boolean {
     if (!this.#enabled || event.button !== 0 || !event.isPrimary) return false;
     const rect = this.canvas.getBoundingClientRect(),
       x = event.clientX - rect.left,
@@ -329,6 +329,7 @@ export class TextSelectionManager {
         this.#paint();
         this.#showHandles();
         this.#showMenu(x, y - 46);
+        onLongPress?.();
         this.activity();
       }, 500);
       return false;
