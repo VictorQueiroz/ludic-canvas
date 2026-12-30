@@ -18,5 +18,18 @@ function replaceDiagram(nextSvgUrl: string) {
     'tsx',
     'Replace a vector resource',
   )}
-<p>Invalidation aborts old loads and releases cached textures for that identifier. Replacement is asynchronous and can briefly leave the image empty; it deletes/reuploads textures rather than mutating a GPU texture in place. Applications own and revoke any object URLs they create. Use ordinary primitives for continuously animated values and keep the existing application frame loop.</p>`;
+<p>Invalidation aborts old loads and releases cached textures for that identifier. Replacement is asynchronous and can briefly leave the image empty; it deletes/reuploads textures rather than mutating a GPU texture in place. Applications own and revoke any object URLs they create. Use ordinary primitives for continuously animated values and keep the existing application frame loop.</p>
+<h3>Live canvas images</h3><p>For a browser chart that changes often, draw into a root-owned texture instead of replacing a URL. Pass positive logical dimensions, include every changing drawing input in the dependency list and keep its length constant. The default pixel ratio cap is two.</p>
+${code(
+  `function Meter({ fraction }: { fraction: number }) {
+  const src = useLiveImage(120, 12, (ctx, width, height) => {
+    ctx.fillStyle = '#287ac2';
+    ctx.fillRect(0, 0, width * fraction, height);
+  }, [fraction]);
+  return src ? <Image src={src} style={{ width: 120, height: 12 }} /> : null;
+}`,
+  'tsx',
+  'Draw a meter',
+)}
+<p>Import <code>useLiveImage</code> and <code>Image</code> from <code>ludic-canvas</code>. The hook releases the texture on unmount. For an existing canvas use <code>ui.createLiveImage?.(canvas)</code>, render its <code>id</code>, call <code>update()</code> after drawing and <code>dispose()</code> when finished. Live textures remain resident until invalidated or disposed.</p>`;
 }
