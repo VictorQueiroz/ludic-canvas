@@ -244,10 +244,30 @@ function tick() {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
+function Corner({ ready }: { ready: () => void }) {
+  useLayoutEffect(ready, [ready]);
+  return (
+    <View
+      label="Corner"
+      onPress={() => {}}
+      style={{
+        position: 'absolute',
+        right: 0,
+        bottom: 0,
+        width: '100%',
+        height: '100%',
+        maxWidth: 96,
+        maxHeight: 96,
+        background: '#ff0000',
+      }}
+    />
+  );
+}
 // This fixture deliberately exposes only the test contract to remote CI.
 Object.assign(window, {
   contract: {
     createUI,
+    renderCorner: (other: UIRoot) => new Promise<void>((ready) => other.render(<Corner ready={ready} />)),
     renderInto: (other: UIRoot) =>
       other.render(
         <View style={{ flex: 1, background: '#102030', padding: 15 }}>
