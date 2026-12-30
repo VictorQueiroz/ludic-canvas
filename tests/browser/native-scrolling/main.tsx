@@ -116,6 +116,17 @@ function App() {
             scale: kind === 'scale' ? 0.9 : 1,
           }}
         >
+          {kind === 'jump' ? (
+            <View
+              enter={{ translateY: 410, duration: 60000 }}
+              style={{ height: 40, flexShrink: 0, background: '#ff0000' }}
+            />
+          ) : null}
+          {kind === 'spill' ? (
+            <View style={{ height: 40, flexShrink: 0, breathe: 1 }}>
+              <View style={{ position: 'absolute', top: 410, width: 40, height: 40, background: '#ff0000' }} />
+            </View>
+          ) : null}
           {kind === 'flow' ? <Line from={[0, 0]} to={[120, 450]} dash={8} speed={30} width={6} /> : null}
           {kind === 'hover-only' ? (
             <View

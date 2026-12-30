@@ -175,3 +175,18 @@ test('a pulsing glow reaches the preceding tile across the boundary', async ({ p
   await copied(page);
   expect(await copied(page)).toBeGreaterThan(1);
 });
+
+for (const kind of ['jump', 'spill']) {
+  test('repaints both affected tiles for ' + kind, async ({ page }) => {
+    await page.goto('/tests/browser/native-scrolling/?kind=' + kind);
+    await expect(page.locator('[data-ludic-scroll-tile]').nth(1)).toBeAttached();
+    const count = await page.evaluate(() => {
+      const c = (window as any).nativeScrolling;
+      c.pause();
+      const now = performance.now();
+      c.root.frame(now);
+      return c.root.frame(now + 61000).nativeScroll.copiedTiles;
+    });
+    expect(count).toBeGreaterThan(1);
+  });
+}

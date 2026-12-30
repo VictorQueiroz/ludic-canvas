@@ -6,6 +6,12 @@ import type { NativeScrollInfo, ScrollDiagnostics } from '../platform/root-types
 import { planNativeTiles, type NativeTilePlan } from './native-scroll-plan.ts';
 import { labelOf } from '../runtime/semantics.ts';
 
+interface RasterSnapshot {
+  state: string;
+  top: number;
+  bottom: number;
+}
+
 interface Entry {
   node: HostNode;
   host: HTMLDivElement;
@@ -15,7 +21,7 @@ interface Entry {
   plan: NativeTilePlan;
   key: string;
   /** Per node, what its painted pixels depend on beyond the tree (interaction, image version, motion). */
-  states: Map<HostNode, string>;
+  states: Map<HostNode, RasterSnapshot>;
   /** Last written styles, so an unchanged frame writes nothing to the DOM. */
   hostCss: string;
   contentHeight: number;
@@ -421,11 +427,25 @@ export class NativeScrollManager implements ScrollPresentation {
       let ancestors = '';
       for (let p = node.parent; p; p = p.parent) ancestors += `${p.propsRevision},`;
       const key = `${revision}/${node.revision}/${ancestors}/${node.box.w}/${node.box.h}/${node.contentHeight}/${frame.dpr}/${tileHeight}/${node.paintedOpacity}/${frame.textColor}/${frame.emphasisColor}/${frame.focusRing}/${frame.reducedMotion}`;
-      const states = new Map<HostNode, string>();
-      const scan = (n: HostNode) => {
+      const states = new Map<HostNode, RasterSnapshot>();
+      const origin = node.abs.y - node.paintedScrollY;
+      // Include overflowing children in every changing ancestor's footprint, in content
+      // coordinates. Measure the final frame too, when a node stops animating.
+      const scan = (n: HostNode, parent?: RasterSnapshot) => {
         const state = rasterState(n, frame);
-        if (state) states.set(n, state);
-        for (const child of n.children) if (child instanceof HostNode) scan(child);
+        const tracked = state || entry.states.has(n);
+        if (!tracked && !parent) {
+          for (const child of n.children) if (child instanceof HostNode) scan(child);
+          return;
+        }
+        const [start, end] = paintedSpan(n);
+        const span = { state, top: start - origin - EFFECT_MARGIN, bottom: end - origin + EFFECT_MARGIN };
+        for (const child of n.children) if (child instanceof HostNode) scan(child, span);
+        if (parent) {
+          parent.top = Math.min(parent.top, span.top);
+          parent.bottom = Math.max(parent.bottom, span.bottom);
+        }
+        if (tracked) states.set(n, span);
       };
       scan(node);
       const stats = entry.stats;
@@ -439,21 +459,16 @@ export class NativeScrollManager implements ScrollPresentation {
         this.#clearTiles(entry);
         entry.key = key;
       } else {
-        for (const n of new Set([...states.keys(), ...entry.states.keys()])) {
+        for (const [n, after] of states) {
           const before = entry.states.get(n);
-          const after = states.get(n);
-          if (before === after) continue;
-          const cause = (after ?? before ?? '').startsWith('t')
-            ? 'animation'
-            : (after ?? before ?? '').startsWith('i')
-              ? 'image'
-              : 'interaction';
-          const [start, end] = paintedSpan(n);
-          const origin = node.abs.y - node.paintedScrollY;
-          if (this.#clearRange(entry, start - origin - EFFECT_MARGIN, end - origin + EFFECT_MARGIN))
-            count(stats, 'partial', cause);
+          if (before?.state === after.state) continue;
+          const state = after.state || before?.state || '';
+          const cause = state.startsWith('t') ? 'animation' : state.startsWith('i') ? 'image' : 'interaction';
+          const cleared = before && this.#clearRange(entry, before.top, before.bottom);
+          if (this.#clearRange(entry, after.top, after.bottom) || cleared) count(stats, 'partial', cause);
         }
       }
+      for (const [n, snapshot] of states) if (!snapshot.state) states.delete(n);
       entry.states = states;
       roll(stats, frame.now);
     }
