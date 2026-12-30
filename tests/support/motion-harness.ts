@@ -61,6 +61,7 @@ interface MotionHarnessOptions extends Pick<
   blankImages?: boolean;
   nativeText?: PortableUIOptions['nativeText'];
   renderer?: RecordingRenderer;
+  presentedTransforms?: import('../../src/core.ts').PlatformHost['presentedTransforms'];
 }
 
 // React has a single act queue. Keep the testing flag scoped to that queue.
@@ -124,6 +125,7 @@ export function createMotionHarness(options: MotionHarnessOptions = {}) {
     { width: options.width ?? 400, height: options.height ?? 300, scale: options.scale ?? 1 },
     { clock },
   );
+  if (options.presentedTransforms) host.presentedTransforms = options.presentedTransforms;
   // A changed box queues its onLayout notification on the host. Repaint at the
   // same instant after React processes it, without ticking another host frame.
   let notified = false;
