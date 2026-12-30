@@ -65,7 +65,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #destroyed = false;
   #projected: ReturnType<typeof projectLayers> | undefined;
   #present(node: HostNode) {
-    return !this.#projected || node.hitLayer === undefined || this.#projected.has(node);
+    return !node.unmounted && (!this.#projected || node.hitLayer === undefined || this.#projected.has(node));
   }
   constructor(painter: Painter, host: PlatformHost, commit: (callback: () => void) => void) {
     super(painter, host);
@@ -129,7 +129,6 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.enabled &&
       node &&
       this.#present(node) &&
-      !node.destroyed &&
       !node.props.disabled &&
       inside(node, this.modal) &&
       this.painter.hitList.includes(node),
@@ -160,7 +159,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#focused = next;
     if (before) {
       before.focused = false;
-      if (!before.destroyed) this.call(before.props.onBlur);
+      if (!before.unmounted) this.call(before.props.onBlur);
     }
     if (next && this.#focused === next) {
       next.focused = true;
@@ -189,7 +188,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       return this.#host.focus(target.id);
     }
     // An existing, disabled or modal-blocked control is not a missing control.
-    const existing = this.painter.visible.find((n) => !n.destroyed && n.props.id === id);
+    const existing = this.painter.visible.find((n) => !n.unmounted && n.props.id === id);
     if (!existing || (within && inside(existing, this.modal))) this.#pending = request;
     return false;
   }
@@ -210,13 +209,13 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     return this.#beforePress ?? this.focused();
   }
   focused(): FocusTarget {
-    const node = this.#focused;
+    const node = this.#focused?.unmounted ? undefined : this.#focused;
     const id = node?.props.id;
     const scopes = new Set<string>();
     for (let p = node?.parent; p; p = p.parent) if (p.props.id !== undefined) scopes.add(p.props.id);
     return {
       id,
-      none: (!node || node.destroyed) && !this.#pending,
+      none: !node && !this.#pending,
       within: (scope) => scopes.has(scope),
       restore: () => {
         if (this.#destroyed || !this.enabled) return;
@@ -248,7 +247,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   navigate(direction: 'up' | 'down' | 'left' | 'right') {
     const candidates = this.#controls();
     if (!candidates.length) return false;
-    const current = this.#focused;
+    const current = this.#eligible(this.#focused) ? this.#focused : undefined;
     for (let n = current; n && inside(n, this.modal); n = n.parent) if (n.props.onNavigate?.(direction)) return true;
     if (!current) return this.#host.focus(candidates[0]!.id);
     const from = this.#projected?.get(current)?.abs ?? current.abs;
@@ -480,8 +479,16 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#nodes.clear();
     let auto: HostNode | undefined;
     const semantics: SemanticNode[] = [];
+    // A revived control may already be reusing a retired editor's key.
+    for (const [key, n] of this.#editors)
+      if (n.unmounted) {
+        if (n.props.editor) n.props.editor.binding.current = null;
+        this.#editors.delete(key);
+        this.#composing.delete(key);
+        this.#reported.delete(key);
+      }
     for (const n of this.painter.visible) {
-      if (n.destroyed || n.props.role === 'presentation' || !(group(n) || control(n) || n.type === 'text')) continue;
+      if (n.unmounted || n.props.role === 'presentation' || !(group(n) || control(n) || n.type === 'text')) continue;
       if (n.type === 'text') {
         let owner = n.parent;
         while (owner && !control(owner)) owner = owner.parent;
@@ -507,14 +514,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       }
       semantics.push(this.#semantic(n, !inside(n, modal) && !inside(modal ?? n, n)));
     }
-    for (const [key, n] of this.#editors) {
-      if (n.destroyed) {
-        if (n.props.editor) n.props.editor.binding.current = null;
-        this.#editors.delete(key);
-        this.#composing.delete(key);
-        this.#reported.delete(key);
-      } else if (!this.#nodes.has(key)) semantics.push(this.#semantic(n, true));
-    }
+    for (const [key, n] of this.#editors) if (!this.#nodes.has(key)) semantics.push(this.#semantic(n, true));
     this.#host.syncSemantics(semantics);
     const requested = painted ? this.#requested(auto) : undefined;
     if (requested) this.#paintFocus(requested.id);

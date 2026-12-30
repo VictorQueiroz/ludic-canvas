@@ -60,10 +60,38 @@ const record =
     if (behavior === 'stop') e.stopPropagation();
   };
 const box = { position: 'absolute', left: 40, top: 40, width: 100, height: 100 } as const;
+const retired = { calls: 0, activated: false, focused: false };
+const invoked = () => {
+  retired.calls++;
+};
 function Scene({ name, behavior }: { name: string; behavior: string }) {
   useLayoutEffect(() => {
+    if (name === 'removed') {
+      const button = document.activeElement as HTMLElement;
+      retired.activated = root.activateFocused();
+      retired.focused = root.focus('departing');
+      button.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+      button.click();
+    }
     committed = name + (behavior ? ':' + behavior : '');
   }, [name, behavior]);
+  if (name === 'removed') return null;
+  if (name === 'departing')
+    return (
+      <View exit={{ opacity: 0, duration: 250 }}>
+        <View
+          id="departing"
+          label="Leaving"
+          focusable
+          hotkey="x"
+          onFocus={invoked}
+          onBlur={invoked}
+          onKeyDown={invoked}
+          onPress={invoked}
+          style={box}
+        />
+      </View>
+    );
   if (name === 'geometry')
     return (
       <View style={{ width: 320, height: 300 }}>
@@ -180,6 +208,7 @@ async function second() {
 }
 Object.assign(window, {
   routing: {
+    retired,
     root,
     canvas,
     render,

@@ -68,7 +68,7 @@ export class EditorManager {
 
   #reconcile(node: HostNode, entry: Entry) {
     const props = node.props.editor;
-    if (!props || node.destroyed) return;
+    if (!props || node.unmounted) return;
     if (entry.composing) {
       if (props.value !== entry.propValue && props.value !== entry.element.value) entry.pendingReset = props.value;
     } else {
@@ -79,7 +79,7 @@ export class EditorManager {
   }
 
   #input(node: HostNode, entry: Entry) {
-    if (!entry.eligible || node.destroyed || node.props.disabled || node.props.editor?.readOnly) return;
+    if (!entry.eligible || node.unmounted || node.props.disabled || node.props.editor?.readOnly) return;
     if (entry.composing) this.#reconcile(node, entry);
     const value = entry.element.value;
     // An external reset during composition wins at compositionend. Do not echo later drafts over it.
@@ -87,7 +87,7 @@ export class EditorManager {
       entry.reported = value;
       this.commit(() => node.props.editor?.onValueChange(value));
     }
-    if (node.destroyed) return;
+    if (node.unmounted) return;
     this.#reconcile(node, entry);
     if (!entry.composing) entry.reported = entry.element.value;
   }
@@ -172,7 +172,7 @@ export class EditorManager {
     entry.binding = props.binding;
     if (!entry.binding.current) {
       const focus = () => {
-        if (!entry.eligible || node.destroyed || node.props.disabled || !el.isConnected) return false;
+        if (!entry.eligible || node.unmounted || node.props.disabled || !el.isConnected) return false;
         el.focus({ preventScroll: true });
         return document.activeElement === el;
       };
@@ -244,7 +244,7 @@ export class EditorManager {
   retain(live: Set<HostNode>) {
     for (const [node, entry] of this.#entries)
       if (!live.has(node)) {
-        if (node.destroyed || !node.props.editor) this.remove(node);
+        if (node.unmounted || !node.props.editor) this.remove(node);
         else this.#hide(node, entry);
       }
   }
@@ -252,7 +252,7 @@ export class EditorManager {
     this.#lighting.forget(entry.element);
     entry.eligible = false;
     entry.element.blur();
-    if (node.destroyed) return;
+    if (node.unmounted) return;
     entry.composing = false;
     entry.pendingReset = undefined;
     this.#reconcile(node, entry);

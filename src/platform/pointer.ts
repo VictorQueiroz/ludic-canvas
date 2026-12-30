@@ -302,7 +302,7 @@ export class PointerRouter {
     for (const n of this.#hovered)
       if (!next.has(n)) {
         n.hovered = false;
-        this.call(() => n.props.onHover?.(false));
+        if (!n.unmounted) this.call(() => n.props.onHover?.(false));
       }
     for (const n of next)
       if (!this.#hovered.has(n)) {
@@ -312,7 +312,7 @@ export class PointerRouter {
     this.#hovered = next;
   }
   dispatchPointer(type: PointerHandler, target: HostNode | undefined, e: HostPointerEvent): boolean {
-    if (!target || target.destroyed) return false;
+    if (!target || target.destroyed || (target.retained && type !== 'onPointerCancel')) return false;
     const velocity =
       type === 'onPointerDown' || this.#pointerId !== e.pointerId ? { x: 0, y: 0 } : this.#tracker.velocity();
     const [x, y] = [e.x, e.y];
@@ -541,13 +541,13 @@ export class PointerRouter {
       if (!n.props.disabled) this.call(() => n.props.onWheel?.(event));
       if (stopped) break;
     }
-    if (prevented || target.destroyed || !this.enabled) return;
+    if (prevented || target.unmounted || !this.enabled) return;
     // Native textarea scrolling precedes the Yoga default, after custom handlers.
     if (e.nativeScroll?.()) return;
     // Ctrl + wheel is the browser's zoom (a trackpad pinch on macOS), never a scroll, as over a document.
     if (e.ctrlKey) return;
     for (const n of path) {
-      if (n.destroyed || n.props.disabled || n.props.style?.overflow !== 'scroll') continue;
+      if (n.unmounted || n.props.disabled || n.props.style?.overflow !== 'scroll') continue;
       const delta = e.deltaY * (deltaMode === 1 ? 32 : deltaMode === 2 ? n.box.h : 1);
       if (wheelScroll(n, delta, Boolean(e.elastic) && deltaMode === 0, e.timeStamp ?? 0)) {
         e.preventDefault();

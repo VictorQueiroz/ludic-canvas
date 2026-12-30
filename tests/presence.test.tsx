@@ -10,6 +10,7 @@ import {
   parallel,
   createTimeline,
   type NodeHandle,
+  TextInput,
   useAnimatedValue,
   View,
   DrawOp,
@@ -289,19 +290,24 @@ test('a fade holds the last translated and scaled entrance pose until removal', 
   expect(commands(ui.at(150), DrawOp.Rect)).toHaveLength(0);
 });
 
+function timelineRoot(hosted: boolean, scale: number) {
+  const clock = new ManualClock();
+  const renderer = new RecordingRenderer({ version: 2, timelines: hosted });
+  const host = createHeadlessHost({ width: 400, height: 300, scale }, { clock });
+  if (hosted) host.presentedTransforms = () => undefined;
+  const root = createPortableUI({
+    host,
+    layout: new FixedLayout(),
+    renderer,
+    fonts: new FontBook(),
+    retainFrame: true,
+  });
+  return { clock, renderer, root };
+}
+
 for (const hosted of [false, true])
   test(`exits from a cancelled timeline presentation (host: ${hosted})`, async ({ onTestFinished }) => {
-    const clock = new ManualClock();
-    const renderer = new RecordingRenderer({ version: 2, timelines: hosted });
-    const host = createHeadlessHost({ width: 400, height: 300, scale: 2 }, { clock });
-    if (hosted) host.presentedTransforms = () => undefined;
-    const root = createPortableUI({
-      host,
-      layout: new FixedLayout(),
-      renderer,
-      fonts: new FontBook(),
-      retainFrame: true,
-    });
+    const { clock, renderer, root } = timelineRoot(hosted, 2);
     onTestFinished(root.destroy);
     const ref = createRef<NodeHandle>();
     root.render(
@@ -342,17 +348,7 @@ for (const hosted of [false, true])
   test(`an exiting subtree freezes all shared timeline targets before cancellation (host: ${hosted})`, async ({
     onTestFinished,
   }) => {
-    const clock = new ManualClock();
-    const renderer = new RecordingRenderer({ version: 2, timelines: hosted });
-    const host = createHeadlessHost({ width: 400, height: 300, scale: 2 }, { clock });
-    if (hosted) host.presentedTransforms = () => undefined;
-    const root = createPortableUI({
-      host,
-      layout: new FixedLayout(),
-      renderer,
-      fonts: new FontBook(),
-      retainFrame: true,
-    });
+    const { clock, renderer, root } = timelineRoot(hosted, 2);
     onTestFinished(root.destroy);
     const layers = new LayerSnapshots();
     const frame = () => {
@@ -446,4 +442,121 @@ test('retired descendants hold bound values, interaction blends and transitions'
   const half = commands(ui.at(100), DrawOp.Rect)[0]!;
   expect(half.slice(1, 5)).toEqual(before.slice(1, 5));
   expect(half[7]).toBeCloseTo(before[7]! * 0.5);
+});
+
+for (const firstExits of [true, false])
+  test(`retirement preserves a shared hosted pose for a later sibling (first exits: ${firstExits})`, async ({
+    onTestFinished,
+  }) => {
+    const { clock, renderer, root } = timelineRoot(true, 1);
+    onTestFinished(root.destroy);
+    const refs = [createRef<NodeHandle>(), createRef<NodeHandle>(), createRef<NodeHandle>()];
+    const rows = (start: number) =>
+      refs.map(
+        (ref, i) =>
+          i >= start && (
+            <View
+              key={i}
+              ref={ref}
+              exit={i || firstExits ? { opacity: 0, animation: timing } : undefined}
+              style={{ width: 40, height: 20, top: i * 30, background: '#ff0000' }}
+            />
+          ),
+      );
+    root.render(rows(0));
+    await vi.waitFor(() => expect(refs[2]!.current).not.toBeNull(), { interval: 2 });
+    root.frame();
+    const action = createTimeline(parallel(refs.map((ref) => animate(ref, { translateX: [0, 80] }, timing))));
+    action.play();
+    root.frame();
+    expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['create', 'play']);
+    clock.set(50);
+    root.render(rows(2));
+    await vi.waitFor(() => expect(refs[1]!.current).toBeNull(), { interval: 2 });
+    root.frame();
+    expect(await action.finished).toBe(false);
+    expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['cancel']);
+    const xs = () => commands(renderer.frame, DrawOp.Rect).map((r) => r[1]);
+    expect(xs()).toEqual(firstExits ? [40, 40, 0] : [40, 0]);
+    root.render(null);
+    await vi.waitFor(() => expect(refs[2]!.current).toBeNull(), { interval: 2 });
+    clock.set(100);
+    root.frame();
+    expect(xs()).toEqual(firstExits ? [40, 40, 0] : [40, 0]);
+  });
+
+test('unmount revokes focused, editor and semantic actions before another paint', async ({ onTestFinished }) => {
+  const ui = createMotionHarness();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>(),
+    called = vi.fn();
+  const other = <View key="other" id="other" label="Other" focusable style={{ width: 30, height: 30 }} />;
+  await ui.render([
+    <View key="form" ref={ref} exit={{ opacity: 0, animation: timing }}>
+      <View
+        id="control"
+        label="Control"
+        focusable
+        hotkey="x"
+        onPress={called}
+        onComposition={called}
+        onKeyDown={called}
+        onNavigate={() => {
+          called();
+          return true;
+        }}
+        onBlur={called}
+        style={{ width: 30, height: 30 }}
+      />
+      <TextInput id="input" label="Input" value="hello" onValueChange={called} style={{ width: 100, height: 40 }} />
+    </View>,
+    other,
+  ]);
+  expect(ui.root.focus('control')).toBe(true);
+  const key = (id: string) => ui.host.semantics.find((n) => n.id === id)!.key;
+  const input = key('input'),
+    control = key('control');
+  ui.root.render([other]);
+  await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
+  expect(ui.root.activateFocused()).toBe(false);
+  expect(ui.root.focus('control')).toBe(false);
+  ui.host.dispatch({ type: 'activate', key: control });
+  ui.host.dispatch({ type: 'keydown', key: 'x' });
+  ui.host.dispatch({ type: 'composition', text: 'x', start: 0, length: 1 });
+  ui.host.dispatch({ type: 'edit', key: input, value: 'late', composing: false });
+  expect(ui.root.navigate('right')).toBe(true);
+  expect(ui.host.focused).toBe(key('other'));
+  expect(called).not.toHaveBeenCalled();
+  ui.at(1);
+  expect(ui.host.semantics.some((n) => n.key === input)).toBe(false);
+});
+
+test('separate commits before the next paint sample independent hosted timelines at their removal time', async ({
+  onTestFinished,
+}) => {
+  const { clock, renderer, root } = timelineRoot(true, 1);
+  onTestFinished(root.destroy);
+  const a = createRef<NodeHandle>(),
+    b = createRef<NodeHandle>();
+  const row = (ref: typeof a, key: string) => (
+    <View
+      key={key}
+      ref={ref}
+      exit={{ opacity: 0, animation: timing }}
+      style={{ width: 40, height: 20, background: '#ff0000' }}
+    />
+  );
+  root.render([row(a, 'a'), row(b, 'b')]);
+  await vi.waitFor(() => expect(b.current).not.toBeNull(), { interval: 2 });
+  root.frame();
+  for (const ref of [a, b]) createTimeline(animate(ref, { translateX: [0, 80] }, timing)).play();
+  root.frame();
+  clock.set(25);
+  root.render([row(b, 'b')]);
+  await vi.waitFor(() => expect(a.current).toBeNull(), { interval: 2 });
+  clock.set(50);
+  root.render(null);
+  await vi.waitFor(() => expect(b.current).toBeNull(), { interval: 2 });
+  root.frame();
+  expect(commands(renderer.frame, DrawOp.Rect).map((r) => r[1])).toEqual([20, 40]);
 });

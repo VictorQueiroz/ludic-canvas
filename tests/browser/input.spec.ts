@@ -291,3 +291,17 @@ test('real textarea wheel scroll stays native and never zooms external controls'
     }),
   ).toEqual({ offset: 0, external: 0, calls: ['editor', 'inner', 'outer'] });
 });
+
+test('exiting controls reject stale DOM and keyboard events before the next frame', async ({ page }) => {
+  await scene(page, 'departing');
+  await page.getByRole('button', { name: 'Leaving' }).focus();
+  await page.evaluate(() => {
+    (window as any).routing.retired.calls = 0;
+  });
+  await scene(page, 'removed');
+  expect(await page.evaluate(() => (window as any).routing.retired)).toEqual({
+    calls: 0,
+    activated: false,
+    focused: false,
+  });
+});

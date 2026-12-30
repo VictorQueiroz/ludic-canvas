@@ -77,10 +77,21 @@ export class HostNode {
   }
   retained = false;
   shownOrigin?: { x: number; y: number; now: number };
+  /** Retained nodes still paint but no longer own controls or application callbacks. */
+  get unmounted() {
+    return this.destroyed || this.retained;
+  }
   #retire() {
     if (this.retained) return;
     this.retained = true;
-    this.ctx.timelines?.remove(this);
+    const current = this.ctx.timelines?.remove(this);
+    this.retainedTimeline = current;
+    if (current && this.shown) {
+      this.shown.opacity = current.opacity ?? this.shown.opacity;
+      this.shown.translateX = current.translateX ?? this.shown.translateX;
+      this.shown.translateY = current.translateY ?? this.shown.translateY;
+      this.shown.scale = current.scale ?? this.shown.scale;
+    }
     this.hovered = this.pressed = false;
     this.releaseEditor?.();
     this.releaseEditor = undefined;
@@ -98,11 +109,10 @@ export class HostNode {
       this.exiting
     )
       return false;
-    this.ctx.timelines?.captureSubtree(this);
     const parent = this.parent;
     this.ctx.layout.remove(parent.yoga, this.yoga);
-    this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin };
     this.#retire();
+    this.phase = { exit: true, from: { ...this.shown }, origin: this.shownOrigin };
     (this.ctx.exits ??= new Set()).add(this);
     this.#touch();
     this.ctx.invalidate('tree');

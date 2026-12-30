@@ -103,30 +103,26 @@ export class TimelineRegistry {
     }
     live.listener('cancelled');
   }
-  // Retiring one node cancels every target of its timeline. Capture the whole
-  // outgoing subtree first, advancing a delegated clock just once for all targets.
-  captureSubtree(root: HostNode) {
-    let sampled = false;
-    for (const node of this.#targets.keys()) {
-      if (!node.shown || node.retained) continue;
-      let ancestor: HostNode | undefined = node;
-      while (ancestor && ancestor !== root) ancestor = ancestor.parent;
-      if (!ancestor) continue;
-      if (this.#host && !sampled) {
-        this.#store.sample(root.ctx.scheduler!.now());
-        sampled = true;
-      }
-      const current = this.#values(node)!;
-      node.retainedTimeline = current;
-      if (!this.#host) continue;
-      node.shown.opacity = current.opacity ?? node.shown.opacity;
-      node.shown.translateX = current.translateX ?? node.shown.translateX;
-      node.shown.translateY = current.translateY ?? node.shown.translateY;
-      node.shown.scale = current.scale ?? node.shown.scale;
-    }
-  }
+  // Withdrawing one target cancels the whole timeline. A sibling may leave
+  // later in the same commit, even if the first removal had no exit at all.
+  #withdrawnAt?: number;
+  #withdrawn?: WeakMap<HostNode, ReturnType<TimelineRegistry['values']>>;
   remove(node: HostNode) {
-    for (const id of this.#targets.get(node) ?? []) this.command(id, { type: 'cancel' });
+    const ids = this.#targets.get(node);
+    if (ids) {
+      if (this.#host) {
+        const now = node.ctx.scheduler!.now();
+        if (now !== this.#withdrawnAt) this.#store.sample(now);
+        this.#withdrawnAt = now;
+      }
+      const snapshots = (this.#withdrawn ??= new WeakMap());
+      for (const id of ids) {
+        for (const target of this.#live.get(id)!.targets)
+          if (!snapshots.has(target)) snapshots.set(target, this.#values(target));
+        this.command(id, { type: 'cancel' });
+      }
+    }
+    return this.#withdrawn?.get(node);
   }
   busy() {
     return this.#pending.length > 0 || this.#retire.length > 0 || (!this.#host && this.#store.running());
@@ -170,6 +166,8 @@ export class TimelineRegistry {
     return true;
   }
   begin(now: number, dpr: number) {
+    this.#withdrawnAt = undefined;
+    this.#withdrawn = undefined;
     let fallback = false;
     if (this.#host) {
       if (this.#eligible(dpr)) {
