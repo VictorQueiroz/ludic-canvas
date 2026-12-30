@@ -18,13 +18,23 @@ function corners(node: HostNode, projected: Projection) {
   return a * d < b * c ? box.reverse() : box;
 }
 
+// Intersecting two clip edges at the same corner can give slightly different
+// vertices. Allow a few rounding steps at this coordinate scale, not a fixed
+// CSS-pixel cutoff that would discard a small but distinct transformed box.
+function resolution(polygon: Point[]) {
+  let scale = 0;
+  for (const { x, y } of polygon) scale = Math.max(scale, Math.abs(x), Math.abs(y));
+  return 8 * Number.EPSILON * scale;
+}
+
 // Every edge of a convex polygon bounds one inward-facing half-plane.
 function edges(polygon: Point[]) {
   const result = [];
+  const tolerance = resolution(polygon);
   let before = polygon.at(-1)!;
   for (const point of polygon) {
     const axis = normal({ x: point.x - before.x, y: point.y - before.y });
-    if (axis.x || axis.y) result.push({ axis, min: dot(axis, point) });
+    if (Math.max(Math.abs(axis.x), Math.abs(axis.y)) > tolerance) result.push({ axis, min: dot(axis, point) });
     before = point;
   }
   return result;
@@ -52,8 +62,22 @@ function clip(polygon: Point[], planes: ReturnType<typeof edges>) {
 }
 
 function hasArea(polygon: Point[]) {
-  // Twice the signed area, ignoring roundoff at a shared edge.
-  return polygon.length >= 3 && edges(polygon).reduce((sum, edge) => sum - edge.min, 0) > 1e-8;
+  // Test triangles relative to a vertex to avoid cancellation between
+  // large absolute coordinates. A shared edge has no resolvable height.
+  if (polygon.length < 3) return false;
+  const origin = polygon[0]!;
+  const tolerance = resolution(polygon);
+  for (let i = 2; i < polygon.length; i++) {
+    const a = polygon[i - 1]!,
+      b = polygon[i]!;
+    const ax = a.x - origin.x,
+      ay = a.y - origin.y;
+    const bx = b.x - origin.x,
+      by = b.y - origin.y;
+    const span = Math.max(Math.abs(ax), Math.abs(ay), Math.abs(bx), Math.abs(by));
+    if (ax * by - ay * bx > tolerance * span) return true;
+  }
+  return false;
 }
 
 function range(polygon: Point[], axis: Point) {

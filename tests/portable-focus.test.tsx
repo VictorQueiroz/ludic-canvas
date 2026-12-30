@@ -454,3 +454,44 @@ test('rejects an oblique control whose bounding box alone overlaps a fixed clip'
   paint();
   expect(root.focus('corner')).toBe(true);
 });
+
+test('preserves a visible control when a rotated viewport crosses a clip corner', async () => {
+  const { host, root, show, paint, focused } = await setup(false, new RecordingRenderer({ version: 2 }));
+  const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+  Object.assign(host, { presentedTransforms: () => transforms });
+  await show(
+    <View style={{ width: 100, height: 100, overflow: 'hidden' }}>
+      <View layer role="region" id="viewport" style={{ width: 60, height: 80, overflow: 'hidden' }}>
+        {item('visible', { style: { width: 20, height: 20 } })}
+      </View>
+    </View>,
+  );
+  const viewport = host.semantics.find((n) => n.id === 'viewport')!.key;
+  const angle = Math.PI / 18;
+  const c = Math.cos(angle),
+    s = Math.sin(angle);
+  transforms[viewport] = [c, -s, s, c, 90, 100 - 10 / Math.tan(angle)];
+  paint();
+  expect(root.focus('visible')).toBe(true);
+  host.dispatch({ type: 'focus', key: null });
+  host.dispatch({ type: 'keydown', key: 'Tab' });
+  expect(focused()).toBe('visible');
+});
+
+test('distinguishes a tiny transformed control from edge-only contact', async () => {
+  const { host, root, show, paint } = await setup(false, new RecordingRenderer({ version: 2 }));
+  const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+  Object.assign(host, { presentedTransforms: () => transforms });
+  await show(
+    <View style={{ width: 100, height: 100, overflow: 'hidden' }}>
+      {item('tiny', { layer: true, style: { width: 20, height: 20 } })}
+    </View>,
+  );
+  const child = host.semantics.find((n) => n.id === 'tiny')!.key;
+  transforms[child] = [0, -1e-8, 1e-8, 0, 100, 50];
+  paint();
+  expect(root.focus('tiny')).toBe(false);
+  transforms[child] = [0, -1e-8, 1e-8, 0, 100 - 1e-7, 50];
+  paint();
+  expect(root.focus('tiny')).toBe(true);
+});
