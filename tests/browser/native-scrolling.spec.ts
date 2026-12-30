@@ -449,3 +449,24 @@ test('context loss suspends native surfaces and recovery preserves state and scr
   await expect(page.getByRole('button', { name: 'Row 11 selected', exact: true })).toBeAttached();
   expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
 });
+
+test('native tiles refresh snapped bindings at a fixed frame time without another commit', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=bound-row');
+  await expect(page.locator('[data-ludic-scroll-tile="0"]')).toBeAttached();
+  const result = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    const now = performance.now();
+    const sample = () => {
+      c.root.frame(now);
+      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile="0"]')!;
+      const dpr = tile.width / 320;
+      return [...tile.getContext('2d')!.getImageData(200 * dpr, 20 * dpr, 1, 1).data];
+    };
+    const before = sample(),
+      committed = c.committed;
+    c.snap();
+    return { before, after: sample(), commits: c.committed - committed, errors: c.errors };
+  });
+  expect(result).toEqual({ before: [32, 48, 64, 255], after: [24, 40, 56, 255], commits: 0, errors: [] });
+});

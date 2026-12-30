@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import {
   createUI,
+  useAnimatedValue,
   createScrollHandle,
   createVirtualListHandle,
   ScrollArea,
@@ -29,11 +30,14 @@ const root = await createUI({
 });
 let change = (_kind: string) => {};
 let committed = 0;
+let snap = () => {};
 function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
+  const offset = useAnimatedValue(0);
   const [selected, select] = useState(-1);
   useLayoutEffect(() => {
     change = setKind;
+    snap = () => offset.snapTo(-40);
     committed++;
   });
   const mode = kind === 'canvas' ? 'canvas' : kind === 'required' ? 'native' : 'auto';
@@ -47,6 +51,7 @@ function App() {
       pressStyle={{ opacity: 0.5 }}
       transition={kind.startsWith('transition-') ? 100 : undefined}
       style={{
+        translateY: kind === 'bound-row' && index === 1 ? offset : undefined,
         height: 40,
         flexShrink: 0,
         background: kind.startsWith('transition-')
@@ -142,6 +147,7 @@ const frame = () => {
     virtual: virtual.scroll.getSnapshot(),
     errors,
     hoverEvents,
+    snap: () => snap(),
   });
   return result;
 };
@@ -160,6 +166,7 @@ Object.assign(window, {
     virtual,
     errors,
     hoverEvents,
+    snap: () => snap(),
     frame,
     pause: () => cancelAnimationFrame(raf),
     contextLoss: canvas.getContext('webgl')!.getExtension('WEBGL_lose_context'),

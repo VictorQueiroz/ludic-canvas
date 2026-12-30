@@ -248,6 +248,12 @@ requestAnimationFrame(tick);
 Object.assign(window, {
   contract: {
     createUI,
+    renderInto: (other: UIRoot) =>
+      other.render(
+        <View style={{ flex: 1, background: '#102030', padding: 15 }}>
+          <Text style={{ fontSize: 30 }}>Canvas</Text>
+        </View>,
+      ),
     get root() {
       return root;
     },

@@ -1,0 +1,412 @@
+import { readFileSync } from 'node:fs';
+import { expect, it, vi } from 'vitest';
+import { Font, FontBook } from '../src/gfx/font.ts';
+import { RecordingRenderer } from '../src/platform/commands.ts';
+import type { TextureResource } from '../src/platform/contracts.ts';
+import { AnimatedValue } from '../src/runtime/motion/animated-value.ts';
+import { AnimatedValueSystem } from '../src/runtime/motion/values.ts';
+import { HostNode, type RuntimeContext, type Box } from '../src/runtime/nodes.ts';
+import { Painter, type PaintFrame } from '../src/runtime/paint.ts';
+import type { AnyProps, HostType } from '../src/runtime/types.ts';
+
+const metrics = JSON.parse(readFileSync(new URL('../assets/default-font.json', import.meta.url), 'utf8'));
+const texture = (handle: string): TextureResource => ({ width: 8, height: 8, bytes: 256, handle });
+function surface(cached = true) {
+  const painter = new Painter(),
+    batch = new RecordingRenderer();
+  if (!cached) Object.defineProperty(batch, 'recording', { value: undefined });
+  const fonts = new FontBook();
+  fonts.add(
+    new Font('default', 0, metrics, { ...texture('atlas'), width: metrics.atlas.width, height: metrics.atlas.height }),
+  );
+  const ctx: RuntimeContext = {
+    fonts,
+    layout: new Proxy({}, { get: () => () => 0 }) as RuntimeContext['layout'],
+    textScale: 1,
+    invalidate() {},
+    scheduler: { now: () => 0 } as RuntimeContext['scheduler'],
+  };
+  const get = vi.fn((_id: string, _w?: number, _h?: number): TextureResource | undefined => texture('image'));
+  const image = texture('image');
+  get.mockReturnValue(image);
+  const frame: PaintFrame = {
+    fonts,
+    batch,
+    textures: { get },
+    dpr: 1,
+    now: 0,
+    time: 0,
+    dt: 1 / 60,
+    textColor: '#ffffff',
+    emphasisColor: '#00ff00',
+    focusRing: '#ff0000',
+    reducedMotion: false,
+  };
+  function add(
+    parent?: HostNode,
+    props: AnyProps = {},
+    box: Box = { x: 0, y: 0, w: 100, h: 24 },
+    type: HostType = 'view',
+  ) {
+    const node = new HostNode(type, props, ctx);
+    node.box = box;
+    parent?.append(node);
+    return node;
+  }
+  const root = add(undefined, {}, { x: 0, y: 0, w: 400, h: 300 });
+  function paint(now = frame.now + 16) {
+    frame.now = now;
+    frame.time = now / 1000;
+    batch.begin(400, 300, frame.time);
+    try {
+      painter.paint(root, frame);
+    } finally {
+      batch.end();
+    }
+    return {
+      commands: [...batch.frame.commands],
+      resources: batch.frame.resources,
+      quads: batch.submittedQuads,
+      visible: painter.visible.map((n) => [n.id, { ...n.abs }, n.clip, n.paintedOpacity, n.paintedScrollY]),
+      hits: painter.hitList.map((n) => n.id),
+    };
+  }
+  return { batch, root, frame, painter, add, paint, get };
+}
+const button = (color = '#ff0000'): AnyProps => ({ onPress() {}, focusable: true, style: { background: color } });
+it('reuses equivalent props and rebases descendants across shifted sibling records', () => {
+  const { add, root, paint, painter } = surface();
+  const a = add(root, button()),
+    b = add(root, button()),
+    c = add(b, button());
+  const first = paint();
+  b.update(button());
+  expect(paint()).toEqual(first);
+  expect(painter.walked).toBe(1);
+  a.update({ style: { background: '#ffffff', borderWidth: 1, borderColor: '#777777' } });
+  paint();
+  expect(painter.walked).toBe(2);
+  b.update(button('#444444'));
+  const next = paint();
+  expect(painter.walked).toBe(2);
+  expect(next.hits).toEqual([b.id, c.id]);
+  expect(next.quads).toBe(4);
+});
+it('revalidates image identity and readiness once per request', () => {
+  const { add, root, get, paint, painter } = surface();
+  const parent = add(root, button());
+  add(parent, button());
+  add(parent, { src: 'icon' }, undefined, 'image');
+  get.mockReturnValue(undefined);
+  const first = paint();
+  expect(paint()).toEqual(first);
+  expect(painter.walked).toBe(1);
+  const now = texture('new');
+  get.mockReturnValue(now);
+  expect(paint().resources[0]).toBe(now);
+  const replacement = { ...texture('new'), mask: true };
+  get.mockReturnValue(replacement);
+  expect(paint().resources[0]).toBe(replacement);
+  expect(paint().commands.at(-8)).toBe(-1);
+  expect(get).toHaveBeenCalledTimes(5);
+});
+it('discards a paint that threw even if end submitted partial commands', () => {
+  const { add, root, get, paint, painter } = surface();
+  add(root, button());
+  add(root, { src: 'broken' }, undefined, 'image');
+  const expected = paint();
+  get.mockImplementationOnce(() => {
+    throw new Error('lost image');
+  });
+  expect(() => paint()).toThrow('lost image');
+  expect(paint()).toEqual(expected);
+  expect(painter.walked).toBe(3);
+});
+it('requires contiguous successful submissions and honors declined replay', () => {
+  const { add, root, batch, paint, painter } = surface();
+  add(root, button());
+  const expected = paint();
+  vi.spyOn(batch, 'submit').mockImplementationOnce(() => {
+    throw new Error('refused');
+  });
+  expect(() => paint()).toThrow('refused');
+  expect(paint()).toEqual(expected);
+  expect(painter.walked).toBe(2);
+  const replay = vi.spyOn(batch.recording, 'replay').mockReturnValueOnce(false);
+  expect(paint()).toEqual(expected);
+  expect(replay).toHaveBeenCalled();
+  expect(painter.walked).toBe(2);
+});
+
+function table(cached: boolean) {
+  const s = surface(cached);
+  const chrome = s.add(s.root, button());
+  s.add(chrome, button());
+  const scroll = s.add(s.root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 200, h: 100 });
+  scroll.contentHeight = 300;
+  const rows = Array.from({ length: 6 }, (_, i) => {
+    const row = s.add(scroll, button(), { x: 0, y: 20 * i, w: 200, h: 20 });
+    const cell = s.add(row, button('#00ff00'), { x: 80, y: 0, w: 100, h: 20 });
+    return { row, cell };
+  });
+  return { ...s, scroll, rows };
+}
+
+it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
+  const a = table(true),
+    b = table(false);
+  const moved = vi.spyOn(a.batch.recording, 'replayMoved');
+  for (const y of [0, 20, 40]) {
+    a.scroll.scrollY = b.scroll.scrollY = y;
+    expect(a.paint()).toEqual(b.paint());
+    if (y === 20) {
+      expect(moved).toHaveBeenCalledTimes(4);
+      expect(a.painter.walked).toBe(6);
+      expect(a.rows[2]!.cell.abs.y).toBe(20);
+    }
+  }
+  moved.mockClear();
+  a.frame.dpr = b.frame.dpr = 1.25;
+  for (const y of [42, 44.25, 46.25]) {
+    a.scroll.scrollY = b.scroll.scrollY = y;
+    expect(a.paint()).toEqual(b.paint());
+  }
+  expect(moved).not.toHaveBeenCalled();
+});
+
+it('does not reuse when a glyph, clip, theme, font, text scale or input space changes', () => {
+  function scene(cached: boolean) {
+    const s = surface(cached);
+    const parent = s.add(s.root, { style: { overflow: 'hidden' } });
+    const child = s.add(parent, { ...button(), children: 'one' }, undefined, 'text');
+    return { ...s, parent, child };
+  }
+  const a = scene(true),
+    b = scene(false);
+  const check = () => expect(a.paint()).toEqual(b.paint());
+  check();
+  check();
+  expect(a.painter.walked).toBe(1);
+  for (const change of [
+    (s: typeof a) => s.child.update({ ...s.child.props, children: 'two' }),
+    (s: typeof a) => {
+      s.frame.textColor = '#3377aa';
+    },
+    (s: typeof a) => {
+      s.root.ctx.textScale = 1.5;
+    },
+    (s: typeof a) => {
+      s.frame.dpr = 2;
+    },
+    (s: typeof a) => s.parent.update({ style: { overflow: 'hidden', translateX: 5 }, pointerEvents: 'none' }),
+    (s: typeof a) =>
+      s.frame.fonts.replace(
+        new Font('default', 0, metrics, {
+          ...texture('next'),
+          width: metrics.atlas.width,
+          height: metrics.atlas.height,
+        }),
+      ),
+  ]) {
+    change(a);
+    change(b);
+    check();
+    expect(a.painter.walked).toBe(3);
+    check();
+  }
+  expect(a.painter.hitList).toHaveLength(0);
+});
+
+it('keeps focus and hover settling after input stops and does not freeze effects', () => {
+  function scene(cached: boolean) {
+    const s = surface(cached);
+    const child = s.add(s.add(s.root), {
+      ...button(),
+      hoverStyle: { background: '#112233' },
+      pressStyle: { translateX: 3 },
+    });
+    s.add(s.root, { style: { background: '#333333', breathe: 0.2 } });
+    return { ...s, child };
+  }
+  const a = scene(true),
+    b = scene(false);
+  for (const on of [false, true, false]) {
+    for (const s of [a, b]) s.child.focused = s.child.hovered = s.child.pressed = on;
+    for (let n = 0; n < 8; n++) expect(a.paint()).toEqual(b.paint());
+  }
+});
+
+it('keeps sampling transitions until they settle and honors reduction changes', () => {
+  const a = surface(),
+    b = surface(false);
+  const nodes = [a, b].map((s) => s.add(s.root, button()));
+  expect(a.paint()).toEqual(b.paint());
+  for (const node of nodes) node.update({ ...button('#00ff00'), transition: 100 });
+  for (const time of [20, 50, 75, 200, 201, 40]) expect(a.paint(time)).toEqual(b.paint(time));
+  a.frame.reducedMotion = b.frame.reducedMotion = true;
+  expect(a.paint()).toEqual(b.paint());
+});
+
+it('does not borrow stale descendants after hiding, reparenting or changing input order', () => {
+  const a = table(true),
+    b = table(false);
+  const check = () => expect(a.paint()).toEqual(b.paint());
+  check();
+  for (const s of [a, b]) s.rows[1]!.row.hidden = true;
+  check();
+  for (const s of [a, b]) {
+    const { cell, row } = s.rows[1]!;
+    cell.update(button('#993333'));
+    row.hidden = false;
+    s.rows[4]!.row.append(cell);
+    s.rows[3]!.row.update({ ...button(), zIndex: 22 });
+  }
+  check();
+  check();
+  for (const s of [a, b]) s.rows[4]!.cell.update({ style: { background: '#888888' } });
+  check();
+});
+
+it('falls back across nonrecorded passes and protects input when the clip changes', () => {
+  const a = table(true),
+    b = table(false);
+  expect(a.paint()).toEqual(b.paint());
+  for (const s of [a, b]) s.frame.nativeScrolling = new Set([s.scroll]);
+  expect(a.paint()).toEqual(b.paint());
+  expect(a.painter.walked).toBe(a.painter.visible.length);
+  for (const s of [a, b]) {
+    s.frame.nativeScrolling = undefined;
+    s.scroll.update({ style: { overflow: 'hidden', translateY: 10 } });
+  }
+  expect(a.paint()).toEqual(b.paint());
+  expect(a.painter.walked).toBe(a.painter.visible.length);
+});
+
+for (let seed = 1; seed <= 12; seed++)
+  it('matches complete traversal over 60 mutations: seed ' + seed, () => {
+    let state = seed;
+    const roll = (n: number) => {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      return Math.floor((state / 2 ** 32) * n);
+    };
+    const a = table(true),
+      b = table(false);
+    for (let i = 0; i < 60; i++) {
+      const which = roll(6),
+        op = roll(15),
+        v = roll(90),
+        on = v % 2 === 1;
+      for (const s of [a, b]) {
+        const { row, cell } = s.rows[which]!;
+        switch (op) {
+          case 0:
+            s.scroll.scrollY = v;
+            break;
+          case 1:
+            row.hidden = !row.hidden;
+            break;
+          case 2:
+            cell.focused = on;
+            break;
+          case 3:
+            row.hovered = on;
+            break;
+          case 4:
+            cell.pressed = on;
+            break;
+          case 5:
+            cell.update({ ...button(on ? '#334455' : '#006633'), disabled: on });
+            break;
+          case 6:
+            row.update({ ...row.props, pointerEvents: on ? 'none' : 'auto', zIndex: v });
+            break;
+          case 7:
+            cell.update({ style: { background: '#77aa88', scale: v / 60, opacity: v / 90 }, transition: 100 });
+            break;
+          case 8:
+            row.update({ style: { overflow: on ? 'hidden' : 'visible', background: '#2299aa', translateX: v - 10 } });
+            break;
+          case 9:
+            s.frame.reducedMotion = on;
+            break;
+          case 10:
+            s.frame.dpr = on ? 1 : 1.25;
+            break;
+          case 11:
+            s.scroll.append(row);
+            break;
+          case 12:
+            row.update({ ...button(), hoverStyle: { glow: { color: '#335588' } } });
+            break;
+          case 13:
+            cell.update({ ...button(), fill: v / 90 });
+            break;
+          case 14:
+            s.frame.focusRing = on ? '#ddaa88' : '#99bbcc';
+            break;
+        }
+      }
+      expect(a.paint(), 'iteration ' + i).toEqual(b.paint());
+    }
+  });
+
+it('resumes replay once focus, press and hover settle at ordinary frame intervals', () => {
+  function scene(cached: boolean) {
+    const s = surface(cached);
+    const child = s.add(s.add(s.root), {
+      ...button(),
+      hoverStyle: { background: '#777777' },
+      pressStyle: { translateX: 16 },
+    });
+    return { ...s, child };
+  }
+  const a = scene(true),
+    b = scene(false);
+  for (const on of [true, false]) {
+    for (const s of [a, b]) s.child.focused = s.child.pressed = s.child.hovered = on;
+    for (let i = 0; i < 180; i++) {
+      const actual = a.paint(),
+        expected = b.paint();
+      if (i === 3 || i === 179) expect(actual).toEqual(expected);
+      if (i === 3) expect(a.painter.walked).toBe(3);
+    }
+    expect(a.painter.walked).toBe(1);
+    expect([a.child.focusT, a.child.hoverT, a.child.pressT]).toEqual(Array(3).fill(Number(on)));
+  }
+});
+
+it.each(['opacity', 'translateX', 'translateY', 'scale'] as const)(
+  'refreshes nested %s bindings without replaying stale geometry or rewalking still siblings',
+  (channel) => {
+    const scene = (cached: boolean) => {
+      const s = surface(cached);
+      const system = new AnimatedValueSystem(() => 0);
+      s.root.ctx.animatedValues = system;
+      const source = new AnimatedValue(system, 1);
+      const group = s.add(s.root);
+      const node = s.add(group, { style: { [channel]: source.linear(0.5) } });
+      const target = s.add(node, button());
+      s.add(s.root, button('#00ff00'));
+      const sample = () => {
+        const { commands } = s.paint(10);
+        return {
+          commands,
+          box: { ...target.abs },
+          opacity: target.paintedOpacity,
+          hit: s.painter.hitList.includes(target),
+        };
+      };
+      return { sample, source, painter: s.painter };
+    };
+    const cached = scene(true),
+      full = scene(false);
+    const before = cached.sample();
+    expect(before).toEqual(full.sample());
+    cached.source.snapTo(2);
+    full.source.snapTo(2);
+    const after = cached.sample();
+    expect(after).not.toEqual(before);
+    expect(after).toEqual(full.sample());
+    expect(cached.painter.walked).toBe(4);
+  },
+);

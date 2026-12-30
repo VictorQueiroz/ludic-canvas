@@ -134,6 +134,52 @@ Pointer hits and wheel routing share the same paint-order logic on both hosts.
 use `clientX/clientY`, including when they also expose `x/y` aliases. A host
 without browser viewport coordinates treats the compatibility form as root-local.
 
+## Portable subtree replay
+
+A recording renderer still receives a complete submission every frame. The
+painter always visits the root. It can copy a stable branch from the preceding
+submission instead of constructing its commands again. With profiling enabled,
+`walkedNodes` counts actual visits and `paintedNodes` counts visible nodes in
+paint order, including replay. Neither is a timing measurement.
+
+Each record indexes commands, visible nodes, ordered pointer targets and image
+requests relative to its parent. A parent token identifies the walk that made
+those offsets valid. This keeps unchanged descendants addressable when an earlier
+sibling grows, without accidentally using ranges from detached children. Focus and
+accessibility read current node props from the resulting lists. Image requests
+are repeated at their original pixel sizes; a changed resource, including a newly
+ready or released image, requires drawing again. Treat styles and texture metadata
+as immutable and replace a texture object when its geometry or mask changes.
+
+Reuse requires contiguous recording generations, a completed paint, matching
+frame and parent inputs, and a clean path through the tree. A failed submission,
+a backward clock step or changing font registrations breaks continuity. Scroll
+containers, editors, lines, entry effects and active interpolation are walked.
+Only plain, unscaled view branches with exact integer translations at unit DPR
+can move as a block. Each descendant must fit inside the same external clip before
+and after the move. Internal clips, text, decoration overhang and partial visibility
+fall back to traversal. Renderers without recording and native scroll tile passes
+do not use the cache. No browser swap-chain contents are assumed to persist.
+
+## Optional native image hooks
+
+A host implementing `loadVector(surface, path, width, height, mask)` can serve
+`vectors: { icon: { path: 'icon.svg', mask: true } }` from `createNativeUI`.
+Supply a matching `assets.icon` raster fallback for hosts without the hook,
+including the bundled proof host. Preloading does not choose a vector size.
+Each paint requests each rounded device-pixel size once. Return `undefined`
+while pending, then a texture with `cachedBytes` for the whole vector cache.
+Manual roots must run another frame when ready. The host owns tile retirement
+and must supply fallback artwork on errors. Mask tiles use image command
+slot 16 set to -1 for tintable coverage instead of darkening.
+
+With the optional `createImage` host hook, call
+`const src = root.createImage(rgba, width, height)`, pass the returned source
+to `Image`, and call `root.releaseImage(src)` after removing it. The host
+copies top-down straight RGBA bytes and uses nearest-neighbor sampling.
+Calls to create pixels on hosts without the hook throw. Releasing a source
+twice is harmless; destroying the root releases any remaining pixel images.
+
 ## Native editing and accessibility boundary
 
 AppKit owns editable text, selection, caret and undo. Yoga supplies the boxes and
@@ -171,3 +217,26 @@ The embedding design was researched through DeepWiki for `facebook/hermes` and
 and [Skia headers](https://github.com/google/skia/tree/607de4b035dcf7fdbaafb66c6cc04f22009ff4d4/include).
 Generated examples were treated as leads: the actual pinned JSI, microtask and
 Skia APIs determine the implementation.
+
+### Headless timing and text composition
+
+Pass a `ManualClock` from `ludic-canvas/core` as the second argument
+`{ clock }` to `createHeadlessHost`. Advance it in milliseconds and call
+`host.tick()` to run pending frame callbacks. An explicit tick time overrides
+the clock for that tick. Partial key and pointer events receive the same
+defaults as the native bridge; dispatch returns whether default handling was prevented.
+
+Portable hosts can send a `composition` event to a focused custom control.
+Its `onComposition` handler receives preedit text and a code-point selection,
+not a synthetic key press. Provide `textCaret` in local coordinates for hosts
+implementing `syncTextCaret`. The headless host records the transformed rectangle
+as `host.textCaret`. This does not replace the browser's native editing controls.
+
+### Paint clipping
+
+The shared painter tests draw bounds against inherited clips. It checks
+glyphs and their shadows separately, including ink outside the layout box.
+Glow and focus outlines use their expanded bounds. This reduces submissions
+without changing layout, keyboard traversal, image requests or transition
+sampling. A clipped parent is not in itself proof that its children are
+invisible: an overflowing child may reach back into the viewport.

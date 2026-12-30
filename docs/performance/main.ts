@@ -1,3 +1,4 @@
+import { pauseReader, startReader } from '../reader/lifetime.ts';
 import { runBenchmark, type BenchmarkOptions, type BenchmarkReport } from './runner.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#performance-canvas')!;
@@ -19,6 +20,7 @@ function budget(name: string) {
 async function run(overrides: Omit<Partial<BenchmarkOptions>, 'signal'> = {}) {
   if (active) throw new Error('A benchmark is already running');
   const lifetime = (active = new AbortController());
+  pauseReader();
   start.disabled = true;
   stop.disabled = false;
   download.hidden = true;
@@ -89,6 +91,7 @@ async function run(overrides: Omit<Partial<BenchmarkOptions>, 'signal'> = {}) {
   } finally {
     document.removeEventListener('visibilitychange', hidden);
     active = undefined;
+    startReader();
     start.disabled = false;
     stop.disabled = true;
   }
