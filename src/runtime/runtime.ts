@@ -38,6 +38,7 @@ export class UiRuntime {
       layout: options.layout,
       fonts: options.fonts,
       textScale: 1,
+      epoch: 0,
       scheduler: options.scheduler,
       invalidate: () => {
         this.#revision++;
@@ -88,6 +89,7 @@ export class UiRuntime {
   setTextScale(scale: number) {
     if (this.ctx.textScale === scale) return;
     this.ctx.textScale = scale;
+    this.ctx.epoch = (this.ctx.epoch ?? 0) + 1;
     this.ctx.invalidate();
     // Every text leaf must re-measure.
     const walk = (n: HostNode) => {
@@ -176,7 +178,7 @@ export class UiRuntime {
             this.#painter,
             { ...paintFrame, dt: measured ? 0 : dt },
             size,
-            this.#revision,
+            this.ctx.epoch ?? 0,
           ) || measured;
       for (const n of nodes) updateScroll(n, notifications, true);
       const revision = this.#revision;

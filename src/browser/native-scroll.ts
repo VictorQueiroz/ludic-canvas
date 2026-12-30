@@ -2,7 +2,7 @@ import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
 import { isNativeScrollCallback, type ScrollMode } from '../scroll.ts';
-import type { NativeScrollInfo } from '../platform/root-types.ts';
+import type { NativeScrollInfo, ScrollDiagnostics } from '../platform/root-types.ts';
 import { planNativeTiles, type NativeTilePlan } from './native-scroll-plan.ts';
 import { labelOf } from '../runtime/semantics.ts';
 
@@ -14,8 +14,45 @@ interface Entry {
   tiles: Map<number, HTMLCanvasElement>;
   plan: NativeTilePlan;
   key: string;
-  animated: boolean;
+  /** Per node, what its painted pixels depend on beyond the tree (interaction, image version, motion). */
+  states: Map<HostNode, string>;
+  /** Last written styles, so an unchanged frame writes nothing to the DOM. */
+  hostCss: string;
+  contentHeight: number;
+  viewportWidth: number;
+  /** Tiles re-rasterized: why, for the diagnostics. */
+  stats: RasterStats;
 }
+interface RasterStats {
+  windowStart: number;
+  full: number;
+  partial: number;
+  tiles: number;
+  causes: Map<string, number>;
+  /** The last complete one-second window. */
+  last: { full: number; partial: number; tiles: number; causes: Record<string, number> };
+}
+const newStats = (now: number): RasterStats => ({
+  windowStart: now,
+  full: 0,
+  partial: 0,
+  tiles: 0,
+  causes: new Map(),
+  last: { full: 0, partial: 0, tiles: 0, causes: {} },
+});
+/** Thresholds behind the diagnostics' advice. */
+export const SCROLL_ADVICE = {
+  /** Nodes mounted in one scroll region before a VirtualList (only visible rows mount) pays off. */
+  nodes: 400,
+  /** Content heights, in viewports, before a VirtualList pays off. */
+  viewports: 12,
+  /** Tiles re-rasterized per second, per visible tile, before animated content should move out. */
+  tilesPerVisibleTile: 2,
+  /** Full re-rasters per second (content changes) before frequent state should move out. */
+  fullPerSecond: 2,
+};
+/** Pixels around a changed node that may show its effects (glow, focus ring, shadow). */
+const EFFECT_MARGIN = 16;
 const inside = (node: HostNode, ancestor: HostNode) => {
   for (let n: HostNode | undefined = node; n; n = n.parent) if (n === ancestor) return true;
   return false;
@@ -46,7 +83,16 @@ export class NativeScrollManager implements ScrollPresentation {
   };
   readonly #entries = new Map<HostNode, Entry>();
   readonly #retired: Entry[] = [];
-  readonly #extentFailures = new WeakMap<HostNode, { height: number; viewport: number; width: number }>();
+  readonly #extentFailures = new WeakMap<
+    HostNode,
+    { height: number; viewport: number; width: number; measured: number; culprit?: string }
+  >();
+  /** Every scroll region seen by the last prepare, native or not, for scrollDiagnostics(). */
+  #seen = new Map<HostNode, { reason?: string; budget: boolean; culprit?: string }>();
+  /** The node the last unsupported reason is about (an overlapping view, a slider, an editor…). */
+  #culprit: HostNode | undefined;
+  /** For an extent failure: what the browser measured and what reached past the content. */
+  #extentNote: string | undefined;
   readonly #painter = new Painter();
   #enabled = true;
   #destroyed = false;
@@ -87,10 +133,24 @@ export class NativeScrollManager implements ScrollPresentation {
   }
 
   #unsupported(node: HostNode, visible: readonly HostNode[], size: PresentationSize): string | undefined {
+    this.#culprit = undefined;
+    this.#extentNote = undefined;
+    const blame = (culprit: HostNode, reason: string) => {
+      this.#culprit = culprit;
+      return reason;
+    };
     if (!this.options.ownedContext) return 'a root-owned WebGL context';
     const failed = this.#extentFailures.get(node);
-    if (failed && failed.height === node.contentHeight && failed.viewport === node.box.h && failed.width === node.box.w)
+    if (
+      failed &&
+      failed.height === node.contentHeight &&
+      failed.viewport === node.box.h &&
+      failed.width === node.box.w
+    ) {
+      this.#culprit = undefined;
+      this.#extentNote = `the browser measured ${failed.measured} px for ${Math.round(failed.height)} px of content${failed.culprit ? `: ${failed.culprit}` : ''}`;
       return 'content within the browser scrollable-height limit';
+    }
     if (node.type !== 'view') return 'a View scrolling region';
     if (node.props.onPress || node.props.focusable) return 'a separate pressable child';
     if (Math.abs(node.abs.w - node.box.w) > 0.01 || Math.abs(node.abs.h - node.box.h) > 0.01)
@@ -104,28 +164,28 @@ export class NativeScrollManager implements ScrollPresentation {
     if (!contains(bounds, node.abs) || (node.clip && !contains(node.clip, node.abs)))
       return 'an unclipped scroll surface inside the canvas';
     for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
-      if (ancestor.props.style?.overflow === 'scroll') return 'a top-level scrolling region';
+      if (ancestor.props.style?.overflow === 'scroll') return blame(ancestor, 'a top-level scrolling region');
       if (
         ancestor.props.onWheel ||
         pointerHandlers.some((key) => ancestor.props[key] && !isNativeScrollCallback(ancestor.props[key]))
       )
-        return 'browser-owned pointer and wheel gestures';
+        return blame(ancestor, 'browser-owned pointer and wheel gestures');
     }
     const visit = (n: HostNode): string | undefined => {
-      if (n.props.editor) return 'canvas presentation for native editors';
-      if (n !== node && n.props.block) return 'canvas presentation for blocking descendants';
+      if (n.props.editor) return blame(n, 'canvas presentation for native editors');
+      if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
       if (n.props.onHover && !n.props.onPress && !n.props.focusable)
-        return 'canvas presentation for hover-only targets without a native event surface';
+        return blame(n, 'canvas presentation for hover-only targets without a native event surface');
       if (
         (n.props.onPress || n.props.focusable) &&
         (!(n.props.label ?? labelOf(n)).trim() ||
           ['region', 'dialog', 'listbox', 'tablist'].includes(n.props.role ?? ''))
       )
-        return 'labeled pressable controls with distinct button/option semantics';
+        return blame(n, 'labeled pressable controls with distinct button/option semantics');
       if (n !== node && n.props.style?.overflow && n.props.style.overflow !== 'visible')
-        return 'content without nested scrolling or clipping';
+        return blame(n, 'content without nested scrolling or clipping');
       if (n.props.onWheel || pointerHandlers.some((key) => n.props[key] && !isNativeScrollCallback(n.props[key])))
-        return 'browser-owned pointer and wheel gestures';
+        return blame(n, 'browser-owned pointer and wheel gestures');
       for (const child of n.children)
         if (child instanceof HostNode) {
           const reason = visit(child);
@@ -138,6 +198,9 @@ export class NativeScrollManager implements ScrollPresentation {
     for (let i = at + 1; i < visible.length; i++) {
       const other = visible[i]!;
       if (inside(other, node) || inside(node, other)) continue;
+      // A transparent container that takes no input covers nothing: its painted descendants are checked
+      // on their own.
+      if (!coversContent(other)) continue;
       const box = other.clip
         ? {
             x: Math.max(other.abs.x, other.clip.x),
@@ -152,7 +215,8 @@ export class NativeScrollManager implements ScrollPresentation {
             ),
           }
         : other.abs;
-      if (box.w > 0 && box.h > 0 && intersects(node.abs, box)) return 'a topmost, non-overlapping scroll surface';
+      if (box.w > 0 && box.h > 0 && intersects(node.abs, box))
+        return blame(other, 'a topmost, non-overlapping scroll surface');
     }
   }
 
@@ -162,6 +226,19 @@ export class NativeScrollManager implements ScrollPresentation {
       tile.width = tile.height = 0;
     }
     entry.tiles.clear();
+  }
+  /** Drop the tiles overlapping content rows [top, bottom); returns whether any were dropped. */
+  #clearRange(entry: Entry, top: number, bottom: number) {
+    let cleared = false;
+    for (const [index, tile] of entry.tiles) {
+      const offset = index * entry.plan.tileHeight;
+      if (offset >= bottom || offset + entry.plan.tileHeight <= top) continue;
+      tile.remove();
+      tile.width = tile.height = 0;
+      entry.tiles.delete(index);
+      cleared = true;
+    }
+    return cleared;
   }
   #retire(node: HostNode) {
     const entry = this.#entries.get(node);
@@ -183,18 +260,36 @@ export class NativeScrollManager implements ScrollPresentation {
     viewport.style.cssText =
       'position:relative;width:100%;height:100%;overflow-x:hidden;overflow-y:scroll;overflow-anchor:none;touch-action:pan-y pinch-zoom;overscroll-behavior-y:contain;pointer-events:auto;';
     const content = document.createElement('div');
-    content.style.cssText = 'position:relative;width:100%;pointer-events:none';
+    // The scroll range is the content Ludic measured: contain paint so nothing inside (an invisible control
+    // mirror placed from a stale box) can make the browser's range taller and push the region off native.
+    content.style.cssText = 'position:relative;width:100%;pointer-events:none;contain:paint';
     viewport.append(content);
     host.append(viewport);
     this.container.append(host);
-    const entry: Entry = { node, host, viewport, content, tiles: new Map(), plan, key: '', animated: false };
+    const entry: Entry = {
+      node,
+      host,
+      viewport,
+      content,
+      tiles: new Map(),
+      plan,
+      key: '',
+      states: new Map(),
+      hostCss: '',
+      contentHeight: -1,
+      viewportWidth: -1,
+      stats: newStats(performance.now()),
+    };
     this.#entries.set(node, entry);
     this.active.add(node);
     let representable = true;
     let fallbackOffset = node.scrollY;
     node.scrollDriver = {
       setExtent: (height, viewportHeight) => {
+        // Only a real change touches the DOM: a write while iOS scrolls with momentum costs a style pass.
+        if (entry.contentHeight === height && host.style.height === `${viewportHeight}px`) return;
         if (representable) fallbackOffset = viewport.scrollTop;
+        entry.contentHeight = height;
         content.style.height = `${height}px`;
         host.style.height = `${viewportHeight}px`;
         representable = Math.abs(viewport.scrollHeight - Math.max(height, viewport.clientHeight)) <= 1;
@@ -216,6 +311,13 @@ export class NativeScrollManager implements ScrollPresentation {
     size: PresentationSize,
     revision: number,
   ) {
+    this.#seen.clear();
+    for (const node of nodes)
+      if (node.props.style?.overflow === 'scroll' && !node.destroyed && !node.hidden)
+        this.#seen.set(node, {
+          reason: (node.props.scrollMode ?? this.options.mode) === 'canvas' ? 'scrollMode "canvas"' : undefined,
+          budget: false,
+        });
     const candidates = nodes.filter(
       (node) => node.props.style?.overflow === 'scroll' && (node.props.scrollMode ?? this.options.mode) !== 'canvas',
     );
@@ -247,6 +349,13 @@ export class NativeScrollManager implements ScrollPresentation {
         ? undefined
         : planNativeTiles(node.box.w, node.box.h, node.contentHeight, node.scrollY, frame.dpr, tileHeight, remaining);
       if (!plan) {
+        const seen = this.#seen.get(node);
+        if (seen) {
+          seen.reason = reason ?? 'a scroll surface within the raster budget';
+          seen.budget = !reason;
+          if (reason && this.#culprit) seen.culprit = describe(this.#culprit);
+          else if (reason && this.#extentNote) seen.culprit = this.#extentNote;
+        }
         if (mode === 'native')
           throw new Error(`Native scrolling requires ${reason ?? 'a scroll surface within the raster budget'}`);
         continue;
@@ -256,15 +365,44 @@ export class NativeScrollManager implements ScrollPresentation {
       const existing = this.#entries.get(node);
       const entry = existing ?? this.#create(node, plan);
       const a = node.abs;
-      entry.host.style.cssText = `position:absolute;left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px;overflow:hidden;pointer-events:auto;visibility:${this.#enabled ? 'visible' : 'hidden'};`;
-      entry.content.style.height = `${node.contentHeight}px`;
-      // Hide only classic scrollbar gutters outside the host. iOS overlay indicators remain native.
-      entry.viewport.style.width = '100%';
-      const gutter = entry.viewport.offsetWidth - entry.viewport.clientWidth;
-      if (gutter) entry.viewport.style.width = `calc(100% + ${gutter}px)`;
+      const hostCss = `position:absolute;left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px;overflow:hidden;pointer-events:auto;visibility:${this.#enabled ? 'visible' : 'hidden'};`;
+      // Write only what changed: the browser owns the scroll (momentum, iOS bounce); a frame that rewrites
+      // styles makes it restyle and relayout the scroller while the finger or momentum moves it.
+      if (entry.hostCss !== hostCss) {
+        entry.host.style.cssText = hostCss;
+        entry.hostCss = hostCss;
+      }
+      if (entry.contentHeight !== node.contentHeight) {
+        entry.content.style.height = `${node.contentHeight}px`;
+        entry.contentHeight = node.contentHeight;
+      }
+      if (entry.viewportWidth !== a.w) {
+        // Hide only classic scrollbar gutters outside the host. iOS overlay indicators remain native.
+        entry.viewport.style.width = '100%';
+        const gutter = entry.viewport.offsetWidth - entry.viewport.clientWidth;
+        if (gutter) entry.viewport.style.width = `calc(100% + ${gutter}px)`;
+        entry.viewportWidth = a.w;
+      }
       if (!existing) entry.viewport.scrollTop = node.scrollY;
       if (Math.abs(entry.viewport.scrollHeight - node.contentHeight) > 1) {
-        this.#extentFailures.set(node, { height: node.contentHeight, viewport: node.box.h, width: node.box.w });
+        // Name what reaches past the content: the element whose box ends lowest.
+        let culprit: string | undefined;
+        let lowest = node.contentHeight + 1;
+        const top = entry.viewport.getBoundingClientRect().top - entry.viewport.scrollTop;
+        for (const element of entry.content.querySelectorAll<HTMLElement>(':scope > :not([data-ludic-scroll-tile])')) {
+          const bottom = element.getBoundingClientRect().bottom - top;
+          if (bottom > lowest) {
+            lowest = bottom;
+            culprit = `"${element.getAttribute('aria-label') ?? element.tagName.toLowerCase()}" ends at ${Math.round(bottom)} px`;
+          }
+        }
+        this.#extentFailures.set(node, {
+          height: node.contentHeight,
+          viewport: node.box.h,
+          width: node.box.w,
+          measured: entry.viewport.scrollHeight,
+          ...(culprit ? { culprit } : {}),
+        });
         this.#retire(node);
         wanted.delete(node);
         remaining += plan.bytes;
@@ -277,34 +415,46 @@ export class NativeScrollManager implements ScrollPresentation {
       if (node.scrollRenderRange?.start !== range.start || node.scrollRenderRange.end !== range.end)
         node.scrollRenderRange = range;
       entry.plan = plan;
-      let animated = false;
-      const interactions: string[] = [];
+      // What the tiles show depends on the region's subtree (its revision), the ancestors' own props (inherited
+      // text styles), its size and the frame's look. A change there repaints every tile; anything else repaints
+      // only the tiles a changed node covers.
+      let ancestors = '';
+      for (let p = node.parent; p; p = p.parent) ancestors += `${p.propsRevision},`;
+      const key = `${revision}/${node.revision}/${ancestors}/${node.box.w}/${node.box.h}/${node.contentHeight}/${frame.dpr}/${tileHeight}/${node.paintedOpacity}/${frame.textColor}/${frame.emphasisColor}/${frame.focusRing}/${frame.reducedMotion}`;
+      const states = new Map<HostNode, string>();
       const scan = (n: HostNode) => {
-        if (n.hovered || n.pressed || n.focused)
-          interactions.push(`${n.id}:${Number(n.hovered)}${Number(n.pressed)}${Number(n.focused)}`);
-        if (
-          n.type === 'image' ||
-          n.type === 'line' ||
-          n.props.style?.breathe ||
-          n.props.style?.glow?.pulse ||
-          n.props.hoverStyle?.glow?.pulse ||
-          n.props.pressStyle?.glow?.pulse ||
-          (n.props.enter && frame.now - n.mountedAt < (n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) ||
-          Math.abs(n.hoverT - Number(n.hovered && !n.props.disabled)) > 0.001 ||
-          Math.abs(n.pressT - Number(n.pressed && !n.props.disabled)) > 0.001 ||
-          Math.abs(n.focusT - Number(n.focused)) > 0.001 ||
-          [...n.tweens.values()].some((tween) => frame.now - tween.start < tween.duration)
-        )
-          animated = true;
+        const state = rasterState(n, frame);
+        if (state) states.set(n, state);
         for (const child of n.children) if (child instanceof HostNode) scan(child);
       };
       scan(node);
-      const key = `${revision}/${node.box.w}/${node.box.h}/${node.contentHeight}/${frame.dpr}/${tileHeight}/${node.paintedOpacity}/${frame.textColor}/${frame.emphasisColor}/${frame.focusRing}/${frame.reducedMotion}/${interactions.join(',')}`;
-      if (key !== entry.key || animated || entry.animated) {
+      const stats = entry.stats;
+      if (key !== entry.key) {
+        const cause = !entry.key
+          ? 'first paint'
+          : entry.key.split('/')[1] !== String(node.revision)
+            ? 'content'
+            : 'size or look';
+        if (entry.tiles.size) count(stats, 'full', cause);
         this.#clearTiles(entry);
         entry.key = key;
+      } else {
+        for (const n of new Set([...states.keys(), ...entry.states.keys()])) {
+          const before = entry.states.get(n);
+          const after = states.get(n);
+          if (before === after) continue;
+          const cause = (after ?? before ?? '').startsWith('t')
+            ? 'animation'
+            : (after ?? before ?? '').startsWith('i')
+              ? 'image'
+              : 'interaction';
+          const top = n.abs.y - node.abs.y + node.paintedScrollY - EFFECT_MARGIN;
+          const bottom = top + n.abs.h + EFFECT_MARGIN * 2;
+          if (this.#clearRange(entry, top, bottom)) count(stats, 'partial', cause);
+        }
       }
-      entry.animated = animated;
+      entry.states = states;
+      roll(stats, frame.now);
     }
     for (const node of [...this.#entries.keys()]) if (!wanted.has(node)) this.#retire(node);
     return true;
@@ -370,6 +520,7 @@ export class NativeScrollManager implements ScrollPresentation {
             this.info.copiedTiles++;
             entry.content.append(tile);
             entry.tiles.set(index, tile);
+            entry.stats.tiles++;
           } catch (error) {
             tile.width = tile.height = 0;
             throw error;
@@ -390,6 +541,77 @@ export class NativeScrollManager implements ScrollPresentation {
           this.info.rasterBytes += tile.width * tile.height * 4;
         }
     }
+  }
+  /**
+   * Every scroll region on screen: how it scrolls, what it costs and what would serve the user better. The
+   * advice names where a VirtualList beats a ScrollArea, where native scrolling (iOS momentum and bounce) is
+   * lost, and where content re-rasterizes while the user scrolls.
+   */
+  diagnostics(): ScrollDiagnostics[] {
+    const out: ScrollDiagnostics[] = [];
+    for (const [node, seen] of this.#seen) {
+      if (node.destroyed) continue;
+      const entry = this.#entries.get(node);
+      let nodes = 0,
+        images = 0,
+        animated = 0;
+      const visit = (n: HostNode) => {
+        nodes++;
+        if (n.type === 'image') images++;
+        if (rasterState(n, undefined)?.startsWith('t')) animated++;
+        for (const child of n.children) if (child instanceof HostNode) visit(child);
+      };
+      for (const child of node.children) if (child instanceof HostNode) visit(child);
+      const viewports = node.box.h > 0 ? node.contentHeight / node.box.h : 0;
+      const visibleTiles = entry ? Math.max(1, Math.ceil(node.box.h / entry.plan.tileHeight) + 1) : 0;
+      const raster = entry?.stats.last ?? { full: 0, partial: 0, tiles: 0, causes: {} };
+      const advice: string[] = [];
+      const native = Boolean(entry);
+      const scrolls = node.contentHeight > node.box.h + 1;
+      if (!native && scrolls)
+        advice.push(
+          `Scrolls on the canvas, without the browser's momentum and iOS bounce: native scrolling needs ${seen.reason ?? 'a supported browser root'}${seen.culprit ? `, and ${seen.culprit} prevents it` : ''}.`,
+        );
+      if (seen.budget || nodes > SCROLL_ADVICE.nodes || viewports > SCROLL_ADVICE.viewports)
+        advice.push(
+          `Prefer a VirtualList: ${nodes} nodes over ${viewports.toFixed(1)} viewports${seen.budget ? ' exceed the native raster budget' : ''}; a VirtualList mounts, lays out and rasterizes only the visible rows.`,
+        );
+      if (native && raster.tiles > SCROLL_ADVICE.tilesPerVisibleTile * visibleTiles) {
+        const causes = Object.entries(raster.causes)
+          .sort((a, b) => b[1] - a[1])
+          .map(([cause, n]) => `${cause} ${n}`)
+          .join(', ');
+        advice.push(
+          `Re-rasterizes ${raster.tiles} tiles a second (${causes}) while ${visibleTiles} are visible: move animated content (live images, pulses, flowing lines) out of the scroll region, or into a VirtualList row that unmounts when scrolled away.`,
+        );
+      }
+      if (native && raster.full > SCROLL_ADVICE.fullPerSecond)
+        advice.push(
+          `Its content changes ${raster.full} times a second, repainting every tile: keep fast-changing state (timers, sliders, playback) outside the scroll region.`,
+        );
+      out.push({
+        id: node.id,
+        label: node.props.label ?? labelOf(node) ?? undefined,
+        presentation: native ? 'native' : 'canvas',
+        ...(native || !scrolls
+          ? {}
+          : {
+              canvasReason: seen.reason ?? 'a supported browser root',
+              ...(seen.culprit ? { culprit: seen.culprit } : {}),
+            }),
+        viewport: { width: node.box.w, height: node.box.h },
+        contentHeight: node.contentHeight,
+        viewports,
+        nodes,
+        images,
+        animatedNodes: animated,
+        tiles: entry?.tiles.size ?? 0,
+        rasterBytes: entry ? [...entry.tiles.values()].reduce((sum, t) => sum + t.width * t.height * 4, 0) : 0,
+        rasterPerSecond: raster,
+        advice,
+      });
+    }
+    return out;
   }
   afterPaint() {
     for (const entry of this.#retired.splice(0)) entry.host.remove();
@@ -416,4 +638,90 @@ export class NativeScrollManager implements ScrollPresentation {
       copyCallMs: 0,
     });
   }
+}
+
+/**
+ * What a node's painted pixels depend on beyond the tree, as a short string ('' when nothing): interaction that
+ * paints (hover with a hoverStyle, press with a pressStyle, focus), an image's version ("i…") or motion ("t…",
+ * changing every frame while it moves).
+ */
+function rasterState(n: HostNode, frame: PaintFrame | undefined): string {
+  const now = frame?.now ?? performance.now();
+  const moving =
+    (n.type === 'line' && Boolean(n.props.speed) && Boolean(n.props.dash) && !frame?.reducedMotion) ||
+    n.props.style?.breathe ||
+    n.props.style?.glow?.pulse ||
+    n.props.hoverStyle?.glow?.pulse ||
+    n.props.pressStyle?.glow?.pulse ||
+    (n.props.enter && now - n.mountedAt < (n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) ||
+    // Hover and press paint only through hoverStyle and pressStyle; a focus ring paints on any focused node.
+    (Boolean(n.props.hoverStyle) && Math.abs(n.hoverT - Number(n.hovered && !n.props.disabled)) > 0.001) ||
+    (Boolean(n.props.pressStyle) && Math.abs(n.pressT - Number(n.pressed && !n.props.disabled)) > 0.001) ||
+    Math.abs(n.focusT - Number(n.focused)) > 0.001 ||
+    [...n.tweens.values()].some((tween) => now - tween.start < tween.duration);
+  if (moving) return `t${now}`;
+  let state = '';
+  if (n.type === 'image' && frame) {
+    const version = (src: unknown) => (typeof src === 'string' ? (frame.textures.version?.(src) ?? 0) : 0);
+    state += `i${version(n.props.src)}.${version(n.props.src2)}`;
+  }
+  const hovered = n.hovered && Boolean(n.props.hoverStyle);
+  const pressed = n.pressed && Boolean(n.props.pressStyle);
+  if (hovered || pressed || n.focused) state += `${Number(hovered)}${Number(pressed)}${Number(n.focused)}`;
+  return state;
+}
+function count(stats: RasterStats, kind: 'full' | 'partial', cause: string) {
+  stats[kind]++;
+  stats.causes.set(cause, (stats.causes.get(cause) ?? 0) + 1);
+}
+/** Close the one-second window the diagnostics read. */
+function roll(stats: RasterStats, now: number) {
+  if (now - stats.windowStart < 1000) return;
+  stats.last = {
+    full: stats.full,
+    partial: stats.partial,
+    tiles: stats.tiles,
+    causes: Object.fromEntries(stats.causes),
+  };
+  stats.windowStart = now;
+  stats.full = stats.partial = stats.tiles = 0;
+  stats.causes.clear();
+}
+
+/** A node as a person would find it: its label, else the first text inside it; its type, id and box. */
+function describe(n: HostNode) {
+  let label = (n.props.label ?? labelOf(n) ?? '').trim();
+  if (!label) {
+    const visit = (m: HostNode): string => {
+      if (m.type === 'text') return m.text.trim();
+      for (const child of m.children)
+        if (child instanceof HostNode) {
+          const text = visit(child);
+          if (text) return text;
+        }
+      return '';
+    };
+    label = visit(n);
+  }
+  const a = n.abs;
+  const box = `at ${Math.round(a.x)},${Math.round(a.y)} ${Math.round(a.w)}x${Math.round(a.h)}`;
+  return `${label ? `"${label.slice(0, 60)}" ` : ''}(${n.type} ${n.id} ${box})`;
+}
+
+/** Whether a node, by itself, shows pixels or takes input over what lies beneath it. */
+function coversContent(n: HostNode) {
+  if (n.type !== 'view') return true;
+  const p = n.props;
+  const style = p.style ?? {};
+  if (p.onPress || p.focusable || p.block || p.modal || p.onWheel) return true;
+  if (pointerHandlers.some((key) => p[key])) return true;
+  if (p.pointerEvents !== 'none' && p.pointerEvents !== 'box-none' && p.onHover) return true;
+  return Boolean(
+    style.background ||
+    (style.borderWidth ?? 0) > 0 ||
+    style.shadow ||
+    style.glow ||
+    p.hoverStyle?.background ||
+    p.pressStyle?.background,
+  );
 }

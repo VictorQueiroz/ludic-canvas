@@ -34,6 +34,8 @@ export interface RuntimeContext {
   layout: YogaLayout;
   fonts: FontBook;
   textScale: number;
+  /** Changes that affect every node's paint without touching the tree (text scale). */
+  epoch?: number;
   scheduler?: Scheduler;
   invalidate(): void;
   onError?: (error: unknown) => void;
@@ -79,6 +81,10 @@ export class HostNode {
   scrollY = 0;
   paintedScrollY = 0;
   scrollDriver?: ScrollDriver;
+  /** Moves whenever this node or anything below it changes (props, children, text). */
+  revision = 0;
+  /** Moves whenever this node's own props change (ancestors' styles can reach descendants' paint). */
+  propsRevision = 0;
   scrollRenderRange?: { start: number; end: number };
   scrollPublishedRange?: { start: number; end: number };
   contentHeight = 0;
@@ -177,6 +183,7 @@ export class HostNode {
     } else {
       this.textChanged();
     }
+    this.touch();
     this.ctx.invalidate();
   }
 
@@ -191,7 +198,13 @@ export class HostNode {
     } else {
       this.textChanged();
     }
+    this.touch();
     this.ctx.invalidate();
+  }
+
+  /** Mark this subtree changed: its revision and every ancestor's move. */
+  touch() {
+    for (let n: HostNode | undefined = this; n; n = n.parent) n.revision++;
   }
 
   update(next: AnyProps) {
@@ -205,6 +218,11 @@ export class HostNode {
       this.#textCache = textOf(this);
       if (before !== this.#textCache || textStyleChanged(prev, next)) this.ctx.layout.markDirty(this.yoga);
     }
+    // A re-render that only recreates callbacks or equal style objects changes no pixels.
+    if (!samePaint(prev, next)) {
+      this.propsRevision++;
+      this.touch();
+    }
     this.ctx.invalidate();
   }
 
@@ -212,6 +230,7 @@ export class HostNode {
     if (this.type !== 'text') return;
     this.#textCache = textOf(this);
     this.ctx.layout.markDirty(this.yoga);
+    this.touch();
     this.ctx.invalidate();
   }
 
@@ -392,4 +411,21 @@ function applyLayout(y: YogaLayout, n: number, prev: LayoutStyle, next: LayoutSt
     const v = next[k];
     y.setLength(n, LengthProp.Gap, gutter, v ?? NaN, v === undefined ? Unit.Undefined : Unit.Point);
   }
+}
+
+/**
+ * Whether two prop sets paint the same: plain values and objects compared structurally, functions ignored
+ * (handlers change no pixels), `children` ignored (React elements; children are compared as nodes).
+ */
+export function samePaint(a: unknown, b: unknown, depth = 0): boolean {
+  if (a === b) return true;
+  if (typeof a === 'function' && typeof b === 'function') return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || depth > 6) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (depth === 0 && key === 'children') continue;
+    if (!samePaint((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], depth + 1)) return false;
+  }
+  return true;
 }

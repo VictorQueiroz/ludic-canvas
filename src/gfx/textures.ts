@@ -19,6 +19,8 @@ interface LiveSlot {
   source: LiveImageSource;
   texture?: Texture;
   dirty: boolean;
+  /** Counts changes, so presentations that cache painted pixels know to repaint. */
+  version: number;
 }
 
 export class TextureStore {
@@ -129,12 +131,23 @@ export class TextureStore {
     if (slot) {
       slot.source = source;
       slot.dirty = true;
-    } else this.#live.set(id, { source, dirty: true });
+      slot.version++;
+    } else this.#live.set(id, { source, dirty: true, version: 1 });
   }
   /** Mark a live image's pixels changed. */
   touchLive(id: string) {
     const slot = this.#live.get(id);
-    if (slot) slot.dirty = true;
+    if (slot) {
+      slot.dirty = true;
+      slot.version++;
+    }
+  }
+  /** Moves when what get(id) shows changes: a live image's redraw, or a loaded image becoming resident. */
+  version(id: string) {
+    const live = this.#live.get(id);
+    if (live) return live.version;
+    for (const slot of this.#slots.values()) if (slot.id === id && slot.texture) return 1;
+    return 0;
   }
   /** Stop showing a live image and free its texture. */
   deleteLive(id: string) {

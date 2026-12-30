@@ -8,6 +8,7 @@ import {
   Text,
   View,
   TextInput,
+  Image,
 } from '../../../src/index.ts';
 
 const canvas = document.querySelector('canvas')!;
@@ -28,12 +29,30 @@ const root = await createUI({
   ...(params.has('shared') ? { context: canvas.getContext('webgl')! } : {}),
 });
 let change = (_kind: string) => {};
+let bump = () => {};
+// A live image (kind=live): a canvas redrawn on demand, shown in the first row.
+const liveCanvas = document.createElement('canvas');
+liveCanvas.width = liveCanvas.height = 32;
+let liveColor = 0;
+const live = root.createLiveImage!(liveCanvas);
+const redraw = () => {
+  const c = liveCanvas.getContext('2d')!;
+  c.fillStyle = `hsl(${(liveColor += 40) % 360} 80% 50%)`;
+  c.fillRect(0, 0, 32, 32);
+  live.update();
+};
+redraw();
+// A static raster image (kind=image): a 4 x 4 green PNG.
+const STATIC_IMAGE =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGNg+M+AghEEGBgAAP0GAf8w4XqVAAAAAElFTkSuQmCC';
 let committed = 0;
 function App() {
   const [kind, setKind] = useState(params.get('kind') ?? 'simple');
   const [selected, select] = useState(-1);
+  const [outside, setOutside] = useState(0);
   useLayoutEffect(() => {
     change = setKind;
+    bump = () => setOutside((n) => n + 1);
     committed++;
   });
   const mode = kind === 'canvas' ? 'canvas' : kind === 'required' ? 'native' : 'auto';
@@ -61,10 +80,17 @@ function App() {
       }}
     >
       <Text>{`Row ${index}${selected === index ? ' selected' : ''}`}</Text>
+      {index === 0 && kind === 'live' ? <Image src={live.id} style={{ width: 32, height: 32 }} /> : null}
+      {index === 0 && kind === 'image' ? <Image src={STATIC_IMAGE} style={{ width: 32, height: 32 }} /> : null}
     </View>
   ));
   return (
     <View style={{ flex: 1 }} onPointerDown={kind === 'gesture' ? () => {} : undefined}>
+      {kind === 'outside' ? (
+        <View style={{ height: 24, flexShrink: 0 }}>
+          <Text>{`Outside ${outside}`}</Text>
+        </View>
+      ) : null}
       {kind === 'virtual' ? (
         <VirtualList
           label="Native virtual"
@@ -123,6 +149,12 @@ function App() {
           ) : null}
         </ScrollArea>
       )}
+      {kind === 'veil' ? (
+        <View
+          pointerEvents="box-none"
+          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }}
+        />
+      ) : null}
       {kind === 'overlap' ? (
         <View
           label="Overlay"
@@ -165,6 +197,8 @@ Object.assign(window, {
     contextLoss: canvas.getContext('webgl')!.getExtension('WEBGL_lose_context'),
     destroy,
     change: (kind: string) => change(kind),
+    bump: () => bump(),
+    redraw,
     second: async () => {
       const surface = document.createElement('canvas');
       surface.style.cssText = 'display:block;width:240px;height:160px';
