@@ -69,6 +69,7 @@ function changing(node: HostNode, now: number) {
   const { style, hoverStyle, pressStyle, editor } = node.props;
   return (
     node.type === 'line' ||
+    node.type === 'rects' || // Column buffers can change without a React commit.
     !!editor ||
     !!style?.breathe ||
     !!style?.glow?.pulse ||

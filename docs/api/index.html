@@ -38,6 +38,7 @@
 <a href="#View">View</a>
 <a href="#Text">Text</a>
 <a href="#Image">Image</a>
+<a href="#RectBatch">RectBatch</a>
 <a href="#Line">Line</a>
 <a href="#ImageAsset">ImageAsset</a>
 <a href="#AssetResolver">AssetResolver</a>
@@ -66,6 +67,7 @@
 <a href="#TextProps">TextProps</a>
 <a href="#ImageProps">ImageProps</a>
 <a href="#LineProps">LineProps</a>
+<a href="#RectBatchProps">RectBatchProps</a>
 <a href="#FrameProfile">FrameProfile</a>
 <a href="#ScrollMode">ScrollMode</a>
 <a href="#ScrollSnapshot">ScrollSnapshot</a>
@@ -529,6 +531,10 @@
 <h2>Image<a class="anchor" href="#Image" aria-label="Link to Image">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-bd72cc5276c36a65-1-caption" class="code-title">Image</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-bd72cc5276c36a65-1" aria-label="Copy Image code" hidden>Copy</button></span></figcaption><pre id="code-bd72cc5276c36a65-1" aria-labelledby="code-bd72cc5276c36a65-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> const</span><span style="color:#79C0FF"> Image</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ComponentType</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">ImageProps</span><span style="color:#E6EDF3">>;</span></span></code></pre></figure>
 </section>
+<section id="RectBatch" class="api-entry">
+<h2>RectBatch<a class="anchor" href="#RectBatch" aria-label="Link to RectBatch">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-ab0634698958ddec-1-caption" class="code-title">RectBatch</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-ab0634698958ddec-1" aria-label="Copy RectBatch code" hidden>Copy</button></span></figcaption><pre id="code-ab0634698958ddec-1" aria-labelledby="code-ab0634698958ddec-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> const</span><span style="color:#79C0FF"> RectBatch</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ComponentType</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">RectBatchProps</span><span style="color:#E6EDF3">>;</span></span></code></pre></figure>
+</section>
 <section id="Line" class="api-entry">
 <h2>Line<a class="anchor" href="#Line" aria-label="Link to Line">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-12e16fd482944dd1-1-caption" class="code-title">Line</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-12e16fd482944dd1-1" aria-label="Copy Line code" hidden>Copy</button></span></figcaption><pre id="code-12e16fd482944dd1-1" aria-labelledby="code-12e16fd482944dd1-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> const</span><span style="color:#79C0FF"> Line</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ComponentType</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">LineProps</span><span style="color:#E6EDF3">>;</span></span></code></pre></figure>
@@ -908,6 +914,34 @@
 <span class="line"><span style="color:#FFA657">    color</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    dash</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    speed</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="RectBatchProps" class="api-entry">
+<h2>RectBatchProps<a class="anchor" href="#RectBatchProps" aria-label="Link to RectBatchProps">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-c7577f27951bf716-1-caption" class="code-title">RectBatchProps</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-c7577f27951bf716-1" aria-label="Copy RectBatchProps code" hidden>Copy</button></span></figcaption><pre id="code-c7577f27951bf716-1" aria-labelledby="code-c7577f27951bf716-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Many rectangles from packed columns, drawn as `Rect` records without a node per rectangle: flame</span></span>
+<span class="line"><span style="color:#8B949E"> * graphs, heat maps and timelines. Rectangle `i` is (`x[i]`, `y[i]`, `width[i]`, `height[i]`) in</span></span>
+<span class="line"><span style="color:#8B949E"> * the batch's own coordinates, filled with `palette[colorIndex[i]]`. Rectangles are clipped to the</span></span>
+<span class="line"><span style="color:#8B949E"> * batch's box and those outside it are skipped. The batch draws nothing else and does no hit</span></span>
+<span class="line"><span style="color:#8B949E"> * testing: its pointer events carry the local point, and the caller finds the rectangle there.</span></span>
+<span class="line"><span style="color:#8B949E"> * A theme change recolors through `palette` alone. Columns changed in place need a new `version`.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> RectBatchProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> CommonProps</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    style</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ViewStyle</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    x</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ArrayLike</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
+<span class="line"><span style="color:#FFA657">    y</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ArrayLike</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ArrayLike</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
+<span class="line"><span style="color:#FFA657">    height</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ArrayLike</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Indexes into `palette`; one out of range, or a transparent color, skips the rectangle. */</span></span>
+<span class="line"><span style="color:#FFA657">    colorIndex</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ArrayLike</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">>;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Colors, such as theme tokens' values. */</span></span>
+<span class="line"><span style="color:#FFA657">    palette</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">[];</span></span>
+<span class="line"><span style="color:#8B949E">    /** How many rectangles to draw; the shortest column by default. */</span></span>
+<span class="line"><span style="color:#FFA657">    count</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Corner radius of every rectangle. */</span></span>
+<span class="line"><span style="color:#FFA657">    radius</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Changes when the columns change in place, so the batch draws again. */</span></span>
+<span class="line"><span style="color:#FFA657">    version</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
 <section id="FrameProfile" class="api-entry">
