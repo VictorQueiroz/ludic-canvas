@@ -343,6 +343,7 @@ async function textFixture() {
       return [0, 5, 10];
     },
   };
+  owned.host.resize(400, 300, 2);
   const ui = createPortableUI({ ...owned, nativeText });
   return {
     ui,
@@ -365,6 +366,7 @@ it('releases transient caret runs and paints native selection before the run', a
   fixture.frame();
   expect(fixture.renderer.frame.commands[0]).toBe(DrawOp.Rect);
   expect(fixture.renderer.frame.commands[DRAW_COMMAND_STRIDE]).toBe(DrawOp.TextRun);
+  expect(fixture.renderer.frame.commands[DRAW_COMMAND_STRIDE + 4]).toBe(2);
   fixture.destroy();
 });
 function records(ui: Awaited<ReturnType<typeof textFixture>>) {
@@ -396,8 +398,8 @@ it('a batch draws new content without a render, rectangles first and text center
   assert.deepEqual(
     records(ui).map(({ op, x, y }) => [op, x, y]),
     [
-      ['rect', 11, 22],
-      ['text', 15, 25],
+      ['rect', 22, 44],
+      ['text', 30, 50],
     ],
   );
   ui.destroy();
@@ -414,5 +416,16 @@ it('unchanged texts keep their shaped runs', async () => {
   const [same, other] = records(ui);
   assert.equal(same!.id, one!.id);
   assert.notEqual(other!.id, two!.id);
+  ui.destroy();
+});
+
+it('atlas caret stops preserve trailing and repeated whitespace', async () => {
+  const { ui } = await fixture();
+  const spaces = ui.measureText('  ');
+  expect(spaces.offsets[1]).toBeGreaterThan(0);
+  expect(spaces.width).toBeCloseTo(2 * spaces.offsets[1]!);
+  const word = ui.measureText('A B');
+  expect(word.offsets[2]).toBeGreaterThan(word.offsets[1]!);
+  expect(word.offsets.at(-1)).toBe(word.width);
   ui.destroy();
 });

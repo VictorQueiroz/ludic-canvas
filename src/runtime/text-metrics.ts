@@ -32,9 +32,10 @@ function resolve(ctx: RuntimeContext, style: TextMeasureStyle): TextStyle {
 /**
  * Measures unwrapped text the way a Text node with the same style lays it out, so a text field can
  * place its caret and map a pointer to a character. Native text providers report each caret stop;
- * the font book measures prefixes.
+ * the font book accumulates glyph advances.
  */
 export function measureText(ctx: RuntimeContext, text: string, style: TextMeasureStyle = {}): TextMetrics {
+  if (/[\r\n]/.test(text)) throw new Error('Expected one line of text');
   const resolved = resolve(ctx, style);
   if (ctx.nativeText) {
     const run = ctx.nativeText.shape(text, resolved, Infinity, style.weight ?? 0, true);
@@ -44,10 +45,5 @@ export function measureText(ctx: RuntimeContext, text: string, style: TextMeasur
       ctx.nativeText.release(run.id);
     }
   }
-  const offsets = new Array<number>(text.length + 1).fill(0);
-  const whole = ctx.fonts.shape(text, resolved);
-  for (let index = 1; index < text.length; index++)
-    offsets[index] = ctx.fonts.shape(text.slice(0, index), resolved).width;
-  offsets[text.length] = whole.width;
-  return { width: whole.width, height: whole.height, offsets };
+  return ctx.fonts.measureLine(text, resolved);
 }

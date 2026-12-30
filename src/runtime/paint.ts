@@ -313,7 +313,7 @@ export class Painter {
     for (const { x: left, y: top, height, text, color } of content.texts) {
       const run = runs.get(text)!;
       const c = fade(color);
-      batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale, c, c);
+      batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale * d, c, c);
     }
   }
 
@@ -354,11 +354,11 @@ export class Painter {
       }
       if (style.shadow) {
         const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
-        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, ts.size * scale * 0.04)) * d, scale, shadow, shadow);
+        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, ts.size * scale * 0.04)) * d, scale * d, shadow, shadow);
       }
       const color = fade(hoverColor('color', style.color ?? f.textColor));
       const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
-      f.batch.textRun(run.id, x * d, y * d, scale, color, emphasis);
+      f.batch.textRun(run.id, x * d, y * d, scale * d, color, emphasis);
       return;
     }
     const shaped = f.fonts.shape(node.text, ts, node.box.w);

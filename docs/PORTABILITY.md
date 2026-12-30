@@ -175,7 +175,7 @@ Skia APIs determine the implementation.
 ## Text runs and batches
 
 Use `ui.measureText(text, style)` for unwrapped width, height and a caret
-offset for each UTF-16 boundary. Atlas roots measure prefixes; reuse results
+offset for each UTF-16 boundary. Atlas roots include trailing spaces; reuse results
 for unchanged strings. A portable root can instead supply a `nativeText`
 provider with `shape`, `carets`, `range` and `release`, paired with a renderer
 that supports `textRun`. The native entry accepts `nativeText: true` only
