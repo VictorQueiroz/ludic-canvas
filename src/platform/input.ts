@@ -376,8 +376,11 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     this.#host.syncTextCaret?.(next);
   }
   afterPaint() {
-    const transforms = this.#host.presentedTransforms?.() ?? this.painter.transforms;
-    this.#projected = transforms ? projectLayers(this.painter.visible, transforms) : undefined;
+    const transforms = this.#host.presentedTransforms?.();
+    // A host snapshot is authoritative even when empty: omitted layers may
+    // have disappeared. Only use submitted placements without a snapshot.
+    const placement = transforms ?? this.painter.transforms;
+    this.#projected = placement ? projectLayers(this.painter.visible, placement) : undefined;
     const modal = this.painter.visible.findLast((n) => this.#present(n) && Boolean(n.props.modal));
     const changed = modal !== this.modal;
     const restore: number[] = [];
