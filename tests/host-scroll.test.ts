@@ -25,7 +25,10 @@ test('a scroller that pans sideways itself keeps its native vertical scroller', 
     () => undefined,
     () => {},
   );
-  presentation.prepare(list, [], { hitList: [list, console, custom] } as unknown as Painter);
+  presentation.prepare(list, [], {
+    visible: [list, console, custom],
+    hitList: [list, console, custom],
+  } as unknown as Painter);
   presentation.afterPaint();
   // Eight fields each: id, x, y, width, height, content height, offset and whether it pans sideways.
   assert.deepEqual(geometry, [list.id, 0, 0, 100, 80, 400, 0, 0, console.id, 100, 0, 100, 80, 400, 0, 1]);
@@ -42,7 +45,7 @@ test('host offsets stretch paint without changing the logical range and detach w
     () => current,
     (...args) => writes.push(args),
   );
-  presentation.prepare(list, [], { hitList: [list] } as unknown as Painter);
+  presentation.prepare(list, [], { visible: [list], hitList: [list] } as unknown as Painter);
   presentation.afterPaint();
   const driver = list.scrollDriver!;
   assert.equal(driver.getOffset(), -20);
@@ -58,4 +61,23 @@ test('host offsets stretch paint without changing the logical range and detach w
   assert.equal(list.scrollDriver, undefined);
   assert.deepEqual(sync.at(-1), []);
   presentation.destroy();
+});
+
+test('opening a non-overlapping modal detaches background host scrolling', () => {
+  const list = scroller({}, 0);
+  const modal = scroller({ modal: true }, 200);
+  const painter = { hitList: [list], visible: [list] };
+  const presentation = new NativeScrollPresentation(
+    () => {},
+    () => undefined,
+    () => {},
+  );
+  presentation.prepare(list, [], painter as unknown as Painter);
+  presentation.afterPaint();
+  assert.ok(list.scrollDriver);
+  painter.visible.push(modal);
+  painter.hitList.push(modal);
+  presentation.afterPaint();
+  assert.equal(list.scrollDriver, undefined);
+  assert.ok(modal.scrollDriver);
 });

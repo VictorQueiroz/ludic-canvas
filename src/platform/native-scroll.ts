@@ -57,11 +57,13 @@ export class NativeScrollPresentation implements ScrollPresentation {
   afterPaint() {
     if (!this.enabled || !this.painter) return;
     const candidates = this.painter.hitList;
+    const modal = this.painter.visible.findLast((n) => Boolean(n.props.modal));
     const geometry: number[] = [];
     const next = new Set<HostNode>();
     for (let index = 0; index < candidates.length; ++index) {
       const node = candidates[index]!;
       if (
+        (modal && node !== modal && !descends(node, modal)) ||
         node.props.style?.overflow !== 'scroll' ||
         node.props.scrollMode === 'canvas' ||
         node.props.disabled ||
