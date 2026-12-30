@@ -495,3 +495,35 @@ test('distinguishes a tiny transformed control from edge-only contact', async ()
   paint();
   expect(root.focus('tiny')).toBe(true);
 });
+
+test('reveals positive area instead of accepting rounded edge contact in nested scrollers', async () => {
+  const { host, root, show, paint } = await setup(false, new RecordingRenderer({ version: 2 }));
+  const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+  Object.assign(host, { presentedTransforms: () => transforms });
+  const outer = createScrollHandle();
+  const inner = createScrollHandle();
+  const box = { width: 60, height: 60, flexShrink: 0 } as const;
+  await show(
+    <View style={{ ...box, overflow: 'hidden' }}>
+      <View layer role="region" id="outer" scrollHandle={outer} style={{ ...box, overflow: 'scroll' }}>
+        <View layer role="region" id="inner" scrollHandle={inner} style={{ ...box, overflow: 'scroll' }}>
+          {item('target', { layer: true, style: box })}
+          <View style={{ height: 120, flexShrink: 0 }} />
+        </View>
+        <View style={{ height: 120, flexShrink: 0 }} />
+      </View>
+    </View>,
+  );
+  const key = (id: string) => host.semantics.find((n) => n.id === id)!.key;
+  const c = Math.cos(Math.PI / 4),
+    s = Math.sin(Math.PI / 4);
+  transforms[key('outer')] = [c, s, -s, c, 40, -40];
+  transforms[key('inner')] = [c, s, -s, c, 40, -20];
+  transforms[key('target')] = [1, 0, 0, 1, -20, 80];
+  paint();
+  expect(root.focus('target')).toBe(true);
+  paint();
+  const offset = inner.getSnapshot().offset + outer.getSnapshot().offset;
+  expect(offset * c).toBeGreaterThan(20);
+  expect(offset * s).toBeLessThan(80);
+});

@@ -124,7 +124,9 @@ function revealDelta(target: Point[], window: Point[], direction: Point, start: 
     fitHigh = Math.min(fitHigh, Math.max(near, far));
   }
   const wanted = Math.max(start, Math.min(end, Math.max(fitLow, Math.min(0, fitHigh))));
-  return wanted > low && wanted < high ? wanted : (Math.max(start, low) + Math.min(end, high)) / 2;
+  // Rounding can leave a contact point just inside the computed interval.
+  if (wanted > low && wanted < high && hasArea(clip(move(target, direction, -wanted), edges(window)))) return wanted;
+  return (Math.max(start, low) + Math.min(end, high)) / 2;
 }
 
 export function projectedFocus(node: HostNode, clips: HostNode[], projected: Projection, reveal: boolean) {
