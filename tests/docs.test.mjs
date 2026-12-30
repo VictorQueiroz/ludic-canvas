@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCodeRenderer } from '../tools/docs-code.mjs';
 
@@ -59,5 +60,18 @@ it('keeps copy and caption targets stable when unrelated examples are inserted',
     expect(other.code(source, 'typescript', 'Mount')).not.toContain('id="' + target + '"');
   } finally {
     other.dispose();
+  }
+});
+
+it('documents the inherited focus contract at the portable entry point', () => {
+  const api = readFileSync(new URL('../docs/api/index.html', import.meta.url), 'utf8');
+  for (const [name, member] of [
+    ['PortableFocus', 'cancelFocus'],
+    ['FocusTarget', 'restore'],
+    ['PortableUIRoot', 'PortableFocus'],
+  ]) {
+    const entry = api.split(`<section id="${name}"`)[1]?.split('</section>')[0];
+    expect(entry).toContain('ludic-canvas/core');
+    expect(entry).toContain(member);
   }
 });
