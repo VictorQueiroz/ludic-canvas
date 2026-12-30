@@ -93,6 +93,7 @@
 <a href="#TransitionSpec">TransitionSpec</a>
 <a href="#AnimatableProperty">AnimatableProperty</a>
 <a href="#Transition">Transition</a>
+<a href="#withAnimation">withAnimation</a>
 <a href="#FrameProfile">FrameProfile</a>
 <a href="#ScrollMode">ScrollMode</a>
 <a href="#ScrollSnapshot">ScrollSnapshot</a>
@@ -1221,6 +1222,15 @@
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> Transition</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> TransitionSpec</span><span style="color:#FF7B72"> |</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#FF7B72">    readonly</span><span style="color:#E6EDF3"> [</span><span style="color:#FFA657">P</span><span style="color:#FF7B72"> in</span><span style="color:#FFA657"> AnimatableProperty</span><span style="color:#E6EDF3">]</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> TransitionSpec</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">};</span></span></code></pre></figure>
+</section>
+<section id="withAnimation" class="api-entry">
+<h2>withAnimation<a class="anchor" href="#withAnimation" aria-label="Link to withAnimation">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-e019981314a030f1-1-caption" class="code-title">withAnimation</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-e019981314a030f1-1" aria-label="Copy withAnimation code" hidden>Copy</button></span></figcaption><pre id="code-e019981314a030f1-1" aria-labelledby="code-e019981314a030f1-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Flush synchronous React state changes with a fallback transition.</span></span>
+<span class="line"><span style="color:#8B949E"> * Explicit node settings win per property. Call from event handlers, not</span></span>
+<span class="line"><span style="color:#8B949E"> * during rendering. Deferred work committed after the callback is not covered.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> withAnimation</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">T</span><span style="color:#E6EDF3">>(</span><span style="color:#FFA657">transition</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Transition</span><span style="color:#E6EDF3">, </span><span style="color:#D2A8FF">update</span><span style="color:#FF7B72">:</span><span style="color:#E6EDF3"> () </span><span style="color:#FF7B72">=></span><span style="color:#FFA657"> T</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> T</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="FrameProfile" class="api-entry">
 <h2>FrameProfile<a class="anchor" href="#FrameProfile" aria-label="Link to FrameProfile">#</a></h2>
