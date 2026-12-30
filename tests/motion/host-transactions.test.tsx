@@ -413,3 +413,13 @@ test('an exit-bearing ancestor keeps descendant styles on the local clock', asyn
   await vi.waitFor(() => expect(f.card.current).toBeNull(), { interval: 2 });
   expect(f.frame(50).commands[8]).toBeCloseTo(0.6);
 });
+
+test('additive scale retargets keep carried velocity on the clamped painter', async ({ onTestFinished }) => {
+  const f = await fixture({ transition: linear, style: { scale: 2 } });
+  onTestFinished(f.ui.destroy);
+  f.change({ transition: linear, style: { scale: 1 } });
+  f.frame(0);
+  expectLayer(f.present(90), { scaleX: 1.1 });
+  f.change({ transition: { ...linear, duration: 1000, additive: true }, style: { scale: 0.1 } });
+  expect(f.frame(90).animations?.every((change) => !change.spec)).toBe(true);
+});
