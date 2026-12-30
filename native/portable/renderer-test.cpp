@@ -10,6 +10,7 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <source_location>
 #include <stdexcept>
 
 int main() {
@@ -33,9 +34,9 @@ int main() {
         throw std::runtime_error("No pixels");
       return pixels.getColor(x, y);
     };
-    auto check = [](bool ok) {
+    auto check = [](bool ok, std::source_location where = std::source_location::current()) {
       if (!ok)
-        throw std::runtime_error("Skia command pixel mismatch");
+        throw std::runtime_error("Renderer assertion failed at line " + std::to_string(where.line()));
     };
     for (int op = 0; op <= 6; ++op) {
       surface->getCanvas()->clear(SK_ColorTRANSPARENT);
@@ -253,7 +254,9 @@ int main() {
       const auto after = lc::shapeText(rich);
       const auto tracked = positions(after);
       check(tracked.size() == original.size());
-      check(std::abs(after->width - before->width - 3 * gap) < 0.01);
+      if (std::abs(after->width - before->width - 3 * gap) >= 0.01)
+        throw std::runtime_error("Expected three clusters: gap=" + std::to_string(gap) +
+                                 ", width change=" + std::to_string(after->width - before->width));
       for (size_t i = 0; i < tracked.size(); ++i) {
         const auto cluster = !i ? 0 : i + 1 == tracked.size() ? 2 : 1;
         if (std::abs(tracked[i] - original[i] - cluster * gap) > 0.01)
@@ -290,6 +293,24 @@ int main() {
           throw std::runtime_error("Oversized ellipsis erased fitting text");
       }
     }
+
+    lc::TextRequest words;
+    words.families = {"Menlo-Regular"};
+    words.size = 24;
+    words.width = 400;
+    words.text = "a";
+    const auto cell = lc::shapeText(words)->width;
+    words.text = "a bbbbb";
+    words.tracking = -0.4 * cell / words.size;
+    words.width = 4.5 * cell;
+    const auto compact = lc::shapeText(words);
+    check(compact->height == words.size && std::abs(compact->width - 4.2 * cell) < 0.01);
+    words.maxLines = 1;
+    words.ellipsis = true;
+    check(positions(lc::shapeText(words)) == positions(compact));
+    words.maxLines = 0;
+    words.width = 4.1 * cell;
+    check(lc::shapeText(words)->height == 2 * words.size);
 
     lc::TextRequest request;
     request.text = "A🙂 ";

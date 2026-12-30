@@ -85,14 +85,22 @@ NSAttributedString *attributed(const TextRequest &request) {
     attributes[NSLigatureAttributeName] = @0;
 
   auto result = [[NSMutableAttributedString alloc] init];
-  NSArray<NSString *> *parts = request.rich ? [text componentsSeparatedByString:@"**"] : @[ text ];
   bool emphasized = false;
-  for (NSString *part in parts) {
+  // Match delimiters literally, even before a combining mark. Otherwise
+  // NSString can treat the mark as part of the second asterisk.
+  for (NSUInteger start = 0; start < text.length;) {
+    const auto delimiter = request.rich ? [text rangeOfString:@"**"
+                                                      options:NSLiteralSearch
+                                                        range:NSMakeRange(start, text.length - start)]
+                                        : NSMakeRange(NSNotFound, 0);
+    const auto end = delimiter.location == NSNotFound ? text.length : delimiter.location;
+    NSString *part = [text substringWithRange:NSMakeRange(start, end - start)];
     if (emphasized && !bold)
       bold = face(request, true);
     attributes[NSFontAttributeName] = emphasized ? bold : normal;
     attributes[emphasisKey] = @(emphasized);
     [result appendAttributedString:[[NSAttributedString alloc] initWithString:part attributes:attributes]];
+    start = end + delimiter.length;
     emphasized = !emphasized;
   }
   return result;
@@ -216,14 +224,21 @@ RunPtr shapeText(const TextRequest &request) {
         const auto suggest = [&](double width) {
           return start < length ? CTTypesetterSuggestLineBreak(typesetter.get(), start, width) : 0;
         };
-        const auto budget =
-            trackingBudget(request.width, bounded ? spacing : 0, length - start, [&](double width) {
-              const auto n = suggest(width);
-              if (!n)
-                return Measure{};
-              Owned<CTLineRef> probe(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, n)));
-              return measureLine(probe.get(), clusters);
-            });
+        const auto gap = bounded ? spacing : 0;
+        const auto limit = trackingLimit(request.width, gap, length - start, [&](double width) {
+          const auto n = CTTypesetterSuggestClusterBreak(typesetter.get(), start, width);
+          return clusters.at(start + n) - clusters.at(start);
+        });
+        const auto budget = trackingBudget(request.width, gap, limit, [&](double width) {
+          const auto n = suggest(width);
+          if (!n)
+            return Measure{};
+          Owned<CTLineRef> probe(CTTypesetterCreateLine(typesetter.get(), CFRangeMake(start, n)));
+          if (!probe)
+            throw std::runtime_error("Cannot measure text line");
+          return Measure{CTLineGetTypographicBounds(probe.get(), nullptr, nullptr, nullptr),
+                         clusters.at(start + n) - clusters.at(start)};
+        });
         CFIndex count = suggest(bounded ? budget : 1e15);
         if (!count && start < length)
           count = [text.string rangeOfComposedCharacterSequenceAtIndex:start].length;
@@ -270,7 +285,8 @@ RunPtr shapeText(const TextRequest &request) {
           if (!line)
             throw std::runtime_error("Cannot shape text line");
           if (truncated && bounded) {
-            const auto [advance, n] = measureLine(line.get(), clusters);
+            const auto advance = CTLineGetTypographicBounds(line.get(), nullptr, nullptr, nullptr);
+            const auto n = spacing ? clusters.at(stop) - clusters.at(start) : 0;
             if (advance + n * spacing > request.width)
               line.reset();
           }
@@ -278,8 +294,11 @@ RunPtr shapeText(const TextRequest &request) {
         if (line) {
           CGFloat ascent = 0, descent = 0;
           const auto &map = fromTail ? tailClusters : clusters;
-          const float width = CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr) +
-                              (spacing ? spacing * measureLine(line.get(), map).second : 0);
+          // For a contiguous line the source range is authoritative, even
+          // when two font runs share a cluster or emit an extra glyph.
+          const auto count = !spacing ? 0 : fromTail ? measureLine(line.get(), map).second
+                                                     : clusters.at(stop) - clusters.at(start);
+          const float width = CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr) + spacing * count;
           result->width = std::max(result->width, width);
           if (bounded && request.align != "left")
             x = (request.width - width) * (request.align == "center" ? 0.5 : 1);

@@ -48,6 +48,17 @@ static void checkTracking() {
     check(forward.marker() == 3 && reverse.marker() == 3);
   }
 
+  // The native word breaker cannot expose intermediate characters of the
+  // second word. All seven fit at 42 points, but not at 41.
+  auto words = [](double width) {
+    const size_t n = width >= 70 ? 7 : 2;
+    return std::pair{n * 10., n};
+  };
+  for (int width : {41, 42, 45}) {
+    const auto available = lc::trackingBudget(width, -4, 7, words);
+    check(words(available).second == (width < 42 ? 2 : 7));
+  }
+
   // Exercise the native width solver on every break boundary, both with
   // more clusters fitting the line and with fewer than the untracked run.
   auto measure = [](double width) {
@@ -56,7 +67,10 @@ static void checkTracking() {
   };
   for (int gap : {-9, -3, 0, 2, 14})
     for (int width = 0; width < 400; ++width) {
-      const auto available = lc::trackingBudget(width, gap, 16, measure);
+      const auto limit = lc::trackingLimit(width, gap, 1000000, [&](double w) { return measure(w).second; });
+      if (gap < 0)
+        check(limit <= 32);
+      const auto available = lc::trackingBudget(width, gap, limit, measure);
       check(measure(available).second == std::min<size_t>(16, width / (10 + gap)));
     }
 }

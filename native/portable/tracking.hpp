@@ -38,31 +38,36 @@ public:
   size_t marker() { return next_++; }
 };
 
+// Bound a negative-spacing probe with cluster breaks, not word breaks.
+// An unchanged word boundary says nothing about how many clusters fit
+// inside the next word. Grow locally to avoid shaping the whole remaining
+// paragraph for each row of a narrow box.
+template <class Count>
+size_t trackingLimit(double width, double spacing, size_t remaining, Count clusters) {
+  if (spacing >= 0 || !remaining)
+    return remaining;
+  size_t n = std::min<size_t>(remaining, 8);
+  while (n < remaining && clusters(width - spacing * n) >= n)
+    n = std::min(remaining, 2 * n);
+  return n;
+}
+
 // Reserve space for each cluster without changing the native break rules.
 // A probe returns the native advance and cluster count for the suggested line.
 template <class Measure> double trackingBudget(double width, double spacing, size_t limit, Measure measure) {
   if (!spacing || !limit)
     return width;
-  const auto [advance, count] = measure(width);
-  if (spacing > 0 && advance + spacing * count <= width)
-    return width;
   double low = 0, high = width;
   if (spacing < 0) {
-    // Negative tracking may admit more clusters. Grow locally rather than
-    // processing the whole remaining paragraph for every narrow line.
-    const double maximum = width - spacing * limit;
     low = width;
-    high = std::min(maximum, width - spacing * (count + 1));
-    while (true) {
-      const auto [next, n] = measure(high);
-      if (next + spacing * n > width)
-        break;
-      low = high;
-      if (high == maximum || high >= width - spacing * (n + 1))
-        return low;
-      high = std::min(maximum, width + 2 * (high - width));
-    }
+    high = width - spacing * limit;
+    const auto [advance, count] = measure(high);
+    if (advance + spacing * count <= width)
+      return high;
   } else {
+    const auto [advance, count] = measure(width);
+    if (advance + spacing * count <= width)
+      return width;
     low = std::max(0., width - spacing * count);
   }
   // Stop below a subpixel, or once the budget pays exactly for the
