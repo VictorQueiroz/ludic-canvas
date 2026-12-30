@@ -78,6 +78,13 @@ export class HostNode {
   focused = false;
   scrollY = 0;
   paintedScrollY = 0;
+  /**
+   * Elastic overscroll of a canvas-scrolled region (macOS/iOS rubber band): how far the content shows past its
+   * top (negative) or bottom (positive) end, in layout pixels. Visual only; scrollY stays in range.
+   */
+  overscrollY = 0;
+  /** The rubber band's input state (scroll.ts). */
+  elastic?: import('../scroll.ts').ElasticState;
   scrollDriver?: ScrollDriver;
   scrollRenderRange?: { start: number; end: number };
   scrollPublishedRange?: { start: number; end: number };

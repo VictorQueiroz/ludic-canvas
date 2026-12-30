@@ -158,7 +158,7 @@ export class Painter {
     node.abs = { x: ax, y: ay, w, h };
     node.clip = clip;
     node.paintedOpacity = opacity;
-    node.paintedScrollY = node.scrollY;
+    node.paintedScrollY = node.scrollY + node.overscrollY;
 
     if (opacity <= 0.003 || scale <= 0) return;
     this.visible.push(node);
@@ -270,7 +270,7 @@ export class Painter {
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
-    const oy = style.overflow === 'scroll' ? -node.scrollY : 0;
+    const oy = style.overflow === 'scroll' ? -(node.scrollY + node.overscrollY) : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
     if (native) this.#f = { ...this.#f, batch: emptyRenderer };

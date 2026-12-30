@@ -3,6 +3,11 @@
 <span class="line"><span style="color:#FFA657">    canvas</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> HTMLCanvasElement</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Default scroll presentation. auto uses supported browser-native surfaces, otherwise canvas. */</span></span>
 <span class="line"><span style="color:#FFA657">    scrollMode</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ScrollMode</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /**</span></span>
+<span class="line"><span style="color:#8B949E">     * Trackpad scrolling past the end of a canvas-scrolled region stretches it and springs back, as the system's</span></span>
+<span class="line"><span style="color:#8B949E">     * scroll views do (natively scrolled regions get the browser's own). Default: on macOS and iOS.</span></span>
+<span class="line"><span style="color:#8B949E">     */</span></span>
+<span class="line"><span style="color:#FFA657">    elasticScroll</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */</span></span>
 <span class="line"><span style="color:#FFA657">    nativeScrollBudgetBytes</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Existing WebGL 1 context. Draw UI last and restore engine state before its next pass. */</span></span>
