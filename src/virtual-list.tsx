@@ -27,7 +27,10 @@ export interface VirtualListHandle {
   focusKey(key: VirtualItemKey): Promise<boolean>;
 }
 export interface VirtualItemState {
+  /** The list's current tab stop, even while another control has focus. */
   active: boolean;
+  /** True only while this row holds keyboard focus. */
+  focused: boolean;
   selected: boolean;
   disabled: boolean;
 }
@@ -38,6 +41,7 @@ interface Controller {
 }
 interface Interaction {
   active?: string;
+  focused?: string;
   pointer?: string;
   pending?: string;
 }
@@ -47,7 +51,6 @@ interface CollectionStore {
   subscribe(listener: () => void): () => void;
   getSnapshot(): Interaction;
   listeners: Set<() => void>;
-  focused: boolean;
   pending?: { key: string; resolve: (focused: boolean) => void };
 }
 const controllers = new WeakMap<VirtualListHandle, CollectionStore>();
@@ -55,6 +58,7 @@ const keyString = (key: VirtualItemKey) => `${typeof key}:${key}`;
 function publish(store: CollectionStore, next: Interaction) {
   if (
     store.snapshot.active === next.active &&
+    store.snapshot.focused === next.focused &&
     store.snapshot.pointer === next.pointer &&
     store.snapshot.pending === next.pending
   )
@@ -74,7 +78,6 @@ export function createVirtualListHandle(): VirtualListHandle {
   const store: CollectionStore = {
     snapshot: Object.freeze({}),
     listeners,
-    focused: false,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -283,6 +286,9 @@ export function VirtualList<T>({
         break;
       }
     }
+    // An empty viewport unmounts even the pinned row without firing blur.
+    if (!range.hasViewport && store.snapshot.focused !== undefined)
+      publish(store, { ...store.snapshot, focused: undefined });
     let next = store.snapshot.active;
     const oldIndex = next === undefined ? undefined : previous.metadata.indexOf(next);
     const newIndex = next === undefined ? undefined : metadata.indexOf(next);
@@ -294,8 +300,11 @@ export function VirtualList<T>({
           ? selected
           : metadata.enabledFrom(oldIndex ?? 0);
       next = replacement === undefined ? undefined : metadata.track(replacement);
-      publish(store, { ...store.snapshot, active: next });
-      if (unavailable && store.focused && next !== undefined && !store.pending) {
+      // A destroyed row cannot deliver blur. The replacement receives focus
+      // only when its host focus event arrives, never when it becomes active.
+      const wasFocused = store.snapshot.focused !== undefined;
+      publish(store, { ...store.snapshot, active: next, focused: undefined });
+      if (unavailable && wasFocused && next !== undefined && !store.pending) {
         store.pending = { key: next, resolve: () => {} };
         publish(store, { ...store.snapshot, pending: next });
       }
@@ -368,7 +377,6 @@ export function VirtualList<T>({
     return () => {
       stop();
       complete(store, false);
-      store.focused = false;
       if (store.current === current) store.current = undefined;
       publish(store, {});
     };
@@ -445,6 +453,7 @@ export function VirtualList<T>({
         throw new Error('Virtual items require nonempty accessible labels');
       const state: VirtualItemState = {
         active: key === active,
+        focused: key === active && key === interaction.focused,
         selected: isItemSelected ? isItemSelected(item, index) : key === selection,
         disabled: !metadata.isEnabled(index),
       };
@@ -463,12 +472,11 @@ export function VirtualList<T>({
           hoverStyle={rowHoverStyle}
           pressStyle={rowPressStyle}
           onFocus={() => {
-            store.focused = true;
             metadata.track(index);
-            publish(store, { ...store.snapshot, active: key });
+            publish(store, { ...store.snapshot, active: key, focused: key });
           }}
           onBlur={() => {
-            store.focused = false;
+            if (store.snapshot.focused === key) publish(store, { ...store.snapshot, focused: undefined });
           }}
           onNavigate={(direction) =>
             direction === 'up' ? move(index, -1) : direction === 'down' ? move(index, 1) : false

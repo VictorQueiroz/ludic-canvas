@@ -13,12 +13,12 @@ function Inventory({ items }: { items: readonly Item[] }) {
     itemHeight={48} gap={4} contentPadding={12} handle={list}
     style={{ flex: 1 }}
     rowStyle={(_item, _index, state) => ({
-      background: state.selected ? '#3b4f3b' : '#23342c',
+      background: state.focused ? '#516b80' : state.selected ? '#3b4f3b' : '#23342c',
       padding: 10, justifyContent: 'center',
     })}
     renderItem={(item) => <Text>{item.name}</Text>} />;
 }`)}<p>Keep item keys stable and update arrays immutably. Rows may unmount, so store persistent item state outside them. The initial key/index metadata remains linear in item count; mounted React/Yoga nodes scale with the visible window and overscan. Fixed row height is explicit: supply a larger height when text scale or localization needs more space.</p>
-<p>Arrow keys, Home/End, PageUp/PageDown, prefix search and <code>ui.navigate()</code> use logical items and skip disabled choices. Focus and selection are separate. Options expose logical position/size and one Tab stop. Active, pending-focus and pointer targets can retain three extra rows.</p>${code(
+<p>Arrow keys, Home/End, PageUp/PageDown, prefix search and <code>ui.navigate()</code> use logical items and skip disabled choices. Both <code>rowStyle</code> and <code>renderItem</code> receive the same row state. Use <code>focused</code> for a keyboard highlight: it clears on blur, while <code>active</code> still marks the tab stop. The application controls <code>selected</code> independently. Options expose logical position/size and one Tab stop. Active, pending-focus and pointer targets can retain three extra rows.</p>${code(
     `// A running game loop supplies the next frame automatically.
 const focused = await list.focusKey(item.id);
 
