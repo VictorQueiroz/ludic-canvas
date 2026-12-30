@@ -25,12 +25,13 @@ export interface NativeAssets {
   vectors?: Readonly<Record<string, { path: string; mask: boolean }>>;
 }
 
+let nextPixel = 0;
+
 export function nativeImages(surface: number, bridge: ImageBridge, options: NativeAssets) {
   const images = new Map<string, TextureResource>();
   const pixelImages = new Map<string, TextureResource>();
   const pixelPrefix = '\0pixel:';
-  let nextPixels = 0,
-    pixelBytes = 0,
+  let pixelBytes = 0,
     disposed = false;
   const vectors = new VectorTiles();
   let vectorBytes = 0;
@@ -79,7 +80,7 @@ export function nativeImages(surface: number, bridge: ImageBridge, options: Nati
       )
         throw new Error('Invalid RGBA dimensions');
       const image = bridge.createImage(surface, pixels, width, height);
-      const id = pixelPrefix + nextPixels++;
+      const id = pixelPrefix + nextPixel++;
       pixelImages.set(id, image);
       pixelBytes += image.bytes;
       return id;

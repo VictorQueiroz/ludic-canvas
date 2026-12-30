@@ -93,3 +93,16 @@ test('pixel images are validated and released exactly once, including disposal',
   images.dispose();
   assert.deepEqual(released, [1, 2]);
 });
+
+test('pixel handles cannot alias another root, even if a surface ID is reused', () => {
+  const bridge = { loadImage: () => tile(4), createImage: () => tile(2), releaseImage: () => {} };
+  const first = nativeImages(1, bridge, options);
+  const stale = first.create(new Uint8Array(256), 8, 8);
+  first.dispose();
+  const second = nativeImages(1, bridge, options);
+  const own = second.create(new Uint8Array(256), 8, 8);
+  assert.equal(second.get(stale), undefined);
+  second.release(stale);
+  assert.equal(second.get(own)?.handle, 2);
+  second.dispose();
+});
