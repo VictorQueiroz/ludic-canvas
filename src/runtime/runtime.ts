@@ -1,6 +1,9 @@
+import type { PlatformMotion } from './types.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
-import { createElement, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { createElement } from 'react';
+import { animationScale, motionDefaults } from './motion/transition-spec.ts';
 import { AnimatedContext } from '../context.ts';
 import { AnimatedValueSystem } from './motion/values.ts';
 import type {
@@ -36,6 +39,7 @@ export class UiRuntime {
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
+  motion?: PlatformMotion;
   reducedMotion = false;
 
   constructor(options: RuntimeDependencies) {
@@ -43,6 +47,8 @@ export class UiRuntime {
     this.#presentation = options.presentation;
     this.#values = new AnimatedValueSystem(() => options.scheduler.now());
     this.#values.reducedMotion = () => this.reducedMotion;
+    this.#values.defaults = () => motionDefaults(this.motion);
+    this.#values.animationScale = () => (this.motion ? animationScale(this.motion) : 1);
     this.ctx = {
       animatedValues: this.#values,
       layout: options.layout,
@@ -89,10 +95,10 @@ export class UiRuntime {
 
   canRetain(stableImages: boolean) {
     if (
-      this.#values.animating ||
       !this.#layout.canReuseLayout ||
       this.#layoutDirty ||
       this.#root.root.needsPaint ||
+      this.#values.animating ||
       !this.#painter.canRetain(stableImages)
     )
       return false;
@@ -195,6 +201,7 @@ export class UiRuntime {
       dt,
       ...this.theme,
       reducedMotion: this.reducedMotion,
+      motion: this.motion,
     };
     let measured = false;
     const changed = new Set<HostNode>();

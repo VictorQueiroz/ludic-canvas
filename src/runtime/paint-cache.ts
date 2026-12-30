@@ -64,8 +64,7 @@ function sameClip(a?: Box, b?: Box) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 }
 
-function changing(node: HostNode, now: number) {
-  for (const tween of node.tweens.values()) if (tween.duration > 0 && now - tween.start < tween.duration) return true;
+function changing(node: HostNode) {
   const { style, hoverStyle, pressStyle, editor } = node.props;
   return (
     node.type === 'line' ||
@@ -231,7 +230,7 @@ export class PaintCache {
     // Bindings may snap without a React commit or a change of frame time.
     // Re-read them on traversal, but let the root retain a fully idle frame.
     const style = node.props.style;
-    if (changing(node, this.#frame.now)) this.markChanging();
+    if (changing(node)) this.markChanging();
     else if (
       this.#current.visible.length === walk.now.visible ||
       style?.overflow === 'scroll' ||

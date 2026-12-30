@@ -73,11 +73,18 @@ function App() {
       onPress={() => select(index)}
       onHover={kind === 'hover-button' && index === 0 ? (hovered) => hoverEvents.push(hovered) : undefined}
       pressStyle={{ opacity: 0.5 }}
-      transition={kind.startsWith('transition-') ? 100 : undefined}
+      transition={
+        kind === 'transition-hidden'
+          ? { opacity: 40, background: 175 }
+          : kind.startsWith('transition-')
+            ? 100
+            : undefined
+      }
       style={{
         translateY: kind === 'bound-row' && index === 1 ? offset : undefined,
         height: 40,
         flexShrink: 0,
+        opacity: kind === 'transition-hidden' ? 0 : 1,
         glow: kind === 'pulse' && index === 7 ? { color: '#ffffff', spread: 64, pulse: 1 } : undefined,
         background: kind.startsWith('transition-')
           ? kind === 'transition-green'

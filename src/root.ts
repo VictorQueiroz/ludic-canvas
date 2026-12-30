@@ -1,3 +1,4 @@
+import type { PlatformMotion } from './runtime/types.ts';
 import { loadFontJson } from './gfx/font-loading.ts';
 import { createElement, type ReactNode } from 'react';
 import { UIRootContext } from './context.ts';
@@ -21,6 +22,7 @@ export type {
   ScrollDiagnostics,
 } from './platform/root-types.ts';
 import { InputSystem } from './runtime/input.ts';
+import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
@@ -66,6 +68,7 @@ export interface UIOptions {
   textScale?: number;
   /** Defaults to the browser's prefers-reduced-motion setting. */
   reducedMotion?: boolean;
+  motion?: PlatformMotion;
   /** Soft cache budget in bytes. Currently visible textures may exceed it. */
   textureBudgetBytes?: number;
   /** Abort initialization; after initialization, abort destroys this root. */
@@ -355,14 +358,29 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           gl!.clear(gl!.COLOR_BUFFER_BIT);
         },
       });
+    const keyboard = new KeyboardInset(canvas);
+    let revealFrame = 0;
+    signal.addEventListener(
+      'abort',
+      () => {
+        cancelAnimationFrame(revealFrame);
+        keyboard.destroy();
+      },
+      { once: true },
+    );
     runtime = new UiRuntime({
       layout,
       fonts,
       onError: report,
       input: (painter, commit) => {
-        const system = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
-        if (options.elasticScroll !== undefined) system.elasticWheel = options.elasticScroll;
-        return system;
+        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling);
+        if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
+        input.keyboardTop = keyboard.top;
+        keyboard.subscribe(() => {
+          cancelAnimationFrame(revealFrame);
+          if (keyboard.get()) revealFrame = requestAnimationFrame(() => input.revealFocused());
+        });
+        return input;
       },
       presentation: nativeScrolling,
       scheduler: {
@@ -374,7 +392,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     });
     Object.assign(runtime.theme, options.theme);
     runtime.setTextScale(options.textScale ?? 1);
-    runtime.reducedMotion = options.reducedMotion ?? window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    runtime.motion = options.motion;
+    runtime.reducedMotion =
+      options.reducedMotion ??
+      options.motion?.reducedMotion ??
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const ui = runtime,
       cache = textures,
       context = gl;
@@ -382,6 +404,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (destroyed) throw new Error('UI has been destroyed');
     };
     const root: UIRoot = {
+      keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
       render(element) {
         ensureAlive();
         ui.render(createElement(UIRootContext.Provider, { value: root }, element));
@@ -389,6 +412,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       frame(now = performance.now()) {
         ensureAlive();
         const rect = canvas.getBoundingClientRect();
+        keyboard.update(rect);
         if (options.manageCanvasSize ?? !options.context) {
           const scale = Math.min(options.maxDpr ?? 2, window.devicePixelRatio || 1);
           const width = Math.max(1, Math.round(rect.width * scale)),

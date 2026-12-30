@@ -50,6 +50,8 @@ export class AnimatedValueSystem {
   defaults: () => MotionDefaults = () => defaultMotion;
   /** The user asked to reduce motion. */
   reducedMotion: () => boolean = () => false;
+  /** The host duration multiplier, sampled when starting an animation. */
+  animationScale: () => number = () => 1;
   readonly now: () => number;
 
   constructor(now: () => number, send?: (commands: AnimatedValueCommand[]) => void) {

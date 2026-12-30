@@ -549,6 +549,32 @@ it('binds animation to transforms and opacity without rendering React per frame'
   expect(() => position.snapTo(5)).toThrow(/destroyed/);
 });
 
+it.each([0, 2])('uses platform timing and motion scale %i for a bound value', async (animationScale) => {
+  const owned = await services();
+  const ui = createPortableUI({
+    ...owned,
+    motion: { duration: 100, curve: [0, 0, 1, 1], reducedMotion: false, animationScale },
+  });
+  vi.spyOn(owned.host.scheduler, 'now').mockReturnValue(0);
+  let value!: ReturnType<typeof useAnimatedValue>;
+  function Item() {
+    value = useAnimatedValue(0);
+    return (
+      <View transition={{ translateX: 200 }} style={{ width: 10, height: 10, background: '#fff', translateX: value }} />
+    );
+  }
+  ui.render(<Item />);
+  await settle();
+  ui.frame(0);
+  const done = value.animateTo(100, { type: 'timing', duration: 'platform', curve: 'platform' });
+  ui.frame(100);
+  expect(owned.renderer.frame.commands[1]).toBeCloseTo(animationScale ? 50 : 100);
+  ui.frame(200);
+  await done;
+  expect(owned.renderer.frame.commands[1]).toBe(100);
+  ui.destroy();
+});
+
 it('interrupts animations on unmount and honors root-local motion preferences', async () => {
   const { ui, renderer } = await fixture();
   let value!: import('../src/motion/index.ts').AnimatedValue;
@@ -1022,4 +1048,44 @@ describe('virtual row focus feedback', () => {
       ui.destroy();
     }
   });
+});
+
+it('times position separately from opacity and respects reduced motion', async () => {
+  const { ui, renderer } = await fixture();
+  async function move(target: number) {
+    ui.render(
+      <View
+        transition={{ translateX: { duration: 100, curve: 'linear' } }}
+        style={{ width: 50, height: 50, background: '#fff', translateX: target, opacity: target ? 0.5 : 1 }}
+      />,
+    );
+    await settle();
+  }
+  await move(0);
+  ui.frame(0);
+  await move(100);
+  ui.frame(10);
+  ui.frame(60);
+  expect(renderer.frame.commands[1]).toBeCloseTo(50);
+  expect(renderer.frame.commands[8]).toBeCloseTo(0.5);
+  ui.setReducedMotion(true);
+  ui.frame(65);
+  expect(renderer.frame.commands[1]).toBe(100);
+  ui.destroy();
+});
+
+it('uses the host curve and duration scale for platform transitions', async () => {
+  const owned = await services();
+  const ui = createPortableUI({
+    ...owned,
+    motion: { duration: 100, curve: [0, 0, 1, 1], reducedMotion: false, animationScale: 2 },
+  });
+  for (const target of [0, 100]) {
+    ui.render(<View transition="platform" style={{ width: 50, height: 50, background: '#fff', translateX: target }} />);
+    await settle();
+    ui.frame(target);
+  }
+  ui.frame(200);
+  expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
+  ui.destroy();
 });
