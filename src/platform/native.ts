@@ -40,7 +40,7 @@ declare const cancelAnimationFrame: (id: number) => void;
 export interface NativeUIOptions
   extends
     NativeAssets,
-    Pick<PortableUIOptions, 'theme' | 'textScale' | 'reducedMotion' | 'profile' | 'observer' | 'onError'> {
+    Pick<PortableUIOptions, 'theme' | 'textScale' | 'motion' | 'reducedMotion' | 'profile' | 'observer' | 'onError'> {
   title?: string;
   width?: number;
   height?: number;

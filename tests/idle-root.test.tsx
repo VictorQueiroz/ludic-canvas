@@ -287,3 +287,24 @@ test('observes only submitted frames and wakes on scroll commands from the obser
     [2, 50],
   ]);
 });
+
+test('defers quiet reuse until a stepped property transition settles', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true, deferQuietPaint: () => true });
+  onTestFinished(ui.destroy);
+  const move = (translateX: number) => (
+    <View
+      transition={{ translateX: { duration: 1000, curve: { steps: 2 } } }}
+      style={{ translateX, background: '#ff0000' }}
+    />
+  );
+  await ui.render(move(0));
+  ui.advance(24.1);
+  const start = await ui.render(move(40));
+  const before = ui.advance(499);
+  expect(before).not.toBe(start);
+  expect(commands(before, DrawOp.Rect)[0]![1]).toBe(0);
+  expect(commands(ui.advance(1), DrawOp.Rect)[0]![1]).toBe(20);
+  const final = ui.advance(500);
+  expect(commands(final, DrawOp.Rect)[0]![1]).toBe(40);
+  expect(ui.advance(1)).toBe(final);
+});

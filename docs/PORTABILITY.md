@@ -59,7 +59,8 @@ results are uploaded as `native-macos-report`; the job does not exercise AppKit
 interaction or establish device/performance support.
 
 From a logged-in macOS GUI session, `npm run native:test:host` additionally checks
-AppKit startup-error cleanup and an event callback that destroys its own surface
+retained submission and legacy fallback, AppKit startup-error cleanup and an
+event callback that destroys its own surface
 before throwing. It checks error reporting, exit status and native ownership
 counters. Interactive editing, accessibility and Metal rendering still require
 the separate host smoke checks below.
@@ -136,8 +137,8 @@ without browser viewport coordinates treats the compatibility form as root-local
 
 ## Retained layer protocol
 
-Version 1 remains the default (`DRAW_COMMAND_VERSION`), including on the bundled
-native proof host. Version 2 is opt-in for a producer and consumer that share
+Version 1 remains the default (`DRAW_COMMAND_VERSION`).
+Version 2 is opt-in for a producer and consumer that share
 a lifetime. It adds **display list** reuse; neither React layer promotion nor a
 native compositor is enabled by this protocol. The portable decoder reconstructs
 a complete list, not pixels.
@@ -160,6 +161,13 @@ The native adapter opts in only for a bridge with `drawVersion === 2`, passing
 the draw version as a seventh argument to `submit`. Otherwise it sends the six
 original arguments. The bridge ABI version is independent. A host must not opt
 in unless it understands retained lists and local drawing state.
+
+The bundled macOS proof host advertises version 2 while still accepting the
+original six arguments as version 1. Each surface retains one expanded frame
+with strong references to its Skia images. Submissions advance that frame even
+without a drawable; redraws do not need the original resource registrations.
+Both submitted and expanded command buffers are limited to 64 MiB. A version 1
+submission replaces all retained layers. A rejected submission clears the frame.
 
 Every record still occupies 24 floats. Operations 0–7 keep their version 1
 layout; 8 is reserved. Version 2 adds these records:

@@ -11,6 +11,7 @@
 <a href="#SurfacePoint">SurfacePoint</a>
 <a href="#ClientPoint">ClientPoint</a>
 <a href="#useUIRoot">useUIRoot</a>
+<a href="#useKeyboardInset">useKeyboardInset</a>
 <a href="#LiveDraw">LiveDraw</a>
 <a href="#useLiveImage">useLiveImage</a>
 <a href="#MotionLayer">MotionLayer</a>
@@ -45,6 +46,8 @@
 <a href="#ImageAssets">ImageAssets</a>
 <a href="#createAssetResolver">createAssetResolver</a>
 <a href="#defaultAssets">defaultAssets</a>
+<a href="#PlatformMotion">PlatformMotion</a>
+<a href="#defaultPlatformMotion">defaultPlatformMotion</a>
 <a href="#Dim">Dim</a>
 <a href="#LayoutStyle">LayoutStyle</a>
 <a href="#GlowStyle">GlowStyle</a>
@@ -68,6 +71,9 @@
 <a href="#ImageProps">ImageProps</a>
 <a href="#LineProps">LineProps</a>
 <a href="#RectBatchProps">RectBatchProps</a>
+<a href="#TransitionSpec">TransitionSpec</a>
+<a href="#AnimatableProperty">AnimatableProperty</a>
+<a href="#Transition">Transition</a>
 <a href="#FrameProfile">FrameProfile</a>
 <a href="#FrameRegion">FrameRegion</a>
 <a href="#ReactWork">ReactWork</a>
@@ -99,7 +105,7 @@
 </div></details></aside><main id="main" class="document"><p class="eyebrow">REFERENCE / GENERATED FROM TYPESCRIPT</p><h1>The public API.</h1><p class="lead">Exact signatures, types and property documentation for version 0.10.3.</p><p>Generated from package declarations. Optional properties use <code>?</code>. Dimensions use CSS pixels unless stated otherwise. Import these symbols from <code>ludic-canvas</code>. ReactNode and ComponentType refer to the standard React types. FontName is a string identifying one of your registered faces. Internal renderer, layout and GPU classes are intentionally private.</p>
 <section id="UIOptions" class="api-entry">
 <h2>UIOptions<a class="anchor" href="#UIOptions" aria-label="Link to UIOptions">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-83005958f24c10b3-1-caption" class="code-title">UIOptions</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-83005958f24c10b3-1" aria-label="Copy UIOptions code" hidden>Copy</button></span></figcaption><pre id="code-83005958f24c10b3-1" aria-labelledby="code-83005958f24c10b3-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Browser root configuration. Game state and image content stay application-owned. */</span></span>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-3e6a23146aab8b97-1-caption" class="code-title">UIOptions</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-3e6a23146aab8b97-1" aria-label="Copy UIOptions code" hidden>Copy</button></span></figcaption><pre id="code-3e6a23146aab8b97-1" aria-labelledby="code-3e6a23146aab8b97-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Browser root configuration. Game state and image content stay application-owned. */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> UIOptions</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#FFA657">    canvas</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> HTMLCanvasElement</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Default scroll presentation. auto uses supported browser-native surfaces, otherwise canvas. */</span></span>
@@ -138,6 +144,7 @@
 <span class="line"><span style="color:#FFA657">    textScale</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Defaults to the browser's prefers-reduced-motion setting. */</span></span>
 <span class="line"><span style="color:#FFA657">    reducedMotion</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    motion</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PlatformMotion</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Soft cache budget in bytes. Currently visible textures may exceed it. */</span></span>
 <span class="line"><span style="color:#FFA657">    textureBudgetBytes</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Abort initialization; after initialization, abort destroys this root. */</span></span>
@@ -255,8 +262,13 @@
 </section>
 <section id="UIRoot" class="api-entry">
 <h2>UIRoot<a class="anchor" href="#UIRoot" aria-label="Link to UIRoot">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-54d9830cc0f5d130-1-caption" class="code-title">UIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-54d9830cc0f5d130-1" aria-label="Copy UIRoot code" hidden>Copy</button></span></figcaption><pre id="code-54d9830cc0f5d130-1" aria-labelledby="code-54d9830cc0f5d130-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A mounted React interface and its layout, input and GPU resources. */</span></span>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-cb354688e8518999-1-caption" class="code-title">UIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-cb354688e8518999-1" aria-label="Copy UIRoot code" hidden>Copy</button></span></figcaption><pre id="code-cb354688e8518999-1" aria-labelledby="code-cb354688e8518999-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A mounted React interface and its layout, input and GPU resources. */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> UIRoot</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Estimated canvas occlusion by the visual viewport, in CSS pixels. Browser roots only. */</span></span>
+<span class="line"><span style="color:#FFA657">    keyboard</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#D2A8FF">        inset</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#D2A8FF">        subscribe</span><span style="color:#E6EDF3">(</span><span style="color:#D2A8FF">listener</span><span style="color:#FF7B72">:</span><span style="color:#E6EDF3"> () </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#E6EDF3"> () </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">    };</span></span>
 <span class="line"><span style="color:#8B949E">    /** Schedule an update. State, context and ordinary React hooks work inside the tree. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    render</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">element</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ReactNode</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */</span></span>
@@ -325,6 +337,14 @@
 <h2>useUIRoot<a class="anchor" href="#useUIRoot" aria-label="Link to useUIRoot">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-0d366b02a04a39f1-1-caption" class="code-title">useUIRoot</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-0d366b02a04a39f1-1" aria-label="Copy useUIRoot code" hidden>Copy</button></span></figcaption><pre id="code-0d366b02a04a39f1-1" aria-labelledby="code-0d366b02a04a39f1-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Access the owning root inside a component rendered by createUI(). No global root is used. */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> useUIRoot</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> UIRoot</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="useKeyboardInset" class="api-entry">
+<h2>useKeyboardInset<a class="anchor" href="#useKeyboardInset" aria-label="Link to useKeyboardInset">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-69259df5f00d9db5-1-caption" class="code-title">useKeyboardInset</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-69259df5f00d9db5-1" aria-label="Copy useKeyboardInset code" hidden>Copy</button></span></figcaption><pre id="code-69259df5f00d9db5-1" aria-labelledby="code-69259df5f00d9db5-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * CSS pixels of the root's canvas covered by the on-screen keyboard (0 without one): pad or move content that</span></span>
+<span class="line"><span style="color:#8B949E"> * must stay visible while a field is being edited on a phone.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> useKeyboardInset</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="LiveDraw" class="api-entry">
 <h2>LiveDraw<a class="anchor" href="#LiveDraw" aria-label="Link to LiveDraw">#</a></h2>
@@ -581,6 +601,28 @@
 <span class="line"><span style="color:#FFA657">    fontAtlas</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    fontMetrics</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">};</span></span></code></pre></figure>
+</section>
+<section id="PlatformMotion" class="api-entry">
+<h2>PlatformMotion<a class="anchor" href="#PlatformMotion" aria-label="Link to PlatformMotion">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-301314635a09bbd4-1-caption" class="code-title">PlatformMotion</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-301314635a09bbd4-1" aria-label="Copy PlatformMotion code" hidden>Copy</button></span></figcaption><pre id="code-301314635a09bbd4-1" aria-labelledby="code-301314635a09bbd4-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> PlatformMotion</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    duration</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    curve</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#E6EDF3"> [</span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">, </span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">, </span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">, </span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">];</span></span>
+<span class="line"><span style="color:#FFA657">    reducedMotion</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** The spring a parameterless spring spec takes; defaultMotion's when absent. */</span></span>
+<span class="line"><span style="color:#FFA657">    spring</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">        response</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">        dampingFraction</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">    };</span></span>
+<span class="line"><span style="color:#8B949E">    /**</span></span>
+<span class="line"><span style="color:#8B949E">     * Multiplies every duration, as Android's animator duration scale does; 0 turns</span></span>
+<span class="line"><span style="color:#8B949E">     * animations off. 1 when absent.</span></span>
+<span class="line"><span style="color:#8B949E">     */</span></span>
+<span class="line"><span style="color:#FFA657">    animationScale</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="defaultPlatformMotion" class="api-entry">
+<h2>defaultPlatformMotion<a class="anchor" href="#defaultPlatformMotion" aria-label="Link to defaultPlatformMotion">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-aab439727c7cbe6c-1-caption" class="code-title">defaultPlatformMotion</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-aab439727c7cbe6c-1" aria-label="Copy defaultPlatformMotion code" hidden>Copy</button></span></figcaption><pre id="code-aab439727c7cbe6c-1" aria-labelledby="code-aab439727c7cbe6c-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> const</span><span style="color:#79C0FF"> defaultPlatformMotion</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> PlatformMotion</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="Dim" class="api-entry">
 <h2>Dim<a class="anchor" href="#Dim" aria-label="Link to Dim">#</a></h2>
@@ -852,7 +894,7 @@
 </section>
 <section id="CommonProps" class="api-entry">
 <h2>CommonProps<a class="anchor" href="#CommonProps" aria-label="Link to CommonProps">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-83f24dd7d9fae78d-1-caption" class="code-title">CommonProps</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-83f24dd7d9fae78d-1" aria-label="Copy CommonProps code" hidden>Copy</button></span></figcaption><pre id="code-83f24dd7d9fae78d-1" aria-labelledby="code-83f24dd7d9fae78d-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> CommonProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> Interactive</span><span style="color:#E6EDF3"> {</span></span>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-2e126dc51ba30fde-1-caption" class="code-title">CommonProps</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-2e126dc51ba30fde-1" aria-label="Copy CommonProps code" hidden>Copy</button></span></figcaption><pre id="code-2e126dc51ba30fde-1" aria-labelledby="code-2e126dc51ba30fde-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> CommonProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> Interactive</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#8B949E">    /** Browser text selection policy, inherited by descendants. Defaults to text, except inside controls/editors. */</span></span>
 <span class="line"><span style="color:#FFA657">    userSelect</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'auto'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'text'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'none'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'all'</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Called (asynchronously) when the node's laid-out size or position changes. */</span></span>
@@ -862,8 +904,8 @@
 <span class="line"><span style="color:#FFA657">        width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">        height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">    }) </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#8B949E">    /** Milliseconds; animates opacity/transform/colour changes. */</span></span>
-<span class="line"><span style="color:#FFA657">    transition</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Milliseconds, a motion spec or per-property map. Omitted map entries change immediately. */</span></span>
+<span class="line"><span style="color:#FFA657">    transition</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Transition</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    enter</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Enter</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Draw order among siblings (higher on top). */</span></span>
 <span class="line"><span style="color:#FFA657">    zIndex</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
@@ -952,6 +994,35 @@
 <span class="line"><span style="color:#8B949E">    /** Changes when the columns change in place, so the batch draws again. */</span></span>
 <span class="line"><span style="color:#FFA657">    version</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="TransitionSpec" class="api-entry">
+<h2>TransitionSpec<a class="anchor" href="#TransitionSpec" aria-label="Link to TransitionSpec">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-7fa90608775a996e-1-caption" class="code-title">TransitionSpec</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-7fa90608775a996e-1" aria-label="Copy TransitionSpec code" hidden>Copy</button></span></figcaption><pre id="code-7fa90608775a996e-1" aria-labelledby="code-7fa90608775a996e-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * How one property animates: milliseconds of the default curve (cubic ease-out), 'platform'</span></span>
+<span class="line"><span style="color:#8B949E"> * for the host's duration and curve, a spec, or a timing spec without its `type`</span></span>
+<span class="line"><span style="color:#8B949E"> * (`{ duration: 'platform' }`). 0 shows the change at once.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> TransitionSpec</span><span style="color:#FF7B72"> =</span><span style="color:#79C0FF"> number</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'platform'</span><span style="color:#FF7B72"> |</span><span style="color:#FFA657"> AnimationSpec</span><span style="color:#FF7B72"> |</span><span style="color:#FFA657"> Omit</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">TimingSpec</span><span style="color:#E6EDF3">, </span><span style="color:#A5D6FF">'type'</span><span style="color:#E6EDF3">>;</span></span></code></pre></figure>
+</section>
+<section id="AnimatableProperty" class="api-entry">
+<h2>AnimatableProperty<a class="anchor" href="#AnimatableProperty" aria-label="Link to AnimatableProperty">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-d27e7649077d7a1d-1-caption" class="code-title">AnimatableProperty</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-d27e7649077d7a1d-1" aria-label="Copy AnimatableProperty code" hidden>Copy</button></span></figcaption><pre id="code-d27e7649077d7a1d-1" aria-labelledby="code-d27e7649077d7a1d-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** The properties a transition can name. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> AnimatableProperty</span><span style="color:#FF7B72"> =</span><span style="color:#A5D6FF"> 'opacity'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'translateX'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'translateY'</span></span>
+<span class="line"><span style="color:#8B949E">/** Both scales; `scaleX` and `scaleY` override it for their axis. */</span></span>
+<span class="line"><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'scale'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'scaleX'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'scaleY'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'rotate'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'anchorX'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'anchorY'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'borderRadius'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'background'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'borderColor'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'color'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'tint'</span></span>
+<span class="line"><span style="color:#8B949E">/** A view's `fill`. */</span></span>
+<span class="line"><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'fill'</span></span>
+<span class="line"><span style="color:#8B949E">/** A progress ring's or bar's `value`. */</span></span>
+<span class="line"><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'progress'</span></span>
+<span class="line"><span style="color:#8B949E">/** An image's cross-fade to `src2`. */</span></span>
+<span class="line"><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'mix'</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="Transition" class="api-entry">
+<h2>Transition<a class="anchor" href="#Transition" aria-label="Link to Transition">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-98afc52e762522c8-1-caption" class="code-title">Transition</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-98afc52e762522c8-1" aria-label="Copy Transition code" hidden>Copy</button></span></figcaption><pre id="code-98afc52e762522c8-1" aria-labelledby="code-98afc52e762522c8-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A spec for every property, or one per property; a property the map leaves out changes at once. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> type</span><span style="color:#FFA657"> Transition</span><span style="color:#FF7B72"> =</span><span style="color:#FFA657"> TransitionSpec</span><span style="color:#FF7B72"> |</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FF7B72">    readonly</span><span style="color:#E6EDF3"> [</span><span style="color:#FFA657">P</span><span style="color:#FF7B72"> in</span><span style="color:#FFA657"> AnimatableProperty</span><span style="color:#E6EDF3">]</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> TransitionSpec</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">};</span></span></code></pre></figure>
 </section>
 <section id="FrameProfile" class="api-entry">
 <h2>FrameProfile<a class="anchor" href="#FrameProfile" aria-label="Link to FrameProfile">#</a></h2>
