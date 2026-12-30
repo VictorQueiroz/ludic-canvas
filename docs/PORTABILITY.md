@@ -171,3 +171,20 @@ The embedding design was researched through DeepWiki for `facebook/hermes` and
 and [Skia headers](https://github.com/google/skia/tree/607de4b035dcf7fdbaafb66c6cc04f22009ff4d4/include).
 Generated examples were treated as leads: the actual pinned JSI, microtask and
 Skia APIs determine the implementation.
+
+## Text runs and batches
+
+Use `ui.measureText(text, style)` for unwrapped width, height and a caret
+offset for each UTF-16 boundary. Atlas roots measure prefixes; reuse results
+for unchanged strings. A portable root can instead supply a `nativeText`
+provider with `shape`, `carets`, `range` and `release`, paired with a renderer
+that supports `textRun`. The native entry accepts `nativeText: true` only
+with the corresponding bridge hooks and a renderer supporting opcode 8.
+The bundled proof host keeps the atlas path. A host must retain submitted
+runs until the frames that reference them have finished.
+
+On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`
+from the core entry. Give the node an explicit size, then call
+`handle.set({ rects, texts })` to replace its rows without rendering React
+again. Rectangles draw first. Identical text shares one shaped run per
+batch and style. The batch does not create a semantic control for each row.

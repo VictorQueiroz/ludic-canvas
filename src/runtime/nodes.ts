@@ -1,3 +1,5 @@
+import { BatchRuns } from './text-batch.ts';
+import type { NativeTextProvider, NativeTextRun } from '../platform/contracts.ts';
 // Host nodes: what the reconciler creates. Each node owns a Yoga node in
 // lc_layout.wasm and keeps the last computed box; painting and hit-testing
 // read those boxes. Style objects are diffed key-by-key so only changed
@@ -31,6 +33,7 @@ export interface Box {
 }
 
 export interface RuntimeContext {
+  nativeText?: NativeTextProvider | undefined;
   layout: YogaLayout;
   fonts: FontBook;
   textScale: number;
@@ -97,7 +100,14 @@ export class HostNode {
   pressT = 0;
   focusT = 0;
 
+  #nativeRuns: (
+    | { text: string; style: TextStyle; width: number; weight: number; selection: boolean; run: NativeTextRun }
+    | undefined
+  )[] = [];
+  /** The shaped texts of a TextBatch. */
+  readonly batchRuns: BatchRuns | undefined;
   #measureId = 0;
+
   #textCache = '';
   #resolvedTextStyle: TextStyle | undefined;
 
@@ -107,6 +117,10 @@ export class HostNode {
     this.ctx = ctx;
     this.mountedAt = ctx.scheduler?.now() ?? performance.now();
     this.props = props;
+    if (type === 'texts') {
+      if (!ctx.nativeText) throw new Error('TextBatch requires native text');
+      this.batchRuns = new BatchRuns();
+    }
     this.yoga = ctx.layout.create();
     if (type === 'line') {
       ctx.layout.setEnum(this.yoga, EnumProp.PositionType, POSITION.absolute);
@@ -114,7 +128,7 @@ export class HostNode {
     applyLayout(ctx.layout, this.yoga, {}, layoutOf(props));
     if (type === 'text') {
       this.#measureId = ctx.layout.setMeasure(this.yoga, (width) => {
-        const shaped = this.shape(width);
+        const shaped = this.nativeShape(width, 0) ?? this.shape(width);
         return [shaped.width, shaped.height];
       });
       this.#textCache = textOf(this);
@@ -129,7 +143,7 @@ export class HostNode {
   textStyle(): TextStyle {
     const s = (this.props.style ?? {}) as TextStyleProp;
     const previous = this.#resolvedTextStyle;
-    const font = s.fontFamily ?? this.ctx.fonts.defaultName;
+    const font = s.fontFamily ?? (this.ctx.nativeText ? '' : this.ctx.fonts.defaultName);
     const size = (s.fontSize ?? 16) * this.ctx.textScale;
     if (
       previous &&
@@ -157,6 +171,33 @@ export class HostNode {
       ...(s.maxLines !== undefined ? { maxLines: s.maxLines } : {}),
       ellipsis: s.textOverflow === 'ellipsis',
     });
+  }
+
+  nativeShape(width: number, slot: 0 | 1): NativeTextRun | undefined {
+    const provider = this.ctx.nativeText;
+    if (!provider) return;
+    const text = this.#textCache;
+    const style = this.textStyle();
+    const weight = (this.props.style as TextStyleProp | undefined)?.weight ?? 0;
+    const selection = this.props.nativeSelection !== undefined;
+    if (selection) width = Infinity;
+    const cached = this.#nativeRuns.find(
+      (entry) =>
+        entry &&
+        entry.text === text &&
+        entry.style === style &&
+        entry.width === width &&
+        entry.weight === weight &&
+        entry.selection === selection,
+    );
+    if (cached) return cached.run;
+    const run = provider.shape(text, style, width, weight, selection);
+    const previous = this.#nativeRuns[slot];
+    this.#nativeRuns[slot] = { text, style, width, weight, selection, run };
+    if (previous) {
+      provider.release(previous.run.id);
+    }
+    return run;
   }
 
   shape(width: number) {
@@ -205,6 +246,7 @@ export class HostNode {
     const prev = this.props;
     if (prev.scrollHandle !== next.scrollHandle || next.style?.overflow !== 'scroll')
       detachScroll(prev.scrollHandle, this);
+    if (this.type === 'texts' && prev.batch !== next.batch) prev.batch?.detach(this);
     this.props = next;
     applyLayout(this.ctx.layout, this.yoga, layoutOf(prev), layoutOf(next));
     if (this.type === 'text') {
@@ -225,6 +267,10 @@ export class HostNode {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    for (const entry of this.#nativeRuns) if (entry) this.ctx.nativeText?.release(entry.run.id);
+    this.batchRuns?.release(this.ctx.nativeText);
+    this.props.batch?.detach(this);
+
     this.releaseEditor?.();
     detachScroll(this.props.scrollHandle, this);
     for (const c of this.children) if (c instanceof HostNode) c.destroy();
@@ -253,6 +299,8 @@ function textStyleChanged(a: AnyProps, b: AnyProps) {
   const sa = (a.style ?? {}) as TextStyleProp;
   const sb = (b.style ?? {}) as TextStyleProp;
   return (
+    sa.weight !== sb.weight ||
+    !!a.nativeSelection !== !!b.nativeSelection ||
     sa.fontFamily !== sb.fontFamily ||
     sa.fontKerning !== sb.fontKerning ||
     sa.fontSize !== sb.fontSize ||

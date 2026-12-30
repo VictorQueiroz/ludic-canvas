@@ -267,6 +267,7 @@ export class Painter {
       b.setClip(childClip ? [childClip.x * d, childClip.y * d, childClip.w * d, childClip.h * d] : undefined);
     // Content.
     if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor);
+    else if (node.type === 'texts') this.#texts(node, style, ax, ay, scale, opacity);
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
@@ -291,6 +292,31 @@ export class Painter {
     }
   }
 
+  /** TextBatch: its rectangles, then its texts, each on whole device pixels as layout would put a node. */
+  #texts(node: HostNode, style: TextStyleProp, x: number, y: number, scale: number, opacity: number) {
+    const { batch } = this.#f;
+    const provider = node.ctx.nativeText;
+    node.props.batch?.attach(node);
+    const content = node.props.batch?.content;
+    if (!content || !provider || !batch.textRun) return;
+    const d = this.#f.dpr;
+    const snap = (value: number) => Math.round(value * d) * scale;
+    const fade = (color: string): Rgba => {
+      const c = this.#color(color);
+      return [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity];
+    };
+    for (const { x: left, y: top, width, height, color } of content.rects) {
+      const w = snap(left + width) - snap(left);
+      batch.rect(x * d + snap(left), y * d + snap(top), Math.max(1, w), snap(top + height) - snap(top), fade(color));
+    }
+    const runs = node.batchRuns!.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
+    for (const { x: left, y: top, height, text, color } of content.texts) {
+      const run = runs.get(text)!;
+      const c = fade(color);
+      batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale, c, c);
+    }
+  }
+
   #text(
     node: HostNode,
     style: TextStyleProp,
@@ -303,6 +329,38 @@ export class Painter {
     const f = this.#f;
     const d = f.dpr;
     const ts = node.textStyle();
+    if (node.ctx.nativeText) {
+      if (!f.batch.textRun) return;
+      const run = node.nativeShape(node.box.w, 1)!;
+      const fade = (color: Rgba): Rgba => [
+        color[0] * opacity,
+        color[1] * opacity,
+        color[2] * opacity,
+        color[3] * opacity,
+      ];
+      const selection = node.props.nativeSelection;
+      if (selection) {
+        const caret = selection.start === selection.end;
+        const color = fade(this.#color(caret ? selection.caretColor : selection.color));
+        for (const [rx, ry, rw, rh] of node.ctx.nativeText.range(run.id, selection.start, selection.end)) {
+          f.batch.rect(
+            (x + rx * scale) * d,
+            (y + ry * scale) * d,
+            caret ? Math.max(1, d) : rw * scale * d,
+            rh * scale * d,
+            color,
+          );
+        }
+      }
+      if (style.shadow) {
+        const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
+        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, ts.size * scale * 0.04)) * d, scale, shadow, shadow);
+      }
+      const color = fade(hoverColor('color', style.color ?? f.textColor));
+      const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
+      f.batch.textRun(run.id, x * d, y * d, scale, color, emphasis);
+      return;
+    }
     const shaped = f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>

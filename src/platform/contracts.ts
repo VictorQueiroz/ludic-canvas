@@ -1,3 +1,18 @@
+import type { TextStyle } from '../gfx/font.ts';
+export interface NativeTextRun {
+  id: number;
+  width: number;
+  height: number;
+}
+
+export interface NativeTextProvider {
+  shape(text: string, style: TextStyle, width: number, weight: number, selection: boolean): NativeTextRun;
+  release(id: number): void;
+  range(id: number, start: number, end: number): readonly (readonly [number, number, number, number])[];
+  /** The x of the caret before each UTF-16 unit of a run shaped for a selection, and after the last. */
+  carets(id: number): number[];
+}
+
 import type { Font, FontBook } from '../gfx/font.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
@@ -45,6 +60,7 @@ export interface ImageProvider {
 
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
+  textRun?(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba): void;
   readonly drawCalls: number;
   readonly submittedQuads: number;
   begin(width: number, height: number, time: number, physicalWidth?: number, physicalHeight?: number): void;
@@ -119,6 +135,7 @@ export interface Scheduler {
 }
 
 export interface RuntimeDependencies {
+  nativeText?: NativeTextProvider | undefined;
   layout: LayoutBackend;
   fonts: FontBook;
   input: InputFactory;

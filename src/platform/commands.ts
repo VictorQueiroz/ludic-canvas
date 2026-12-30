@@ -4,7 +4,17 @@ import type { RenderContext, Rgba, TextureResource } from './contracts.ts';
 /** Fixed-width records make one native submission possible without per-glyph bridge calls. */
 export const DRAW_COMMAND_VERSION = 1;
 export const DRAW_COMMAND_STRIDE = 24;
-export const DrawOp = { Rect: 0, Ring: 1, Gradient: 2, Image: 3, Glyph: 4, Glow: 5, Line: 6, Clip: 7 } as const;
+export const DrawOp = {
+  Rect: 0,
+  Ring: 1,
+  Gradient: 2,
+  Image: 3,
+  Glyph: 4,
+  Glow: 5,
+  Line: 6,
+  Clip: 7,
+  TextRun: 8,
+} as const;
 
 export interface DrawFrame {
   version: typeof DRAW_COMMAND_VERSION;
@@ -110,6 +120,9 @@ export class CommandRenderer implements RenderContext {
     darken = 0,
   ) {
     this.#write(DrawOp.Image, [x, y, w, h, ...tint, ...uv, this.#resource(texture), radius, desaturate, darken]);
+  }
+  textRun(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba) {
+    this.#write(DrawOp.TextRun, [id, x, y, scale, ...color, ...emphasis]);
   }
   glyph(
     font: Font,

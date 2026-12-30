@@ -42,6 +42,7 @@ export class UiRuntime {
       invalidate: () => {
         this.#revision++;
       },
+      nativeText: options.nativeText,
       onError: options.onError,
       nativeScrollSupported: Boolean(options.presentation),
     };

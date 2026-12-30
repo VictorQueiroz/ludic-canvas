@@ -1,8 +1,14 @@
+export type { TextMetrics, TextMeasureStyle } from './runtime/text-metrics.ts';
+export { TextBatch } from './primitives.ts';
+export type { TextBatchProps } from './runtime/types.ts';
+export { TextBatchHandle, type BatchText, type BatchRect, type TextBatchContent } from './runtime/text-batch.ts';
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';
 export type { PortableUIOptions, PortableImages } from './platform/root.ts';
 export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImage } from './platform/root-types.ts';
 export type {
+  NativeTextProvider,
+  NativeTextRun,
   LayoutBackend,
   RenderContext,
   TextureResource,

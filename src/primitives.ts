@@ -5,6 +5,7 @@ import type { ComponentType } from 'react';
 import type { ImageProps, LineProps, TextProps, ViewProps } from './runtime/types.ts';
 
 export const View = 'view' as unknown as ComponentType<ViewProps>;
+export const TextBatch = 'texts' as unknown as ComponentType<import('./runtime/types.ts').TextBatchProps>;
 export const Text = 'text' as unknown as ComponentType<TextProps>;
 export const Image = 'image' as unknown as ComponentType<ImageProps>;
 export const Line = 'line' as unknown as ComponentType<LineProps>;

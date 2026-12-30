@@ -260,6 +260,7 @@ for (const file of [
   'defaults',
   'runtime/types',
   'runtime/profile',
+  'runtime/text-metrics',
   'scroll',
   'virtual-list',
   'text-input',

@@ -1,3 +1,4 @@
+import type { TextBatchHandle } from './text-batch.ts';
 // Prop types for the four host primitives of the WebGL UI. Styles mix
 // Yoga layout properties with visual ones, React-Native style.
 
@@ -244,6 +245,8 @@ export interface ViewProps extends CommonProps {
 }
 
 export interface TextProps extends CommonProps {
+  /** UTF-16 selection or collapsed caret on hosts with native text. */
+  nativeSelection?: { start: number; end: number; color: string; caretColor: string };
   style?: TextStyleProp;
   /** Parse **emphasis** markup. */
   rich?: boolean;
@@ -270,5 +273,19 @@ export interface LineProps extends CommonProps {
   speed?: number;
 }
 
-export type HostType = 'view' | 'text' | 'image' | 'line';
-export type AnyProps = ViewProps & TextProps & Partial<ImageProps> & Partial<LineProps> & { editor?: EditorProps };
+/**
+ * Rows of text in one style with rectangles under them, drawn without a node per piece: an editor
+ * whose keys must not cost a React render and a layout. The owner fills `batch`, in the batch's own
+ * coordinates, and the next frame draws it. It takes its size from `style`, never from its text, and
+ * does no hit testing. It needs a native text provider.
+ */
+export interface TextBatchProps extends CommonProps {
+  style?: TextStyleProp;
+  batch: TextBatchHandle;
+}
+
+export type HostType = 'view' | 'text' | 'image' | 'line' | 'texts';
+export type AnyProps = ViewProps &
+  TextProps &
+  Partial<ImageProps> &
+  Partial<LineProps> & { editor?: EditorProps; batch?: TextBatchHandle };

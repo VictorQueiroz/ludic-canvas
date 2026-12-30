@@ -6,7 +6,13 @@ import { createPortableUI, type PortableUIOptions, type PortableImages } from '.
 import type { TextureResource } from './contracts.ts';
 import type { UIRoot } from './root-types.ts';
 
+import type { NativeTextProvider } from './contracts.ts';
 interface NativeBridge extends NativeLayoutBinding {
+  shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
+  releaseText(surface: number, id: number): void;
+  textRange(surface: number, id: number, start: number, end: number): ReturnType<NativeTextProvider['range']>;
+  textCarets(surface: number, id: number): ReturnType<NativeTextProvider['carets']>;
+
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
@@ -48,6 +54,8 @@ export interface NativeUIOptions extends Pick<
   fonts?: readonly { name: string; atlas: string; metrics: string }[];
   /** Bundle-relative image paths. Native apps do not implicitly fetch network resources. */
   assets?: Readonly<Record<string, string>>;
+  /** Requires host shaping and text-run commands. */
+  nativeText?: boolean;
   autoStart?: boolean;
 }
 
@@ -55,6 +63,13 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
   if (typeof __ludicNative === 'undefined' || __ludicNative.version !== 1)
     throw new Error('A compatible Ludic native host is required');
   const bridge = __ludicNative;
+  if (
+    options.nativeText &&
+    ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
+      (method) => typeof method === 'function',
+    )
+  )
+    throw new Error('Native text unavailable');
   const surface = bridge.createSurface(options.title ?? 'Ludic Canvas', options.width ?? 720, options.height ?? 640);
   let captured: number | undefined,
     disposed = false;
@@ -151,8 +166,18 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
     },
   };
   const fonts = new FontBook();
-  const sources = options.fonts ?? [{ name: 'default', atlas: 'default-font.png', metrics: 'default-font.json' }];
-  if (sources.length < 1 || sources.length > 4) {
+  const nativeText: NativeTextProvider | undefined = options.nativeText
+    ? {
+        shape: (...args) => bridge.shapeText(surface, ...args),
+        release: (id) => bridge.releaseText(surface, id),
+        range: (id, start, end) => bridge.textRange(surface, id, start, end),
+        carets: (id) => bridge.textCarets(surface, id),
+      }
+    : undefined;
+  const sources = nativeText
+    ? []
+    : (options.fonts ?? [{ name: 'default', atlas: 'default-font.png', metrics: 'default-font.json' }]);
+  if ((!nativeText && sources.length < 1) || sources.length > 4) {
     host.destroy();
     throw new Error('Provide between one and four font atlases');
   }
@@ -184,6 +209,7 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
       layout,
       renderer,
       fonts,
+      nativeText,
       images: provider,
       autoStart: options.autoStart ?? true,
     });

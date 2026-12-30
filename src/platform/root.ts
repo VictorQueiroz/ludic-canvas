@@ -1,3 +1,4 @@
+import { measureText } from '../runtime/text-metrics.ts';
 import { createElement } from 'react';
 import { UIRootContext } from '../context.ts';
 import type { FontBook } from '../gfx/font.ts';
@@ -20,6 +21,7 @@ export interface PortableUIOptions {
   renderer: RenderContext;
   layout: LayoutBackend;
   fonts: FontBook;
+  nativeText?: import('./contracts.ts').NativeTextProvider | undefined;
   images?: PortableImages;
   theme?: Partial<UITheme>;
   textScale?: number;
@@ -46,9 +48,11 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
   };
   let runtime: UiRuntime;
   try {
+    if (options.nativeText && !renderer.textRun) throw new Error('Native text requires a textRun renderer');
     if (!Number.isFinite(options.textScale ?? 1) || (options.textScale ?? 1) <= 0)
       throw new Error('textScale must be positive');
     runtime = new UiRuntime({
+      nativeText: options.nativeText,
       layout,
       fonts,
       scheduler: host.scheduler,
@@ -191,6 +195,10 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     navigate: (direction) => !destroyed && runtime.input.navigate(direction),
     activateFocused: () => !destroyed && runtime.input.activateFocused(),
     isPointerOverUI: (point) => !destroyed && runtime.input.isPointerOverUI(point),
+    measureText(text, style) {
+      alive();
+      return measureText(runtime.ctx, text, style);
+    },
     inspect: () => runtime.dump(),
   };
   if (options.autoStart) {
