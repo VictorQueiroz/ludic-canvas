@@ -194,3 +194,30 @@ Before handing work over, update the dated [session handoff](docs/SESSION_HANDOF
 with verified state, evidence links and outstanding work. Keep changing versions,
 SHAs, deployments and measurements there or in their evidence records; keep
 permanent rules focused on stable contracts.
+
+## Sampling motion without a browser
+
+Use `createMotionHarness` from `tests/support/motion-harness.ts` for command-level
+regressions. It drives a portable root, React, input routing and the painter with
+a manual clock. For example, in a Vitest TSX test:
+
+```tsx
+const ui = createMotionHarness({ start: 100 });
+onTestFinished(ui.destroy);
+await ui.render(<View enter={{ translateX: 80, duration: 200 }} style={{ background: '#fff' }} />);
+const [middle, end] = ui.sample([200, 300]);
+expect(commands(middle!, DrawOp.Rect)[0]![1]).toBeCloseTo(10);
+expect(commands(end!, DrawOp.Rect)[0]![1]).toBe(0);
+```
+
+Await each render or `ui.flush(() => ui.host.activate('toggle'))` before the
+next React update, even across roots. Pass asynchronous actions to `flush` so
+React can finish their effects before paint. These calls do not advance time.
+Use `at` for absolute milliseconds and `advance` for a relative step. Recorded
+coordinates are in device pixels; colors are premultiplied.
+
+This fixture uses explicit left/top and width/height (points or percentages).
+Unspecified dimensions fill the parent. Glyphs advance by 0.6 em; no pixels
+are rasterized. Missing images fail unless `blankImages: true` is requested.
+Use the Yoga tests for flex layout and measurement, and browser or host tests
+for actual font rendering and compositing. These helpers are not package exports.
