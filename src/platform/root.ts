@@ -173,7 +173,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
           const postpone = maintenance && options.deferQuietPaint?.();
           alive();
           // A host callback may itself issue new scroll or resource commands.
-          if (!maintenance || (postpone && unchanged())) {
+          if ((!maintenance || (postpone && unchanged())) && !runtime.needsThumbPaint(now)) {
             last = now;
             painted = previous;
             // The compositor can move controls independently of the retained draw list.

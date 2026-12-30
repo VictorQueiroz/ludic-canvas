@@ -29,6 +29,12 @@ export function geometry(node: HostNode, box = node.layerBox ?? node.abs) {
   };
 }
 
+const restDuration = 500;
+
+export function needsThumbPaint(thumb: ScrollThumb | undefined, now: number) {
+  return thumb?.visible && thumb.rested !== undefined && now - thumb.rested >= restDuration;
+}
+
 export function showThumb(node: HostNode, now: number, defaults: MotionDefaults, scale: number) {
   const state = (node.thumb ??= { offset: node.scrollY, paintedAt: now, rested: now, visible: true });
   state.paintedAt = now;
@@ -40,13 +46,13 @@ export function showThumb(node: HostNode, now: number, defaults: MotionDefaults,
   const idle = state.rested === undefined ? 0 : now - state.rested;
   // Duration scaling changes the fade but not the rest before it.
   const opacity =
-    idle < 500
+    idle < restDuration
       ? 1
       : sampleVector(
           { type: 'timing', duration: defaults.duration * scale, curve: { cubicBezier: defaults.curve } },
           [1],
           [0],
-          idle - 500,
+          idle - restDuration,
         ).value[0]!;
   state.visible = opacity > 0;
   return opacity;

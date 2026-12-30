@@ -1,3 +1,4 @@
+import { needsThumbPaint } from './scroll-thumb.ts';
 import type { PlatformMotion } from './types.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
@@ -114,6 +115,11 @@ export class UiRuntime {
 
   get revision() {
     return this.#revision;
+  }
+
+  // Held or resting thumbs are static. A fade is not optional maintenance.
+  needsThumbPaint(now: number) {
+    return this.#scrollNodes.some((node) => needsThumbPaint(node.thumb, now));
   }
 
   canRetain(stableImages: boolean) {

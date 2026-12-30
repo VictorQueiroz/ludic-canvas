@@ -1688,8 +1688,10 @@ it('uses the host curve and duration scale for platform transitions', async () =
   ui.destroy();
 });
 describe('canvas scroll thumb', () => {
-  async function region(prevent = false, boxNone = false) {
-    const { ui, renderer, host } = await fixture();
+  async function region(prevent = false, boxNone = false, retainFrame = false) {
+    const owned = await services();
+    const { renderer, host } = owned;
+    const ui = createPortableUI({ ...owned, retainFrame, deferQuietPaint: () => true });
     const scroll = createScrollHandle();
     let presses = 0;
     let clock = 0;
@@ -1869,6 +1871,26 @@ describe('canvas scroll thumb', () => {
     expect(scroll.getSnapshot().offset).toBe(0);
     expect(presses()).toBe(1);
     ui.destroy();
+  });
+  it('retains a resting thumb but wakes for the fade even when maintenance is postponed', async ({
+    onTestFinished,
+  }) => {
+    const { ui, alpha, scroll } = await region(false, false, true);
+    onTestFinished(() => ui.destroy());
+    const full = alpha();
+    expect(full).toBeGreaterThan(0);
+    expect(ui.frame(100).drawCalls).toBe(0);
+    ui.frame(550);
+    expect(alpha()).toBeGreaterThan(0);
+    expect(alpha()).toBeLessThan(full);
+    ui.frame(950);
+    expect(alpha()).toBe(0);
+    expect(ui.frame(951).drawCalls).toBe(0);
+    scroll.scrollTo(80);
+    ui.frame(1000);
+    expect(alpha()).toBe(full);
+    ui.frame(2500);
+    expect(alpha()).toBe(0);
   });
   it('fades after rest and restores opacity on a new offset', async () => {
     const { ui, scroll, alpha } = await region();
