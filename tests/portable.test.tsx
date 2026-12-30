@@ -696,25 +696,6 @@ it('reports caret geometry and routes preedit separately from key presses until 
   ui.destroy();
 });
 
-it('steps headless frames using an injected clock', () => {
-  const host = createHeadlessHost({ width: 100, height: 100 }, { clock: { now: () => 123 } });
-  const times: number[] = [];
-  host.scheduler.requestFrame((t) => times.push(t));
-  host.tick();
-  host.scheduler.requestFrame((t) => times.push(t));
-  host.tick(456);
-  expect(times).toEqual([123, 456]);
-});
-
-it('never rewinds the manual clock or accepts nonfinite steps', () => {
-  const clock = new ManualClock(5);
-  expect(clock.advance(12)).toBe(17);
-  expect(clock.set(18)).toBe(18);
-  expect(() => clock.set(16)).toThrow();
-  expect(() => clock.advance(Infinity)).toThrow();
-  expect(clock.now()).toBe(18);
-});
-
 describe('live motion preferences', () => {
   it('preserves a host animation cutoff across preset and reduction overrides', () => {
     const preferences = new MotionPreferences();
@@ -898,6 +879,25 @@ it('disposes the surface if its initial motion subscription fails', async () => 
   ).toThrow('subscription failed');
   expect(dispose).toHaveBeenCalledTimes(1);
   expect(destroy).toHaveBeenCalledTimes(1);
+});
+
+it('steps headless frames using an injected clock', () => {
+  const host = createHeadlessHost({ width: 100, height: 100 }, { clock: { now: () => 123 } });
+  const times: number[] = [];
+  host.scheduler.requestFrame((t) => times.push(t));
+  host.tick();
+  host.scheduler.requestFrame((t) => times.push(t));
+  host.tick(456);
+  expect(times).toEqual([123, 456]);
+});
+
+it('never rewinds the manual clock or accepts nonfinite steps', () => {
+  const clock = new ManualClock(5);
+  expect(clock.advance(12)).toBe(17);
+  expect(clock.set(18)).toBe(18);
+  expect(() => clock.set(16)).toThrow();
+  expect(() => clock.advance(Infinity)).toThrow();
+  expect(clock.now()).toBe(18);
 });
 
 it('preserves focus, current handlers and selection across replay', async ({ onTestFinished }) => {

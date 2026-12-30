@@ -37,6 +37,9 @@ export class UiRuntime {
   selectionColor?: string;
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
   readonly preferences = new MotionPreferences();
+  get motion() {
+    return this.preferences.motion;
+  }
   get reducedMotion() {
     return this.preferences.reducedMotion;
   }
@@ -52,7 +55,7 @@ export class UiRuntime {
       scheduler: options.scheduler,
       timelines: new TimelineRegistry(
         () => this.reducedMotion,
-        () => this.preferences.motion,
+        () => this.motion,
         (callback) => options.scheduler.microtask(callback),
       ),
       invalidate: (change) => {
@@ -198,7 +201,7 @@ export class UiRuntime {
       time: now / 1000,
       dt,
       ...this.theme,
-      motion: this.preferences.motion,
+      motion: this.motion,
       selectionColor: this.selectionColor,
       reducedMotion: this.reducedMotion,
     };

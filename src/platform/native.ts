@@ -17,10 +17,10 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   /** Only hosts preserving the presented surface may opt in. */
   retainsFrame?: boolean;
   deferQuietPaint?(): boolean;
+  motion?(surface: number): PlatformMotion;
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
-  motion?(surface: number): PlatformMotion;
   listen(
     surface: number,
     callback:
@@ -76,16 +76,6 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       microtask: (callback) => queueMicrotask(callback),
     },
     size: () => bridge.size(surface),
-    subscribeMotion(listener) {
-      const read = bridge.motion?.bind(bridge);
-      if (read) {
-        updateMotion = () => listener(read(surface));
-        updateMotion();
-      }
-      return () => {
-        updateMotion = undefined;
-      };
-    },
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
         if (raw.type === 'close') {
@@ -103,6 +93,16 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
         return event.defaultPrevented;
       });
       return () => bridge.listen(surface, null);
+    },
+    subscribeMotion(listener) {
+      const read = bridge.motion?.bind(bridge);
+      if (read) {
+        updateMotion = () => listener(read(surface));
+        updateMotion();
+      }
+      return () => {
+        updateMotion = undefined;
+      };
     },
     syncSemantics,
     focus: (key) => bridge.focus(surface, key ?? 0),
