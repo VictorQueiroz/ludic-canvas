@@ -255,6 +255,7 @@ for (const file of [
   'context',
   'live-image',
   'controls',
+  'navigation-split',
   'primitives',
   'assets',
   'defaults',

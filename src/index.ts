@@ -57,3 +57,4 @@ export type {
   DialogProps,
   ScrollAreaProps,
 } from './controls.tsx';
+export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';

@@ -1,6 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Dialog, Slider, Switch, Tabs, View, type UIKeyEvent, type UIPointerEvent, type UIRoot } from '../src/index.ts';
+import {
+  NavigationSplitView,
+  Dialog,
+  Slider,
+  Switch,
+  Tabs,
+  View,
+  type UIKeyEvent,
+  type UIPointerEvent,
+  type UIRoot,
+} from '../src/index.ts';
 import { UIRootContext } from '../src/context.ts';
 import { FontBook } from '../src/gfx/font.ts';
 import { HostNode } from '../src/runtime/nodes.ts';
@@ -191,3 +201,31 @@ describe('controlled canvas controls', () => {
     await vi.waitFor(() => expect(nodes('dialog')).toHaveLength(0));
   });
 });
+
+for (const trailing of [false, true]) {
+  it('resizes the ' + (trailing ? 'trailing' : 'leading') + ' sidebar, cancels drags and stacks', async () => {
+    const { render, nodes } = await setup();
+    const pane = (height?: number) => (
+      <NavigationSplitView sidebar={<View />} sidebarWidth={180} trailing={trailing} stackedHeight={height}>
+        <View />
+      </NavigationSplitView>
+    );
+    render(pane());
+    await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
+    nodes('region')[0]!.props.onLayout!({ x: 0, y: 0, width: 600, height: 300 });
+    const handle = nodes('slider')[0]!;
+    await vi.waitFor(() => expect(handle.props.valueMax).toBe(330));
+    handle.props.onPointerDown!(pointer(200));
+    handle.props.onPointerMove!(pointer(trailing ? 150 : 250));
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(230));
+    handle.props.onPointerCancel!(pointer(200));
+    handle.props.onPointerMove!(pointer(300));
+    handle.props.onKeyDown!(key('End'));
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(330));
+    handle.props.onKeyDown!(key('Home'));
+    await vi.waitFor(() => expect(handle.props.valueNow).toBe(130));
+    render(pane(80));
+    await vi.waitFor(() => expect(nodes('slider')).toHaveLength(0));
+    expect(nodes('region')[0]!.props.style?.flexDirection).toBe('column');
+  });
+}
