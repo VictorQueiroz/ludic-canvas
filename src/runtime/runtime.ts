@@ -14,7 +14,7 @@ import { LayoutReadback } from './layout-readback.ts';
 import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
-import { updateScroll, prepareScroll, finishScrollFrame, stepOverscroll } from '../scroll.ts';
+import { updateScroll, prepareScroll, finishScrollFrame, hasPendingScroll, stepOverscroll } from '../scroll.ts';
 import type { ScrollPresentation } from './presentation.ts';
 
 export class UiRuntime {
@@ -163,8 +163,11 @@ export class UiRuntime {
       layoutPasses = 0;
     // A scroll-window commit changes the mounted tree. Settle it before painting,
     // including when the application calls frame() immediately after scrollTo().
-    for (let pass = 0; pass < 3; pass++) {
+    const settlementLimit = 3;
+    for (let publications = 0; ; publications++) {
       if (this.#layoutDirty || !this.#layout.canReuseLayout) {
+        if (layoutPasses === settlementLimit)
+          throw new Error('Scroll subscriptions did not settle within the layout budget');
         layoutPasses++;
         const layoutAt = profile ? this.ctx.scheduler!.now() : 0;
         this.#layout.calculate(root.yoga, cssW, cssH);
@@ -192,15 +195,24 @@ export class UiRuntime {
             size,
             this.#revision,
           ) || measured;
-      for (const n of this.#scrollNodes) updateScroll(n, notifications, true);
+      // A final commit may only consume the last snapshot. Verify it without
+      // publishing another round or losing an unreported change on failure.
+      for (const n of this.#scrollNodes)
+        updateScroll(n, notifications, publications === settlementLimit ? 'verify' : 'publish');
       const revision = this.#revision;
       if (notifications.length)
         this.#root.flushSync(() => {
           for (const notify of notifications) notify();
         });
       if (profile) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
-      if (revision === this.#revision) break;
-      if (pass === 2) throw new Error('Scroll subscriptions did not settle within three layout passes');
+      if (revision !== this.#revision) continue;
+      // Subscribers can queue commands on any region without a React commit.
+      // Only this root's mounted regions can require another pass.
+      if (
+        !notifications.length ||
+        !this.#scrollNodes.some((n) => n.props.scrollHandle && hasPendingScroll(n.props.scrollHandle))
+      )
+        break;
     }
     if (changed.size) {
       this.ctx.scheduler!.microtask(() => {
