@@ -1,13 +1,15 @@
+import { nativeSemantics } from './native-semantics.ts';
 import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { CommandRenderer } from './commands.ts';
 import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
-import { createPortableUI, type PortableUIOptions, type PortableImages } from './root.ts';
-import type { NativeTextProvider, TextureResource } from './contracts.ts';
+import type { NativeTextProvider } from './contracts.ts';
+import { createPortableUI, type PortableUIOptions } from './root.ts';
+import { nativeImages, type ImageBridge, type NativeAssets } from './native-images.ts';
 import type { UIRoot } from './root-types.ts';
 
-interface NativeBridge extends NativeLayoutBinding {
+interface NativeBridge extends NativeLayoutBinding, ImageBridge {
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
   releaseText(surface: number, id: number): void;
   textRange(surface: number, id: number, start: number, end: number): ReturnType<NativeTextProvider['range']>;
@@ -29,8 +31,6 @@ interface NativeBridge extends NativeLayoutBinding {
   selectEditor(surface: number, key: number): boolean;
   cursor(surface: number, name: string): void;
   announce(surface: number, text: string): void;
-  loadImage(surface: number, name: string): TextureResource;
-  releaseImage(surface: number, handle: number): void;
   submit(
     surface: number,
     commands: Float32Array,
@@ -48,22 +48,25 @@ declare const requestAnimationFrame: (callback: (now: number) => void) => number
 declare const cancelAnimationFrame: (id: number) => void;
 
 /** Experimental macOS proof host. See docs/PORTABILITY.md for supported capabilities. */
-export interface NativeUIOptions extends Pick<
-  PortableUIOptions,
-  'theme' | 'textScale' | 'reducedMotion' | 'profile' | 'onError'
-> {
+export interface NativeUIOptions
+  extends NativeAssets, Pick<PortableUIOptions, 'theme' | 'textScale' | 'reducedMotion' | 'profile' | 'onError'> {
   title?: string;
   width?: number;
   height?: number;
   fonts?: readonly { name: string; atlas: string; metrics: string }[];
-  /** Bundle-relative image paths. Native apps do not implicitly fetch network resources. */
-  assets?: Readonly<Record<string, string>>;
   /** Requires host shaping and text-run commands. */
   nativeText?: boolean;
   autoStart?: boolean;
 }
 
-export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
+export interface NativeUIRoot extends UIRoot {
+  /** Straight RGBA in top-down rows. Returns a root-local Image source. */
+  createImage(pixels: Uint8Array, width: number, height: number): string;
+  /** Idempotent; the host retains any resources still used by submitted frames. */
+  releaseImage(id: string): void;
+}
+
+export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   if (typeof __ludicNative === 'undefined' || __ludicNative.version !== 1)
     throw new Error('A compatible Ludic native host is required');
   const bridge = __ludicNative;
@@ -78,6 +81,7 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
   let captured: number | undefined,
     disposed = false;
   let root: UIRoot | undefined;
+  const syncSemantics = nativeSemantics((json) => bridge.semantics(surface, json));
   const host: PlatformHost = {
     scheduler: {
       now: () => performance.now(),
@@ -92,13 +96,15 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
           root?.destroy();
           return true;
         }
+        // A rejected controlled edit must restore the previous value even when the model did not change.
+        if (raw.type === 'edit' || raw.type === 'focus' || raw.type === 'blur') syncSemantics.invalidate();
         const event = hostEvent(raw);
         callback(event);
         return event.defaultPrevented;
       });
       return () => bridge.listen(surface, null);
     },
-    syncSemantics: (nodes) => bridge.semantics(surface, JSON.stringify(nodes)),
+    syncSemantics,
     focus: (key) => bridge.focus(surface, key ?? 0),
     focusSurface: () => {
       bridge.focus(surface, 0);
@@ -119,36 +125,7 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
       bridge.destroySurface(surface);
     },
   };
-  const images = new Map<string, TextureResource>();
-  const provider: PortableImages = {
-    get bytes() {
-      return [...images.values()].reduce((sum, image) => sum + image.bytes, 0);
-    },
-    get(id) {
-      let image = images.get(id);
-      if (!image) {
-        const path = options.assets?.[id];
-        if (!path) throw new Error(`Unknown bundled image: ${id}`);
-        image = bridge.loadImage(surface, path);
-        images.set(id, image);
-      }
-      return image;
-    },
-    tick() {},
-    async preload(ids) {
-      for (const id of ids) this.get(id);
-    },
-    invalidate(ids) {
-      for (const id of ids ?? images.keys()) {
-        const image = images.get(id);
-        if (image) bridge.releaseImage(surface, Number(image.handle));
-        images.delete(id);
-      }
-    },
-    dispose() {
-      this.invalidate();
-    },
-  };
+  const provider = nativeImages(surface, bridge, options);
   const fonts = new FontBook();
   const nativeText: NativeTextProvider | undefined = options.nativeText
     ? {
@@ -206,7 +183,7 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
       images: provider,
       autoStart: options.autoStart ?? true,
     });
-    return root;
+    return Object.assign(root, { createImage: provider.create, releaseImage: provider.release });
   } catch (error) {
     host.destroy();
     throw error;

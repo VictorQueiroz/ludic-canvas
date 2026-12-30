@@ -39,6 +39,7 @@ export class TextBatchHandle {
   set(content: TextBatchContent) {
     this.#content = content;
 
+    this.#node?.repaint();
     this.#node?.ctx.invalidate();
   }
   /** @internal */

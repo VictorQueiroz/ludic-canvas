@@ -7,6 +7,7 @@ import { parseColor } from '../platform/color.ts';
 import type { FontBook } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -34,6 +35,8 @@ export interface PaintFrame {
 
 export class Painter {
   /** Interactive nodes in paint order, for hit-testing (last = topmost). */
+  /** Image quads that actually drew, after loading and object-fit. */
+  readonly imageBounds = new Map<HostNode, Box[]>();
   hitList: HostNode[] = [];
   visible: HostNode[] = [];
   readonly #colors = new Map<string, Rgba>();
@@ -48,12 +51,19 @@ export class Painter {
     return result;
   }
   #f!: PaintFrame;
+  readonly #cache = new PaintCache();
+  #recording = false;
+  walked = 0;
 
   paint(root: HostNode, frame: PaintFrame) {
     this.#f = frame;
+    this.imageBounds.clear();
     this.hitList = [];
     this.visible = [];
+    this.walked = 0;
+    this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
+    if (this.#recording) this.#cache.finish();
   }
 
   measure(root: HostNode, frame: PaintFrame) {
@@ -62,7 +72,9 @@ export class Painter {
 
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
   paintScrollContent(node: HostNode, frame: PaintFrame, offset: number, height: number) {
+    this.#recording = false;
     this.#f = { ...frame, dt: 0, nativeScrolling: undefined };
+    this.imageBounds.clear();
     this.hitList = [];
     this.visible = [];
     const clip = { x: 0, y: 0, w: node.box.w, h: height };
@@ -105,8 +117,13 @@ export class Painter {
 
   #blend(node: HostNode) {
     const dt = this.#f.dt;
-    const step = (cur: number, on: boolean, speed: number) =>
-      cur + ((on ? 1 : 0) - cur) * (this.#f.reducedMotion ? 1 : Math.min(1, dt * speed));
+    const step = (cur: number, on: boolean, speed: number) => {
+      const target = Number(on);
+      const next = cur + (target - cur) * (this.#f.reducedMotion ? 1 : Math.min(1, dt * speed));
+      // Exponential blending can stall a few ulps short of the target. Settle
+      // in the painter so full and replayed branches use identical geometry.
+      return Math.abs(target - next) < 1e-12 ? target : next;
+    };
     node.hoverT = step(node.hoverT, node.hovered && !node.props.disabled, 14);
     node.pressT = step(node.pressT, node.pressed && !node.props.disabled, 22);
     node.focusT = step(node.focusT, node.focused, 14);
@@ -128,6 +145,25 @@ export class Painter {
   }
 
   #node(
+    node: HostNode,
+    px: number,
+    py: number,
+    parentOpacity: number,
+    clip: Box | undefined,
+    parentScale: number,
+    inputEnabled: boolean,
+  ) {
+    if (
+      this.#recording &&
+      this.#cache.enter(node, { x: px, y: py, opacity: parentOpacity, scale: parentScale, clip, input: inputEnabled })
+    )
+      return;
+    this.walked++;
+    this.#draw(node, px, py, parentOpacity, clip, parentScale, inputEnabled);
+    if (this.#recording) this.#cache.leave(node);
+  }
+
+  #draw(
     node: HostNode,
     px: number,
     py: number,
@@ -291,7 +327,7 @@ export class Painter {
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
-    const oy = style.overflow === 'scroll' ? -node.paintedScrollY : 0;
+    const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
     if (native) this.#f = { ...this.#f, batch: emptyRenderer };
@@ -391,6 +427,30 @@ export class Painter {
     const emph = this.#color(style.emphasisColor ?? f.emphasisColor);
     const weight = style.weight ?? 0;
     const oy = 0;
+    const selected = node.textSelection;
+    if (selected) {
+      let cellIndex = 0;
+      for (let i = 0; i < shaped.selection.lines.length; i++) {
+        const line = shaped.selection.lines[i]!;
+        let left: number | undefined,
+          right = 0;
+        while (cellIndex < shaped.selection.cells.length && shaped.selection.cells[cellIndex]!.line === i) {
+          const cell = shaped.selection.cells[cellIndex++]!;
+          if (cell.end <= selected[0] || cell.start >= selected[1]) continue;
+          left ??= cell.x0;
+          right = cell.x1;
+        }
+        if (left === undefined) continue;
+        f.batch.rect(
+          (x + left * scale) * d,
+          (y + line.y * scale) * d,
+          (right - left) * scale * d,
+          line.height * scale * d,
+          [0.16 * opacity, 0.36 * opacity, 0.75 * opacity, opacity],
+          0,
+        );
+      }
+    }
     if (style.shadow) {
       // A soft drop shadow: same glyphs, offset, with a widened edge.
       const sh: Rgba = [0, 0, 0, 0.7 * opacity];
@@ -419,7 +479,8 @@ export class Painter {
       if (clip && !this.#overlaps(clip, x + g.x0 * scale, y + g.y0 * scale, x + g.x1 * scale, y + g.y1 * scale))
         continue;
       const font = f.fonts.get(g.font);
-      const c = g.emphasis ? emph : base;
+      const c: Rgba =
+        selected && g.end > selected[0] && g.start < selected[1] ? [1, 1, 1, 1] : g.emphasis ? emph : base;
       f.batch.glyph(
         font,
         (x + g.x0 * scale) * d,
@@ -450,7 +511,7 @@ export class Painter {
     const tint = hoverColor('tint', style.tint ?? '#ffffff');
     const draw = (src: string | undefined, alpha: number) => {
       if (!src || alpha <= 0.001) return;
-      const tex = f.textures.get(src, w * d, h * d);
+      const tex = this.#recording ? this.#cache.image(src, w * d, h * d) : f.textures.get(src, w * d, h * d);
       if (!tex) return;
       const fit = style.fit ?? 'cover';
       let uv: [number, number, number, number] = [0, 0, 1, 1];
@@ -491,6 +552,12 @@ export class Painter {
       if (style.flipX) uv = [uv[2], uv[1], uv[0], uv[3]];
       if (style.flipY) uv = [uv[0], uv[3], uv[2], uv[1]];
       const a = opacity * alpha;
+      if (a * tint[3] > 0.003) {
+        const bounds = { x: dx, y: dy, w: dw, h: dh };
+        const previous = this.imageBounds.get(node);
+        if (previous) previous.push(bounds);
+        else this.imageBounds.set(node, [bounds]);
+      }
       if (!this.#overlaps(node.clip, dx, dy, dx + dw, dy + dh)) return;
       f.batch.image(
         tex,

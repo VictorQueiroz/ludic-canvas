@@ -195,7 +195,18 @@ export class CommandRenderer implements RenderContext {
     desaturate = 0,
     darken = 0,
   ) {
-    this.#write(DrawOp.Image, [x, y, w, h, ...tint, ...uv, this.#resource(texture), radius, desaturate, darken]);
+    this.#write(DrawOp.Image, [
+      x,
+      y,
+      w,
+      h,
+      ...tint,
+      ...uv,
+      this.#resource(texture),
+      radius,
+      desaturate,
+      texture.mask ? -1 : darken,
+    ]);
   }
   textRun(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba) {
     this.#write(DrawOp.TextRun, [id, x, y, scale, ...color, ...emphasis]);
