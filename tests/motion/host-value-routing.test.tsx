@@ -356,24 +356,26 @@ test('an entrance owns only its active channels before handing back to the graph
 });
 
 test('hover and press own the bound opacity until interaction ends', async ({ onTestFinished }) => {
-  const { ui, host, present } = fixture();
+  const { ui, host, present, clock } = fixture();
   onTestFinished(ui.destroy);
   const ref = createRef<NodeHandle>();
+  let scale!: ReturnType<typeof useAnimatedValue>;
   function Card() {
+    scale = useAnimatedValue(1);
     const opacity = useAnimatedValue(1);
     return (
       <View
         ref={ref}
-        style={{ ...style, opacity }}
+        style={{ ...style, opacity, scale }}
         onPress={() => {}}
-        hoverStyle={{ opacity: 0.5 }}
+        hoverStyle={{ opacity: 0.5, scaleX: 2 }}
         pressStyle={{ opacity: 0.25 }}
       />
     );
   }
   ui.render(<Card />);
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
-  ui.setReducedMotion(true);
+
   ui.frame();
   const pointer = (type: 'pointermove' | 'pointerdown' | 'pointerup', x = 10) => {
     host.dispatch({
@@ -395,8 +397,17 @@ test('hover and press own the bound opacity until interaction ends', async ({ on
       stopPropagation() {},
     });
     ui.frame();
-    return present(0)[8];
+    return present(clock.now())[8];
   };
+  void scale.animateTo(3, linear).catch(() => {});
+  expect(present(50)[11]).toBe(2);
+  pointer('pointermove');
+  present(75);
+  ui.frame();
+  const hovered = present(75);
+  expect(hovered[11]).toBeGreaterThanOrEqual(2.5);
+  expect(hovered[12]).toBe(2.5);
+  ui.setReducedMotion(true);
   expect(pointer('pointermove')).toBe(0.5);
   expect(pointer('pointerdown')).toBe(0.25);
   pointer('pointerup');
@@ -414,7 +425,16 @@ test('a numeric transition takes over at the accepted scalar presentation', asyn
       changed = numeric;
     }, [numeric]);
     offset = useAnimatedValue(0);
-    return <View layer ref={ref} transition={linear} style={{ ...style, translateX: numeric ? 200 : offset }} />;
+    const scale = useAnimatedValue(2);
+    const axis = useAnimatedValue(3);
+    return (
+      <View
+        layer
+        ref={ref}
+        transition={linear}
+        style={{ ...style, translateX: numeric ? 200 : offset, scale: numeric ? 1 : scale, scaleX: numeric ? 1 : axis }}
+      />
+    );
   }
   ui.render(<Card />);
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
@@ -426,6 +446,7 @@ test('a numeric transition takes over at the accepted scalar presentation', asyn
   ui.frame();
   const start = present(50);
   expect(start[2]! + start[9]!).toBe(100);
+  expect([...start.slice(11, 13)]).toEqual([3, 2]);
   present(100);
   ui.frame();
   const frame = present(100);

@@ -757,7 +757,7 @@ export class Painter {
         cornerRadius: 0,
         clip: false,
       };
-      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, timeline, controlled);
+      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, pose, timeline, controlled);
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
       // Placement-only layers translate the inherited culling bounds, not

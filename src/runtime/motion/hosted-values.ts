@@ -15,6 +15,31 @@ import type { ViewStyle } from '../types.ts';
 type Link = Extract<AnimatedValueBinding, { layer: number }>;
 type Sample = { link: Link; key: 'opacity' | 'translateX' | 'translateY' | 'scale' | 'scaleX' | 'scaleY' | 'rotate' };
 
+function restorePose(pose: NonNullable<HostNode['shown']>, links: Sample[], samples: ReadonlyMap<number, number>) {
+  // A bound axis can override (rather than multiply) a bound uniform
+  // scale. Reconstruct the two accepted products before freezing them.
+  let x = pose.scale * pose.scaleX,
+    y = pose.scale * pose.scaleY;
+  let axes = false;
+  for (const { link, key } of links) {
+    const value = samples.get(link.handle);
+    if (value === undefined) continue;
+    if (key === 'scale') pose.scale = value;
+    if (link.channel === 'scaleX') {
+      x = value * link.factor;
+      axes = true;
+    } else if (link.channel === 'scaleY') {
+      y = value * link.factor;
+      axes = true;
+    } else pose[key] = value;
+  }
+  if (axes) {
+    if (pose.scale <= 0) pose.scale = 1;
+    pose.scaleX = x / pose.scale;
+    pose.scaleY = y / pose.scale;
+  }
+}
+
 /** One committed component graph. React may abandon renders, so allocating a
  * hook or inline expression must not, by itself, create a host resource. */
 export class HostedValues extends AnimatedValueSystem {
@@ -27,30 +52,7 @@ export class HostedValues extends AnimatedValueSystem {
   capture(node: HostNode, samples: ReadonlyMap<number, number>) {
     const pose = node.shown;
     const links = this.#accepted.get(node.id);
-    if (pose && links) {
-      // A bound axis can override (rather than multiply) a bound uniform
-      // scale. Reconstruct the two accepted products before freezing them.
-      let x = pose.scale * pose.scaleX,
-        y = pose.scale * pose.scaleY;
-      let axes = false;
-      for (const { link, key } of links) {
-        const value = samples.get(link.handle);
-        if (value === undefined) continue;
-        if (key === 'scale') pose.scale = value;
-        if (link.channel === 'scaleX') {
-          x = value * link.factor;
-          axes = true;
-        } else if (link.channel === 'scaleY') {
-          y = value * link.factor;
-          axes = true;
-        } else pose[key] = value;
-      }
-      if (axes) {
-        if (pose.scale <= 0) pose.scale = 1;
-        pose.scaleX = x / pose.scale;
-        pose.scaleY = y / pose.scale;
-      }
-    }
+    if (pose && links) restorePose(pose, links, samples);
     for (let space: LayerSpace | undefined = node.shownOrigin?.space; space; space = space.parent) {
       for (const { link } of this.#accepted.get(space.id) ?? []) {
         const value = samples.get(link.handle);
@@ -112,11 +114,13 @@ export class HostedValues extends AnimatedValueSystem {
   }
   handoff(node: HostNode, style: ViewStyle, now: number) {
     const links = this.#accepted.get(node.id);
-    if (!links) return;
-    for (const { link, key } of links) {
-      if (style[key] instanceof AnimatedNode) continue;
-      const value = this.sample(node, link.handle);
-      if (value !== undefined) node.tweens.set(key, settledTween([value], now));
+    if (!links || !node.shown || !links.some(({ key }) => !(style[key] instanceof AnimatedNode))) return;
+    this.#samples ??= node.ctx.presentedValues?.();
+    if (!this.#samples) return;
+    const pose = { ...node.shown };
+    restorePose(pose, links, this.#samples);
+    for (const { key } of links) {
+      if (!(style[key] instanceof AnimatedNode)) node.tweens.set(key, settledTween([pose[key]], now));
     }
   }
   begin() {
@@ -169,6 +173,7 @@ export class HostedValues extends AnimatedValueSystem {
     length: number,
     alpha: number,
     scale: number,
+    axes: Pick<NonNullable<HostNode['shown']>, 'scaleX' | 'scaleY'>,
     timeline: ReturnType<TimelineRegistry['values']>,
     controlled?: ReadonlySet<string>,
   ) {
@@ -182,7 +187,7 @@ export class HostedValues extends AnimatedValueSystem {
     ) => {
       if (!(source instanceof AnimatedNode)) return;
       this.#require(source);
-      if (controlled?.has(property) || controlled?.has(key)) return;
+      if (controlled?.has(property)) return;
       const link = { layer, channel: key, handle: source.handle, factor };
       links.push({ link, key: property });
       batch.bind!(link);
@@ -201,7 +206,7 @@ export class HostedValues extends AnimatedValueSystem {
           key,
           timeline?.scale ?? (style.scale instanceof AnimatedNode && !controlled?.has('scale') ? 1 : scale),
         );
-      else if (timeline?.scale === undefined) channel(style.scale, key, axis ?? 1, 'scale');
+      else if (timeline?.scale === undefined) channel(style.scale, key, Math.max(0, axes[key]), 'scale');
     }
   }
 }
