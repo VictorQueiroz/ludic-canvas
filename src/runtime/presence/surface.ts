@@ -1,4 +1,5 @@
 import type { HostNode } from '../nodes.ts';
+import type { Tween } from '../motion/channel.ts';
 import type { Origin, LayerSpace } from './origin.ts';
 
 // A rejected end() must not become the starting point for an exit. Journal
@@ -26,6 +27,8 @@ function saveOrigin(origin: Origin, previous?: Origin) {
   copy.scale = origin.scale;
   copy.now = origin.now;
   copy.space = origin.space;
+  copy.moveX = origin.moveX;
+  copy.moveY = origin.moveY;
   copy.suppressed = origin.suppressed;
   copy.correction = origin.correction;
   copy.attachment = origin.attachment;
@@ -39,6 +42,17 @@ export class SurfaceJournal {
   readonly #pending: Entry[] = [];
   readonly #slots = new WeakMap<HostNode, Entry>();
   readonly #layers = new Map<HostNode, LayerSpace>();
+
+  // A move can be enabled by the same commit that changes the box. Record
+  // positions even for unarmed nodes, but only when they actually change.
+  readonly #placed: HostNode[] = [];
+  readonly #moves: { node: HostNode; key: 'moveX' | 'moveY'; tween?: Tween }[] = [];
+  place(node: HostNode) {
+    if (node.layoutX !== node.box.x || node.layoutY !== node.box.y) this.#placed.push(node);
+  }
+  move(node: HostNode, key: 'moveX' | 'moveY', tween?: Tween) {
+    this.#moves.push({ node, key, tween });
+  }
 
   #branches?: HostNode[];
   begin(root: HostNode) {
@@ -89,6 +103,18 @@ export class SurfaceJournal {
   }
 
   finish(accepted: boolean) {
+    // Commit before rememberLayout snapshots the active channels for retirement.
+    if (accepted) {
+      for (const node of this.#placed) {
+        node.layoutX = node.box.x;
+        node.layoutY = node.box.y;
+      }
+      for (const { node, key, tween } of this.#moves) {
+        if (tween) node.tweens.set(key, tween);
+        else node.tweens.delete(key);
+      }
+    }
+    this.#placed.length = this.#moves.length = 0;
     for (const entry of this.#pending) {
       const { node } = entry;
       if (node.destroyed) {

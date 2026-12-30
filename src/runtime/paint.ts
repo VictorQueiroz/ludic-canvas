@@ -22,6 +22,7 @@ import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
 import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
 import { present, transformChannels } from './presence/motion.ts';
+import { layoutOffset } from './presence/move.ts';
 import { PaintCache } from './paint-cache.ts';
 import { emptyRenderer } from './empty-renderer.ts';
 
@@ -45,6 +46,7 @@ export interface PaintFrame {
   fonts: FontBook;
   dpr: number;
   pixelSize?: number;
+  resized?: boolean;
   now: number; // ms
   time: number; // s
   dt: number; // s
@@ -430,8 +432,11 @@ export class Painter {
     const phase = node.phase;
     if (phase && !phase.exit && !node.retained && phase.start === undefined && node.shownOrigin) {
       phase.start = this.#f.now;
-      const elapsed = phase.start - node.shownOrigin.now;
-      for (const tween of node.tweens.values()) if (tween.spec) tween.start += elapsed;
+      for (const [key, tween] of node.tweens) {
+        if (!tween.spec) continue;
+        const moved = key === 'moveX' || key === 'moveY';
+        tween.start += phase.start - (moved && phase.moveAt !== undefined ? phase.moveAt : node.shownOrigin.now);
+      }
     }
     if (node.destroyed || (node.retained && !node.shown)) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
@@ -566,6 +571,23 @@ export class Painter {
         py = saved.y;
       }
     }
+    if (node.props.move !== undefined || node.tweens.has('moveX') || node.tweens.has('moveY')) {
+      const context = { scale: this.#scale, defaults: this.#defaults, reducedMotion: this.#f.reducedMotion };
+      const surface = this.#surface ? this.surface : undefined;
+      const x = layoutOffset(node, 'x', this.#f.now, context, !!this.#f.resized, surface);
+      const y = layoutOffset(node, 'y', this.#f.now, context, !!this.#f.resized, surface);
+      if (surface && node.phase?.exit) node.phase.moveAt = this.#f.now;
+      if (surface && !node.retained && node.shownOrigin) {
+        node.shownOrigin.moveX = x;
+        node.shownOrigin.moveY = y;
+      }
+      if (this.#recording && (x !== undefined || y !== undefined)) this.#cache.markChanging();
+      // Layout moves belong to placement. A hosted timeline replaces
+      // the translation channel but must still see this displacement.
+      px += (x ?? 0) * parentScale;
+      py += (y ?? 0) * parentScale;
+    }
+    if (this.#surface && !node.retained) this.surface.place(node);
     let opacity = localOpacity * parentOpacity;
     if (style.breathe && this.#decorationTime !== undefined)
       opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);

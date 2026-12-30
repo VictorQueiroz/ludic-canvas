@@ -372,3 +372,24 @@ test.for(['hover', 'press'])(
     });
   },
 );
+
+test('a delegated translation replaces only local motion, not the layout displacement', async ({ onTestFinished }) => {
+  const f = await fixture();
+  onTestFinished(f.ui.destroy);
+  const old = f.parent.current!.id;
+  const action = createTimeline(animate(f.parent, { translateX: [0, 20] }, linear));
+  action.play();
+  expect(f.frame(0).timelines?.map((c) => c.type)).toEqual(['create', 'play']);
+  const moved = createRef<NodeHandle>();
+  f.ui.render(<View ref={moved} move={linear} style={{ ...style, left: 40 }} />);
+  await vi.waitFor(() => expect(moved.current?.id).toBe(old), { interval: 2 });
+  f.frame(0);
+  f.present(0);
+  expectLayer(f.layers.layer(moved), { x: 0, translateX: 0 });
+  f.frame(50);
+  f.present(50);
+  expectLayer(f.layers.layer(moved), { x: 40, translateX: 20 });
+  f.frame(100);
+  f.present(100);
+  expectLayer(f.layers.layer(moved), { x: 80, translateX: 40 });
+});

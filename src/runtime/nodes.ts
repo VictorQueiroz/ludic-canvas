@@ -148,6 +148,8 @@ export class HostNode {
   /** Sampled interaction and timeline colors, before inherited opacity. */
   shownColors?: ShownColors;
   retainedTimeline?: ReturnType<TimelineRegistry['values']>;
+  layoutX?: number;
+  layoutY?: number;
   inMotion = false;
   get exiting() {
     return this.phase?.exit === true;
@@ -341,7 +343,9 @@ export class HostNode {
     for (const [key, tween] of old.tweens) child.tweens.set(key, { ...tween });
     child.id = old.id;
     child.mountedAt = -Infinity;
-    child.phase = { exit: false, from: { ...old.shown } };
+    child.layoutX = old.layoutX;
+    child.layoutY = old.layoutY;
+    child.phase = { exit: false, from: { ...old.shown }, moveAt: old.exiting ? old.phase?.moveAt : undefined };
     child.shown = { ...old.shown };
     const origin = old.shownOrigin;
     child.shownOrigin = origin && {
