@@ -158,6 +158,8 @@ export interface Interactive {
   onPointerCancel?: (event: UIPointerEvent) => void;
   /** Bubbles through the frontmost input surface's ancestors. Cancel to override built-in scrolling. */
   onWheel?: (event: UIWheelEvent) => void;
+  /** On supporting native hosts, keep vertical scrolling while handling horizontal wheel input. */
+  wheelSideways?: boolean;
   onKeyDown?: (event: UIKeyEvent) => void;
   onPress?: () => void;
   onHover?: (hovered: boolean) => void;
