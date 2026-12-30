@@ -1,3 +1,4 @@
+import { checkPixels } from './pixels.ts';
 import type { TextureResource } from './contracts.ts';
 import type { PortableImages } from './root.ts';
 import { VectorTiles } from './vector-tiles.ts';
@@ -74,15 +75,7 @@ export function nativeImages(surface: number, bridge: ImageBridge, options: Nati
     create(pixels, width, height) {
       if (disposed) throw new Error('Root is destroyed');
       if (!bridge.createImage) throw new Error('Host does not support pixel images');
-      if (
-        !Number.isSafeInteger(width) ||
-        !Number.isSafeInteger(height) ||
-        width <= 0 ||
-        height <= 0 ||
-        !(pixels instanceof Uint8Array) ||
-        pixels.length !== width * height * 4
-      )
-        throw new Error('Invalid RGBA dimensions');
+      checkPixels(pixels, width, height);
       const image = bridge.createImage(surface, pixels, width, height);
       const id = pixelPrefix + nextPixel++;
       revision++;

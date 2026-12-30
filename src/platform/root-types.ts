@@ -83,8 +83,30 @@ export interface LiveImage {
   dispose(): void;
 }
 
+/** An opaque portable focus snapshot, bound to its original root and control. */
+export interface FocusTarget {
+  readonly id: string | undefined;
+  /** Nothing was focused or waiting for focus. */
+  readonly none: boolean;
+  /** Whether the control was inside the named view when captured. */
+  within(id: string): boolean;
+  /** Restore that control or clear focus if it no longer exists. */
+  restore(): void;
+}
+
+/** Additional policies for roots using PlatformHost. */
+export interface PortableFocus {
+  /** Restore a focusScope, or prefer its first tabbable editor or collection item over other controls. */
+  focusWithin(id: string): boolean;
+  /** Cancel the matching pending focus or focusWithin request. */
+  cancelFocus(id: string): void;
+  focused(): FocusTarget;
+  /** The control that had focus before the last primary pointer press. */
+  focusedBeforePress(): FocusTarget;
+}
+
 /** A mounted React interface and its layout, input and GPU resources. */
-export interface UIRoot {
+export interface UIRoot extends Partial<PortableFocus> {
   /** Current hovered hint and its root-local geometry. */
   readonly tooltips: TooltipStore;
   /** Browser-only controls over selectable text in the current painted tree. */
@@ -96,6 +118,8 @@ export interface UIRoot {
   };
   /** Estimated canvas occlusion by the visual viewport, in CSS pixels. Browser roots only. */
   keyboard?: { inset(): number; subscribe(listener: () => void): () => void };
+  /** Device pixels per logical point at the current size. Reading this never resizes or draws the surface. */
+  readonly deviceScale: number;
   /** Schedule an update. State, context and ordinary React hooks work inside the tree. */
   render(element: ReactNode): void;
   /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */
@@ -114,8 +138,12 @@ export interface UIRoot {
   setTheme(theme: Partial<UITheme>): void;
   /** Preload image identifiers. Rejects on unknown assets or failed requests. */
   preloadImages(ids: readonly string[]): Promise<void>;
-  /** Host tree with computed boxes for development tools. */
+  /** Invalidate cached assets, not uploaded pixel sources. */
   invalidateImages(ids?: readonly string[]): void;
+  /** Portable roots only. Upload top-down straight RGBA rows for Image. Throws without pixel support. */
+  createImage?(pixels: Uint8Array, width: number, height: number): string;
+  /** Retire a root-local pixel source. Unknown, released and destroyed sources are ignored. */
+  releaseImage?(id: string): void;
   /**
    * Show a canvas the application draws into (charts, diagrams, animated drawings). Browser roots only. Redraw
    * the canvas, then call update(); unlike URL images it never reloads, so it cannot flash between frames.
@@ -128,7 +156,7 @@ export interface UIRoot {
   inspectReactCaches(): readonly import('../runtime/react-cache.ts').ReactCacheCounts[];
   /** Inspect visible scroll regions and raster costs. Browser roots only. */
   scrollDiagnostics?(): ScrollDiagnostics[];
-  /** Focus a named pressable, or navigate spatially from a gamepad adapter. */
+  /** Focus a named control. Portable roots wait up to three paints if missing; true means immediate focus. */
   focus(id: string): boolean;
   /** Navigate mounted geometry or an owning collection's logical items. Accepted collection focus settles in a frame. */
   navigate(direction: 'up' | 'down' | 'left' | 'right'): boolean;
@@ -151,3 +179,6 @@ export interface UIRoot {
     style?: import('../runtime/text-metrics.ts').TextMeasureStyle,
   ): import('../runtime/text-metrics.ts').TextMetrics;
 }
+
+/** Portable hosts expose the upload methods even when the provider lacks pixel support. */
+export type PortableUIRoot = UIRoot & PortableFocus & Required<Pick<UIRoot, 'createImage' | 'releaseImage'>>;

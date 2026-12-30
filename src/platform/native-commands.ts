@@ -1,11 +1,14 @@
+import type { LayerAnimation } from './contracts.ts';
 import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
 import { CommandRenderer } from './commands.ts';
 
 export interface DrawBridge {
   drawVersion?: number;
+  surfaceVersion?: number;
   motionVersion?: number;
   timelineVersion?: number;
+  arcVersion?: number;
   animatedValues?(surface: number, commands: AnimatedValueCommand[]): void;
   submit(
     surface: number,
@@ -15,7 +18,7 @@ export interface DrawBridge {
     height: number,
     time: number,
     version?: 2,
-    animations?: null,
+    animations?: readonly LayerAnimation[] | null,
     bindings?: readonly AnimatedValueBinding[] | null,
     timelines?: readonly TimelineCommand[],
   ): void;
@@ -28,38 +31,20 @@ export function nativeCommands(bridge: DrawBridge, surface: number) {
   return new CommandRenderer(
     (frame) => {
       const resources = frame.resources.map((resource) => Number(resource.handle));
-      if (frame.version === 2 && frame.timelines?.length)
-        bridge.submit(
-          surface,
-          frame.commands,
-          resources,
-          frame.width,
-          frame.height,
-          frame.time,
-          2,
-          null,
-          frame.bindings ?? null,
-          frame.timelines,
-        );
-      else if (frame.version === 2 && frame.bindings?.length)
-        bridge.submit(
-          surface,
-          frame.commands,
-          resources,
-          frame.width,
-          frame.height,
-          frame.time,
-          2,
-          null,
-          frame.bindings,
-        );
-      else if (frame.version === 2)
-        bridge.submit(surface, frame.commands, resources, frame.width, frame.height, frame.time, 2);
-      else bridge.submit(surface, frame.commands, resources, frame.width, frame.height, frame.time);
+      const args = [surface, frame.commands, resources, frame.width, frame.height, frame.time] as const;
+      if (frame.version === 1) bridge.submit(...args);
+      else if (frame.timelines?.length)
+        bridge.submit(...args, 2, frame.animations ?? null, frame.bindings ?? null, frame.timelines);
+      else if (frame.bindings?.length) bridge.submit(...args, 2, frame.animations ?? null, frame.bindings);
+      else if (frame.animations?.length) bridge.submit(...args, 2, frame.animations);
+      else bridge.submit(...args, 2);
     },
     {
+      surfaceTreatments: version === 2 && bridge.surfaceVersion === 1,
       version,
+      motion,
       timelines: motion && bridge.timelineVersion === 1,
+      arcs: version === 2 && bridge.arcVersion === 1,
       ...(motion && typeof bridge.animatedValues === 'function'
         ? { values: (commands) => bridge.animatedValues!(surface, commands) }
         : {}),

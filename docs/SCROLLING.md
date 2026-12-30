@@ -142,3 +142,13 @@ over the last second with its causes (`content`, `size or look`, `interaction`,
   that re-rasterizes more than twice its visible tiles a second;
 - keeping fast-changing state (timers, sliders, playback) outside a region whose
   content changes more than twice a second.
+
+### Canvas scroll indicator
+
+An overflowing canvas region shows an inset thumb. Drag it to keep the
+grabbed point under the pointer, or press elsewhere on the visible track
+to center the thumb. The hit track spans the rightmost 14 layout units
+and scales with the region. A hidden thumb leaves the content clickable.
+The indicator waits 500 ms at rest before using the platform fade duration.
+Hover or drag holds it open. A touch release does not retain hover.
+Platform-owned scroll regions keep their own scrollbars.

@@ -96,6 +96,8 @@ export interface EdgeTreatment {
 export interface GlowStyle {
   color: string;
   spread?: number; // px beyond the box
+  /** Vertical glow displacement in logical units, positive down. Does not move the box. */
+  offsetY?: number;
   falloff?: number; // 2 (wide) … 6 (tight)
   pulse?: number; // 0..1 breathing amplitude
 }
@@ -105,6 +107,14 @@ export interface VisualStyle<T = number | import('./motion/animated-value.ts').A
   translateX?: T;
   translateY?: T;
   scale?: T;
+  /** Axis factors multiply scale. Inline renderers use their geometric mean. */
+  scaleX?: T;
+  scaleY?: T;
+  /** Clockwise radians on layer-capable renderers. */
+  rotate?: T;
+  /** Transform pivot in box fractions. Defaults to the center (0.5). */
+  anchorX?: number;
+  anchorY?: number;
   background?: string | [string, string]; // colour or vertical gradient
   borderColor?: string;
   borderWidth?: number;
@@ -166,6 +176,10 @@ export interface Interactive {
   /** Restrict this root's keyboard and focus navigation to the topmost modal subtree. */
   modal?: boolean;
   focusable?: boolean;
+  /** Portable hosts: take focus once on the first eligible paint. */
+  autoFocus?: boolean;
+  /** Portable hosts: remember the last focused descendant for focusWithin. */
+  focusScope?: boolean;
   role?:
     | 'textbox'
     | 'button'
@@ -178,7 +192,20 @@ export interface Interactive {
     | 'dialog'
     | 'region'
     | 'listbox'
-    | 'option';
+    | 'option'
+    | 'combobox'
+    | 'menu'
+    | 'menubar'
+    | 'menuitem'
+    | 'tree'
+    | 'treeitem'
+    | 'grid'
+    | 'row'
+    | 'columnheader'
+    | 'gridcell'
+    | 'presentation'
+    | 'progressbar'
+    | 'tooltip';
   /** Controls remain programmatically focusable with -1. Default: 0. */
   tabIndex?: 0 | -1;
   orientation?: 'horizontal' | 'vertical';
@@ -340,6 +367,24 @@ export interface ViewProps extends CommonProps {
   /** 0..1 horizontal fill drawn inside the box (bars). Animated with `transition`. */
   fill?: number;
   fillColor?: string;
+  /** Fill from the left. Without a value, sweep a short bit or pulse in place under reduced motion. */
+  progressBar?: ProgressBar;
+  /** Clockwise from the top. Without a value, turn a three-quarter arc in place. */
+  progressRing?: ProgressRing;
+}
+
+export interface ProgressBar {
+  /** Fraction in [0, 1]. Uses transition.progress, defaulting to 200 ms without a transition. */
+  value?: number;
+  /** Defaults to the theme emphasis color. */
+  color?: string;
+}
+
+export interface ProgressRing extends ProgressBar {
+  /** Defaults to the indicator color at quarter opacity. */
+  trackColor?: string;
+  /** Stroke width in logical units, limited to half the diameter. */
+  width?: number;
 }
 
 export interface TextProps extends CommonProps {

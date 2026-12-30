@@ -8,7 +8,8 @@ import { UiRuntime } from '../runtime/runtime.ts';
 import type { ImageProvider, LayoutBackend, RenderContext } from './contracts.ts';
 import type { PlatformHost } from './host.ts';
 import { PlatformInput } from './input.ts';
-import type { UITheme, UIRoot } from './root-types.ts';
+import { checkPixels } from './pixels.ts';
+import type { UITheme, PortableUIRoot } from './root-types.ts';
 
 export interface PortableImages extends ImageProvider {
   readonly bytes: number;
@@ -18,6 +19,11 @@ export interface PortableImages extends ImageProvider {
   tick(): void;
   preload(ids: readonly string[]): Promise<void>;
   invalidate(ids?: readonly string[]): void;
+  /** Pair with release. Copy RGBA synchronously and return a unique source for get(). */
+  create?(pixels: Uint8Array, width: number, height: number): string;
+  /** Stop resolving the source; preserve resources referenced by submitted frames. */
+  release?(id: string): void;
+  /** Free all provider resources, including outstanding pixel sources. */
   dispose(): void;
 }
 
@@ -45,7 +51,7 @@ export interface PortableUIOptions {
 }
 
 /** Create a root from platform services. The root takes ownership of the supplied services. */
-export function createPortableUI(options: PortableUIOptions): UIRoot {
+export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
   const { host, renderer, layout, fonts } = options;
   const images: PortableImages = options.images ?? {
     bytes: 0,
@@ -60,6 +66,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
   };
   let runtime: UiRuntime;
+  let input!: PlatformInput;
   try {
     if (options.nativeText && !renderer.textRun) throw new Error('Native text requires a textRun renderer');
     if (!Number.isFinite(options.textScale ?? 1) || (options.textScale ?? 1) <= 0)
@@ -70,7 +77,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       ...(options.presentation ? { presentation: options.presentation } : {}),
       fonts,
       scheduler: host.scheduler,
-      input: (painter, commit) => new PlatformInput(painter, host, commit),
+      input: (painter, commit) => (input = new PlatformInput(painter, host, commit)),
       onError: options.onError,
       ...(options.observer ? { observer: options.observer } : {}),
     });
@@ -101,7 +108,14 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
   const alive = () => {
     if (destroyed) throw new Error('UI has been destroyed');
   };
+  const uploads = new Set<string>();
   const retaining = options.retainFrame === true && !!renderer.recording;
+  const invalidateImageFrames = () => {
+    if (retaining) {
+      runtime.ctx.invalidate();
+      runtime.repaintAll();
+    }
+  };
   let painted:
     | {
         at: number;
@@ -114,7 +128,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       }
     | undefined;
   if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
-  const root: UIRoot = {
+  const root: PortableUIRoot = {
     tooltips: runtime.input.tooltips ?? noTooltips,
     render(element) {
       alive();
@@ -163,6 +177,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
           return (
             faces.length === previous.faces.length &&
             faces.every((font, i) => font === previous.faces[i]) &&
+            !input.hasPendingFocus &&
             runtime.canRetain(Number.isFinite(images.revision))
           );
         };
@@ -176,7 +191,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
           const postpone = maintenance && options.deferQuietPaint?.();
           alive();
           // A host callback may itself issue new scroll or resource commands.
-          if (!maintenance || (postpone && unchanged())) {
+          if ((!maintenance || (postpone && unchanged())) && !runtime.needsThumbPaint(now)) {
             last = now;
             painted = previous;
             // The compositor can move controls independently of the retained draw list.
@@ -239,6 +254,7 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      uploads.clear();
       try {
         try {
           unsubscribeMotion?.();
@@ -261,6 +277,10 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
         }
       }
     },
+    get deviceScale() {
+      alive();
+      return host.size().scale;
+    },
     setTextScale(scale) {
       alive();
       if (!Number.isFinite(scale) || scale <= 0) throw new Error('textScale must be positive');
@@ -281,6 +301,21 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
       Object.assign(runtime.theme, theme);
       if (retaining) runtime.ctx.invalidate();
     },
+    createImage(pixels, width, height) {
+      alive();
+      if (!images.create || !images.release) throw new Error('Host does not support pixel images');
+      checkPixels(pixels, width, height);
+      const id = images.create(pixels, width, height);
+      alive();
+      uploads.add(id);
+      invalidateImageFrames();
+      return id;
+    },
+    releaseImage(id) {
+      if (!uploads.delete(id)) return;
+      invalidateImageFrames();
+      images.release!(id);
+    },
     preloadImages(ids) {
       alive();
       const ready = images.preload(ids);
@@ -292,13 +327,14 @@ export function createPortableUI(options: PortableUIOptions): UIRoot {
     },
     invalidateImages(ids) {
       alive();
-      if (retaining) {
-        runtime.ctx.invalidate();
-        runtime.repaintAll();
-      }
+      invalidateImageFrames();
       images.invalidate(ids);
     },
     focus: (id) => !destroyed && runtime.input.focus(id),
+    focusWithin: (id) => !destroyed && input.focusWithin(id),
+    cancelFocus: (id) => input.cancelFocus(id),
+    focused: () => input.focused(),
+    focusedBeforePress: () => input.focusedBeforePress(),
     navigate: (direction) => !destroyed && runtime.input.navigate(direction),
     inspectReactCaches() {
       alive();

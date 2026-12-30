@@ -1,4 +1,4 @@
-import { ScrollArea, Button, Image, View, Text, type UIRoot } from 'ludic-canvas';
+import { createScrollHandle, ScrollArea, Button, Image, View, Text, type UIRoot } from 'ludic-canvas';
 
 const source = document.createElement('canvas');
 source.width = source.height = 4;
@@ -6,6 +6,24 @@ source.getContext('2d')!.fillRect(0, 0, 4, 4);
 const opaque = source.toDataURL();
 
 Object.assign(window, {
+  renderTrack(root: UIRoot, passThrough: boolean) {
+    const scroll = createScrollHandle();
+    root.stop();
+    root.render(
+      <ScrollArea
+        label="Selectable rows"
+        scrollMode="canvas"
+        scrollHandle={scroll}
+        pointerEvents={passThrough ? 'box-none' : 'auto'}
+        style={{ width: 200, height: 100 }}
+      >
+        <View style={{ width: 400, height: 400, flexShrink: 0 }} block>
+          <Text style={{ fontSize: 20 }}>A long line of selectable text across the track.</Text>
+        </View>
+      </ScrollArea>,
+    );
+    Object.assign(window, { trackScroll: scroll });
+  },
   renderHits(root: UIRoot, append = false) {
     const style = { position: 'absolute', left: 0, top: 0, fontSize: 40 } as const;
     root.render(

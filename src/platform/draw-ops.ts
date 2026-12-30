@@ -17,6 +17,10 @@ export const DrawOp = {
 } as const;
 export const textured = (op: number) => op === DrawOp.Image || op === DrawOp.Glyph;
 
+export function patchCode(commands: Float32Array, at: number) {
+  return Math.floor(commands[at + 22]! / 8);
+}
+
 export function checkTextRun(id: number, scale: number) {
   // Validate before conversion: a larger or fractional ID could round to a live run.
   if (!Number.isInteger(id) || id < 1 || id > 0xffffff) throw new Error('Invalid native text run ID');
