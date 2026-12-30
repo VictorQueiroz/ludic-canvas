@@ -22,6 +22,13 @@ an unsubscribe function. Listeners may read the snapshot; use React's
 instead use `onScroll`, coalesced asynchronously after the frame. Do not destroy
 the root or reenter `frame()` inside a synchronous store listener.
 
+A synchronous listener can queue another command on any mounted region of the
+same root. The runtime settles it before painting, even without a React commit.
+Commands on other roots wait for their own frame. Avoid feedback loops: each
+frame allows at most three layout passes and three rounds of synchronous scroll
+notifications. Reusing layout does not spend a layout pass. If the next
+snapshot still needs another round, the frame throws rather than hanging.
+
 An ordinary ScrollArea retains all its children. Clipping and scrolling alone do
 not virtualize content or reduce the number of Yoga nodes.
 

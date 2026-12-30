@@ -626,8 +626,9 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined): string {
     (Boolean(n.props.pressStyle) && Math.abs(n.pressT - Number(n.pressed && !n.props.disabled)) > 0.001) ||
     Math.abs(n.focusT - Number(n.focused)) > 0.001 ||
     [...n.tweens.values()].some((tween) => now - tween.start < tween.duration);
-  if (moving) return `t${now}`;
-  let state = '';
+  let state = moving ? `t${now}` : '';
+  // Selection is owned by input, not React. Its endpoints can change even at a fixed frame time.
+  if (n.textSelection) state += `s${n.textSelection[0]}:${n.textSelection[1]};`;
   if (n.type === 'image' && frame) {
     const version = (src: unknown) => (typeof src === 'string' ? (frame.textures.version?.(src) ?? 0) : 0);
     state += `i${version(n.props.src)}.${version(n.props.src2)}`;
@@ -709,7 +710,19 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   // Shaped glyphs may overflow both the line box and a constrained Yoga height.
   if (node.type === 'text') {
     const shadow = node.props.style?.shadow ? Math.max(1.5, node.textStyle().size * scale * 0.04) : 0;
-    for (const glyph of node.shape(node.box.w).glyphs) {
+    const shaped = node.shape(node.box.w);
+    // Selected spaces and tall line boxes can paint outside the glyph ink.
+    if (node.textSelection) {
+      const [start, end] = node.textSelection;
+      for (const line of shaped.selection.lines) {
+        if (line.end <= start || line.start >= end) continue;
+        left = Math.min(left, node.abs.x + line.x * scale);
+        right = Math.max(right, node.abs.x + (line.x + line.width) * scale);
+        top = Math.min(top, node.abs.y + line.y * scale);
+        bottom = Math.max(bottom, node.abs.y + (line.y + line.height) * scale);
+      }
+    }
+    for (const glyph of shaped.glyphs) {
       left = Math.min(left, node.abs.x + glyph.x0 * scale);
       right = Math.max(right, node.abs.x + glyph.x1 * scale);
       top = Math.min(top, node.abs.y + glyph.y0 * scale);

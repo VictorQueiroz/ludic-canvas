@@ -75,12 +75,15 @@ export class HostNode {
   paintedOpacity = 1;
   /** Inherited scale, even when both layout dimensions are zero. */
   paintedScale = 1;
+  /** Root-owned read-only text selection, expressed in the shaped display string. */
+  textSelection?: readonly [number, number];
   releaseEditor?: () => void;
 
   // Interaction & animation state, owned by the painter/input system.
   hovered = false;
   pressed = false;
   focused = false;
+  scrollInitialized = false;
   scrollY = 0;
   paintedScrollY = 0;
   /**
