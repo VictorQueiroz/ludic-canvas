@@ -44,6 +44,16 @@ export interface NativeScrollInfo {
   submittedQuads: number;
 }
 
+/** An application-drawn canvas shown by `<Image src={image.id} />`. */
+export interface LiveImage {
+  /** The Image `src` that shows it. */
+  readonly id: string;
+  /** Mark its pixels changed: the next frame uploads them in place, with no load and no blank frame. */
+  update(): void;
+  /** Stop showing it and free its texture. Idempotent. */
+  dispose(): void;
+}
+
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot {
   /** Schedule an update. State, context and ordinary React hooks work inside the tree. */
@@ -63,6 +73,14 @@ export interface UIRoot {
   preloadImages(ids: readonly string[]): Promise<void>;
   /** Host tree with computed boxes for development tools. */
   invalidateImages(ids?: readonly string[]): void;
+  /**
+   * Show a canvas the application draws into (charts, diagrams, animated drawings). Browser roots only. Redraw
+   * the canvas, then call update(); unlike URL images it never reloads, so it cannot flash between frames.
+   */
+  createLiveImage?(
+    source:
+      HTMLCanvasElement | (typeof globalThis extends { OffscreenCanvas: { prototype: infer Canvas } } ? Canvas : never),
+  ): LiveImage;
   /** Focus a named pressable, or navigate spatially from a gamepad adapter. */
   focus(id: string): boolean;
   /** Navigate mounted geometry or an owning collection's logical items. Accepted collection focus settles in a frame. */
