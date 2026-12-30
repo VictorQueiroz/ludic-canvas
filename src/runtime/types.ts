@@ -74,13 +74,6 @@ export interface LayoutStyle {
   columnGap?: number;
 }
 
-export interface GlowStyle {
-  color: string;
-  spread?: number; // px beyond the box
-  falloff?: number; // 2 (wide) … 6 (tight)
-  pulse?: number; // 0..1 breathing amplitude
-}
-
 export interface CornerTreatment {
   shape: 'round' | 'scoop';
   radius: number;
@@ -97,6 +90,13 @@ export interface EdgeTreatment {
   end?: EdgeEnd;
   /** Omit this edge's straight stroke, retaining the arcs joining stroked sides. */
   border?: boolean;
+}
+
+export interface GlowStyle {
+  color: string;
+  spread?: number; // px beyond the box
+  falloff?: number; // 2 (wide) … 6 (tight)
+  pulse?: number; // 0..1 breathing amplitude
 }
 
 export interface VisualStyle {

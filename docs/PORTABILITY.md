@@ -341,15 +341,6 @@ After 1000 ms the root normally submits a fresh frame even when nothing changed.
 A busy host can return true from `deferQuietPaint()` to postpone only this periodic
 work. The root retries maintenance on each tick until the host is ready.
 
-### Paint clipping
-
-The shared painter tests draw bounds against inherited clips. It checks
-glyphs and their shadows separately, including ink outside the layout box.
-Glow and focus outlines use their expanded bounds. This reduces submissions
-without changing layout, keyboard traversal, image requests or transition
-sampling. A clipped parent is not in itself proof that its children are
-invisible: an overflowing child may reach back into the viewport.
-
 ### Corner and edge treatments
 
 WebGL 1, WebGL 2 and WebGPU support independent round or scooped corners on
@@ -386,3 +377,12 @@ Portable renderers opt in with `RenderContext.surface`. Without it, the
 painter uses the ordinary `borderRadius` and all four border sides. This
 includes the current recording and native Skia renderers for both command
 versions. They receive no new opcodes or payloads.
+
+### Paint clipping
+
+The shared painter tests draw bounds against inherited clips. It checks
+glyphs and their shadows separately, including ink outside the layout box.
+Glow and focus outlines use their expanded bounds. This reduces submissions
+without changing layout, keyboard traversal, image requests or transition
+sampling. A clipped parent is not in itself proof that its children are
+invisible: an overflowing child may reach back into the viewport.

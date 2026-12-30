@@ -69,10 +69,10 @@
 <a href="#defaultPlatformMotion">defaultPlatformMotion</a>
 <a href="#Dim">Dim</a>
 <a href="#LayoutStyle">LayoutStyle</a>
-<a href="#GlowStyle">GlowStyle</a>
 <a href="#CornerTreatment">CornerTreatment</a>
 <a href="#EdgeEnd">EdgeEnd</a>
 <a href="#EdgeTreatment">EdgeTreatment</a>
+<a href="#GlowStyle">GlowStyle</a>
 <a href="#VisualStyle">VisualStyle</a>
 <a href="#TextVisualStyle">TextVisualStyle</a>
 <a href="#ImageVisualStyle">ImageVisualStyle</a>
@@ -881,15 +881,6 @@
 <span class="line"><span style="color:#FFA657">    columnGap</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
-<section id="GlowStyle" class="api-entry">
-<h2>GlowStyle<a class="anchor" href="#GlowStyle" aria-label="Link to GlowStyle">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-GlowStyle-caption" class="code-title">GlowStyle</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-GlowStyle" aria-label="Copy GlowStyle code" hidden>Copy</button></span></figcaption><pre id="code-api-GlowStyle" aria-labelledby="code-api-GlowStyle-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> GlowStyle</span><span style="color:#E6EDF3"> {</span></span>
-<span class="line"><span style="color:#FFA657">    color</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    spread</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    falloff</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#FFA657">    pulse</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
-</section>
 <section id="CornerTreatment" class="api-entry">
 <h2>CornerTreatment<a class="anchor" href="#CornerTreatment" aria-label="Link to CornerTreatment">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-api-CornerTreatment-caption" class="code-title">CornerTreatment</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-CornerTreatment" aria-label="Copy CornerTreatment code" hidden>Copy</button></span></figcaption><pre id="code-api-CornerTreatment" aria-labelledby="code-api-CornerTreatment-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> CornerTreatment</span><span style="color:#E6EDF3"> {</span></span>
@@ -912,6 +903,15 @@
 <span class="line"><span style="color:#FFA657">    end</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> EdgeEnd</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Omit this edge's straight stroke, retaining the arcs joining stroked sides. */</span></span>
 <span class="line"><span style="color:#FFA657">    border</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="GlowStyle" class="api-entry">
+<h2>GlowStyle<a class="anchor" href="#GlowStyle" aria-label="Link to GlowStyle">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-GlowStyle-caption" class="code-title">GlowStyle</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-GlowStyle" aria-label="Copy GlowStyle code" hidden>Copy</button></span></figcaption><pre id="code-api-GlowStyle" aria-labelledby="code-api-GlowStyle-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> GlowStyle</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    color</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    spread</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    falloff</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    pulse</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
 <section id="VisualStyle" class="api-entry">

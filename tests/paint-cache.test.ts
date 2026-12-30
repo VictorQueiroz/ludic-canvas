@@ -150,6 +150,28 @@ function table(cached: boolean) {
   return { ...s, scroll, rows };
 }
 
+it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
+  const a = table(true),
+    b = table(false);
+  const moved = vi.spyOn(a.batch.recording, 'replayMoved');
+  for (const y of [0, 20, 40]) {
+    a.scroll.scrollY = b.scroll.scrollY = y;
+    expect(a.paint()).toEqual(b.paint());
+    if (y === 20) {
+      expect(moved).toHaveBeenCalledTimes(4);
+      expect(a.painter.walked).toBe(6);
+      expect(a.rows[2]!.cell.abs.y).toBe(20);
+    }
+  }
+  moved.mockClear();
+  a.frame.dpr = b.frame.dpr = 1.25;
+  for (const y of [42, 44.25, 46.25]) {
+    a.scroll.scrollY = b.scroll.scrollY = y;
+    expect(a.paint()).toEqual(b.paint());
+  }
+  expect(moved).not.toHaveBeenCalled();
+});
+
 it('rechecks clipped flares when moving a scroll row and keeps layout bounds for input', () => {
   const { batch, add, root, paint } = surface();
   const treated = vi.fn();
@@ -176,28 +198,6 @@ it('rechecks clipped flares when moving a scroll row and keeps layout bounds for
   paint();
   expect(treated).toHaveBeenCalledTimes(3);
   expect(row.abs.y).toBe(110);
-});
-
-it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
-  const a = table(true),
-    b = table(false);
-  const moved = vi.spyOn(a.batch.recording, 'replayMoved');
-  for (const y of [0, 20, 40]) {
-    a.scroll.scrollY = b.scroll.scrollY = y;
-    expect(a.paint()).toEqual(b.paint());
-    if (y === 20) {
-      expect(moved).toHaveBeenCalledTimes(4);
-      expect(a.painter.walked).toBe(6);
-      expect(a.rows[2]!.cell.abs.y).toBe(20);
-    }
-  }
-  moved.mockClear();
-  a.frame.dpr = b.frame.dpr = 1.25;
-  for (const y of [42, 44.25, 46.25]) {
-    a.scroll.scrollY = b.scroll.scrollY = y;
-    expect(a.paint()).toEqual(b.paint());
-  }
-  expect(moved).not.toHaveBeenCalled();
 });
 
 it('does not reuse when a glyph, clip, theme, font, text scale or input space changes', () => {

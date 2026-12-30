@@ -1,6 +1,6 @@
-import type { Treatments } from '../runtime/treatments.ts';
 import type { Font, FontBook } from '../gfx/font.ts';
 import type { Painter } from '../runtime/paint.ts';
+import type { Treatments } from '../runtime/treatments.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
 
 /** Renderer-owned resource. Its opaque handle never crosses into the UI model. */
