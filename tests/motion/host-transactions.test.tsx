@@ -423,3 +423,18 @@ test('additive scale retargets keep carried velocity on the clamped painter', as
   f.change({ transition: { ...linear, duration: 1000, additive: true }, style: { scale: 0.1 } });
   expect(f.frame(90).animations?.every((change) => !change.spec)).toBe(true);
 });
+
+test('repeating length springs stay on the logical-unit clock at DPR 2', async ({ onTestFinished }) => {
+  const transition = { type: 'spring', response: 500, dampingFraction: 0.4, repeat: 'forever' } as const;
+  const f = await fixture({ transition });
+  const reference = await fixture({ transition }, { motion: false });
+  for (const root of [f, reference]) {
+    onTestFinished(root.ui.destroy);
+    root.change({ transition, style: { translateX: 100 } });
+  }
+  for (const t of [0, 2500]) {
+    const frame = f.frame(t);
+    expect(frame.animations).toBeUndefined();
+    expect(frame.commands).toEqual(reference.frame(t).commands);
+  }
+});

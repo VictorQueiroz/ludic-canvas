@@ -99,6 +99,15 @@ export class HostedTransitions {
     }
     return true;
   }
+  // Spring rest thresholds are absolute. Scaling lengths to device pixels
+  // changes the repeat period, so a handoff would resume at a different phase.
+  #repeatsInDeviceUnits(node: HostNode) {
+    if (this.#frame.dpr === 1) return false;
+    return (['translateX', 'translateY', 'borderRadius'] as const).some((key) => {
+      const policy = transitionFor(node.props.transition, key) ?? node.transactions?.get(key);
+      return typeof policy === 'object' && 'type' in policy && policy.type === 'spring' && !!policy.repeat;
+    });
+  }
   prepare(node: HostNode, parentOpacity: number, parentScale: number) {
     const { style, transition, enter, disabled, hoverStyle, pressStyle } = node.props;
     const held = this.#held.get(node.id);
@@ -140,6 +149,7 @@ export class HostedTransitions {
       !style?.edges &&
       !style?.breathe &&
       !(style?.scale !== undefined && (style.scaleX !== undefined || style.scaleY !== undefined)) &&
+      !this.#repeatsInDeviceUnits(node) &&
       this.#safeScale(node, held) &&
       (!held || this.#dpr === this.#frame.dpr);
     if (!eligible && held) {
