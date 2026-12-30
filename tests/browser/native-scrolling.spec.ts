@@ -449,3 +449,27 @@ test('context loss suspends native surfaces and recovery preserves state and scr
   await expect(page.getByRole('button', { name: 'Row 11 selected', exact: true })).toBeAttached();
   expect(await page.evaluate(() => (window as any).nativeScrolling.errors)).toEqual([]);
 });
+
+test('a hidden row stops invalidating tiles when its longer color transition ends', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?kind=transition-green');
+  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  const start = await page.evaluate(() => {
+    const c = (window as any).nativeScrolling;
+    c.pause();
+    const now = performance.now();
+    c.root.frame(now);
+    const committed = c.committed;
+    c.change('transition-hidden');
+    return { now, committed };
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window as any).nativeScrolling.committed))
+    .toBeGreaterThan(start.committed);
+  expect(
+    await page.evaluate((now) => {
+      const root = (window as any).nativeScrolling.root;
+      for (const t of [1, 65, 200]) root.frame(now + t);
+      return root.frame(now + 300).nativeScroll.copiedTiles;
+    }, start.now),
+  ).toBe(0);
+});

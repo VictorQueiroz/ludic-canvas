@@ -1,3 +1,5 @@
+import { tweenRunning } from '../runtime/motion/channel.ts';
+import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
@@ -434,12 +436,13 @@ export class NativeScrollManager implements ScrollPresentation {
       let ancestors = '';
       for (let p = node.parent; p; p = p.parent) ancestors += `${p.propsRevision},`;
       const key = `${revision}/${node.revision}/${ancestors}/${node.box.w}/${node.box.h}/${node.contentHeight}/${frame.dpr}/${tileHeight}/${node.paintedOpacity}/${frame.textColor}/${frame.emphasisColor}/${frame.focusRing}/${frame.reducedMotion}`;
+      const defaults = motionDefaults(frame.motion);
       const states = new Map<HostNode, RasterSnapshot>();
       const origin = node.abs.y - node.paintedScrollY;
       // Include overflowing children in every changing ancestor's footprint, in content
       // coordinates. Measure the final frame too, when a node stops animating.
       const scan = (n: HostNode, parent?: RasterSnapshot) => {
-        const state = rasterState(n, frame);
+        const state = rasterState(n, frame, defaults);
         const tracked = state || entry.states.has(n);
         if (!tracked && !parent) {
           for (const child of n.children) if (child instanceof HostNode) scan(child);
@@ -619,7 +622,7 @@ export class NativeScrollManager implements ScrollPresentation {
  * paints (hover with a hoverStyle, press with a pressStyle, focus), an image's version ("i…") or motion ("t…",
  * changing every frame while it moves).
  */
-function rasterState(n: HostNode, frame: PaintFrame | undefined): string {
+function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = motionDefaults(frame?.motion)): string {
   const now = frame?.now ?? performance.now();
   const moving =
     (n.type === 'line' && Boolean(n.props.speed) && Boolean(n.props.dash) && !frame?.reducedMotion) ||
@@ -627,13 +630,21 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined): string {
     n.props.style?.glow?.pulse ||
     n.props.hoverStyle?.glow?.pulse ||
     n.props.pressStyle?.glow?.pulse ||
-    (n.props.enter && now - n.mountedAt < (n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) ||
+    (n.props.enter &&
+      now - n.mountedAt <
+        ((n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) *
+          (frame?.motion ? animationScale(frame.motion) : 1)) ||
     // Hover and press paint only through hoverStyle and pressStyle; a focus ring paints on any focused node.
     (Boolean(n.props.hoverStyle) && Math.abs(n.hoverT - Number(n.hovered && !n.props.disabled)) > 0.001) ||
     (Boolean(n.props.pressStyle) && Math.abs(n.pressT - Number(n.pressed && !n.props.disabled)) > 0.001) ||
     Math.abs(n.focusT - Number(n.focused)) > 0.001 ||
-    [...n.tweens.values()].some((tween) => now - tween.start < tween.duration);
+    [...n.tweens.values()].some((tween) => (frame ? tweenRunning(tween, now, defaults) : tween.spec !== undefined));
   let state = moving ? `t${now}` : '';
+  // Compare samples rather than time: a seek may reuse the current timestamp,
+  // and paused timelines should not keep rasterizing unchanged tiles.
+  const timeline = n.ctx.timelines?.values(n);
+  if (timeline)
+    state += `t[${timeline.opacity};${timeline.translateX};${timeline.translateY};${timeline.scale};${timeline.background}]`;
   // Selection is owned by input, not React. Its endpoints can change even at a fixed frame time.
   if (n.textSelection) state += `s${n.textSelection[0]}:${n.textSelection[1]};`;
   if (n.type === 'image' && frame) {
@@ -747,11 +758,16 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
     const origin = parent.abs.y + offset * parentScale;
     const unit = relative ? parent.abs.h : parentScale;
     const unitX = relative ? parent.abs.w : parentScale;
-    const radius = ((width ?? 1.5) * parentScale) / 2 + pixelSize;
-    const strokeLeft = parent.abs.x + Math.min(from[0], to[0]) * unitX - radius;
-    const strokeRight = parent.abs.x + Math.max(from[0], to[0]) * unitX + radius;
-    const strokeTop = origin + Math.min(from[1], to[1]) * unit - radius;
-    const strokeBottom = origin + Math.max(from[1], to[1]) * unit + radius;
+    // Match the painter: scale the stroke about its midpoint in parent space.
+    const timeline = node.ctx.timelines?.values(node);
+    const scale = Math.max(0, timeline?.scale ?? 1);
+    const x = parent.abs.x + (timeline?.translateX ?? 0) * parentScale + ((from[0] + to[0]) * unitX * (1 - scale)) / 2;
+    const y = origin + (timeline?.translateY ?? 0) * parentScale + ((from[1] + to[1]) * unit * (1 - scale)) / 2;
+    const radius = ((width ?? 1.5) * parentScale * scale) / 2 + pixelSize;
+    const strokeLeft = x + Math.min(from[0], to[0]) * unitX * scale - radius;
+    const strokeRight = x + Math.max(from[0], to[0]) * unitX * scale + radius;
+    const strokeTop = y + Math.min(from[1], to[1]) * unit * scale - radius;
+    const strokeBottom = y + Math.max(from[1], to[1]) * unit * scale + radius;
     // An undecorated moving stroke should not dirty every tile back to its layout origin.
     const { style, pressStyle, hoverStyle, fill } = node.props;
     if (!style && !pressStyle && !hoverStyle && fill === undefined && !node.focused && node.focusT <= 0.01)

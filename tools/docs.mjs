@@ -141,7 +141,7 @@ player.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
   [
     'layout',
     'Layout & styling',
-    `<p>Layout follows Yoga flexbox, rather than browser CSS. Dimensions accept numbers in CSS pixels, percentage strings and <code>'auto'</code>. Supported properties include flex direction, alignment, wrapping, grow/shrink, absolute positioning, min/max size, margin, padding and gap. The default direction is a column. See <a href="/api/#LayoutStyle">LayoutStyle</a> for the complete supported surface.</p><p>Colors currently accept hexadecimal strings (<code>#rgb</code>, <code>#rrggbb</code>, <code>#rrggbbaa</code>) and <code>rgb()</code>/<code>rgba()</code>. Named colors and CSS variables are not supported. Text style is set on each Text node and does not inherit from View. There is no browser cascade.</p><p>Use <code>overflow: 'hidden'</code> for rectangular scissor clipping and <code>overflow: 'scroll'</code> for vertical wheel/touch scrolling. Border radius rounds a node's own background and images; child clipping remains rectangular. Scale and translation propagate through descendants; visual transforms do not reflow Yoga layout. Clips remain axis-aligned. <code>zIndex</code> controls sibling paint order.</p><p><code>onLayout</code> is queued after layout and reports the local box in CSS pixels. Avoid feedback loops that continuously resize the same node. <code>transition</code> and <code>enter</code> durations are milliseconds; line animation speed uses pixels per second.</p>`,
+    `<p>Layout follows Yoga flexbox, rather than browser CSS. Dimensions accept numbers in CSS pixels, percentage strings and <code>'auto'</code>. Supported properties include flex direction, alignment, wrapping, grow/shrink, absolute positioning, min/max size, margin, padding and gap. The default direction is a column. See <a href="/api/#LayoutStyle">LayoutStyle</a> for the complete supported surface.</p><p>Colors currently accept hexadecimal strings (<code>#rgb</code>, <code>#rrggbb</code>, <code>#rrggbbaa</code>) and <code>rgb()</code>/<code>rgba()</code>. Named colors and CSS variables are not supported. Text style is set on each Text node and does not inherit from View. There is no browser cascade.</p><p>Use <code>overflow: 'hidden'</code> for rectangular scissor clipping and <code>overflow: 'scroll'</code> for vertical wheel/touch scrolling. Border radius rounds a node's own background and images; child clipping remains rectangular. Scale and translation propagate through descendants; visual transforms do not reflow Yoga layout. Clips remain axis-aligned. <code>zIndex</code> controls sibling paint order.</p><p><code>onLayout</code> is queued after layout and reports the local box in CSS pixels. Avoid feedback loops that continuously resize the same node. <code>transition</code> and <code>enter</code> durations are milliseconds; line animation speed uses pixels per second. To animate translation separately from other changes, use <code>transition={{ translateX: { duration: 160, curve: 'linear' }, opacity: 'platform' }}</code>. Omitted channels change immediately. The painter supports opacity, translation, uniform scale, border radius, background, border color, text color, tint, fill and image mix. Use scalar keyframes for numbers and RGBA keyframes for colors. A mismatched channel changes immediately. Set the root <code>motion</code> option to customize the platform duration, curve, spring and animation scale. A scale of zero disables transitions and entry animations.</p>`,
   ],
   [
     'assets',
@@ -265,6 +265,30 @@ const next = sample(spring(), midway.value, 150, 16, midway.velocity);`,
     )}<p>Use a secure context with an available WebGPU adapter. The root requests a dedicated device, loads its shader on demand and uses the preferred canvas format. Each instance carries a single primitive; changes of clip and image share a vertex upload within a batch. Adapters with <code>shader-f16</code> interpolate colors at half precision. Positions and distance fields remain full precision.</p><p>This opt-in renderer uses canvas scrolling, not native scroll tiles. Do not provide a shared WebGL context or force native scrolling. To choose at runtime, pair <code>renderer: 'auto'</code> with <code>scrollMode: 'canvas'</code> on a dedicated surface. The renderer attempts WebGPU first, then WebGL 2 and WebGL 1 if no WebGPU context was claimed. Shared WebGL contexts and native scrolling never request a device. If initialization fails, use a fresh canvas to retry with WebGL: a canvas cannot switch context type. Device loss suspends drawing and input. Destroy and recreate the root; automatic context restoration is WebGL-only.</p>`,
   ],
   [
+    'component-timelines',
+    'Coordinating component motion',
+    `<p>Give mounted primitives refs and bind their entrance and exit to one root clock. The root samples the timeline when it draws each frame, so the motion also moves the hit targets. No React render is needed for each sample.</p>${code(
+      `import { useRef } from 'react';
+import { View, useTimeline, sequence, animate, label, type NodeHandle } from 'ludic-canvas';
+
+function Reveal({ open }: { open: boolean }) {
+  const panel = useRef<NodeHandle>(null);
+  const detail = useRef<NodeHandle>(null);
+  const motion = { type: 'timing', duration: 180 } as const;
+  useTimeline(() => sequence([
+    animate(panel, { opacity: [0, 1], translateY: [12, 0] }, motion),
+    label('detail'),
+    animate(detail, { opacity: [0, 1] }, motion, { at: -60 }),
+  ]), [], { active: open });
+  return <View ref={panel} style={{ width: 180, height: 90, background: '#14243a' }}>
+    <View ref={detail} style={{ width: 100, height: 4, background: '#78d6c2' }} />
+  </View>;
+}`,
+      'tsx',
+      'Reverse from the current position',
+    )}<p>Use <code>parallel</code> to start together, <code>stagger</code> to space starts, or <code>step</code> to group targets with individual specs. Animate opacity, translation, uniform scale and solid background color. Timelines snapshot the root’s duration, curve, spring, animation scale and motion preference at creation. Scale applies to timings, delays, offsets and stagger intervals; zero skips animation. Reduced motion skips movement unless explicitly kept. Later preference changes do not retime an existing timeline. The hook rebuilds on dependency changes; include each target’s identity if it can be replaced.</p><p>Leave out <code>active</code> for manual playback or call <code>createTimeline</code> on already mounted refs. The handle starts paused. Use <code>seek</code> with milliseconds or a label, <code>speed</code> with a positive factor, and <code>play</code>, <code>pause</code> or <code>reverse</code>. Its <code>finished</code> promise resolves true at an endpoint, false on cancellation. Removing a target cancels the entire timeline. Until cancelled, a finished timeline holds its values. All targets must share a root.</p>`,
+  ],
+  [
     'motion-compositor',
     'Composing a motion scene',
     `<p>Use a separate, uninitialized canvas for a retained animation. The compositor transfers it to a module worker when supported. The worker samples the timeline and draws its layers with OffscreenCanvas 2D, without a per-frame trip through React or the main thread. If workers are blocked or unsupported at startup the same renderer runs locally. Check <code>threaded</code> after initialization. This is separate from the UI root: it does not move Yoga, React, input or the UI renderer to the worker.</p>${code(
@@ -292,7 +316,7 @@ player.resize(320, 180, devicePixelRatio);
   [
     'input',
     'Input & accessibility',
-    `<p>Use <code>onPress</code>, <code>onHover</code>, <code>hoverStyle</code>, <code>pressStyle</code>, <code>disabled</code> and <code>hotkey</code> on primitives. Give every pressable a meaningful <code>label</code>; descendant text supplies a fallback. Pointer input, vertical wheel scrolling and touch drags are supported. Canvas hotkeys activate only while that canvas or one of its mirrored controls has focus, so roots do not steal each other's keys.</p><p>Each painted pressable is mirrored by an invisible DOM button in paint order. Tab moves between buttons and Enter/Space activates them; focus is drawn in the canvas. Canvas focus itself enables scoped hotkeys. Set <code>announce</code> on Text to publish its changed content to a polite live region.</p><p>This is a limited control mirror, not complete accessibility semantics. It does not expose all static canvas text as a document. Native text fields are described in <a href="#text-entry">Native text entry</a>. Modal focus scopes and controller action methods are described in <a href="#controls">Controls, modals &amp; controllers</a>. Validate the complete interface with keyboard users and assistive technology. Provide a separate DOM interface where richer semantics are needed.</p><p>Reduced motion initially follows the browser preference; <code>setReducedMotion(true)</code> disables enter transitions, tweens, hover interpolation, glow pulses, breathing and marching-line motion. <code>setTextScale()</code> changes both text measurement and drawing. Dynamic system preference changes require the application to call the setter.</p>`,
+    `<p>Use <code>onPress</code>, <code>onHover</code>, <code>hoverStyle</code>, <code>pressStyle</code>, <code>disabled</code> and <code>hotkey</code> on primitives. Give every pressable a meaningful <code>label</code>; descendant text supplies a fallback. Pointer input, vertical wheel scrolling and touch drags are supported. Canvas hotkeys activate only while that canvas or one of its mirrored controls has focus, so roots do not steal each other's keys.</p><p>Each painted pressable is mirrored by an invisible DOM button in paint order. Tab moves between buttons and Enter/Space activates them; focus is drawn in the canvas. Canvas focus itself enables scoped hotkeys. Set <code>announce</code> on Text to publish its changed content to a polite live region.</p><p>This is a limited control mirror, not complete accessibility semantics. It does not expose all static canvas text as a document. Native text fields are described in <a href="#text-entry">Native text entry</a>. Modal focus scopes and controller action methods are described in <a href="#controls">Controls, modals &amp; controllers</a>. Validate the complete interface with keyboard users and assistive technology. Provide a separate DOM interface where richer semantics are needed.</p><p>Reduced motion initially follows the browser preference; <code>setReducedMotion(true)</code> disables enter transitions, tweens (except explicit <code>reducedMotion: 'keep'</code> overrides), hover interpolation, glow pulses, breathing and marching-line motion. <code>setTextScale()</code> changes both text measurement and drawing. Dynamic system preference changes require the application to call the setter.</p>`,
   ],
   ['controls', 'Controls, modals & controllers', controlRecipes(code)],
   ['world-input', 'Wheel & world input', inputGuide(code, version)],
@@ -336,12 +360,16 @@ for (const file of [
   'platform/contracts',
   'context',
   'live-image',
+  'timeline',
   'browser/motion-compositor',
   'controls',
+  'navigation-split',
   'primitives',
   'assets',
   'defaults',
   'runtime/types',
+  'runtime/motion/transition-spec',
+  'runtime/reconciler',
   'runtime/profile',
   'scroll',
   'virtual-list',
