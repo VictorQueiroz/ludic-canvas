@@ -243,3 +243,37 @@ it('records value commands only by explicit opt-in and drops both logs and bindi
   expect(writer.frame.bindings).toBeUndefined();
   expect(writer.valueCommands).toEqual([]);
 });
+
+it('keeps the same start, interruption velocity and zero-duration completion when commands share a batch', () => {
+  const commands = [
+    { op: 'create', handle: 1, value: 0 },
+    { op: 'animate', handle: 1, id: 1, target: 10, spec: { ...timing, duration: 0 } },
+    { op: 'animate', handle: 1, id: 2, target: 110, spec: timing },
+    { op: 'animate', handle: 1, id: 3, target: 0, spec: { ...timing, additive: true } },
+  ] as const;
+  const separate = new LayerValuePlayer();
+  const batched = new LayerValuePlayer();
+  for (const command of commands) separate.apply([command], 50);
+  batched.apply(commands, 50);
+  const expected = separate.takeEvents();
+  expect(expected[1]).toMatchObject({ id: 1, phase: 'completed', value: 10, velocity: 0 });
+  expect(expected[3]).toMatchObject({ id: 2, phase: 'interrupted', value: 10, velocity: 1000 });
+  expect(batched.takeEvents()).toEqual(expected);
+});
+
+it('carries additive retarget velocity only while the previous animation is active', () => {
+  const player = new LayerValuePlayer();
+  const start = { op: 'animate', handle: 1, id: 1, spec: timing, target: 100 } as const;
+  const reverse = { ...start, id: 2, target: 0, spec: { ...timing, additive: true } };
+  player.apply([{ op: 'create', handle: 1, value: 0 }, start], 0);
+  player.apply([reverse], 50);
+  expect(player.takeEvents().slice(-2)).toMatchObject([
+    { id: 1, phase: 'interrupted', value: 50, velocity: 1000 },
+    { id: 2, phase: 'started', value: 50, velocity: 1000 },
+  ]);
+  player.apply([{ ...reverse, id: 3, target: 50 }], 210);
+  expect(player.takeEvents()).toMatchObject([
+    { id: 2, phase: 'completed', value: 0, velocity: 0 },
+    { id: 3, phase: 'started', value: 0, velocity: 0 },
+  ]);
+});

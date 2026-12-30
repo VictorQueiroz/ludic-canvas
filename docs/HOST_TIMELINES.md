@@ -67,6 +67,10 @@ const x = new AnimatedValue(system, 0);
 writer.bind!({ handle: x.handle, layer: 2, channel: 'translateX', factor: 2 });
 ```
 
+An immediate command batch is ordered. Commands at the same timestamp observe
+the preceding animation's sampled velocity and any zero-duration completion,
+as if submitted individually.
+
 For tests, `new RecordingRenderer({ version: 2, recordValues: true })`
 captures the immediate stream in `valueCommands` until disposal.
 

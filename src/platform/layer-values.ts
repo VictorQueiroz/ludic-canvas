@@ -30,6 +30,9 @@ export class LayerValuePlayer {
     const id = this.#active.get(handle);
     if (id === undefined) return;
     const node = this.#nodes.get(handle)!;
+    // A later command in the same batch can replace a run before the next
+    // clock tick. Sample only that handle, including zero-duration endpoints.
+    if (phase === 'interrupted' && node instanceof AnimatedValue && !node.tick(this.#now)) phase = 'completed';
     this.#events.push({ handle, id, phase, value: node.value, velocity: node.velocity });
     if (phase !== 'started') this.#active.delete(handle);
   }
