@@ -272,3 +272,25 @@ for (const trailing of [false, true]) {
     expect(measure(sidebar, 320, 300)[3]).toBe(80);
   });
 }
+
+for (const trailing of [false, true]) {
+  it('places the resize hit target over the visible gap, trailing=' + trailing, async () => {
+    const { render, nodes, measure } = await setup();
+    render(
+      <NavigationSplitView sidebar={<View />} sidebarWidth={180} trailing={trailing}>
+        <View />
+      </NavigationSplitView>,
+    );
+    await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
+    const region = nodes('region')[0]!;
+    region.props.onLayout!({ x: 0, y: 0, width: 600, height: 300 });
+    await vi.waitFor(() => expect(nodes('slider')[0]!.props.valueMax).toBe(330));
+    const slider = nodes('slider')[0]!;
+    let [left, , width] = measure(slider, 600, 300);
+    if (slider.parent !== region) left = left! + measure(slider.parent!, 600, 300)[0]!;
+    const divider = trailing ? 419.5 : 180.5;
+    expect(left).toBeLessThan(divider);
+    expect(left! + width!).toBeGreaterThan(divider);
+    expect(slider.parent === region).toBe(true);
+  });
+}

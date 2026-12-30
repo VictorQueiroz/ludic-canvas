@@ -64,7 +64,13 @@ export function NavigationSplitView({
         else return;
         event.preventDefault();
       }}
-      style={{ position: 'absolute', top: 0, bottom: 0, width: 4, ...(trailing ? { left: 0 } : { right: 0 }) }}
+      style={{
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        width: 7,
+        ...(trailing ? { right: extent - 3 } : { left: extent - 3 }),
+      }}
       onPointerDown={(event) => {
         if (event.button === 0) {
           event.preventDefault();
@@ -98,7 +104,6 @@ export function NavigationSplitView({
       }}
     >
       {sidebar}
-      {handle}
     </View>
   );
   const detail = (
@@ -127,6 +132,8 @@ export function NavigationSplitView({
     >
       {trailing ? detail : navigation}
       {trailing ? navigation : detail}
+      {/* Center the hit target on the gap, outside either pane's clip. */}
+      {handle}
     </View>
   );
 }
