@@ -145,6 +145,27 @@ export class YogaLayout {
 
   /** Reads [left, top, width, height] for many nodes in one boundary crossing. */
   readLayouts(nodes: Uint32Array, out: Float32Array) {
+    out.set(this.#read(nodes));
+  }
+
+  readChangedLayouts(nodes: Uint32Array, out: Float32Array, moved: Uint32Array) {
+    const values = this.#read(nodes);
+    let count = 0;
+    for (let i = 0; i < nodes.length; i++) {
+      const j = 4 * i;
+      if (
+        out[j] !== values[j] ||
+        out[j + 1] !== values[j + 1] ||
+        out[j + 2] !== values[j + 2] ||
+        out[j + 3] !== values[j + 3]
+      )
+        moved[count++] = i;
+    }
+    out.set(values);
+    return count;
+  }
+
+  #read(nodes: Uint32Array) {
     const needed = nodes.length * 4 + nodes.length * 16;
     if (this.#scratch.capacity < needed) {
       if (this.#scratch.ptr) this.#x.lcl_free(this.#scratch.ptr);
@@ -154,6 +175,6 @@ export class YogaLayout {
     const results = handles + nodes.length * 4;
     new Uint32Array(this.#x.memory.buffer, handles, nodes.length).set(nodes);
     this.#x.lcl_read_layouts(handles, nodes.length, results);
-    out.set(new Float32Array(this.#x.memory.buffer, results, nodes.length * 4));
+    return new Float32Array(this.#x.memory.buffer, results, nodes.length * 4);
   }
 }

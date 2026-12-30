@@ -139,6 +139,8 @@ export interface Interactive {
   checked?: boolean;
   expanded?: boolean;
   selected?: boolean;
+  /** A listbox may have multiple selected options. */
+  multiSelectable?: boolean;
   /** Logical collection position and size when only a window is mounted. */
   positionInSet?: number;
   setSize?: number;

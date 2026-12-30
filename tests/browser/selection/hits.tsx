@@ -1,4 +1,9 @@
-import { View, Text, type UIRoot } from 'ludic-canvas';
+import { Image, View, Text, type UIRoot } from 'ludic-canvas';
+
+const source = document.createElement('canvas');
+source.width = source.height = 4;
+source.getContext('2d')!.fillRect(0, 0, 4, 4);
+const opaque = source.toDataURL();
 
 Object.assign(window, {
   renderHits(root: UIRoot, append = false) {
@@ -13,6 +18,15 @@ Object.assign(window, {
           {append ? 'Changed' : 'W next\nBravo'}
         </Text>
         <Text style={{ ...style, top: 250, height: 10, overflow: 'hidden' }}>Clipped</Text>
+        <Text style={{ ...style, top: 320 }}>OriginalLetters</Text>
+        <View pointerEvents="none" style={{ position: 'absolute', top: 320, width: 200, height: 50 }}>
+          <View style={{ width: 60, height: 50, background: '#fff' }} />
+        </View>
+        <View
+          pointerEvents="box-none"
+          style={{ position: 'absolute', top: 320, left: 60, width: 60, height: 50, background: '#fff' }}
+        />
+        <Image src={opaque} style={{ position: 'absolute', top: 320, left: 120, width: 50, height: 50 }} />
         {append ? (
           <Text style={{ ...style, top: 160 }} onLayout={() => Object.assign(window, { appended: true })}>
             Update

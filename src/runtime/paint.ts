@@ -33,6 +33,8 @@ export interface PaintFrame {
 
 export class Painter {
   /** Interactive nodes in paint order, for hit-testing (last = topmost). */
+  /** Image quads that actually drew, after loading and object-fit. */
+  readonly imageBounds = new Map<HostNode, Box[]>();
   hitList: HostNode[] = [];
   visible: HostNode[] = [];
   readonly #colors = new Map<string, Rgba>();
@@ -50,6 +52,7 @@ export class Painter {
 
   paint(root: HostNode, frame: PaintFrame) {
     this.#f = frame;
+    this.imageBounds.clear();
     this.hitList = [];
     this.visible = [];
     this.#node(root, 0, 0, 1, undefined, 1, true);
@@ -62,6 +65,7 @@ export class Painter {
   /** Replay existing mounted content into a bounded host tile; no React/Yoga root is cloned. */
   paintScrollContent(node: HostNode, frame: PaintFrame, offset: number, height: number) {
     this.#f = { ...frame, dt: 0, nativeScrolling: undefined };
+    this.imageBounds.clear();
     this.hitList = [];
     this.visible = [];
     const clip = { x: 0, y: 0, w: node.box.w, h: height };
@@ -158,7 +162,7 @@ export class Painter {
     node.abs = { x: ax, y: ay, w, h };
     node.clip = clip;
     node.paintedOpacity = opacity;
-    node.paintedScrollY = node.scrollY;
+    node.paintedScrollY = node.scrollY + node.overscrollY;
 
     if (opacity <= 0.003 || scale <= 0) return;
     this.visible.push(node);
@@ -270,7 +274,7 @@ export class Painter {
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
     else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
 
-    const oy = style.overflow === 'scroll' ? -node.scrollY : 0;
+    const oy = style.overflow === 'scroll' ? -(node.scrollY + node.overscrollY) : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
     if (native) this.#f = { ...this.#f, batch: emptyRenderer };
@@ -429,6 +433,12 @@ export class Painter {
       if (style.flipX) uv = [uv[2], uv[1], uv[0], uv[3]];
       if (style.flipY) uv = [uv[0], uv[3], uv[2], uv[1]];
       const a = opacity * alpha;
+      if (a * tint[3] > 0.003) {
+        const bounds = { x: dx, y: dy, w: dw, h: dh };
+        const previous = this.imageBounds.get(node);
+        if (previous) previous.push(bounds);
+        else this.imageBounds.set(node, [bounds]);
+      }
       f.batch.image(
         tex,
         dx * d,

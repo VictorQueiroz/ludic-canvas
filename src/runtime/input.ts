@@ -31,6 +31,12 @@ export class InputSystem extends PointerRouter {
   #pendingModalFocus = false;
   readonly #modalFocus = new Map<HostNode, HTMLElement>();
 
+  /**
+   * Trackpad scrolling past a canvas region's end stretches it and springs back (the macOS/iOS rubber band).
+   * The root sets it (createUI's elasticScroll, on by default where the system rubber-bands).
+   */
+  elasticWheel = rubberBandPlatform();
+
   constructor(
     canvas: HTMLCanvasElement,
     a11y: HTMLElement,
@@ -58,19 +64,20 @@ export class InputSystem extends PointerRouter {
       (node, x, y) => {
         const top = this.surfaceAt(x, y);
         if (top && !inside(node, top) && !inside(top, node)) return false;
-        const index = painter.visible.indexOf(node);
-        return !painter.visible
-          .slice(index + 1)
-          .some(
-            (front) =>
-              !inside(front, node) &&
-              !inside(node, front) &&
-              front.props.pointerEvents !== 'none' &&
-              Boolean(
-                front.props.style?.background || front.props.block || front.props.editor || front.props.onPress,
-              ) &&
-              this.contains(front, x, y),
-          );
+        for (let i = painter.visible.length - 1; i >= 0; i--) {
+          const front = painter.visible[i]!;
+          if (front === node) break;
+          if (!this.contains(front, x, y) || inside(front, node) || inside(node, front)) continue;
+          if (front.props.pointerEvents === 'box-none') continue;
+          let layer: HostNode | undefined = front;
+          while (layer && layer.props.pointerEvents !== 'none') layer = layer.parent;
+          if (layer) continue;
+          if (front.props.style?.background || front.props.block || front.props.editor || front.props.onPress)
+            return false;
+          if (painter.imageBounds.get(front)?.some((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h))
+            return false;
+        }
+        return true;
       },
       () => this.onActivity(),
     );
@@ -287,6 +294,8 @@ export class InputSystem extends PointerRouter {
       deltaY: e.deltaY,
       deltaZ: e.deltaZ,
       deltaMode,
+      elastic: this.elasticWheel && trackpadLike(e),
+      timeStamp: e.timeStamp,
       shiftKey: e.shiftKey,
       ctrlKey: e.ctrlKey,
       altKey: e.altKey,
@@ -535,6 +544,8 @@ export class InputSystem extends PointerRouter {
       group.setAttribute('aria-hidden', String(Boolean(modal && !inside(n, modal) && !inside(modal, n))));
       if (n.props.role === 'dialog') group.setAttribute('aria-modal', String(n === modal));
       else group.removeAttribute('aria-modal');
+      if (n.props.role === 'listbox' && n.props.multiSelectable) group.setAttribute('aria-multiselectable', 'true');
+      else group.removeAttribute('aria-multiselectable');
       if (n.props.orientation) group.setAttribute('aria-orientation', n.props.orientation);
       else group.removeAttribute('aria-orientation');
     }
@@ -698,4 +709,22 @@ export class InputSystem extends PointerRouter {
       }
     }
   }
+}
+
+/** Whether the system's own scroll views rubber-band (macOS, iOS, iPadOS). */
+export function rubberBandPlatform() {
+  if (typeof navigator === 'undefined') return false;
+  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+}
+
+/**
+ * Whether a wheel event looks like a trackpad (pixel deltas that are not a mouse wheel's notches): mouse wheels
+ * report wheelDelta in multiples of 120, trackpads three times their pixel delta (Chromium, WebKit).
+ */
+export function trackpadLike(e: { deltaMode: number; deltaY: number; ctrlKey: boolean; wheelDeltaY?: number }) {
+  if (e.deltaMode !== 0 || e.ctrlKey) return false;
+  const legacy = e.wheelDeltaY;
+  if (legacy === undefined || legacy === 0) return true;
+  // Trackpads: |wheelDelta| = 3 × |delta|. Mouse wheels: notches of 120 with an unrelated pixel delta.
+  return Math.abs(Math.abs(legacy) - Math.abs(e.deltaY) * 3) <= 1 || legacy % 120 !== 0;
 }

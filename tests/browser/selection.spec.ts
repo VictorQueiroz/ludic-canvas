@@ -259,3 +259,23 @@ for (const replace of [true, false]) {
     },
   );
 }
+
+for (const [layer, x, expected] of [
+  ['transparent parent', 10, true],
+  ['box-none', 75, true],
+  ['image', 125, false],
+] as const) {
+  test('selection occlusion respects ' + layer, async ({ page }) => {
+    await page.evaluate(() => (window as any).renderHits((window as any).selectionDemo.roots[0]));
+    await page.waitForFunction(() => (window as any).hitsReady);
+    const p = await point(page, 'one', x, 340);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          ({ x, y }) => (window as any).selectionDemo.roots[0].isPointerOverUI({ clientX: x, clientY: y }),
+          p,
+        ),
+      )
+      .toBe(expected);
+  });
+}
