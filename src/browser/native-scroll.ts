@@ -1,3 +1,4 @@
+import { animationScale } from '../runtime/motion/transition-spec.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
@@ -289,11 +290,14 @@ export class NativeScrollManager implements ScrollPresentation {
           n.props.style?.glow?.pulse ||
           n.props.hoverStyle?.glow?.pulse ||
           n.props.pressStyle?.glow?.pulse ||
-          (n.props.enter && frame.now - n.mountedAt < (n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) ||
+          (n.props.enter &&
+            frame.now - n.mountedAt <
+              ((n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) *
+                (frame.motion ? animationScale(frame.motion) : 1)) ||
           Math.abs(n.hoverT - Number(n.hovered && !n.props.disabled)) > 0.001 ||
           Math.abs(n.pressT - Number(n.pressed && !n.props.disabled)) > 0.001 ||
           Math.abs(n.focusT - Number(n.focused)) > 0.001 ||
-          [...n.tweens.values()].some((tween) => frame.now - tween.start < tween.duration)
+          [...n.tweens.values()].some((tween) => Boolean(tween.spec))
         )
           animated = true;
         for (const child of n.children) if (child instanceof HostNode) scan(child);
