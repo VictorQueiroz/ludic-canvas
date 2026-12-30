@@ -1,6 +1,7 @@
 import { resolveTreatments } from '../runtime/treatments.ts';
 import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
+import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
@@ -549,7 +550,13 @@ export class NativeScrollManager implements ScrollPresentation {
             this.gl.scissor(0, 0, tile.width, tile.height);
             this.gl.clearColor(0, 0, 0, 0);
             this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-            frame.batch.begin(entry.node.box.w * frame.dpr, height * frame.dpr, frame.time, tile.width, tile.height);
+            frame.batch.begin(
+              entry.node.box.w * frame.dpr,
+              height * frame.dpr,
+              drawTime(frame),
+              tile.width,
+              tile.height,
+            );
             try {
               this.#painter.paintScrollContent(entry.node, frame, offset, height);
             } finally {
@@ -650,11 +657,7 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
   const now = frame?.now ?? performance.now();
   const moving =
     (indeterminate(n.props) && frame?.motion?.animationScale !== 0) ||
-    (n.type === 'line' && Boolean(n.props.speed) && Boolean(n.props.dash) && !frame?.reducedMotion) ||
-    n.props.style?.breathe ||
-    n.props.style?.glow?.pulse ||
-    n.props.hoverStyle?.glow?.pulse ||
-    n.props.pressStyle?.glow?.pulse ||
+    movingDecoration(n, frame) ||
     (n.props.enter &&
       now - n.mountedAt <
         ((n.props.enter.delay ?? 0) + (n.props.enter.duration ?? 420)) *

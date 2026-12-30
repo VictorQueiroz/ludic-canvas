@@ -205,6 +205,7 @@ void main() {
 }`;
 
 export class UiBatch {
+  readonly shaderClock = true;
   readonly #gl: GL;
   readonly #program: Program;
   readonly #vbo: WebGLBuffer;

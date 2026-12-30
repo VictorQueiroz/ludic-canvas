@@ -1,3 +1,4 @@
+import { drawTime } from './motion/effects.ts';
 import { MotionPreferences } from './motion-preferences.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
 
@@ -386,7 +387,7 @@ export class UiRuntime {
     for (const n of this.#scrollNodes) if (n.overscrollY !== 0) stepOverscroll(n, now);
     this.#presentation?.capture(paintFrame, size);
     let paintEnd = 0;
-    batch.begin(cssW * dpr, cssH * dpr, now / 1000, width, height);
+    batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
     const paintStart = observer ? this.ctx.scheduler!.now() : 0;
     let accepted: (() => void) | undefined;
     try {

@@ -14,6 +14,7 @@ import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
+import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
 import { drawProgressBar, drawProgressRing, indeterminate } from './progress.ts';
 import type { AnimatedNode } from './motion/animated-value.ts';
 import { PaintCache } from './paint-cache.ts';
@@ -85,9 +86,13 @@ export class Painter {
   #f!: PaintFrame;
   #scale = 1;
   #defaults = defaultMotion;
-  #configureMotion({ motion }: PaintFrame) {
+  #loopTime?: number;
+  #decorationTime?: number;
+  #configureMotion({ motion, now, reducedMotion }: PaintFrame) {
     this.#scale = motion ? animationScale(motion) : 1;
     this.#defaults = motionDefaults(motion);
+    this.#loopTime = loopTime(now, this.#scale);
+    this.#decorationTime = reducedMotion ? undefined : this.#loopTime;
   }
   // Only indicators reached by the most recent paint can require a fade.
   // Retain their live state so a later pointer hold can pause the timer.
@@ -344,8 +349,8 @@ export class Painter {
     const hosted = node.ctx.timelines?.holds(node);
     const timeline = node.ctx.timelines?.values(node);
     let opacity = (timeline?.opacity ?? this.#enter(node, 'opacity', pick('opacity', baseOpacity!))) * parentOpacity;
-    if (style.breathe && !this.#f.reducedMotion)
-      opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));
+    if (style.breathe && this.#decorationTime !== undefined)
+      opacity *= breatheFactor(style.breathe, node.id, this.#decorationTime);
     if (node.props.disabled) opacity *= 0.45;
     const localScale = Math.max(0, timeline?.scale ?? this.#enter(node, 'scale', pick('scale', sc!)));
     const transitions = transitionAnimates(node.props.transition);
@@ -540,8 +545,10 @@ export class Painter {
           (h / 2) * d + spread,
           fade(g, opacity * strength),
           glow.falloff ?? 3,
-          f.reducedMotion ? 0 : (glow.pulse ?? 0),
-          node.id,
+          this.#decorationTime === undefined ? 0 : (glow.pulse ?? 0),
+          !glow.pulse || this.#decorationTime === undefined
+            ? node.id
+            : pulsePhase(node.id, f, this.#decorationTime, this.#scale),
         );
     }
 
@@ -606,7 +613,7 @@ export class Painter {
       const barValue = amount('progressBar', progressBar?.value);
       if (b !== emptyRenderer && w > 0 && h > 0) {
         const box = { x: ax * d, y: ay * d, w: w * d, h: h * d };
-        const time = this.#scale > 0 ? f.now / this.#scale : undefined;
+        const time = this.#loopTime;
         if (this.#recording && time !== undefined && indeterminate(node.props)) this.#cache.markChanging();
         if (progressRing) {
           const width =
@@ -1038,7 +1045,9 @@ export class Painter {
       (p.width ?? 1.5) * d * scale,
       [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity],
       (p.dash ?? 0) * d * scale,
-      (f.reducedMotion ? 0 : (p.speed ?? 0)) * d,
+      this.#decorationTime === undefined || !(p.dash && p.dash > 0)
+        ? 0
+        : ((p.speed ?? 0) * d) / (f.batch.shaderClock ? 1 : this.#scale),
     );
   }
 }
