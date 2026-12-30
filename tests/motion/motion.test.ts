@@ -181,3 +181,17 @@ test('timing remains accurate on either side of a stationary Bézier coordinate'
     assert.ok(Math.abs(sample<number>(spec, 0, 100, ms).value - expected) < 1e-6);
   }
 });
+
+test('repeat boundaries use the elapsed clock even at fractional speeds', () => {
+  const spec = { type: 'timing', duration: 1000, curve: 'linear', speed: 2.7, repeat: 4 } as const;
+  for (const delay of [0, 137.25]) {
+    for (let i = 1; i <= 4; i++) {
+      const edge = delay + (i * spec.duration) / spec.speed;
+      assert.ok(sample<number>({ ...spec, delay }, 0, 100, edge - 1e-7).value > 99.99);
+      assert.equal(sample<number>({ ...spec, delay }, 0, 100, edge).value, 0);
+      const reversed = sample<number>({ ...spec, delay, autoreverse: true }, 0, 100, edge);
+      assert.equal(reversed.value, i % 2 ? 100 : 0);
+      assert.equal(reversed.velocity, i % 2 ? -270 : 270);
+    }
+  }
+});

@@ -10,8 +10,10 @@
 <span class="line"><span style="color:#FFA657">    elasticScroll</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Estimated RGBA budget for native scroll tiles per root. Default: 16 MiB; excludes GPU/browser overhead. */</span></span>
 <span class="line"><span style="color:#FFA657">    nativeScrollBudgetBytes</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
-<span class="line"><span style="color:#8B949E">    /** Existing WebGL 1 context. Draw UI last and restore engine state before its next pass. */</span></span>
-<span class="line"><span style="color:#FFA657">    context</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> WebGLRenderingContext</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** WebGL 1 by default. 'auto' prefers WebGL 2, falling back to WebGL 1. A supplied context selects its version. */</span></span>
+<span class="line"><span style="color:#FFA657">    renderer</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'auto'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'webgl1'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'webgl2'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Existing WebGL 1 or WebGL 2 context. Draw UI last and restore engine state before its next pass. */</span></span>
+<span class="line"><span style="color:#FFA657">    context</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> WebGLRenderingContext</span><span style="color:#FF7B72"> |</span><span style="color:#FFA657"> WebGL2RenderingContext</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** WebAssembly URL or bytes. Defaults to the bundled Yoga reactor. */</span></span>
 <span class="line"><span style="color:#FFA657">    layout</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#FF7B72"> |</span><span style="color:#FFA657"> ArrayBuffer</span><span style="color:#FF7B72"> |</span><span style="color:#FFA657"> Uint8Array</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** First face is the default. Omit to use bundled Barlow Condensed. */</span></span>

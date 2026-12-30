@@ -169,11 +169,17 @@ export function sampleVector(
     return { value, velocity: velocity.map((v) => v * speed), settled: false };
   }
   if (!(motion.length > 0)) return runs === Infinity ? { ...finish(), settled: false } : finish();
-  // Compare on the same clock as activeDuration before rounding elapsed back to local time.
-  if (speed > 0 && runs !== Infinity && elapsed >= (spec.delay ?? 0) + (runs * motion.length) / speed) return finish();
-  const index = Math.floor(t / motion.length);
+  // Multiplying back by speed can round an exact run boundary into its
+  // neighbour. Compare on the same elapsed clock as activeDuration instead.
+  const boundary = (run: number) => (spec.delay ?? 0) + (run * motion.length) / speed;
+  if (speed > 0 && runs !== Infinity && elapsed >= boundary(runs)) return finish();
+  let index = Math.floor(t / motion.length);
+  if (speed > 0) {
+    if (index > 0 && elapsed < boundary(index)) --index;
+    else if (elapsed >= boundary(index + 1)) ++index;
+  }
   if (index >= runs) return finish();
-  const local = t - index * motion.length;
+  const local = speed > 0 ? Math.min(motion.length, (elapsed - boundary(index)) * speed) : 0;
   const reversed = reversedAt(index);
   const { value, velocity } = motion.at(reversed ? motion.length - local : local);
   const scaled = velocity.map((v) => (reversed ? -v : v) * speed);
