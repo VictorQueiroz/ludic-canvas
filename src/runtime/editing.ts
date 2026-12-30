@@ -31,6 +31,9 @@ export class EditorManager {
   get pointerPosition() {
     return this.#pointer?.position;
   }
+  resetPointer() {
+    this.#pointer = undefined;
+  }
   #clearPointer(entry: Entry) {
     if (this.#pointer?.entry === entry) this.#pointer = undefined;
   }
@@ -159,6 +162,7 @@ export class EditorManager {
     };
     const target: HTMLElement = element;
     target.addEventListener('pointerenter', track, options);
+    target.addEventListener('pointerdown', track, options);
     target.addEventListener('pointermove', track, options);
     target.addEventListener('pointerleave', clear, options);
     target.addEventListener('pointercancel', clear, options);

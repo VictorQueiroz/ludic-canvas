@@ -58,6 +58,7 @@ export class TextSelectionManager {
     onSelection?: () => void;
   };
   #handles: HTMLButtonElement[] = [];
+  #handleDrag?: { handle: HTMLButtonElement; id: number; x: number; y: number };
   #menu?: HTMLDivElement;
   #settle?: ReturnType<typeof setTimeout>;
   #followSelection = false;
@@ -378,7 +379,7 @@ export class TextSelectionManager {
   // Selection owns these coordinates until it releases or cancels capture.
   // Expose a paint sample without re-routing a drag through canvas controls.
   get pointerPosition(): [number, number] | undefined {
-    const drag = this.#drag;
+    const drag = this.#handleDrag ?? this.#drag;
     return drag && [drag.x, drag.y];
   }
   pointerDown(event: PointerEvent, onSelection?: () => void): boolean {
@@ -606,7 +607,13 @@ export class TextSelectionManager {
       } else if (owned) document.getSelection()?.removeAllRanges();
     }
   }
+  #cancelHandle() {
+    const drag = this.#handleDrag;
+    this.#handleDrag = undefined;
+    if (drag?.handle.hasPointerCapture(drag.id)) drag.handle.releasePointerCapture(drag.id);
+  }
   cancel() {
+    this.#cancelHandle();
     clearTimeout(this.#longPress);
     this.#longPress = undefined;
     this.#touch = undefined;
@@ -646,15 +653,31 @@ export class TextSelectionManager {
         e.stopPropagation();
         this.#hideMenu();
         handle.setPointerCapture(e.pointerId);
+        const rect = this.canvas.getBoundingClientRect();
+        this.#handleDrag = { handle, id: e.pointerId, x: e.clientX - rect.left, y: e.clientY - rect.top };
       });
-      handle.addEventListener('pointerup', () => {
+      const release = (e: PointerEvent) => {
+        if (this.#handleDrag?.id === e.pointerId && this.#handleDrag.handle === handle) this.#handleDrag = undefined;
+      };
+      handle.addEventListener('lostpointercapture', release);
+      handle.addEventListener('pointercancel', release);
+      handle.addEventListener('pointerup', (e) => {
+        release(e);
         this.#followSelection = true;
         this.#settleMenu();
       });
       handle.addEventListener('pointermove', (e) => {
         if (!handle.hasPointerCapture(e.pointerId)) return;
-        const rect = this.canvas.getBoundingClientRect(),
-          point = this.#at(e.clientX - rect.left, e.clientY - rect.top - 10, true);
+        const rect = this.canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left,
+          y = e.clientY - rect.top;
+        // Place the light under the finger, not the offset text caret.
+        const drag = this.#handleDrag;
+        if (drag?.id === e.pointerId && drag.handle === handle) {
+          drag.x = x;
+          drag.y = y;
+        }
+        const point = this.#at(x, y - 10, true);
         if (point) {
           this.#made = undefined;
           const other = endpoint === 'anchor' ? this.#focus : this.#anchor;
@@ -737,6 +760,7 @@ export class TextSelectionManager {
     }, settleMs);
   }
   #hideHandles() {
+    this.#cancelHandle();
     if (this.#followSelection) this.#hideMenu();
     for (const handle of this.#handles) handle.remove();
     this.#handles = [];

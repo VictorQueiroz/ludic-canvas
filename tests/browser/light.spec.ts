@@ -119,3 +119,69 @@ test('selection capture moves the light without dispatching a canvas drag', asyn
   await page.mouse.move(390, 84);
   expect(await light(304, 84)).toBeCloseTo(26, -1);
 });
+
+test('losing focus or visibility clears native editor and canvas pointer lighting', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
+  await page.goto('/tests/browser/light/?backend=webgl1&editors');
+  await expect(page.locator('output')).toHaveText('webgl1');
+  const light = sampleLight(page);
+  for (const y of [40, 90]) {
+    await page.mouse.move(313, y);
+    expect(await light(313, y)).toBeGreaterThan(246);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    expect(await light(313, y)).toBeCloseTo(26, -1);
+    await page.mouse.move(309, y);
+    expect(await light(309, y)).toBeGreaterThan(246);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+      } finally {
+        Reflect.deleteProperty(document, 'hidden');
+      }
+    });
+    expect(await light(309, y)).toBeCloseTo(26, -1);
+  }
+  await page.mouse.move(326, 90);
+  expect(await light(326, 90)).toBeGreaterThan(246);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  expect(await light(326, 90)).toBeCloseTo(26, -1);
+});
+
+test('touch selection handles carry a paint-only sample until release or cancellation', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Trusted touch injection uses Chromium CDP');
+  await page.goto('/tests/browser/light/?backend=webgl1&selectable');
+  await expect(page.locator('output')).toHaveText('webgl1');
+  const light = sampleLight(page);
+  const cdp = await page.context().newCDPSession(page);
+  const start = (x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 7 }] });
+  const end = (type: 'touchCancel' | 'touchEnd') => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [] });
+  try {
+    await start(253, 24);
+    await expect.poll(() => page.evaluate(() => (window as any).selected())).toBe('Select');
+    await end('touchEnd');
+    const moves = await page.evaluate(() => (window as any).canvasMoves());
+    for (const [endpoint, x, finish] of [
+      ['focus', 310, 'touchEnd'],
+      ['anchor', 256, 'touchCancel'],
+      ['focus', 299, 'blur'],
+    ] as const) {
+      const handle = page.locator('[data-ludic-selection-handle="' + endpoint + '"]');
+      await expect(handle).toBeVisible();
+      const box = await handle.boundingBox();
+      await start(box!.x + 10, box!.y + 10);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 87, id: 7 }] });
+      expect(await light(x, 87)).toBeGreaterThan(246);
+      if (finish === 'blur') {
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        expect(await light(x, 87)).toBeCloseTo(26, -1);
+        await end('touchCancel');
+      } else await end(finish);
+      expect(await light(x, 87)).toBeCloseTo(26, -1);
+    }
+    expect(await page.evaluate(() => (window as any).canvasMoves())).toBe(moves);
+  } finally {
+    await cdp.detach();
+  }
+});
