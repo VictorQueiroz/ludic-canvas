@@ -1,6 +1,6 @@
 # Ludic Canvas
 
-React interfaces for browser games, powered by Yoga WebAssembly layout and WebGL rendering.
+React interfaces for browser games, powered by Yoga WebAssembly layout and WebGL or WebGPU rendering.
 
 [Documentation](https://libraries.ludic-canvas.victorqueiroz.dev) · [Guide](https://libraries.ludic-canvas.victorqueiroz.dev/guide/) · [API reference](https://libraries.ludic-canvas.victorqueiroz.dev/api/)
 
@@ -165,12 +165,14 @@ Yoga 3.2.1 layout in WebAssembly
           ↓
 Painter, animation and hit testing
           ↓
-WebGL 1 or 2 batches + MSDF font atlases
+WebGL or WebGPU batches + MSDF font atlases
 ```
 
 The library owns layout, rendering, animation and input. Your application owns game state, simulation, persistence, audio and assets. Supply image URLs or a resolver, register font atlases, and customize theme tokens. No game schema, asset catalog or ECS is bundled.
 
 Automatic drawing starts by default. For a game-owned loop, pass `autoStart: false` and call `ui.frame(now)` after the game renders. A transparent overlay canvas works independently of the game's renderer. Set `renderer: 'auto'` to prefer WebGL 2 with WebGL 1 fallback. An explicit `'webgl2'` or `'webgl1'` requires that version. Omit the option to keep WebGL 1 or to use the supplied context. Both versions support shared contexts; the UI changes GL state and the engine must reset its state cache before its next pass.
+
+For a dedicated WebGPU surface in a secure context, pass `renderer: 'webgpu'`. The root loads its instanced pipeline on demand and selects half-precision color interpolation if the adapter exposes `shader-f16`. This mode uses canvas scrolling; shared WebGL contexts and forced native scrolling are not supported. If initialization fails, retry with `renderer: 'auto'` on a **fresh** canvas. After WebGPU device loss, destroy and recreate the root.
 
 ## Development
 
@@ -216,7 +218,7 @@ No npm token is stored in GitHub secrets.
 
 ## Compatibility and scope
 
-Ludic Canvas targets desktop and mobile browser games. React 19.3.1 is the tested peer version; react-reconciler 0.34.0 is pinned because its host API is unstable. The browser needs WebGL 1 or 2, WebAssembly SIMD/bulk-memory, createImageBitmap and Pointer Events.
+Ludic Canvas targets desktop and mobile browser games. React 19.3.1 is the tested peer version; react-reconciler 0.34.0 is pinned because its host API is unstable. The browser needs WebGL 1, WebGL 2 or WebGPU, WebAssembly SIMD/bulk-memory, createImageBitmap and Pointer Events.
 
 The runtime supports captured pointer/key events, vertical wheel/touch scrolling, scoped hotkeys, modal focus scopes, spatial focus navigation, DOM control/group semantics, polite live announcements, text scaling and reduced motion. The mirror is a limited accessibility aid rather than a complete semantic document.
 

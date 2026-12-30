@@ -34,6 +34,17 @@ test('the Play gallery switches one game viewport and its integration notes', as
   await expect(kestrel).toHaveAttribute('aria-pressed', 'true');
   await expect(orbital).toHaveAttribute('aria-pressed', 'false');
   await expect(player).toHaveAttribute('data-example', 'kestrel-survey');
+  if (await page.evaluate(() => matchMedia('(max-width: 1100px)').matches)) {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const top = document.querySelector('.example-viewer')!.getBoundingClientRect().top;
+          const bottom = document.querySelector('header')!.getBoundingClientRect().bottom;
+          return Math.abs(top - bottom - 12);
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+  }
   await expectPlayerVisible(player);
   await expect(game.getByRole('button', { name: 'Pause survey', exact: true })).toBeAttached();
   await expect(page.getByRole('heading', { name: 'How Kestrel Survey uses Ludic Canvas.', exact: true })).toBeVisible();
@@ -55,9 +66,11 @@ test('gallery selection supports deep links and browser history', async ({ page 
   await expect(player).toHaveAttribute('data-example', 'kestrel-survey');
   await page.getByRole('button', { name: /Orbital Relay/ }).click();
   await expect(page).toHaveURL(/example=orbital-relay/);
+  const stacked = await page.evaluate(() => matchMedia('(max-width: 1100px)').matches);
   await page.goBack();
   await expect(page).toHaveURL(/example=kestrel-survey/);
   await expect(player).toHaveAttribute('data-example', 'kestrel-survey');
+  if (stacked) await expectPlayerVisible(player);
   await expect(
     page.frameLocator('#example-player').getByRole('button', { name: 'Pause survey', exact: true }),
   ).toBeAttached();
@@ -71,6 +84,7 @@ test('gallery selection supports deep links and browser history', async ({ page 
   }
   await page.goForward();
   await expect(player).toHaveAttribute('data-example', 'orbital-relay');
+  if (stacked) await expectPlayerVisible(player);
   await expect(
     page.frameLocator('#example-player').getByRole('button', { name: 'Launch courier', exact: true }),
   ).toBeAttached();
