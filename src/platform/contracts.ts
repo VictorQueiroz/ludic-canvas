@@ -16,6 +16,7 @@ export interface NativeTextProvider {
 
 import type { Font, FontBook } from '../gfx/font.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
+import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
 
@@ -126,6 +127,10 @@ export interface RenderContext {
   readonly recording?: Recording;
   /** Submit once with this frame. Present only on a timeline-capable layer host. */
   timeline?(command: TimelineCommand): void;
+  /** Set this submission's complete animated-value bindings, even on layer reuse. */
+  bind?(binding: AnimatedValueBinding): void;
+  /** Immediate commands on the host's animation clock, independent of frame submission. */
+  animatedValues?(commands: AnimatedValueCommand[]): void;
   rects?(run: RectRun): void;
   /** Present only with layer support. Subsequent commands are in local device pixels. */
   openLayer?(id: number, layer: LayerProperties): void;
