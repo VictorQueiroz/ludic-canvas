@@ -22,6 +22,9 @@
 <a href="#useKeyboardInset">useKeyboardInset</a>
 <a href="#LiveDraw">LiveDraw</a>
 <a href="#useLiveImage">useLiveImage</a>
+<a href="#MaskStroke">MaskStroke</a>
+<a href="#StrokeMask">StrokeMask</a>
+<a href="#rasterizeStrokeMask">rasterizeStrokeMask</a>
 <a href="#TimelineTarget">TimelineTarget</a>
 <a href="#TimelineChannel">TimelineChannel</a>
 <a href="#TimelineValues">TimelineValues</a>
@@ -502,6 +505,41 @@
 <span class="line"><span style="color:#8B949E"> * display's pixel ratio (at most `maxDpr`); the next frame shows the new pixels. Browser roots only.</span></span>
 <span class="line"><span style="color:#8B949E"> */</span></span>
 <span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> useLiveImage</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">draw</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> LiveDraw</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">deps</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> DependencyList</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">maxDpr</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> string</span><span style="color:#FF7B72"> |</span><span style="color:#79C0FF"> undefined</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
+</section>
+<section id="MaskStroke" class="api-entry">
+<h2>MaskStroke<a class="anchor" href="#MaskStroke" aria-label="Link to MaskStroke">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-MaskStroke-caption" class="code-title">MaskStroke</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-MaskStroke" aria-label="Copy MaskStroke code" hidden>Copy</button></span></figcaption><pre id="code-api-MaskStroke" aria-labelledby="code-api-MaskStroke-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** One round-capped path. Overlapping segments of a path never darken its joins. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> MaskStroke</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Polyline vertices, or a start followed by two control points and an endpoint per cubic. */</span></span>
+<span class="line"><span style="color:#FFA657">    points</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#E6EDF3"> (</span><span style="color:#FF7B72">readonly</span><span style="color:#E6EDF3"> [</span><span style="color:#FFA657">x</span><span style="color:#E6EDF3">: </span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">y</span><span style="color:#E6EDF3">: </span><span style="color:#79C0FF">number</span><span style="color:#E6EDF3">])[];</span></span>
+<span class="line"><span style="color:#FFA657">    curve</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'polyline'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'cubic'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** In drawing units. Default 1. */</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** From 0 to 1. Default 1. */</span></span>
+<span class="line"><span style="color:#FFA657">    opacity</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="StrokeMask" class="api-entry">
+<h2>StrokeMask<a class="anchor" href="#StrokeMask" aria-label="Link to StrokeMask">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-StrokeMask-caption" class="code-title">StrokeMask</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-StrokeMask" aria-label="Copy StrokeMask code" hidden>Copy</button></span></figcaption><pre id="code-api-StrokeMask" aria-labelledby="code-api-StrokeMask-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A single-color drawing in a logical box. Strokes composite in source order. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> StrokeMask</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    strokes</span><span style="color:#FF7B72">:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FFA657"> MaskStroke</span><span style="color:#E6EDF3">[];</span></span>
+<span class="line"><span style="color:#8B949E">    /** Uniform centered fit. Default contain. */</span></span>
+<span class="line"><span style="color:#FFA657">    fit</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'contain'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'cover'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Fade from full coverage at the top to zero at this fraction of the output height, in (0, 1]. */</span></span>
+<span class="line"><span style="color:#FFA657">    fadeEnd</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="rasterizeStrokeMask" class="api-entry">
+<h2>rasterizeStrokeMask<a class="anchor" href="#rasterizeStrokeMask" aria-label="Link to rasterizeStrokeMask">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-rasterizeStrokeMask-caption" class="code-title">rasterizeStrokeMask</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-rasterizeStrokeMask" aria-label="Copy rasterizeStrokeMask code" hidden>Copy</button></span></figcaption><pre id="code-api-rasterizeStrokeMask" aria-labelledby="code-api-rasterizeStrokeMask-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/**</span></span>
+<span class="line"><span style="color:#8B949E"> * Rasterize white, straight RGBA pixels in top-down rows. Use Image tint for color.</span></span>
+<span class="line"><span style="color:#8B949E"> * Output is limited to 8192 per axis and 4 million pixels. Rejects excessive</span></span>
+<span class="line"><span style="color:#8B949E"> * geometry and raster work. Generate on size or path changes, not every frame.</span></span>
+<span class="line"><span style="color:#8B949E"> */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> declare</span><span style="color:#FF7B72"> function</span><span style="color:#D2A8FF"> rasterizeStrokeMask</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">mask</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> StrokeMask</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">width</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">height</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> Uint8Array</span><span style="color:#E6EDF3">;</span></span></code></pre></figure>
 </section>
 <section id="TimelineTarget" class="api-entry">
 <h2>TimelineTarget<a class="anchor" href="#TimelineTarget" aria-label="Link to TimelineTarget">#</a></h2>

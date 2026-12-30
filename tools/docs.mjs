@@ -401,6 +401,7 @@ for (const file of [
   'platform/contracts',
   'context',
   'live-image',
+  'stroke-mask',
   'timeline',
   'browser/motion-compositor',
   'controls',
