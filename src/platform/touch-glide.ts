@@ -74,7 +74,7 @@ export class TouchGlide {
     this.#duration = Math.log(rest / Math.abs(speed)) / Math.log(rate);
   }
 
-  static release(node: HostNode, velocity: number, placed: Placed) {
+  static release(node: HostNode, velocity: number, now: number, placed: Placed) {
     const speed = Math.max(-8000, Math.min(8000, velocity));
     if (
       !Number.isFinite(speed) ||
@@ -83,11 +83,12 @@ export class TouchGlide {
       node.ctx.motionPreferences?.reducedMotion
     )
       return;
-    node.ctx.touchGlide = new TouchGlide(node, speed, node.ctx.scheduler!.now(), placed);
+    node.ctx.touchGlide = new TouchGlide(node, speed, now, placed);
     node.ctx.invalidate();
   }
 
   interrupt(node: HostNode) {
+    if (node.ctx.touchGlide !== this) return;
     for (let n: HostNode | undefined = this.#node; n; n = n.parent)
       if (n === node) {
         node.ctx.touchGlide = undefined;
@@ -97,13 +98,12 @@ export class TouchGlide {
 
   step(now: number) {
     const ctx = this.#node.ctx;
-    // Capture has ended. A host can still remove or collapse any layer on
-    // the route between frames, without changing the submitted model.
-    if (
-      ctx.motionPreferences?.reducedMotion ||
-      !canGlide(this.#node) ||
-      (this.#node.hitLayer !== undefined && !this.#placed(this.#node))
-    ) {
+    if (ctx.touchGlide !== this) return;
+    // Reading placement calls into the host. It may synchronously revoke
+    // this coast or even install a replacement before returning.
+    const visible = this.#node.hitLayer === undefined || this.#placed(this.#node);
+    if (ctx.touchGlide !== this) return;
+    if (!visible || ctx.motionPreferences?.reducedMotion || !canGlide(this.#node)) {
       ctx.touchGlide = undefined;
       return;
     }

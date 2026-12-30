@@ -53,7 +53,7 @@ export interface RuntimeContext {
   onError?: (error: unknown) => void;
   nextNodeId?: number;
   /** Contact permitted to release momentum until another writer takes over. */
-  pendingGlide?: { node: HostNode };
+  pendingGlide?: { node: HostNode } | { interrupted?: Set<HostNode> };
   touchGlide?: import('../platform/touch-glide.ts').TouchGlide | undefined;
   exits?: Set<HostNode>;
   pendingBranches?: Set<HostNode>;

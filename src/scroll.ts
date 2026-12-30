@@ -212,12 +212,19 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
 // A command on a parent must also stop a child from handing it residual travel.
 export function interruptGlide(node: HostNode) {
   const ctx = node.ctx;
-  if (ctx?.pendingGlide) {
-    for (let n: HostNode | undefined = ctx.pendingGlide.node; n; n = n.parent) {
-      if (n === node) {
-        delete ctx.pendingGlide;
-        break;
+  const pending = ctx?.pendingGlide;
+  if (pending) {
+    if ('node' in pending) {
+      for (let n: HostNode | undefined = pending.node; n; n = n.parent) {
+        if (n === node) {
+          delete ctx.pendingGlide;
+          break;
+        }
       }
+    } else {
+      // The host has not returned the initial placement yet, so the contact
+      // cannot identify its scroll route until after this interruption.
+      (pending.interrupted ??= new Set()).add(node);
     }
   }
   ctx?.touchGlide?.interrupt(node);

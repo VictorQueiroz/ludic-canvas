@@ -82,7 +82,7 @@ async function fixture(
     event(end, at, 40, { pointerType });
     return frame(at);
   }
-  return { ui, inner, outer, frame, event, flick };
+  return { host, ui, inner, outer, frame, event, flick };
 }
 
 it('integrates bounded decay identically across retained frames and sparse frames', async () => {
@@ -573,3 +573,180 @@ it.each(['pointerdown', 'pointermove', 'pointerup'])(
     expect(frame(250)).toBeGreaterThan(start + 40);
   },
 );
+
+it.each(['cancel', 'replace-visible', 'replace-hidden'])('honors %s during a host coast query', async (kind) => {
+  const ref = createRef<HostNode>();
+  let hook: (() => boolean) | undefined;
+  const { event, frame, flick, outer } = await fixture({ ref, layer: true }, 180, true, () => {
+    const current = hook;
+    hook = undefined;
+    return current?.() ? {} : ref.current ? { [ref.current.id]: [1, 0, 0, 1, 0, 0] } : undefined;
+  });
+  const node = ref.current!;
+  expect(flick()).toBe(50);
+  const old = node.ctx.touchGlide!;
+  expect(node.hitLayer).toBeDefined();
+  hook = () => {
+    event('blur', 60);
+    if (kind !== 'cancel') {
+      event('pointerdown', 62, 90);
+      event('pointermove', 82, 80);
+      event('pointerup', 82, 80);
+    }
+    return kind === 'replace-hidden';
+  };
+  old.step(250);
+  expect(node.scrollY).toBe(kind === 'cancel' ? 50 : 60);
+  expect(outer.getSnapshot().offset).toBe(0);
+  expect(node.ctx.touchGlide).not.toBe(old);
+  if (kind === 'cancel') expect(node.ctx.touchGlide).toBeUndefined();
+  else {
+    const replacement = node.ctx.touchGlide;
+    expect(replacement).toBeDefined();
+    old.interrupt(node);
+    old.step(500);
+    expect(node.ctx.touchGlide).toBe(replacement);
+    expect(node.scrollY).toBe(60);
+    expect(frame(100)).toBeGreaterThan(60);
+  }
+});
+
+it.each(['pointermove', 'pointerup', 'pointercancel'])(
+  'rejects stale %s when reading the host placement replaces the route',
+  async (type) => {
+    let hook: (() => void) | undefined;
+    const { event, frame } = await fixture({}, 1200, undefined, () => {
+      const current = hook;
+      hook = undefined;
+      current?.();
+      return undefined;
+    });
+    event('pointerdown', 0, 90, { pointerId: 1 });
+    hook = () => {
+      event('pointercancel', 21, 50, { pointerId: 1 });
+      event('pointerdown', 22, 90, { pointerId: 2 });
+    };
+    event(type, 20, 50, { pointerId: 1 });
+    expect(frame(23)).toBe(0);
+    event('pointermove', 42, 50, { pointerId: 2 });
+    expect(frame(42)).toBe(40);
+    event('pointerup', 42, 50, { pointerId: 2 });
+    expect(frame(250)).toBeGreaterThan(40);
+  },
+);
+
+it('honors focus taken while resolving the initial host placement', async () => {
+  let hook: (() => void) | undefined;
+  const { ui, event, frame } = await fixture(
+    {
+      children: (
+        <View id="item" label="Item" focusable style={{ position: 'absolute', top: 60, width: 100, height: 30 }} />
+      ),
+    },
+    1200,
+    undefined,
+    () => {
+      const current = hook;
+      hook = undefined;
+      current?.();
+      return undefined;
+    },
+  );
+  let focused = false;
+  hook = () => {
+    focused = ui.focus('item');
+  };
+  event('pointerdown', 0, 90);
+  expect(focused).toBe(true);
+  event('pointermove', 20, 50);
+  event('pointerup', 20, 50);
+  expect(frame(20)).toBe(40);
+  expect(frame(250)).toBe(40);
+});
+
+it.each(['blur', 'replace'])('honors a synchronous %s when sampling the release clock', async (kind) => {
+  const { host, event, frame } = await fixture();
+  event('pointerdown', 0, 90, { pointerId: 1 });
+  event('pointermove', 20, 50, { pointerId: 1 });
+  expect(frame(20)).toBe(40);
+  const now = host.scheduler.now;
+  host.scheduler.now = () => {
+    host.scheduler.now = now;
+    event('blur', 21);
+    if (kind === 'replace') event('pointerdown', 22, 90, { pointerId: 2 });
+    return 20;
+  };
+  event('pointerup', 20, 50, { pointerId: 1 });
+  if (kind === 'replace') {
+    expect(host.hasPointerCapture(2)).toBe(true);
+    event('pointermove', 42, 50, { pointerId: 2 });
+    expect(frame(42)).toBe(80);
+  } else expect(frame(250)).toBe(40);
+});
+
+it.each(['pointerdown', 'pointermove', 'pointerup'])(
+  'does not apply a stale untimed %s after clock reentry',
+  async (type) => {
+    const { host, event, frame } = await fixture();
+    if (type !== 'pointerdown') event('pointerdown', 0, 90, { pointerId: 1 });
+    const now = host.scheduler.now;
+    host.scheduler.now = () => {
+      host.scheduler.now = now;
+      event('pointercancel', 21, 50, { pointerId: 1 });
+      event('pointerdown', 22, 90, { pointerId: 2 });
+      return 20;
+    };
+    event(type, 20, 50, { pointerId: 1, timeStamp: undefined });
+    expect(host.hasPointerCapture(2)).toBe(true);
+    expect(frame(23)).toBe(0);
+    event('pointermove', 42, 50, { pointerId: 2 });
+    expect(frame(42)).toBe(40);
+  },
+);
+
+it.each(['hasPointerCapture', 'releasePointer'] as const)('preserves a reused pointer id during %s', async (method) => {
+  const hover: boolean[] = [];
+  const { host, event, frame } = await fixture({ onHover: (value) => hover.push(value) });
+  event('pointerdown', 0, 90, { pointerId: 1 });
+  const has = host.hasPointerCapture,
+    release = host.releasePointer;
+  function replace() {
+    host.hasPointerCapture = has;
+    host.releasePointer = release;
+    event('pointerdown', 22, 90, { pointerId: 1 });
+  }
+  if (method === 'hasPointerCapture')
+    host.hasPointerCapture = (id) => {
+      replace();
+      return has(id);
+    };
+  else
+    host.releasePointer = (id) => {
+      release(id);
+      replace();
+    };
+  event('pointerup', 20, 50, { pointerId: 1 });
+  expect(host.hasPointerCapture(1)).toBe(true);
+  expect(hover).toEqual([true]);
+  event('pointermove', 42, 50, { pointerId: 1 });
+  expect(frame(42)).toBe(40);
+  event('pointerup', 42, 50, { pointerId: 1 });
+  expect(hover).toEqual([true, false]);
+  expect(frame(250)).toBeGreaterThan(40);
+});
+
+it('gives a second finger precedence during the initial host placement query', async () => {
+  let hook: (() => void) | undefined;
+  const { host, event, frame } = await fixture({}, 1200, undefined, () => {
+    const current = hook;
+    hook = undefined;
+    current?.();
+    return undefined;
+  });
+  hook = () => event('pointerdown', 1, 50, { pointerId: 2, isPrimary: false });
+  event('pointerdown', 0, 90, { pointerId: 1 });
+  event('pointermove', 20, 50, { pointerId: 1 });
+  expect(host.hasPointerCapture(1)).toBe(false);
+  event('pointerup', 20, 50, { pointerId: 1 });
+  expect(frame(250)).toBe(0);
+});
