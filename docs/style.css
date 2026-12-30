@@ -1,3 +1,4 @@
+@import './reader/print.css';
 :root {
   color-scheme: dark;
   --bg: #0a101a;
@@ -1129,4 +1130,145 @@ aside a:hover {
     column-gap: 14px;
     row-gap: 10px;
   }
+}
+
+:root {
+  --bg: #101213;
+  --surface: #171a1b;
+  --line: #2d3132;
+  --text: #f3f4ed;
+  --muted: #a5aaa9;
+  --blue: #c3f185;
+  --mint: #a1e6cd;
+}
+header {
+  background: #101213f5;
+}
+.brand,
+.home h1,
+.document h1 {
+  letter-spacing: -0.045em;
+}
+.mark {
+  background: var(--blue);
+  color: var(--bg);
+  border: 0;
+  border-radius: 50%;
+}
+header nav a[aria-current] {
+  color: var(--blue);
+}
+header nav a,
+main :is(h1, h2, h3, h4, p, li, td, th),
+.learning-path a,
+footer > span {
+  font-family: Reader, sans-serif;
+}
+aside a,
+main .eyebrow,
+.code-block pre code,
+main p code,
+main li code,
+main td code,
+.learning-path a span {
+  font-family: ReaderMono, monospace;
+}
+.code-block pre code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+main .lead,
+.document p,
+.document li,
+.document td {
+  color: #bec4c3;
+}
+.document p,
+.document li {
+  font-size: 16px;
+  line-height: 1.75;
+}
+.document .lead {
+  font-size: 19px;
+  line-height: 1.6;
+}
+.document h2 {
+  letter-spacing: -0.035em;
+  font-weight: 500;
+}
+.document h1,
+.hero h1 {
+  font-weight: 450;
+}
+.document section {
+  border-top: 1px solid var(--line);
+  padding-top: 32px;
+}
+.document .eyebrow,
+.home .eyebrow,
+.document p a,
+.document td a,
+.document h2 .anchor,
+.aside-title {
+  color: var(--blue);
+}
+aside a {
+  color: #b7bfbe;
+  font-size: 12px;
+}
+.document td code,
+li code,
+p code,
+.document th,
+.scope-note,
+.doc-callout,
+.learning-path a,
+.code-block figcaption {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--line);
+}
+.learning-path a:hover {
+  border-color: var(--blue);
+  background: #1c211d;
+}
+.primary,
+.primary:hover {
+  background: var(--blue);
+  color: var(--bg);
+}
+.secondary {
+  color: var(--text);
+  border-color: var(--line);
+}
+.code-block,
+.document th,
+.document td {
+  border-color: var(--line);
+}
+.document pre,
+.code-block pre {
+  background: #0c0e0f !important;
+}
+.api-entry h2,
+.hero-note,
+.document .eyebrow {
+  font-family: ReaderMono, monospace;
+}
+.document .eyebrow {
+  font-size: 11px;
+}
+.document p,
+.document li,
+.lead,
+header nav a,
+.document h1,
+.home h1 {
+  word-spacing: 0.1em;
+}
+main h1,
+.home .hero h1,
+.document h1 {
+  letter-spacing: -0.035em;
 }
