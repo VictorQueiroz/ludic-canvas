@@ -2,6 +2,12 @@ import type { HostNode } from '../runtime/nodes.ts';
 import { scrollRouteVisible } from './scroll-visibility.ts';
 import { interruptGlide, setScrollPosition } from '../scroll.ts';
 
+type Running = { target: number; time: number };
+// A reservation replaces the input destination, not the clock driving the
+// visible offset. Even deeply nested steps share just one running sample.
+export type ScrollSeek = Running | { target: number; running: Running | undefined };
+
+const running = (seek: ScrollSeek | undefined) => seek && ('running' in seek ? seek.running : seek);
 const clamp = (n: HostNode, offset: number) => Math.max(0, Math.min(offset, n.contentHeight - n.box.h));
 
 // Native scrolling may advance between frames. Never substitute a canvas target for its live offset.
@@ -19,21 +25,23 @@ export function advanceSeek(node: HostNode, now: number) {
   // Host placement can synchronously replace or interrupt this destination.
   const active = visible(node);
   if (node.scrollSeek !== seek) return;
-  if (active) sample(node, now);
+  if (active) sample(node, running(seek), now);
   else node.scrollSeek = undefined;
 }
 
 /** Sample before publishing, or before replacing a target between frames. */
-function sample(node: HostNode, now: number) {
-  const seek = node.scrollSeek;
-  if (seek?.time === undefined) return;
+function sample(node: HostNode, seek: Running | undefined, now: number) {
+  if (!seek) return;
   seek.target = clamp(node, seek.target);
   const elapsed = Math.max(0, now - seek.time);
   seek.time += elapsed;
   // Exponential approach: after 55 ms the remaining distance has fallen by 1/e.
   const remaining = (seek.target - node.scrollY) * Math.exp(-elapsed / 55);
   if (node.ctx.motionPreferences?.reducedMotion || Math.abs(remaining) < 0.5) {
-    setScrollPosition(node, seek.target);
+    // A frame inside the clock callback may settle the old motion before
+    // the new destination has a start time. Keep that reservation alive.
+    if (node.scrollSeek === seek) setScrollPosition(node, seek.target);
+    else node.scrollY = seek.target;
   } else node.scrollY = seek.target - remaining;
 }
 
@@ -52,13 +60,13 @@ export function scrollStep(node: HostNode, offset: number, current: number) {
   // this destination, while focus, teardown and direct input may revoke it.
   interruptGlide(node);
   const previous = node.scrollSeek;
-  const request = (node.scrollSeek = { target });
+  const motion = running(previous);
+  const request = (node.scrollSeek = { target, running: motion });
   let now: number;
   let active: boolean;
   try {
-    now = node.ctx.motionPreferences?.reducedMotion
-      ? 0
-      : Math.max(previous?.time ?? -Infinity, node.ctx.scheduler!.now());
+    now = node.ctx.motionPreferences?.reducedMotion ? 0 : node.ctx.scheduler!.now();
+    if (!Number.isFinite(now)) throw new Error('Invalid scroll step timestamp');
     active = node.scrollSeek === request && visible(node);
   } catch (error) {
     if (node.scrollSeek === request) node.scrollSeek = previous;
@@ -69,8 +77,9 @@ export function scrollStep(node: HostNode, offset: number, current: number) {
     node.scrollSeek = undefined;
     return false;
   }
-  node.scrollSeek = previous;
-  sample(node, now);
+  // A nested frame can have advanced further than the clock just returned.
+  if (motion) now = Math.max(motion.time, now);
+  sample(node, motion, now);
   const immediate = node.ctx.motionPreferences?.reducedMotion || Math.abs(node.scrollY - target) <= 0.5;
   setScrollPosition(node, immediate ? target : node.scrollY);
   if (!immediate) node.scrollSeek = { target, time: now };

@@ -492,7 +492,7 @@ export class HostNode {
   scrollY = 0;
   paintedScrollY = 0;
   /** The destination is reserved before the host supplies its start time. */
-  scrollSeek?: { target: number; time?: number } | undefined;
+  scrollSeek?: import('../platform/scroll-steps.ts').ScrollSeek | undefined;
   /**
    * Elastic overscroll of a canvas-scrolled region (macOS/iOS rubber band): how far the content shows past its
    * top (negative) or bottom (positive) end, in layout pixels. Visual only; scrollY stays in range.

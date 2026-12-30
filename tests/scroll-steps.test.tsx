@@ -510,3 +510,126 @@ it('allows a subscriber to tear down the root while a step is publishing', async
   expect(submit).not.toHaveBeenCalled();
   expect(scroll.getSnapshot().connected).toBe(false);
 });
+
+it.each([2, 4])('samples the running trajectory once across %i nested keys', async (count) => {
+  const nested = await fixture(),
+    sequential = await fixture();
+  for (const region of [nested, sequential]) {
+    region.key('End');
+    region.at(55);
+  }
+  for (let i = 0; i < count; i++) sequential.key('ArrowUp', true);
+  const clock = nested.host.scheduler.now;
+  let remaining = count - 1;
+  nested.host.scheduler.now = () => {
+    if (remaining > 0) {
+      remaining--;
+      nested.key('ArrowUp', true);
+    }
+    return clock();
+  };
+  nested.key('ArrowUp');
+  nested.host.scheduler.now = clock;
+  expect(nested.frame(110)).toBeCloseTo(sequential.frame(110), 6);
+  expect(nested.frame(600)).toBe(500 - count * 48);
+});
+
+it.each(['inner failure', 'outer failure', 'cancellation', 'reduced'])(
+  'keeps the newest valid target after %s during retargeting',
+  async (mode) => {
+    const ref = createRef<HostNode>();
+    const { host, frame, key, ui, wheel } = await fixture({ ref });
+    const error = new Error('clock failure');
+    const reports: unknown[] = [];
+    ref.current!.ctx.onError = (reason) => reports.push(reason);
+    key('End');
+    const clock = host.scheduler.now;
+    host.scheduler.now = () => {
+      host.scheduler.now = () => {
+        host.scheduler.now = clock;
+        if (mode === 'inner failure') throw error;
+        if (mode === 'cancellation') wheel(7, 0);
+        if (mode === 'reduced') ui.setMotion({ ...defaultPlatformMotion, reducedMotion: true });
+        return 55;
+      };
+      key('ArrowUp', true);
+      if (mode === 'outer failure') throw error;
+      return 55;
+    };
+    key('ArrowUp');
+    expect(reports).toEqual(mode.endsWith('failure') ? [error] : []);
+    const target = mode === 'inner failure' ? 452 : 404;
+    const sample = 500 * (1 - 1 / Math.E);
+    expect(frame(110)).toBeCloseTo(
+      mode === 'cancellation' ? 7 : mode === 'reduced' ? target : target + (sample - target) / Math.E,
+      6,
+    );
+    expect(frame(600)).toBe(mode === 'cancellation' ? 7 : target);
+  },
+);
+
+it.each([55, 500])(
+  'a reentrant frame at %i samples the old motion without dropping the reserved step',
+  async (time) => {
+    const { ui, host, key, scroll, frame } = await fixture();
+    key('End');
+    const clock = host.scheduler.now;
+    host.scheduler.now = () => {
+      host.scheduler.now = clock;
+      ui.frame(time);
+      return time - 10;
+    };
+    key('ArrowUp');
+    const position = time === 55 ? 500 * (1 - 1 / Math.E) : 500;
+    expect(scroll.getSnapshot().offset).toBeCloseTo(position, 6);
+    expect(frame(time)).toBeCloseTo(position, 6);
+    expect(frame(time + 55)).toBeCloseTo(452 + (position - 452) / Math.E, 6);
+    expect(frame(time + 600)).toBe(452);
+  },
+);
+
+it.each([NaN, Infinity])(
+  'rejects an invalid host time (%s) without poisoning the previous trajectory',
+  async (timestamp) => {
+    const ref = createRef<HostNode>();
+    const { host, key, frame } = await fixture({ ref });
+    const errors: unknown[] = [];
+    ref.current!.ctx.onError = (reason) => errors.push(reason);
+    key('End');
+    const clock = host.scheduler.now;
+    host.scheduler.now = () => timestamp;
+    key('ArrowUp');
+    host.scheduler.now = clock;
+    expect(frame(55)).toBeCloseTo(500 * (1 - 1 / Math.E), 6);
+    expect(frame(600)).toBe(500);
+    expect(errors).toHaveLength(1);
+  },
+);
+
+it('keeps a nested discrete wheel step if the outer placement query then fails', async () => {
+  const ref = createRef<HostNode>();
+  let hook: (() => void) | undefined;
+  const { frame, key, wheel, at } = await fixture(
+    { ref, layer: true },
+    (child) => child,
+    () => {
+      const current = hook;
+      hook = undefined;
+      current?.();
+      return ref.current ? { [ref.current.id]: [1, 0, 0, 1, 0, 0] } : undefined;
+    },
+  );
+  const error = new Error('placement rejected');
+  const reports: unknown[] = [];
+  ref.current!.ctx.onError = (reason) => reports.push(reason);
+  key('End');
+  at(55);
+  hook = () => {
+    wheel(-1, 1);
+    throw error;
+  };
+  key('ArrowUp');
+  expect(reports).toEqual([error]);
+  expect(frame(110)).toBeCloseTo(420 + (500 * (1 - 1 / Math.E) - 420) / Math.E, 6);
+  expect(frame(600)).toBe(420);
+});
