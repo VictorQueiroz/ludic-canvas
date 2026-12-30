@@ -98,6 +98,10 @@ export class PointerRouter {
       if (node.hitLayer === node.id && !unproject(this.#transforms[node.id], 0, 0)) return true;
     return false;
   }
+  /** Resume ordinary hover after a different gesture owner releases the mouse. */
+  protected resumeHoverAt(x: number, y: number) {
+    if (this.enabled && this.#pointerId === undefined) this.#pointer = [x, y];
+  }
   protected refreshPointer() {
     this.#readPresentation();
     if (this.#capture?.destroyed || this.#pressed?.destroyed || this.#lostCapture()) this.cancelPointer();

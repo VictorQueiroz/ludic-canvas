@@ -1,12 +1,18 @@
 import { useLayoutEffect } from 'react';
-import { createUI, TextInput, TextArea, View } from '../../../src/index.ts';
+import { createUI, Text, TextInput, TextArea, View } from '../../../src/index.ts';
 
 const canvas = document.querySelector('canvas')!;
-const renderer = new URLSearchParams(location.search).get('backend') as 'webgl1' | 'webgl2' | 'webgpu';
+const query = new URLSearchParams(location.search);
+const renderer = query.get('backend') as 'webgl1' | 'webgl2' | 'webgpu';
 const ui = await createUI({ canvas, renderer, autoStart: false, scrollMode: 'canvas', clearColor: '#000000' });
-const editors = new URLSearchParams(location.search).has('editors');
+const editors = query.has('editors');
+const selectable = query.has('selectable');
 let canvasMoves = 0;
-Object.assign(window, { paintLight: () => ui.frame(), canvasMoves: () => canvasMoves });
+Object.assign(window, {
+  paintLight: () => ui.frame(),
+  canvasMoves: () => canvasMoves,
+  selected: () => ui.selection?.text(),
+});
 function Scene() {
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
@@ -44,13 +50,18 @@ function Scene() {
       />
       <View style={{ position: 'absolute', left: 234, top: 16, width: 94, height: 100, overflow: 'hidden' }}>
         <View
-          onPointerMove={editors ? () => canvasMoves++ : undefined}
+          onPointerMove={editors || selectable ? () => canvasMoves++ : undefined}
           style={{
             width: 110,
             height: 100,
             innerGlow: { color: '#ffffff', sigma: 12, followPointer: true, floor: 0.1 },
           }}
         >
+          {selectable && (
+            <Text userSelect="text" style={{ fontSize: 16 }}>
+              Select me
+            </Text>
+          )}
           {editors && (
             <>
               <TextInput label="Name" value="ABC" onValueChange={() => {}} style={{ height: 50, width: 90 }} />

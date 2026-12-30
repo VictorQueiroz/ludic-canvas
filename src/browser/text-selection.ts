@@ -375,6 +375,12 @@ export class TextSelectionManager {
     this.#focus = reverse ? start : end;
     this.#paint();
   }
+  // Selection owns these coordinates until it releases or cancels capture.
+  // Expose a paint sample without re-routing a drag through canvas controls.
+  get pointerPosition(): [number, number] | undefined {
+    const drag = this.#drag;
+    return drag && [drag.x, drag.y];
+  }
   pointerDown(event: PointerEvent, onSelection?: () => void): boolean {
     if (!this.#enabled || event.button !== 0 || !event.isPrimary) return false;
     const rect = this.canvas.getBoundingClientRect(),

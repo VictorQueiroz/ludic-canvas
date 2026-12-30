@@ -25,7 +25,7 @@ export class InputSystem extends PointerRouter {
   readonly #controls = new Map<HostNode, ControlElement>();
   readonly #editors: EditorManager;
   override get pointerPosition() {
-    return super.pointerPosition ?? this.#editors.pointerPosition;
+    return this.#selection.pointerPosition ?? super.pointerPosition ?? this.#editors.pointerPosition;
   }
   readonly #groups = new Map<HostNode, HTMLDivElement>();
   readonly #controlNodes = new WeakMap<HTMLElement, HostNode>();
@@ -160,6 +160,7 @@ export class InputSystem extends PointerRouter {
     });
     listen(canvas, 'pointerup', (e) => {
       if (!this.#selection.pointerUp(e)) this.pointerUp(this.#pointerEvent(e));
+      else if (e.pointerType === 'mouse') this.resumeHoverAt(...this.#local(e));
     });
     listen(canvas, 'pointercancel', (e) => {
       this.#selection.cancel();

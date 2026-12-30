@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium software adapters');
@@ -59,17 +59,21 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
   }
 }
 
-test('pointer lighting follows native fields without routing their gestures to the canvas', async ({ page }, info) => {
-  test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
-  await page.goto('/tests/browser/light/?backend=webgl1&editors');
-  await expect(page.locator('output')).toHaveText('webgl1');
-  const light = async (x: number, y: number) => {
+function sampleLight(page: Page) {
+  return async (x: number, y: number) => {
     await page.evaluate(() => (window as any).paintLight());
     const { pixels, width, channels } = decodeScreenshot(
       await page.screenshot({ clip: { x: 0, y: 0, width: 340, height: 160 }, scale: 'css' }),
     );
     return pixels[(y * width + x) * channels]!;
   };
+}
+
+test('pointer lighting follows native fields without routing their gestures to the canvas', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
+  await page.goto('/tests/browser/light/?backend=webgl1&editors');
+  await expect(page.locator('output')).toHaveText('webgl1');
+  const light = sampleLight(page);
   for (const [label, y] of [
     ['Name', 40],
     ['Notes', 90],
@@ -90,4 +94,28 @@ test('pointer lighting follows native fields without routing their gestures to t
   expect(await page.evaluate(() => (window as any).canvasMoves())).toBe(0);
   await page.mouse.move(390, 90);
   expect(await light(313, 90)).toBeCloseTo(26, -1);
+});
+
+test('selection capture moves the light without dispatching a canvas drag', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
+  await page.goto('/tests/browser/light/?backend=webgl1&selectable');
+  await expect(page.locator('output')).toHaveText('webgl1');
+  const light = sampleLight(page);
+  const moves = () => page.evaluate(() => (window as any).canvasMoves());
+  await page.mouse.move(236, 24);
+  const before = await moves();
+  await page.mouse.down();
+  await page.mouse.move(312, 84);
+  await expect.poll(() => page.evaluate(() => (window as any).selected())).toBe('Select me');
+  expect(await light(312, 84)).toBeGreaterThan(246);
+  await page.mouse.move(265, 84);
+  expect(await light(265, 84)).toBeGreaterThan(246);
+  expect(await light(312, 84)).toBeLessThan(32);
+  await page.mouse.up();
+  expect(await light(265, 84)).toBeGreaterThan(246);
+  expect(await moves()).toBe(before);
+  await page.mouse.move(304, 84);
+  expect(await light(304, 84)).toBeGreaterThan(246);
+  await page.mouse.move(390, 84);
+  expect(await light(304, 84)).toBeCloseTo(26, -1);
 });
