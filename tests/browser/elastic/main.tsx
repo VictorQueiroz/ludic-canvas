@@ -1,9 +1,17 @@
-import { createUI, ScrollArea, Text, View } from '../../../src/index.ts';
+import { createScrollHandle, createUI, ScrollArea, Text, View } from '../../../src/index.ts';
 
 // A canvas-scrolled region (scrollMode="canvas") with the rubber band forced on, as on macOS, and a natively
 // scrolled one beside it (the browser's own rubber band).
 const canvas = document.querySelector('canvas')!;
-const root = await createUI({ canvas, autoStart: true, elasticScroll: true });
+const edge = location.search.includes('edge');
+const scroll = createScrollHandle();
+let presses = 0;
+const root = await createUI({
+  canvas,
+  autoStart: true,
+  elasticScroll: true,
+  nativeElasticScroll: edge,
+});
 const nodes: Record<string, any> = {};
 const keep = (name: string) => (node: unknown) => {
   if (node) nodes[name] = node;
@@ -14,27 +22,49 @@ const rows = (n: number) =>
       {`Row ${i}`}
     </Text>
   ));
-root.render(
-  <View style={{ flex: 1, padding: 10, gap: 10, flexDirection: 'row' }}>
-    <ScrollArea
-      {...({ ref: keep('canvas') } as object)}
-      label="Canvas list"
-      scrollMode="canvas"
-      style={{ flex: 1, height: 300 }}
-    >
-      {rows(40)}
-    </ScrollArea>
-    <ScrollArea {...({ ref: keep('native') } as object)} label="Native list" style={{ flex: 1, height: 300 }}>
-      {rows(40)}
-    </ScrollArea>
-  </View>,
-);
+const render = (nested = false) =>
+  root.render(
+    <View style={{ flex: 1, padding: 10, gap: 10, flexDirection: 'row' }}>
+      <ScrollArea
+        {...({ ref: keep('canvas') } as object)}
+        label="Canvas list"
+        scrollMode="canvas"
+        style={{ flex: 1, height: 300 }}
+      >
+        {rows(40)}
+      </ScrollArea>
+      <ScrollArea
+        {...({ ref: keep('native') } as object)}
+        scrollHandle={scroll}
+        label="Native list"
+        style={{ flex: 1, height: 300 }}
+      >
+        {nested && (
+          <ScrollArea label="Nested" style={{ height: 60 }}>
+            {rows(6)}
+          </ScrollArea>
+        )}
+        {edge && <View onPress={() => presses++} label="Action" style={{ height: 30 }} />}
+        {rows(40)}
+      </ScrollArea>
+    </View>,
+  );
+render();
 Object.assign(window, {
   elastic: {
     root,
+    render,
+    scroll,
+    presses: () => presses,
     state(name: string) {
       const n = nodes[name];
-      return { scrollY: n.scrollY, overscrollY: n.overscrollY, height: n.box.h, max: n.contentHeight - n.box.h };
+      return {
+        painted: n.paintedScrollY,
+        scrollY: n.scrollY,
+        overscrollY: n.overscrollY,
+        height: n.box.h,
+        max: n.contentHeight - n.box.h,
+      };
     },
     /** A trackpad-like wheel over a list (pixel deltas, no notches); returns whether the page's default was taken. */
     wheel(name: string, deltaY: number, ctrlKey = false) {
