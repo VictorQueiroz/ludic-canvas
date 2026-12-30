@@ -1,7 +1,7 @@
 // Prop types for the four host primitives of the WebGL UI. Styles mix
 // Yoga layout properties with visual ones, React-Native style.
 
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { FontFamily } from '../gfx/font.ts';
 import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
 import type { EditorProps } from '../platform/editor-types.ts';
@@ -231,6 +231,8 @@ export interface UIEvent {
 }
 /** Coordinates are CSS pixels; local coordinates include the node's inherited scale. */
 export interface UIPointerEvent extends UIEvent {
+  /** Surface pixels per logical horizontal unit at the current event target. */
+  scaleX?: number;
   x: number;
   y: number;
   localX: number;
@@ -290,7 +292,13 @@ export interface UIKeyEvent extends UIEvent {
   metaKey: boolean;
 }
 
+/** A node ref identifies the mounted primitive in its own root. */
+export interface NodeHandle {
+  readonly id: number;
+}
+
 export interface CommonProps extends Interactive {
+  ref?: Ref<NodeHandle>;
   /** Browser text selection policy, inherited by descendants. Defaults to text, except inside controls/editors. */
   userSelect?: 'auto' | 'text' | 'none' | 'all';
   /** Called (asynchronously) when the node's laid-out size or position changes. */
@@ -304,6 +312,8 @@ export interface CommonProps extends Interactive {
 }
 
 export interface ViewProps extends CommonProps {
+  /** Opt into reuse for layout-only cells. Unsupported styles use normal painting. */
+  reusePaint?: boolean;
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
@@ -321,6 +331,8 @@ export interface ViewProps extends CommonProps {
 }
 
 export interface TextProps extends CommonProps {
+  /** Opt into reuse for plain atlas labels. Unsupported styles use normal painting. */
+  reusePaint?: boolean;
   style?: TextStyleProp;
   /** Parse **emphasis** markup. */
   rich?: boolean;

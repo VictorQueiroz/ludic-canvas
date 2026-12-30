@@ -1,3 +1,4 @@
+export { withAnimation } from './runtime/reconciler.ts';
 export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';
@@ -39,6 +40,7 @@ export { Font, FontBook, validateFontMetrics } from './gfx/font.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
+export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';
 export { VirtualList, createVirtualListHandle } from './virtual-list.tsx';
 export type {
   VirtualListProps,
@@ -95,6 +97,25 @@ export type {
   DialogProps,
   ScrollAreaProps,
 } from './controls.tsx';
+export type { NodeHandle } from './runtime/types.ts';
+export {
+  useTimeline,
+  createTimeline,
+  step,
+  animate,
+  sequence,
+  parallel,
+  stagger,
+  label,
+  type TimelineTarget,
+  type TimelineChannel,
+  type TimelineValues,
+  type TimelineStepTarget,
+  type TimelinePlacement,
+  type TimelineItem,
+  type TimelineHandle,
+  type TimelineOptions,
+} from './timeline.ts';
 
 export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';
 export type { Treatments } from './runtime/treatments.ts';

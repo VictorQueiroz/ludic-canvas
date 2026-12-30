@@ -228,6 +228,24 @@ and after the move. Internal clips, text, decoration overhang and partial visibi
 fall back to traversal. Renderers without recording and native scroll tile passes
 do not use the cache. No browser swap-chain contents are assumed to persist.
 
+## Opt-in cell reuse
+
+Use `<View reusePaint>` for a layout-only wrapper and
+`<Text reusePaint style={{ color: '#edf2ff' }}>Status</Text>` for a plain
+atlas label. This path also works without command recording. The initial paint
+establishes motion targets; stable cells can then skip blend and transform
+sampling. A label looks up its shaped text in the owning font book, never a
+second glyph cache. Eviction, replacement, width or text-scale changes force
+a fresh lookup. Hit testing, focus, clipping, child traversal and current
+layout positions are still evaluated by the ordinary painter.
+
+The flag is a hint. Changes to props, input, selection, parent scale or opacity,
+unsupported decorations, active transitions and richer text use ordinary
+painting. Supply immutable props and styles. This path does not cache native
+text runs. A native integration must first validate the owning node, current
+measurement and paint slots, shape inputs, selection and release lifetime before
+reusing any handle; a stale or evicted handle must never reach the renderer.
+
 ## Optional native image hooks
 
 A host implementing `loadVector(surface, path, width, height, mask)` can serve

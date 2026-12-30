@@ -8,7 +8,8 @@ import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
-import type { FontBook } from '../gfx/font.ts';
+import { rememberPaint, reusablePaint } from './reusable-paint.ts';
+import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
 import { PaintCache } from './paint-cache.ts';
@@ -38,6 +39,7 @@ export interface PaintFrame {
   dt: number; // s
   focusRing: string;
   textColor: string;
+  selectionColor?: string;
   emphasisColor: string;
   motion?: PlatformMotion;
   reducedMotion: boolean;
@@ -113,20 +115,31 @@ export class Painter {
 
   /** Returns the displayed value for a channel, starting a tween when the target changes. */
   #value(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition): number[] {
+    // Eligible cells have no transitions. The walk clears this hint before
+    // sampling a changed node, so its next transition can retarget normally.
+    if (node.reusablePaint) return target;
     const now = this.#f.now;
     const reducedMotion = this.#f.reducedMotion;
-    const property = transitionFor(transition, key);
-    // Preserve instant changes for legacy numeric transitions under reduced motion.
-    if (!this.#scale || (reducedMotion && !(typeof property === 'object' && property.reducedMotion === 'keep'))) {
-      node.tweens.delete(key);
+    const pending = node.transactions?.get(key);
+    node.transactions?.delete(key);
+    const property =
+      pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
+    let tween = node.tweens.get(key);
+    const changed = tween?.to.some((v, i) => v !== target[i]);
+    // A completed autoreverse, decay or keyframe may rest away from its model target.
+    if (tween && !changed && !tween.spec) return tween.from;
+    // Pending specs live for one target change. Once running, the tween
+    // itself owns its reduced-motion policy, not the node's next default.
+    const policy = !changed && tween?.spec ? tween.spec : property;
+    if (!this.#scale || (reducedMotion && !(typeof policy === 'object' && policy.reducedMotion === 'keep'))) {
+      if (!tween || changed || tween.spec) node.tweens.set(key, settledTween(target, now));
       return target;
     }
-    let tween = node.tweens.get(key);
     if (!tween) {
       node.tweens.set(key, settledTween(target, now));
       return target;
     }
-    if (tween.to.some((v, i) => v !== target[i])) {
+    if (changed) {
       const spec = resolveSpec(property, { defaults: this.#defaults, scale: this.#scale, reducedMotion });
       tween = retarget(tween, target, spec, now, this.#defaults);
       node.tweens.set(key, tween);
@@ -206,7 +219,12 @@ export class Painter {
     if (node.hidden || node.destroyed) return;
     const style = (node.props.style ?? {}) as ViewStyle & TextStyleProp & ImageStyleProp;
     if (style.display === 'none') return;
-    this.#blend(node);
+    const candidate = node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
+    const saved = candidate ? reusablePaint(node, this.#f) : undefined;
+    if (!saved) {
+      node.reusablePaint = undefined;
+      this.#blend(node);
+    }
 
     const duration = node.props.transition ?? 0;
     const hover = node.props.hoverStyle;
@@ -224,14 +242,19 @@ export class Painter {
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
-    let opacity = this.#enter(node, 'opacity', pick('opacity', baseOpacity!)) * parentOpacity;
+    const timeline = node.ctx.timelines?.values(node);
+    let opacity = (timeline?.opacity ?? this.#enter(node, 'opacity', pick('opacity', baseOpacity!))) * parentOpacity;
     if (style.breathe && !this.#f.reducedMotion)
       opacity *= 1 - style.breathe * (0.5 + 0.5 * Math.sin(this.#f.time * 1.3 + node.id));
     if (node.props.disabled) opacity *= 0.45;
-    const localScale = Math.max(0, this.#enter(node, 'scale', pick('scale', sc!)));
+    const localScale = Math.max(0, timeline?.scale ?? this.#enter(node, 'scale', pick('scale', sc!)));
     const scale = parentScale * localScale;
-    const x = px + (node.box.x + this.#enter(node, 'translateX', pick('translateX', tx!))) * parentScale;
-    const y = py + (node.box.y + this.#enter(node, 'translateY', pick('translateY', ty!))) * parentScale;
+    const x =
+      px +
+      (node.box.x + (timeline?.translateX ?? this.#enter(node, 'translateX', pick('translateX', tx!)))) * parentScale;
+    const y =
+      py +
+      (node.box.y + (timeline?.translateY ?? this.#enter(node, 'translateY', pick('translateY', ty!)))) * parentScale;
     const w = node.box.w * scale;
     const h = node.box.h * scale;
     const ax = x + (node.box.w * parentScale - w) / 2;
@@ -330,7 +353,7 @@ export class Painter {
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, top, bottom, treatment, 0);
       else b.gradient(ax * d, ay * d, w * d, h * d, top, bottom, radius);
     } else if (style.background || hover?.background) {
-      const color = fade(hoverColor('background', style.background as string | undefined));
+      const color = fade(timeline?.background ?? hoverColor('background', style.background as string | undefined));
       if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, 0);
       else b.rect(ax * d, ay * d, w * d, h * d, color, radius);
     }
@@ -369,11 +392,33 @@ export class Painter {
     if (childClip !== clip)
       f.batch.setClip(childClip ? [childClip.x * d, childClip.y * d, childClip.w * d, childClip.h * d] : undefined);
     // Content.
-    if (node.type === 'text') this.#text(node, style, ax, ay, scale, opacity, hoverColor, childClip);
+    let shaped: ShapedText | undefined;
+    if (node.type === 'text')
+      shaped = this.#text(
+        node,
+        style,
+        ax,
+        ay,
+        scale,
+        opacity,
+        hoverColor,
+        childClip,
+        saved === true ? undefined : saved,
+      );
     else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
     else if (node.type === 'image') this.#image(node, style, ax, ay, w, h, radius, opacity, hoverColor);
-    else if (node.type === 'line') this.#line(node, px, py, opacity, node.parent?.box, parentScale);
+    else if (node.type === 'line')
+      this.#line(
+        node,
+        px + (timeline?.translateX ?? 0) * parentScale,
+        py + (timeline?.translateY ?? 0) * parentScale,
+        opacity,
+        node.parent?.box,
+        parentScale,
+        Math.max(0, timeline?.scale ?? 1),
+      );
 
+    if (candidate && !saved) node.reusablePaint = rememberPaint(node, f, shaped);
     const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
@@ -405,11 +450,12 @@ export class Painter {
     opacity: number,
     hoverColor: (k: 'color', base: string | undefined) => Rgba,
     clip: Box | undefined,
+    cached?: ShapedText,
   ) {
     const f = this.#f;
     const d = f.dpr;
     const ts = node.textStyle();
-    const shaped = f.fonts.shape(node.text, ts, node.box.w);
+    const shaped = cached ?? f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
     const range = (font: ReturnType<typeof f.fonts.get>) =>
       Math.max(1, font.distanceRange * ((size * d) / font.atlasEm));
@@ -419,6 +465,7 @@ export class Painter {
     const oy = 0;
     const selected = node.textSelection;
     if (selected) {
+      const [r, g, b, a] = f.selectionColor ? this.#color(f.selectionColor) : [0.16, 0.36, 0.75, 1];
       let cellIndex = 0;
       for (let i = 0; i < shaped.selection.lines.length; i++) {
         const line = shaped.selection.lines[i]!;
@@ -436,7 +483,7 @@ export class Painter {
           (y + line.y * scale) * d,
           (right - left) * scale * d,
           line.height * scale * d,
-          [0.16 * opacity, 0.36 * opacity, 0.75 * opacity, opacity],
+          [r * opacity, g * opacity, b * opacity, a * opacity],
           0,
         );
       }
@@ -483,6 +530,7 @@ export class Painter {
         weight + (g.emphasis ? 0.03 : 0),
       );
     }
+    return shaped;
   }
 
   #image(
@@ -617,7 +665,15 @@ export class Painter {
     if (bounded) batch.setClip(drawClip ? [drawClip.x * d, drawClip.y * d, drawClip.w * d, drawClip.h * d] : undefined);
   }
 
-  #line(node: HostNode, px: number, py: number, opacity: number, parent: Box | undefined, scale: number) {
+  #line(
+    node: HostNode,
+    px: number,
+    py: number,
+    opacity: number,
+    parent: Box | undefined,
+    parentScale: number,
+    localScale: number,
+  ) {
     const f = this.#f;
     const d = f.dpr;
     const p = node.props;
@@ -626,6 +682,10 @@ export class Painter {
     const sy = p.relative && parent ? parent.h : 1;
     const from = [p.from[0] * sx, p.from[1] * sy];
     const to = [p.to[0] * sx, p.to[1] * sy];
+    // Line endpoints are relative to the parent, not the primitive's empty Yoga box.
+    const scale = parentScale * localScale;
+    px += ((parentScale - scale) * (from[0]! + to[0]!)) / 2;
+    py += ((parentScale - scale) * (from[1]! + to[1]!)) / 2;
     const c = this.#color(p.color ?? f.emphasisColor);
     f.batch.line(
       (px + from[0]! * scale) * d,

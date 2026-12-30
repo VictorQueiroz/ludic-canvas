@@ -99,8 +99,11 @@ claim is made. Existing performance acquisitions were not changed.
 Run `npm run check` and `npx playwright test selection.spec.ts`. The browser
 fixture exercises selection across roots, clipboard ownership, native scrolling,
 gesture cancellation, clipping and overlapping content. Shift-click extends the
-original word or paragraph unit. A tap on blank canvas clears touch selection;
-a pan does not. Trusted touch gestures use Chromium CDP, not synthetic pointers.
+original word or paragraph unit. A tap inside the selected text toggles the touch menu.
+A tap elsewhere clears touch selection; a pan does not. Moving a handle or
+scrolling hides the menu until both handles are visible and have stayed in
+place for 300 ms. A touch can drift up to 10 CSS pixels before cancelling a
+pending long press. Trusted touch gestures use Chromium CDP, not synthetic pointers.
 Check the per-engine results for skipped tests and use physical devices for
 platform-specific gesture qualification.
 
@@ -117,3 +120,15 @@ unit, and double-clicking the space selects that space.
 In Chromium and desktop Safari, double-clicking a single space on its leading side selects
 the space; on its trailing side it selects the next word. Tests use the
 quarter points because the exact midpoint can round to either caret.
+
+## Root controls
+
+After painting, call `root.selection?.selectAll()` to select the selectable runs
+in the current view, including the same modal and control boundaries used by the
+keyboard shortcut. This does not mount offscreen virtual rows. Read the current
+plain text with `root.selection?.text()`; it is empty when another root owns
+the document selection. Use `root.selection?.clear()` to dismiss the range.
+
+Call `await root.selection?.copy()` from a user gesture. Copy is best effort:
+the browser must allow clipboard access or the document copy command. If the
+clipboard request fails after ownership changes, no fallback copy is attempted.
