@@ -160,6 +160,7 @@ export class HostNode {
   scrollSnapshot?: ScrollSnapshot;
   scrollEventQueued = false;
   mountedAt: number;
+  thumb?: import('./scroll-thumb.ts').ScrollThumb;
   transactions?: Map<string, import('./motion/transition-spec.ts').TransitionSpec>;
   tweens = new Map<string, import('./motion/channel.ts').Tween>();
   hoverT = 0;

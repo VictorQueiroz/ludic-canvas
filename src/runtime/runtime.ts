@@ -122,6 +122,11 @@ export class UiRuntime {
     return this.#revision;
   }
 
+  // Held or resting thumbs are static. A fade is not optional maintenance.
+  needsThumbPaint(now: number) {
+    return this.#painter.needsThumbPaint(now);
+  }
+
   canRetain(stableImages: boolean) {
     if (
       this.ctx.timelines?.busy() ||

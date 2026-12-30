@@ -2161,6 +2161,476 @@ it('uses the host curve and duration scale for platform transitions', async () =
   expect(owned.renderer.frame.commands[1]).toBeCloseTo(50);
   ui.destroy();
 });
+describe('canvas scroll thumb', () => {
+  async function region(prevent = false, boxNone = false, retainFrame = false, passive = false) {
+    const owned = await services();
+    const { renderer, host } = owned;
+    const ui = createPortableUI({ ...owned, retainFrame, deferQuietPaint: () => true });
+    const scroll = createScrollHandle();
+    let presses = 0;
+    let clock = 0;
+    vi.spyOn(host.scheduler, 'now').mockImplementation(() => clock);
+    const resize = (width: number, height = 400) =>
+      ui.render(
+        <ScrollArea
+          pointerEvents={boxNone ? 'box-none' : undefined}
+          label="Rows"
+          scrollHandle={scroll}
+          style={{ width, height: 100 }}
+        >
+          <View
+            onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
+            onPress={passive ? undefined : () => presses++}
+            style={{ height, width: 200, flexShrink: 0 }}
+          />
+        </ScrollArea>,
+      );
+    resize(200);
+    await settle();
+    ui.frame(0);
+    const pointer = (
+      type: 'pointermove' | 'pointerdown' | 'pointerup' | 'pointercancel',
+      y: number,
+      x = 193,
+      pointerType = 'mouse',
+      timeStamp?: number,
+    ) => {
+      host.dispatch({
+        ...key(''),
+        type,
+        timeStamp,
+        pointerId: 1,
+        isPrimary: true,
+        pointerType,
+        button: 0,
+        buttons: 1,
+        x,
+        y,
+      });
+    };
+    const alpha = () => {
+      const { commands } = renderer.frame;
+      for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE)
+        if (commands[at] === DrawOp.Rect && commands[at + 3] === 8) return commands[at + 8]!;
+      return 0;
+    };
+    return {
+      ui,
+      scroll,
+      pointer,
+      alpha,
+      host,
+      resize,
+      setTime: (time: number) => {
+        clock = time;
+      },
+      presses: () => presses,
+    };
+  }
+  it('drops a thumb grip when overflow disappears and does not resume it on regrowth', async ({ onTestFinished }) => {
+    const { ui, host, resize, pointer, scroll } = await region();
+    onTestFinished(ui.destroy);
+    pointer('pointerdown', 10);
+    expect(host.hasPointerCapture(1)).toBe(true);
+    resize(200, 50);
+    await settle();
+    ui.frame(1);
+    expect(host.hasPointerCapture(1)).toBe(false);
+    resize(200);
+    await settle();
+    ui.frame(2);
+    pointer('pointermove', 80);
+    ui.frame(3);
+    expect(scroll.getSnapshot().offset).toBe(0);
+  });
+  it.for(['opacity', 'ancestor display', 'ancestor input', 'disabled', 'empty track', 'clipped track'])(
+    'cancels a captured thumb when its track becomes unavailable: %s',
+    async (reason, { onTestFinished }) => {
+      const { ui, host, pointer, scroll } = await region(false, false, true);
+      onTestFinished(ui.destroy);
+      const show = async (state: string, now: number) => {
+        ui.render(
+          <View
+            pointerEvents={state === 'ancestor input' ? 'none' : 'auto'}
+            style={{
+              display: state === 'ancestor display' ? 'none' : 'flex',
+              overflow: 'hidden',
+              width: state === 'clipped track' ? 120 : 200,
+              height: 100,
+            }}
+          >
+            <ScrollArea
+              label="Rows"
+              scrollHandle={scroll}
+              disabled={state === 'disabled'}
+              style={{ width: 200, height: state === 'empty track' ? 20 : 100, opacity: state === 'opacity' ? 0 : 1 }}
+            >
+              <View style={{ height: 400, flexShrink: 0 }} />
+            </ScrollArea>
+          </View>,
+        );
+        await settle();
+        ui.frame(now);
+      };
+      await show('', 1);
+      pointer('pointerdown', 10);
+      expect(host.hasPointerCapture(1)).toBe(true);
+      await show(reason, 2);
+      expect(host.hasPointerCapture(1)).toBe(false);
+      pointer('pointermove', 80);
+      await show('', 3);
+      pointer('pointerup', 80);
+      ui.frame(4);
+      expect(scroll.getSnapshot().offset).toBe(0);
+    },
+  );
+  it('maps a thumb grip through a rotated layer and cancels on presentation loss', async ({ onTestFinished }) => {
+    const owned = await services();
+    const { host } = owned;
+    const renderer = new RecordingRenderer({ version: 2 });
+    const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+    Object.assign(host, { presentedTransforms: () => transforms });
+    const ui = createPortableUI({ ...owned, renderer });
+    onTestFinished(() => ui.destroy());
+    const scroll = createScrollHandle();
+    ui.render(
+      <View layer style={{ width: 200, height: 100 }}>
+        <ScrollArea label="Rows" scrollHandle={scroll} style={{ width: 200, height: 100 }}>
+          <View style={{ width: 200, height: 400, flexShrink: 0 }} />
+        </ScrollArea>
+      </View>,
+    );
+    await vi.waitFor(() => {
+      ui.frame(0);
+      expect(scroll.getSnapshot().connected).toBe(true);
+    });
+    const id = renderer.frame.commands[1]!;
+    transforms[id] = [0, 1, -1, 0, 170, 0];
+    ui.frame(1);
+    const drag = (type: 'pointerdown' | 'pointermove', x: number) =>
+      host.dispatch({
+        ...key(''),
+        type,
+        pointerId: 3,
+        isPrimary: true,
+        pointerType: 'mouse',
+        button: 0,
+        buttons: 1,
+        x,
+        y: 193,
+      });
+    drag('pointerdown', 107.5);
+    ui.frame(2);
+    expect(scroll.getSnapshot().offset).toBeCloseTo(200);
+    drag('pointermove', 132.5);
+    ui.frame(3);
+    expect(scroll.getSnapshot().offset).toBeCloseTo(100);
+    expect(host.hasPointerCapture(3)).toBe(true);
+    delete transforms[id];
+    ui.frame(4);
+    expect(host.hasPointerCapture(3)).toBe(false);
+  });
+  it.for(['shrink', 'reflect', 'oblique', 'nested', 'edge'])(
+    'releases a rotated thumb only when no track remains inside the presented clips: %s',
+    async (change, { onTestFinished }) => {
+      const owned = await services();
+      const renderer = new RecordingRenderer({ version: 2 });
+      const transforms: Record<number, readonly [number, number, number, number, number, number]> = {};
+      Object.assign(owned.host, { presentedTransforms: () => transforms });
+      const ui = createPortableUI({ ...owned, renderer, retainFrame: true });
+      onTestFinished(ui.destroy);
+      const scroll = createScrollHandle();
+      const draw = async (height: number, now: number) => {
+        ui.render(
+          <View style={{ width: 200, height: 200, overflow: 'hidden' }}>
+            <View layer style={{ width: 200, height, overflow: 'hidden', flexShrink: 0 }}>
+              <ScrollArea layer label="Rows" scrollHandle={scroll} style={{ width: 200, height: 100 }}>
+                <View style={{ width: 200, height: 400, flexShrink: 0 }} />
+              </ScrollArea>
+            </View>
+          </View>,
+        );
+        await settle();
+        ui.frame(now);
+      };
+      await draw(200, 0);
+      const ids = [];
+      for (let i = 0; i < renderer.frame.commands.length; i += DRAW_COMMAND_STRIDE)
+        if (renderer.frame.commands[i] === DrawOp.LayerOpen) ids.push(renderer.frame.commands[i + 1]!);
+      expect(ids).toHaveLength(2);
+      const clip = ids[0]!,
+        track = ids[1]!;
+      transforms[clip] = [1, 0, 0, 1, 0, 0];
+      transforms[track] = [0, 1, -1, 0, 170, 0];
+      ui.frame(1);
+      const drag = (type: 'pointerdown' | 'pointermove', x: number) =>
+        owned.host.dispatch({
+          ...key(''),
+          type,
+          pointerId: 3,
+          isPrimary: true,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: 1,
+          x,
+          y: 193,
+        });
+      drag('pointerdown', 160);
+      // The grip itself is clipped, but a sliver of the track survives.
+      if (change === 'reflect') transforms[clip] = [1, 0, 0, -1, 0, 190];
+      await draw(190, 2);
+      expect(owned.host.hasPointerCapture(3)).toBe(true);
+      if (change === 'shrink') await draw(120, 3);
+      else {
+        if (change === 'reflect') transforms[clip] = [0, -1, -1, 0, 200, 120];
+        // The track overlaps each clip separately, but their intersection is empty.
+        if (change === 'nested') {
+          transforms[track] = [0, 1, -1, 0, 250, 0];
+          transforms[clip] = [1, 0, 0, 1, 210, 0];
+        }
+        // Overlapping axis-aligned bounds are not proof of positive area.
+        if (change === 'oblique') transforms[track] = [1, 1, -1, 1, 80, -20];
+        if (change === 'edge') transforms[track] = [0, 1, -1, 0, 170, 4];
+        ui.frame(3);
+      }
+      expect(owned.host.hasPointerCapture(3)).toBe(false);
+      drag('pointermove', 90);
+      ui.frame(4);
+      expect(scroll.getSnapshot().offset).toBe(0);
+    },
+  );
+  it('uses the painted outer track when nested scroll indicators overlap', async () => {
+    const { ui, host } = await fixture();
+    const outer = createScrollHandle(),
+      inner = createScrollHandle();
+    ui.render(
+      <ScrollArea label="Outer" scrollHandle={outer} style={{ width: 200, height: 100 }}>
+        <View style={{ height: 400, flexShrink: 0 }}>
+          <ScrollArea label="Inner" scrollHandle={inner} style={{ width: 200, height: 100 }}>
+            <View style={{ height: 400, flexShrink: 0 }} />
+          </ScrollArea>
+        </View>
+      </ScrollArea>,
+    );
+    await settle();
+    ui.frame(0);
+    for (const type of ['pointerdown', 'pointerup'] as const)
+      host.dispatch({
+        ...key(''),
+        type,
+        pointerId: 1,
+        isPrimary: true,
+        pointerType: 'mouse',
+        button: 0,
+        buttons: 1,
+        x: 193,
+        y: 62.5,
+      });
+    ui.frame(16);
+    expect(outer.getSnapshot().offset).toBeCloseTo(200);
+    expect(inner.getSnapshot().offset).toBe(0);
+    ui.destroy();
+  });
+  it.each(['pointerup', 'pointercancel'] as const)('releases touch hover on %s without a thumb drag', async (type) => {
+    const { ui, pointer, alpha } = await region(true);
+    pointer('pointerdown', 10, 50, 'touch');
+    pointer('pointermove', 10, 193, 'touch');
+    pointer(type, 10, 193, 'touch');
+    ui.frame(1200);
+    expect(alpha()).toBe(0);
+    ui.destroy();
+  });
+  it('starts idle time on release between distant application frames', async () => {
+    const { ui, pointer, alpha, setTime } = await region();
+    pointer('pointerdown', 10, 193, 'mouse', 8000000);
+    setTime(2000);
+    pointer('pointerup', 10, 10, 'mouse', 8002000);
+    ui.frame(2100);
+    expect(alpha()).toBeGreaterThan(0);
+    ui.frame(3100);
+    expect(alpha()).toBe(0);
+    ui.destroy();
+  });
+  it('rechecks the stationary mouse after a released track moves', async () => {
+    const { ui, pointer, alpha, resize } = await region();
+    pointer('pointerdown', 10);
+    pointer('pointerup', 10);
+    ui.frame(1100);
+    expect(alpha()).toBeGreaterThan(0);
+    resize(150);
+    await settle();
+    ui.frame(1200);
+    ui.frame(2400);
+    expect(alpha()).toBe(0);
+    ui.destroy();
+  });
+  it('respects a box-none scroll region above an interactive child', async () => {
+    const { ui, pointer, scroll, presses } = await region(false, true);
+    pointer('pointerdown', 62.5);
+    pointer('pointerup', 62.5);
+    ui.frame(16);
+    expect(scroll.getSnapshot().offset).toBe(0);
+    expect(presses()).toBe(1);
+    ui.destroy();
+  });
+  it.each([{ display: 'none' as const }, { opacity: 0 }])('retains a hidden scroll subtree: %o', async (style) => {
+    const owned = await services();
+    const ui = createPortableUI({ ...owned, retainFrame: true });
+    const draw = async (hidden: boolean) => {
+      ui.render(
+        <View style={hidden ? style : {}}>
+          <ScrollArea label="Rows" style={{ width: 200, height: 100 }}>
+            <View style={{ height: 400, flexShrink: 0 }} />
+          </ScrollArea>
+        </View>,
+      );
+      await settle();
+    };
+    try {
+      await draw(false);
+      ui.frame(0);
+      await draw(true);
+      ui.frame(100);
+      const begin = vi.spyOn(owned.renderer, 'begin');
+      ui.frame(600);
+      ui.frame(700);
+      expect(begin).not.toHaveBeenCalled();
+    } finally {
+      ui.destroy();
+    }
+  });
+  it('repaints a partially faded held thumb without needing hover handlers or maintenance', async ({
+    onTestFinished,
+  }) => {
+    const { ui, alpha, pointer, setTime, resize } = await region(false, false, true, true);
+    onTestFinished(() => ui.destroy());
+    const full = alpha();
+    // Move the track under a stationary pointer. The hold starts in the
+    // post-paint hit test, without another host event to invalidate the frame.
+    pointer('pointermove', 10, 213);
+    resize(220);
+    await settle();
+    ui.frame(550);
+    expect(alpha()).toBeGreaterThan(0);
+    expect(alpha()).toBeLessThan(full);
+    ui.frame(560);
+    expect(alpha()).toBe(full);
+    setTime(1540);
+    expect(ui.frame(2100).drawCalls).toBe(0);
+    pointer('pointermove', 10, 20);
+    ui.frame(2200);
+    expect(alpha()).toBe(full);
+    ui.frame(3200);
+    expect(alpha()).toBe(0);
+  });
+  it('retains a resting thumb but wakes for the fade even when maintenance is postponed', async ({
+    onTestFinished,
+  }) => {
+    const { ui, alpha, scroll } = await region(false, false, true);
+    onTestFinished(() => ui.destroy());
+    const full = alpha();
+    expect(full).toBeGreaterThan(0);
+    expect(ui.frame(100).drawCalls).toBe(0);
+    ui.frame(550);
+    expect(alpha()).toBeGreaterThan(0);
+    expect(alpha()).toBeLessThan(full);
+    ui.frame(950);
+    expect(alpha()).toBe(0);
+    expect(ui.frame(951).drawCalls).toBe(0);
+    scroll.scrollTo(80);
+    ui.frame(1000);
+    expect(alpha()).toBe(full);
+    ui.frame(2500);
+    expect(alpha()).toBe(0);
+  });
+  it('restores the thumb during elastic motion at a clamped boundary and rests after the bounce', async ({
+    onTestFinished,
+  }) => {
+    const { ui, host, scroll, alpha } = await region(false, false, true);
+    onTestFinished(() => ui.destroy());
+    const full = alpha();
+    ui.frame(1100);
+    expect(alpha()).toBe(0);
+    const pull = (timeStamp: number) => {
+      const preventDefault = vi.fn();
+      host.dispatch({
+        ...key(''),
+        type: 'wheel',
+        x: 20,
+        y: 20,
+        deltaX: 0,
+        deltaY: -40,
+        deltaZ: 0,
+        deltaMode: 0,
+        elastic: true,
+        timeStamp,
+        preventDefault,
+      });
+      expect(preventDefault).toHaveBeenCalledOnce();
+      ui.frame(timeStamp);
+      expect(scroll.getSnapshot().offset).toBe(0);
+      expect(alpha()).toBe(full);
+    };
+    pull(1200);
+    pull(1850);
+    ui.frame(2000);
+    ui.frame(3000);
+    expect(alpha()).toBe(full);
+    ui.frame(3400);
+    expect(alpha()).toBe(full);
+    ui.frame(4000);
+    expect(alpha()).toBe(0);
+  });
+  it('fades after rest and restores opacity on a new offset', async () => {
+    const { ui, scroll, alpha } = await region();
+    const full = alpha();
+    expect(full).toBeGreaterThan(0);
+    ui.frame(500);
+    expect(alpha()).toBe(full);
+    ui.frame(550);
+    expect(alpha()).toBeGreaterThan(0);
+    expect(alpha()).toBeLessThan(full);
+    ui.frame(1100);
+    expect(alpha()).toBe(0);
+    scroll.scrollTo(80);
+    ui.frame(1200);
+    expect(alpha()).toBe(full);
+    ui.destroy();
+  });
+  it('keeps grip across a mouse drag, centers track presses and releases hidden tracks', async () => {
+    const { ui, pointer, scroll, alpha, presses } = await region();
+    pointer('pointermove', 5);
+    ui.frame(1200);
+    expect(alpha()).toBeGreaterThan(0);
+    pointer('pointerdown', 5);
+    pointer('pointermove', 30, 10);
+    ui.frame(1210);
+    expect(scroll.getSnapshot().offset).toBeCloseTo(100);
+    pointer('pointerup', 30, 10);
+    pointer('pointerdown', 62.5);
+    pointer('pointerup', 62.5);
+    ui.frame(1220);
+    expect(scroll.getSnapshot().offset).toBeCloseTo(200);
+    expect(presses()).toBe(0);
+    pointer('pointermove', 10, 20);
+    ui.frame(2600);
+    expect(alpha()).toBe(0);
+    pointer('pointerdown', 20);
+    pointer('pointerup', 20);
+    expect(presses()).toBe(1);
+    ui.destroy();
+  });
+  it('drops touch hover on release', async () => {
+    const { ui, pointer, alpha, scroll } = await region();
+    pointer('pointerdown', 62.5, 193, 'touch');
+    pointer('pointerup', 62.5, 193, 'touch');
+    ui.frame(10);
+    expect(scroll.getSnapshot().offset).toBeCloseTo(200);
+    ui.frame(1200);
+    expect(alpha()).toBe(0);
+    ui.destroy();
+  });
+});
 
 it('animates only transaction changes with explicit per-property overrides', async () => {
   const { ui, renderer } = await fixture();

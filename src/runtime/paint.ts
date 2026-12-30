@@ -10,6 +10,7 @@ import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import { rememberPaint, reusablePaint } from './reusable-paint.ts';
+import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
@@ -86,6 +87,12 @@ export class Painter {
     this.#scale = motion ? animationScale(motion) : 1;
     this.#defaults = motionDefaults(motion);
   }
+  // Only indicators reached by the most recent paint can require a fade.
+  // Retain their live state so a later pointer hold can pause the timer.
+  readonly #indicators: ScrollThumb[] = [];
+  needsThumbPaint(now: number) {
+    return this.#indicators.some((thumb) => needsThumbPaint(thumb, now));
+  }
   readonly #cache = new PaintCache();
   #recording = false;
   #layer: { alpha: number; scale: number; id: number; matrix: LayerTransform; clip: Box | undefined } | undefined;
@@ -104,6 +111,7 @@ export class Painter {
   paint(root: HostNode, frame: PaintFrame) {
     this.#configureMotion(frame);
     this.#f = frame;
+    this.#indicators.length = 0;
     this.imageBounds.clear();
     this.hitList = [];
     this.visible = [];
@@ -631,14 +639,24 @@ export class Painter {
     }
     if (childClip !== clip) f.batch.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
-    // Scroll affordance: a thin teal thumb when content overflows.
-    if (!native && !node.scrollDriver && style.overflow === 'scroll' && node.contentHeight > node.box.h + 1) {
-      const ratio = node.box.h / node.contentHeight;
-      const th = Math.max(24, h * ratio);
-      const tyy = ay + (h - th) * (node.scrollY / (node.contentHeight - node.box.h));
-      if (this.#overlaps(clip, ax + w - 3, tyy, ax + w - 1, tyy + th))
-        f.batch.rect((ax + w - 3) * d, tyy * d, 2 * d, th * d, fade(this.#color('#3be3c655')), d);
-    }
+    if (!native && !node.scrollDriver && style.overflow === 'scroll' && h > 0 && node.contentHeight > node.box.h + 1) {
+      const shown = showThumb(node, f.now, this.#defaults, this.#scale);
+      if (shown > 0) {
+        if (this.#recording) this.#indicators.push(node.thumb!);
+        const { length, top, track, width, inset } = geometry(node);
+        const left = ax + w - (track + width) / 2;
+        const start = ay + top + inset;
+        if (this.#overlaps(clip, left, start, left + width, start + length - 2 * inset))
+          b.rect(
+            left * d,
+            start * d,
+            width * d,
+            (length - 2 * inset) * d,
+            fade(this.#color('#80808073'), opacity * shown),
+            (width * d) / 2,
+          );
+      }
+    } else node.thumb = undefined;
   }
 
   /** TextBatch: its rectangles, then its texts, each on whole device pixels as layout would put a node. */

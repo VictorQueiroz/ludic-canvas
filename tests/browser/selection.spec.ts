@@ -741,3 +741,51 @@ test('callout suppression is scoped to a mounted selection surface', async ({ pa
   expect(await canvas.evaluate((el) => el.style.userSelect)).toBe('');
   await expect(page.locator('#two')).toHaveCSS('user-select', 'none');
 });
+
+for (const state of ['visible', 'hidden', 'box-none', 'blurred', 'background']) {
+  test(`mouse drag through text over a ${state} scroll track`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Mouse gestures');
+    await page.evaluate((state) => {
+      const w = window as any;
+      w.renderTrack(w.selectionDemo.roots[0], state === 'box-none');
+    }, state);
+    // Freeze the application clock while the component mounts.
+    await page.waitForFunction(() => {
+      const w = window as any;
+      w.selectionDemo.roots[0].frame(1000);
+      return w.trackScroll.getSnapshot().connected;
+    });
+    if (state === 'hidden') await page.evaluate(() => (window as any).selectionDemo.roots[0].frame(3000));
+    const start = await point(page, 'one', 193, 12);
+    await page.mouse.move(start.x, start.y);
+    if (state === 'blurred' || state === 'background') {
+      if (state === 'background') await page.mouse.click(start.x, start.y);
+      await page.evaluate((state) => {
+        if (state === 'blurred') window.dispatchEvent(new Event('blur'));
+        else {
+          Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+          Reflect.deleteProperty(document, 'hidden');
+        }
+        const root = (window as any).selectionDemo.roots[0];
+        root.frame(1050);
+        root.frame(3000);
+      }, state);
+    }
+    await page.mouse.down();
+    await page.mouse.move(start.x - 80, start.y + 50, { steps: 5 });
+    await page.mouse.up();
+    const offset = await page.evaluate(() => {
+      const w = window as any;
+      w.selectionDemo.roots[0].frame(3100);
+      return w.trackScroll.getSnapshot().offset;
+    });
+    if (state === 'visible') {
+      expect(offset).toBeCloseTo(200);
+      expect(await selected(page)).toBe('');
+    } else {
+      expect(offset).toBe(0);
+      expect(await selected(page)).not.toBe('');
+    }
+  });
+}

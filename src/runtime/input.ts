@@ -70,6 +70,10 @@ export class InputSystem extends PointerRouter {
       painter,
       (node, x, y) => {
         const top = this.surfaceAt(x, y);
+        // An eligible track paints above its descendants even though its
+        // region precedes them in the visible list.
+        const track = top && this.trackAt(x, y, top);
+        if (track && inside(node, track)) return false;
         for (let i = painter.visible.length - 1; i >= 0; i--) {
           const front = painter.visible[i]!;
           if (front === node) break;
@@ -225,21 +229,17 @@ export class InputSystem extends PointerRouter {
       },
       false,
     );
-    window.addEventListener(
-      'blur',
-      () => {
-        this.#cancelNativePointer();
-        this.cancelPointer();
-      },
-      options,
-    );
+    const loseFocus = () => {
+      this.#cancelNativePointer();
+      this.cancelPointer();
+      // There may be no press to cancel, just a stationary mouse holding a track.
+      this.resetHover();
+    };
+    window.addEventListener('blur', loseFocus, options);
     document.addEventListener(
       'visibilitychange',
       () => {
-        if (document.hidden) {
-          this.#cancelNativePointer();
-          this.cancelPointer();
-        }
+        if (document.hidden) loseFocus();
       },
       options,
     );
