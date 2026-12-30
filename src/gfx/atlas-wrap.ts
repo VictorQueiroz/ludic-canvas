@@ -30,7 +30,9 @@ const extending = (c: number) =>
   (c >= 0xfe20 && c <= 0xfe2f) ||
   (c >= 0x1f3fb && c <= 0x1f3ff) ||
   c === 0x3099 ||
-  c === 0x309a;
+  c === 0x309a ||
+  c === 0xff9e ||
+  c === 0xff9f;
 
 const east = (c: number) =>
   (c >= 0x2e80 && c <= 0x9fff) ||
@@ -41,8 +43,8 @@ function opportunity(a: number, b: number) {
   if (space(a) || a === 45 || a === 0x2010 || a === 0xf0b) return true;
   return (
     (east(a) || east(b)) &&
-    !'（「『【《〈〔［｛“‘('.includes(String.fromCodePoint(a)) &&
-    !'、。，．！？：；）」』】》〉〕］｝”’ーぁぃぅぇぉっゃゅょァィゥェォッャュョ,.!?%)'.includes(
+    !'（「｢『【《〈〔［｛“‘('.includes(String.fromCodePoint(a)) &&
+    !'｡｣､･ｧｨｩｪｫｬｭｮｯｰ、。，．！？：；）」』】》〉〕］｝”’ー・ゎゕゖヮヵヶぁぃぅぇぉっゃゅょァィゥェォッャュョ,.!?%)'.includes(
       String.fromCodePoint(b),
     )
   );

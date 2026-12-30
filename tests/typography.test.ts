@@ -191,6 +191,12 @@ describe('opt-in atlas wrapping', () => {
     expect(split('甲乙、丙')).toEqual(['甲', '乙、', '丙']);
     expect(split('甲「乙丙')).toEqual(['甲', '「乙', '丙']);
     expect(split('甲乙っ丙')).toEqual(['甲', '乙っ', '丙']);
+    for (const mark of '｡｣､･ｧｨｩｪｫｬｭｮｯｰ') {
+      expect(split(`甲乙${mark}丙`)).toEqual(['甲', `乙${mark}`, '丙']);
+    }
+    expect(split('甲｢乙丙')).toEqual(['甲', '｢乙', '丙']);
+    expect(split('甲ｶﾞ丙')).toEqual(['甲', 'ｶﾞ', '丙']);
+    expect(rows(book.shape('甲ﾊﾟ丙', { ...style, wrap: 'anywhere' }, 12))).toEqual(['甲', 'ﾊﾟ', '丙']);
     expect(split('甲AA')).toEqual(['甲', 'AA']);
     expect(split('AA\u3000A\tA')).toEqual(['AA', 'A', 'A']);
     expect(rows(book.shape('A‐AAA', style, 18))).toEqual(['A‐', 'AAA']);
