@@ -272,6 +272,18 @@ function App() {
                 <Line label="Overlay stroke" from={[0, -100]} to={[100, -100]} width={4} />
               </View>
             </View>
+          ) : kind === 'overlay-flare' ? (
+            <View
+              style={{
+                position: 'absolute',
+                left: 324,
+                top: 20,
+                width: 60,
+                height: 72,
+                background: '#ff0000',
+                edges: { bottom: { start: { shape: 'flare', radius: 24 } } },
+              }}
+            />
           ) : kind === 'overlay-glow' ? (
             <View
               style={{ position: 'absolute', top: 250, width: 40, height: 20, glow: { color: '#fff', spread: 48 } }}

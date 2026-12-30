@@ -1,3 +1,4 @@
+import { resolveTreatments } from './treatments.ts';
 import type { PlatformMotion } from './types.ts';
 // The painter: walks the host tree after layout and turns it into batched
 // draw calls. It also owns per-node animation (transitions, enter, hover and
@@ -269,7 +270,6 @@ export class Painter {
     const d = f.dpr;
     // Keep walking for focus, overflow, and transition sampling. Suppress only
     // paint that cannot contribute to the inherited clip.
-    const b = this.#overlaps(clip, ax, ay, ax + w, ay + h) ? f.batch : emptyRenderer;
     const radius =
       Math.max(
         0,
@@ -277,6 +277,24 @@ export class Painter {
       ) *
       d *
       scale;
+    const treatment =
+      f.batch.surface && (style.corners || style.edges) && w > 0 && h > 0
+        ? resolveTreatments(style, w * d, h * d, radius, scale * d)
+        : undefined;
+    const reach = treatment?.overhang;
+    const b = (
+      reach
+        ? this.#overlaps(
+            clip,
+            ax - reach.left / d,
+            ay - reach.top / d,
+            ax + w + reach.right / d,
+            ay + h + reach.bottom / d,
+          )
+        : this.#overlaps(clip, ax, ay, ax + w, ay + h)
+    )
+      ? f.batch
+      : emptyRenderer;
     const hoverColor = (key: 'background' | 'borderColor' | 'color' | 'tint', base: string | undefined): Rgba => {
       let c = this.#color(base);
       const h = hover?.[key];
@@ -307,24 +325,14 @@ export class Painter {
 
     // Background (solid or gradient) and border.
     if (Array.isArray(style.background)) {
-      b.gradient(
-        ax * d,
-        ay * d,
-        w * d,
-        h * d,
-        fade(this.#color(style.background[0])),
-        fade(this.#color(style.background[1])),
-        radius,
-      );
+      const top = fade(this.#color(style.background[0]));
+      const bottom = fade(this.#color(style.background[1]));
+      if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, top, bottom, treatment, 0);
+      else b.gradient(ax * d, ay * d, w * d, h * d, top, bottom, radius);
     } else if (style.background || hover?.background) {
-      b.rect(
-        ax * d,
-        ay * d,
-        w * d,
-        h * d,
-        fade(hoverColor('background', style.background as string | undefined)),
-        radius,
-      );
+      const color = fade(hoverColor('background', style.background as string | undefined));
+      if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, 0);
+      else b.rect(ax * d, ay * d, w * d, h * d, color, radius);
     }
     if (node.props.fill !== undefined) {
       const [fill] = this.#value(node, 'fill', [Math.max(0, Math.min(1, node.props.fill))], duration || 350);
@@ -333,7 +341,9 @@ export class Painter {
     }
     const bw = style.borderWidth ?? (style.borderColor ? 1 : 0);
     if (bw > 0 && (style.borderColor || hover?.borderColor)) {
-      b.ring(ax * d, ay * d, w * d, h * d, fade(hoverColor('borderColor', style.borderColor)), radius, bw * d * scale);
+      const color = fade(hoverColor('borderColor', style.borderColor));
+      if (treatment) b.surface?.(ax * d, ay * d, w * d, h * d, color, color, treatment, bw * d * scale);
+      else b.ring(ax * d, ay * d, w * d, h * d, color, radius, bw * d * scale);
     }
     if (node.focusT > 0.01 && this.#overlaps(clip, ax - 3, ay - 3, ax + w + 3, ay + h + 3)) {
       const pad = 3 * d;

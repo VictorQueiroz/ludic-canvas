@@ -81,6 +81,24 @@ export interface GlowStyle {
   pulse?: number; // 0..1 breathing amplitude
 }
 
+export interface CornerTreatment {
+  shape: 'round' | 'scoop';
+  radius: number;
+}
+
+export interface EdgeEnd {
+  shape: 'flare';
+  radius: number;
+}
+
+export interface EdgeTreatment {
+  /** Left to right for horizontal edges, top to bottom for vertical edges. */
+  start?: EdgeEnd;
+  end?: EdgeEnd;
+  /** Omit this edge's straight stroke, retaining the arcs joining stroked sides. */
+  border?: boolean;
+}
+
 export interface VisualStyle {
   opacity?: number;
   translateX?: number;
@@ -90,6 +108,10 @@ export interface VisualStyle {
   borderColor?: string;
   borderWidth?: number;
   borderRadius?: number;
+  /** Independent background and border arcs. Omitted corners use borderRadius. */
+  corners?: Partial<Record<'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight', CornerTreatment>>;
+  /** Edge flares extend outside the layout box; horizontal ends take precedence. */
+  edges?: Partial<Record<'top' | 'right' | 'bottom' | 'left', EdgeTreatment>>;
   glow?: GlowStyle;
   breathe?: number; // 0..1 slow opacity oscillation
 }

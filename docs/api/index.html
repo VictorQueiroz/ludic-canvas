@@ -51,6 +51,9 @@
 <a href="#Dim">Dim</a>
 <a href="#LayoutStyle">LayoutStyle</a>
 <a href="#GlowStyle">GlowStyle</a>
+<a href="#CornerTreatment">CornerTreatment</a>
+<a href="#EdgeEnd">EdgeEnd</a>
+<a href="#EdgeTreatment">EdgeTreatment</a>
 <a href="#VisualStyle">VisualStyle</a>
 <a href="#TextVisualStyle">TextVisualStyle</a>
 <a href="#ImageVisualStyle">ImageVisualStyle</a>
@@ -674,9 +677,33 @@
 <span class="line"><span style="color:#FFA657">    pulse</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
+<section id="CornerTreatment" class="api-entry">
+<h2>CornerTreatment<a class="anchor" href="#CornerTreatment" aria-label="Link to CornerTreatment">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-02846d268960d713-1-caption" class="code-title">CornerTreatment</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-02846d268960d713-1" aria-label="Copy CornerTreatment code" hidden>Copy</button></span></figcaption><pre id="code-02846d268960d713-1" aria-labelledby="code-02846d268960d713-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> CornerTreatment</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    shape</span><span style="color:#FF7B72">:</span><span style="color:#A5D6FF"> 'round'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'scoop'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    radius</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="EdgeEnd" class="api-entry">
+<h2>EdgeEnd<a class="anchor" href="#EdgeEnd" aria-label="Link to EdgeEnd">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-97251e3609e62724-1-caption" class="code-title">EdgeEnd</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-97251e3609e62724-1" aria-label="Copy EdgeEnd code" hidden>Copy</button></span></figcaption><pre id="code-97251e3609e62724-1" aria-labelledby="code-97251e3609e62724-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> EdgeEnd</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    shape</span><span style="color:#FF7B72">:</span><span style="color:#A5D6FF"> 'flare'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    radius</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="EdgeTreatment" class="api-entry">
+<h2>EdgeTreatment<a class="anchor" href="#EdgeTreatment" aria-label="Link to EdgeTreatment">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-710309533be58b49-1-caption" class="code-title">EdgeTreatment</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-710309533be58b49-1" aria-label="Copy EdgeTreatment code" hidden>Copy</button></span></figcaption><pre id="code-710309533be58b49-1" aria-labelledby="code-710309533be58b49-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> EdgeTreatment</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** Left to right for horizontal edges, top to bottom for vertical edges. */</span></span>
+<span class="line"><span style="color:#FFA657">    start</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> EdgeEnd</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    end</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> EdgeEnd</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Omit this edge's straight stroke, retaining the arcs joining stroked sides. */</span></span>
+<span class="line"><span style="color:#FFA657">    border</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
 <section id="VisualStyle" class="api-entry">
 <h2>VisualStyle<a class="anchor" href="#VisualStyle" aria-label="Link to VisualStyle">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-a4cefe005c15213a-1-caption" class="code-title">VisualStyle</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-a4cefe005c15213a-1" aria-label="Copy VisualStyle code" hidden>Copy</button></span></figcaption><pre id="code-a4cefe005c15213a-1" aria-labelledby="code-a4cefe005c15213a-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> VisualStyle</span><span style="color:#E6EDF3"> {</span></span>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-05f8ed0fb1809a75-1-caption" class="code-title">VisualStyle</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-05f8ed0fb1809a75-1" aria-label="Copy VisualStyle code" hidden>Copy</button></span></figcaption><pre id="code-05f8ed0fb1809a75-1" aria-labelledby="code-05f8ed0fb1809a75-1-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> VisualStyle</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#FFA657">    opacity</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    translateX</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    translateY</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
@@ -685,6 +712,10 @@
 <span class="line"><span style="color:#FFA657">    borderColor</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    borderWidth</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    borderRadius</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Independent background and border arcs. Omitted corners use borderRadius. */</span></span>
+<span class="line"><span style="color:#FFA657">    corners</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Record</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#A5D6FF">'topLeft'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'topRight'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottomLeft'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottomRight'</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">CornerTreatment</span><span style="color:#E6EDF3">>>;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Edge flares extend outside the layout box; horizontal ends take precedence. */</span></span>
+<span class="line"><span style="color:#FFA657">    edges</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Record</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#A5D6FF">'top'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'right'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottom'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'left'</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">EdgeTreatment</span><span style="color:#E6EDF3">>>;</span></span>
 <span class="line"><span style="color:#FFA657">    glow</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> GlowStyle</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#FFA657">    breathe</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>

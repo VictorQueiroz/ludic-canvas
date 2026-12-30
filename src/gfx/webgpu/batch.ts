@@ -1,3 +1,4 @@
+import type { Treatments } from '../../runtime/treatments.ts';
 import type { Font } from '../font.ts';
 import type { RenderContext, Rgba, TextureResource } from '../../platform/contracts.ts';
 declare const GPUBufferUsage: Record<'VERTEX' | 'COPY_DST' | 'UNIFORM', GPUBufferUsageFlags>;
@@ -151,7 +152,7 @@ export class GpuBatch implements RenderContext {
     uv?: readonly number[],
     image?: GPUTexture,
   ) {
-    if (color[3] <= 0 && params[0] !== 6) return;
+    if (color[3] <= 0 && params[0] < 6) return;
     const clip = this.#clip;
     if (clip && (clip[2] <= 0 || clip[3] <= 0)) return;
     if (this.#count === CAPACITY) this.end();
@@ -170,6 +171,28 @@ export class GpuBatch implements RenderContext {
     this.#data.set(shape, offset + 16);
   }
 
+  surface(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    top: Rgba,
+    bottom: Rgba,
+    { flags, radii, overhang }: Treatments,
+    stroke: number,
+  ) {
+    if (top[3] <= 0 && bottom[3] <= 0) return;
+    this.#quad(
+      x,
+      y,
+      w,
+      h,
+      top,
+      [flags, stroke, Math.max(overhang.left, overhang.right), Math.max(overhang.top, overhang.bottom)],
+      radii,
+      bottom,
+    );
+  }
   rect(x: number, y: number, w: number, h: number, color: Rgba, radius = 0) {
     this.#quad(x, y, w, h, color, [0, 0, 0, 0], [w / 2, h / 2, Math.min(radius, w / 2, h / 2), 0]);
   }

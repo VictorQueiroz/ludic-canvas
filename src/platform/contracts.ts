@@ -1,3 +1,4 @@
+import type { Treatments } from '../runtime/treatments.ts';
 import type { Font, FontBook } from '../gfx/font.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
@@ -106,6 +107,17 @@ export interface LayerProperties {
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
   readonly recording?: Recording;
+  /** Optional shaped background/border. Stroke 0 fills, positive widths stroke inside. */
+  surface?(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    top: Rgba,
+    bottom: Rgba,
+    treatment: Treatments,
+    stroke: number,
+  ): void;
   rects?(run: RectRun): void;
   /** Present only with layer support. Subsequent commands are in local device pixels. */
   openLayer?(id: number, layer: LayerProperties): void;

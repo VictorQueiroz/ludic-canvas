@@ -66,6 +66,9 @@ export type {
   VisualStyle,
   TextVisualStyle,
   ImageVisualStyle,
+  CornerTreatment,
+  EdgeTreatment,
+  EdgeEnd,
   GlowStyle,
   ViewStyle,
   TextStyleProp,
@@ -94,3 +97,4 @@ export type {
 } from './controls.tsx';
 
 export { defaultPlatformMotion, type PlatformMotion } from './runtime/types.ts';
+export type { Treatments } from './runtime/treatments.ts';

@@ -91,6 +91,7 @@ function canMove(nodes: HostNode[], start: number, count: number, clip: Box | un
       n.type !== 'view' ||
       s?.overflow === 'hidden' ||
       s?.glow ||
+      s?.edges ||
       n.focusT ||
       s?.scale !== undefined ||
       n.props.hoverStyle ||
