@@ -1,3 +1,4 @@
+import { rectsOneByOne } from '../src/platform/commands.ts';
 import { TextBatch, TextBatchHandle, type NativeTextProvider } from '../src/core.ts';
 import { readFile } from 'node:fs/promises';
 import { createElement, createRef, useLayoutEffect, useState, StrictMode } from 'react';
@@ -2957,4 +2958,42 @@ test('pixel snapping keeps flat hairlines visible within the batch at fractional
   ]);
   await draw({ pixelSnap: true, radius: 1 });
   assert.deepEqual(rects(ui)[0], [16.875, 30, 0.1875, 4.875, 255, 1]);
+});
+
+test('snapped edge dividers prefer whole pixels inside fractional batch bounds', () => {
+  const spans = (size: number) => {
+    const boxes: number[][] = [];
+    rectsOneByOne(
+      {
+        rect(x, y, w, h) {
+          boxes.push([x, y, w, h]);
+        },
+      },
+      {
+        originX: 0.25,
+        originY: 0.75,
+        scale: 1,
+        right: size,
+        bottom: size,
+        radius: 0,
+        pixelSnap: true,
+        count: 2,
+        colors: [[1, 1, 1, 1]],
+        colorIndex: [0, 0],
+        x: [0, size - 0.1],
+        y: [0, size - 0.1],
+        width: [0.1, 0.1],
+        height: [0.1, 0.1],
+      },
+    );
+    return boxes;
+  };
+  assert.deepEqual(spans(100), [
+    [1, 1, 1, 1],
+    [99, 99, 1, 1],
+  ]);
+  assert.deepEqual(spans(0.5), [
+    [0.25, 0.75, 0.5, 0.5],
+    [0.25, 0.75, 0.5, 0.5],
+  ]);
 });

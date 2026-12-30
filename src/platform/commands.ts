@@ -485,6 +485,20 @@ export function rectsOneByOne(context: Pick<RenderContext, 'rect'>, run: RectRun
 function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: number, c: Rgba, radius: number) => void) {
   const { x, y, width, height, colorIndex, colors, count, originX, originY, scale, right, bottom, radius } = run;
   const cut = radius === 0;
+  const snap = cut && run.pixelSnap;
+  let minX = originX,
+    minY = originY;
+  let maxX = originX + right * scale,
+    maxY = originY + bottom * scale;
+  // Prefer the integer interior, unless it cannot fit a single pixel.
+  if (snap && Math.floor(maxX) > Math.ceil(minX)) {
+    minX = Math.ceil(minX);
+    maxX = Math.floor(maxX);
+  }
+  if (snap && Math.floor(maxY) > Math.ceil(minY)) {
+    minY = Math.ceil(minY);
+    maxY = Math.floor(maxY);
+  }
   for (let i = 0; i < count; i++) {
     const c = colors[colorIndex[i]!];
     if (c === undefined) continue;
@@ -507,13 +521,11 @@ function eachRect(run: RectRun, draw: (x: number, y: number, w: number, h: numbe
     const t = cut ? Math.max(y[i]!, 0) : y[i]!;
     const r = cut ? Math.min(r0, right) : r0;
     const b = cut ? Math.min(b0, bottom) : b0;
-    if (cut && run.pixelSnap) {
+    if (snap) {
       // Round both edges independently so adjacent fills share an edge. At the
       // far boundary grow collapsed hairlines inward, never beyond the box.
-      const maxX = originX + right * scale;
-      const maxY = originY + bottom * scale;
-      const left = Math.max(originX, Math.min(Math.round(originX + l * scale), maxX - 1));
-      const top = Math.max(originY, Math.min(Math.round(originY + t * scale), maxY - 1));
+      const left = Math.max(minX, Math.min(Math.round(originX + l * scale), maxX - 1));
+      const top = Math.max(minY, Math.min(Math.round(originY + t * scale), maxY - 1));
       const endX = Math.min(maxX, Math.max(left + 1, Math.round(originX + r * scale)));
       const endY = Math.min(maxY, Math.max(top + 1, Math.round(originY + b * scale)));
       draw(left, top, endX - left, endY - top, c, radius);
