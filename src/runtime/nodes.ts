@@ -77,6 +77,7 @@ export class HostNode {
   hovered = false;
   pressed = false;
   focused = false;
+  scrollInitialized = false;
   scrollY = 0;
   paintedScrollY = 0;
   /**

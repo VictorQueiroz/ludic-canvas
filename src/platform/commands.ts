@@ -184,7 +184,18 @@ export class CommandRenderer implements RenderContext {
     desaturate = 0,
     darken = 0,
   ) {
-    this.#write(DrawOp.Image, [x, y, w, h, ...tint, ...uv, this.#resource(texture), radius, desaturate, darken]);
+    this.#write(DrawOp.Image, [
+      x,
+      y,
+      w,
+      h,
+      ...tint,
+      ...uv,
+      this.#resource(texture),
+      radius,
+      desaturate,
+      texture.mask ? -1 : darken,
+    ]);
   }
   glyph(
     font: Font,
