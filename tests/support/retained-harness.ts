@@ -31,9 +31,16 @@ export function createRetainedHarness() {
       reject = false;
       throw new Error('Rejected test submission');
     }
-    player.submit(frame);
-    model.read(frame);
     record(frame);
+    player.submit(renderer.frame);
+    model.read(renderer.frame);
+  });
+  const dispose = renderer.dispose.bind(renderer);
+  const release = vi.spyOn(renderer, 'dispose').mockImplementation(() => {
+    dispose();
+    player.clear();
+    model.clear();
+    presented.clear();
   });
   const ui = createMotionHarness({
     renderer,
@@ -63,9 +70,7 @@ export function createRetainedHarness() {
         ui.destroy();
       } finally {
         submit.mockRestore();
-        player.clear();
-        model.clear();
-        presented.clear();
+        release.mockRestore();
       }
     },
   };

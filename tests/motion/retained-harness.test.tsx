@@ -1,7 +1,8 @@
 import { createRef } from 'react';
 import { expect, test } from 'vitest';
-import { View, useAnimatedValue, type NodeHandle } from '../../src/core.ts';
+import { RetainedLayerDecoder, RecordingRenderer, View, useAnimatedValue, type NodeHandle } from '../../src/core.ts';
 import { createRetainedHarness } from '../support/retained-harness.ts';
+import { createMotionHarness, recordTransitions } from '../support/motion-harness.ts';
 import { expectClose } from '../support/motion-samples.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
@@ -72,9 +73,58 @@ test('destroying one retained root leaves an independent root sampling', async (
   await a.render(<View layer ref={left} style={style} />);
   await b.render(<View layer ref={right} style={style} />);
   const id = left.current!.id;
+  expect(a.renderer.frame.commands.length).toBeGreaterThan(0);
   a.destroy();
+  expect(a.renderer.destroyed).toBe(true);
+  expect(a.renderer.frame.commands).toHaveLength(0);
+  expect(a.renderer.frame.resources).toEqual([]);
+  expect(b.renderer.destroyed).toBe(false);
+  expect(b.renderer.frame.commands.length).toBeGreaterThan(0);
   expect(a.layer(id)).toBeUndefined();
   expect(() => a.present(id, 1)).toThrow(/No accepted/);
   expect(b.present(right, 1)?.opacity).toBe(1);
   b.destroy();
+});
+
+test('replays a mixed style locally through reversal and live reduction even on a capable host', async () => {
+  const card = (active: boolean) => (
+    <View
+      transition={linear}
+      style={{
+        width: 40,
+        height: 20,
+        corners: { topLeft: { shape: 'scoop', radius: 4 } },
+        translateX: active ? 20 : 0,
+        opacity: active ? 0.5 : 1,
+        background: active ? '#0000ff' : '#ff0000',
+      }}
+    />
+  );
+  async function trace(ui: ReturnType<typeof createMotionHarness>) {
+    try {
+      const frames = await recordTransitions(ui, [
+        { time: 0, render: card(false) },
+        { time: 0, render: card(true) },
+        { time: 40 },
+        { time: 40, render: card(false) },
+        { time: 65 },
+        { time: 65, action: () => ui.root.setReducedMotion(true) },
+        { time: 165 },
+      ]);
+      const decoder = new RetainedLayerDecoder();
+      return frames.map((frame) => {
+        expect(frame.animations).toBeUndefined();
+        return decoder.decode(frame).commands;
+      });
+    } finally {
+      ui.destroy();
+    }
+  }
+  const local = await trace(
+    createMotionHarness({ renderer: new RecordingRenderer({ version: 2 }), retainFrame: true }),
+  );
+  expect(local[2]).not.toEqual(local[0]);
+  expect(local[3]).toEqual(local[2]);
+  expect(local[4]).not.toEqual(local[3]);
+  for (let run = 0; run < 2; run++) expect(await trace(createRetainedHarness())).toEqual(local);
 });
