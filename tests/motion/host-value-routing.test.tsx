@@ -543,3 +543,25 @@ test('an entrance approaches a moving hosted target and uses root timing default
   expect(present(100)[8]).toBeCloseTo(0.5);
   expect(present(250)[9]).toBeCloseTo(50);
 });
+
+test('a bound independent axis reaches its own target during a uniform entrance', async ({ onTestFinished }) => {
+  const { ui, present, clock } = fixture();
+  onTestFinished(ui.destroy);
+  const ref = createRef<NodeHandle>();
+  function Panel() {
+    const scale = useAnimatedValue(2);
+    const scaleX = useAnimatedValue(3);
+    return <View ref={ref} enter={{ scale: 0, animation: linear }} style={{ ...style, scale, scaleX }} />;
+  }
+  ui.render(<Panel />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  present(0);
+  for (const time of [99, 100]) {
+    clock.set(time);
+    ui.frame();
+    const frame = present(time);
+    expect(frame[11]).toBeCloseTo((3 * time) / 100);
+    expect(frame[12]).toBeCloseTo((2 * time) / 100);
+  }
+});

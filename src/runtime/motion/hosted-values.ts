@@ -229,7 +229,16 @@ export class HostedValues extends AnimatedValueSystem {
     for (const key of ['scaleX', 'scaleY'] as const) {
       const axis = style[key];
       if (axis instanceof AnimatedNode) {
-        let factor = timeline?.scale ?? (style.scale instanceof AnimatedNode && !controlled?.has('scale') ? 1 : scale);
+        let factor = timeline?.scale ?? scale;
+        if (timeline?.scale === undefined && style.scale instanceof AnimatedNode) {
+          // The independent binding already supplies its full axis target.
+          // Apply only the fraction contributed by local presence.
+          factor = 1;
+          if (controlled?.has('scale')) {
+            const target = this.sample(node, style.scale.handle) ?? style.scale.value;
+            if (target > 0) factor = scale / target;
+          }
+        }
         const uniform = node.tweens.get('scale');
         let clock: Sample['factorClock'];
         if (uniform?.spec && timeline?.scale === undefined && !controlled?.has('scale')) {
