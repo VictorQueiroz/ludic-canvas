@@ -253,6 +253,7 @@ for (const file of [
   'platform/root-types',
   'platform/contracts',
   'context',
+  'live-image',
   'controls',
   'primitives',
   'assets',

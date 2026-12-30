@@ -73,7 +73,7 @@ export interface Texture {
 export function createTexture(
   gl: GL,
   source: TexImageSource | { width: number; height: number; data: Uint8Array | null },
-  options: { premultiply?: boolean; linear?: boolean; maxSize?: number } = {},
+  options: { premultiply?: boolean; linear?: boolean; maxSize?: number; into?: WebGLTexture } = {},
 ): Texture {
   const size = 'displayWidth' in source ? { width: source.displayWidth, height: source.displayHeight } : source;
   const width = Number(
@@ -92,7 +92,8 @@ export function createTexture(
     height > limit
   )
     throw new Error(`Texture dimensions ${width} x ${height} exceed the supported limit ${limit}`);
-  const handle = gl.createTexture();
+  // `into` re-uploads an existing texture in place (live images); otherwise allocate one.
+  const handle = options.into ?? gl.createTexture();
   if (!handle) throw new Error('Unable to allocate a WebGL texture');
   // Decodes resolve between frames. Restore upload state so an engine's cached
   // bindings, alignment and Y orientation remain valid until the UI draw pass.
@@ -122,7 +123,7 @@ export function createTexture(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return { handle, width, height, bytes: width * height * 4 };
   } catch (error) {
-    gl.deleteTexture(handle);
+    if (!options.into) gl.deleteTexture(handle);
     throw error;
   } finally {
     for (const [index, parameter] of parameters.entries()) gl.pixelStorei(parameter, values[index]!);
