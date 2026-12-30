@@ -295,3 +295,32 @@ test('a pressed tooltip stays dismissed across the editor and its painted contai
   await page.mouse.move(x, y);
   await expect.poll(hint).toBe('Ada');
 });
+
+test('small fields on touch surfaces keep their painted size with a focus-safe CSS font', async ({ page }) => {
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  const fields = ['Player name', 'Notes'].map((name) =>
+    page.locator('#first').getByRole('textbox', { name, exact: true }),
+  );
+  await page.evaluate(() => (window as any).editing.roots[0].setTextScale(0.75));
+  for (const field of fields) {
+    await expect
+      .poll(() =>
+        field.evaluate((el) => {
+          const s = getComputedStyle(el);
+          const scale = new DOMMatrix(s.transform).a;
+          return parseFloat(s.fontSize) * scale;
+        }),
+      )
+      .toBeCloseTo(12, 2);
+    await expect(field).toHaveCSS('font-size', coarse ? '16px' : '12px');
+    await field.focus();
+    await expect(field).toBeFocused();
+    const box = await field.boundingBox();
+    await page.evaluate(() => (window as any).editing.roots[0].setTextScale(1.25));
+    await expect(field).toHaveCSS('font-size', '20px');
+    const restored = await field.boundingBox();
+    expect(box!.width).toBeCloseTo(restored!.width, 1);
+    expect(box!.height).toBeCloseTo(restored!.height, 1);
+    await page.evaluate(() => (window as any).editing.roots[0].setTextScale(0.75));
+  }
+});
