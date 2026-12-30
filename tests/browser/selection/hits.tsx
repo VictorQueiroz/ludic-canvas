@@ -10,6 +10,7 @@ Object.assign(window, {
     const style = { position: 'absolute', left: 0, top: 0, fontSize: 40 } as const;
     root.render(
       <View style={{ width: 400, height: 250 }}>
+        <View block style={{ position: 'absolute', left: 0, top: 0, width: 200, height: 50, background: '#fff' }} />
         <Text style={style} zIndex={2}>
           Front
         </Text>

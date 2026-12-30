@@ -64,7 +64,6 @@ export class InputSystem extends PointerRouter {
       painter,
       (node, x, y) => {
         const top = this.surfaceAt(x, y);
-        if (top && !inside(node, top) && !inside(top, node)) return false;
         for (let i = painter.visible.length - 1; i >= 0; i--) {
           const front = painter.visible[i]!;
           if (front === node) break;
@@ -73,7 +72,13 @@ export class InputSystem extends PointerRouter {
           let layer: HostNode | undefined = front;
           while (layer && layer.props.pointerEvents !== 'none') layer = layer.parent;
           if (layer) continue;
-          if (front.props.style?.background || front.props.block || front.props.editor || front.props.onPress)
+          if (
+            front === top ||
+            front.props.style?.background ||
+            front.props.block ||
+            front.props.editor ||
+            front.props.onPress
+          )
             return false;
           if (front.type === 'text') {
             const scale = front.abs.w / front.box.w || 1;
@@ -300,6 +305,11 @@ export class InputSystem extends PointerRouter {
       y,
       pointerId: e.pointerId,
       pointerType: e.pointerType,
+      timeStamp: e.timeStamp,
+      shiftKey: e.shiftKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      metaKey: e.metaKey,
       button: e.button,
       buttons: e.buttons,
       isPrimary: e.isPrimary,

@@ -432,3 +432,19 @@ test('dragging either handle inside an atomic selection keeps the full text', as
     await cdp.detach();
   }
 });
+
+test('the long-press finger continues selecting whole words', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
+  const cdp = await page.context().newCDPSession(page);
+  const from = await textPoint(page, 'first', 10),
+    to = await textPoint(page, 'first', 83);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...from, id: 9 }] });
+    await expect.poll(() => selected(page)).toBe('Alpha');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...to, id: 9 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => selected(page)).toBe('Alpha bravo');
+  } finally {
+    await cdp.detach();
+  }
+});

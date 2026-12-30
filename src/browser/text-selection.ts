@@ -35,6 +35,8 @@ export class TextSelectionManager {
   #marked = new Set<HostNode>();
   #text = '';
   readonly #graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  // Chromium extends a whitespace double-click into the following word.
+  readonly #nextWord = /(Chrome|Chromium|Edg)\//.test(navigator.userAgent) && !/CriOS|EdgiOS/.test(navigator.userAgent);
   #lastFrame = 0;
   #enabled = true;
   #modal?: HostNode;
@@ -260,7 +262,7 @@ export class TextSelectionManager {
       ? a.offset - b.offset
       : this.#runs.findIndex((run) => run.node === a.node) - this.#runs.findIndex((run) => run.node === b.node);
   }
-  #bounds(position: Position, unit: Unit): readonly [Position, Position] {
+  #bounds(position: Position, unit: Unit, touch = false): readonly [Position, Position] {
     const run = this.#runs.find((run) => run.node === position.node)!;
     const text = run.layout.text;
     let start = position.offset,
@@ -281,7 +283,20 @@ export class TextSelectionManager {
     } else if (unit === 'word') {
       start = position.hit ?? start;
       const parts = [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)];
-      const part = parts.find((p) => start >= p.index && start < p.index + p.segment.length) ?? parts.at(-1);
+      let part = parts.find((p) => start >= p.index && start < p.index + p.segment.length) ?? parts.at(-1);
+      if (part && /^\s+$/.test(part.segment)) {
+        const following = parts.slice(parts.indexOf(part) + 1).find((p) => p.isWordLike);
+        if (touch || part.segment.includes('\n')) {
+          const previous = parts
+            .slice(0, parts.indexOf(part))
+            .reverse()
+            .find((p) => p.isWordLike);
+          part =
+            previous && (!following || start - previous.index - previous.segment.length <= following.index - start)
+              ? previous
+              : (following ?? part);
+        } else if (this.#nextWord) part = following ?? part;
+      }
       if (part) {
         start = part.index;
         end = start + part.segment.length;
@@ -300,7 +315,7 @@ export class TextSelectionManager {
     const drag = this.#drag,
       point = this.#at(x, y, true);
     if (!drag || !point) return;
-    const [start, end] = this.#bounds(point, drag.unit);
+    const [start, end] = this.#bounds(point, drag.unit, this.#handles.length > 0);
     const reverse = this.#compare(point, drag.seed[0]) < 0;
     this.#anchor = reverse ? drag.seed[1] : drag.seed[0];
     this.#focus = reverse ? start : end;
@@ -322,7 +337,7 @@ export class TextSelectionManager {
       this.#longPress = setTimeout(() => {
         this.#longPress = undefined;
         if (!this.#touch || !this.#enabled || !this.#runs.some((run) => run.node === point.node)) return;
-        const [start, end] = this.#bounds(point, 'word');
+        const [start, end] = this.#bounds(point, 'word', true);
         this.#made = { seed: [start, end], unit: 'word' };
         this.#anchor = start;
         this.#focus = end;
@@ -330,6 +345,12 @@ export class TextSelectionManager {
         this.#showHandles();
         this.#showMenu(x, y - 46);
         onLongPress?.();
+        if (event.target === this.canvas && this.#touch) {
+          // Transfer capture from the pressed control to selection without dropping the finger.
+          this.canvas.setPointerCapture(event.pointerId);
+          this.#touch = undefined;
+          this.#drag = { id: event.pointerId, x, y, seed: [start, end], unit: 'word' };
+        }
         this.activity();
       }, 500);
       return false;
@@ -492,9 +513,14 @@ export class TextSelectionManager {
           this.#made = undefined;
           const other = endpoint === 'anchor' ? this.#focus : this.#anchor;
           if (!other) return;
-          const [start, end] = this.#bounds(point, 'character');
+          const current = endpoint === 'anchor' ? this.#anchor : this.#focus;
+          const direction = this.#compare(point, other);
+          const growing =
+            current && (direction > 0 ? this.#compare(point, current) > 0 : this.#compare(point, current) < 0);
+          const [start, end] = this.#bounds(point, growing ? 'word' : 'character', true);
           // Select the entire atomic scope, including when a handle crosses its peer.
           const edge = this.#compare(start, other) < 0 ? start : end;
+          if (this.#compare(edge, other) === 0) return;
           if (endpoint === 'anchor') this.#anchor = edge;
           else this.#focus = edge;
           this.#paint();
