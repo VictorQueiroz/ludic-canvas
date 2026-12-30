@@ -22,6 +22,7 @@ const hiddenDescription =
 
 /** @internal Persistent DOM editors. Geometry is updated from the last painted frame. */
 export class EditorManager {
+  readonly #coarse = window.matchMedia('(pointer: coarse)');
   readonly #entries = new Map<HostNode, Entry>();
   readonly #prefix = `ludic-editor-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
   readonly container: HTMLElement;
@@ -192,22 +193,26 @@ export class EditorManager {
       scale = a.w / node.box.w || 1;
     const text = props.textStyle ?? {},
       textScale = node.ctx.textScale;
+    // Touch browsers can zoom a small field on focus. Enlarge local CSS
+    // coordinates and undo that factor in the transform, including the clip.
+    const fontSize = (text.fontSize ?? 16) * textScale;
+    const factor = fontSize > 0 && fontSize < 16 && this.#coarse.matches ? 16 / fontSize : 1;
     const inset = c
       ? [
           Math.max(0, c.y - a.y),
           Math.max(0, a.x + a.w - c.x - c.w),
           Math.max(0, a.y + a.h - c.y - c.h),
           Math.max(0, c.x - a.x),
-        ].map((v) => v / scale)
+        ].map((v) => (v * factor) / scale)
       : [0, 0, 0, 0];
     const css =
       `position:absolute;box-sizing:border-box;pointer-events:auto;appearance:none;outline:none;resize:none;` +
       `margin:0;border:0;background:transparent;box-shadow:none;min-width:0;min-height:0;max-width:none;max-height:none;` +
-      `left:${a.x}px;top:${a.y}px;width:${node.box.w}px;height:${node.box.h}px;transform-origin:0 0;transform:scale(${scale});` +
+      `left:${a.x}px;top:${a.y}px;width:${node.box.w * factor}px;height:${node.box.h * factor}px;transform-origin:0 0;transform:scale(${scale / factor});` +
       `opacity:${node.paintedOpacity};visibility:${visible ? 'visible' : 'hidden'};clip-path:inset(${inset.map((v) => `${v}px`).join(' ')});` +
-      `font-family:${text.fontFamily ?? 'system-ui, sans-serif'};font-size:${(text.fontSize ?? 16) * textScale}px;` +
-      `font-weight:400;line-height:${text.lineHeight ?? 1.4};letter-spacing:${(text.letterSpacing ?? 0) * textScale}px;` +
-      `color:${text.color ?? '#edf2ff'};text-align:${text.textAlign ?? 'left'};padding:${text.padding ?? 10}px;` +
+      `font-family:${text.fontFamily ?? 'system-ui, sans-serif'};font-size:${fontSize * factor}px;` +
+      `font-weight:400;line-height:${text.lineHeight ?? 1.4};letter-spacing:${(text.letterSpacing ?? 0) * textScale * factor}px;` +
+      `color:${text.color ?? '#edf2ff'};text-align:${text.textAlign ?? 'left'};padding:${(text.padding ?? 10) * factor}px;` +
       `text-transform:none;touch-action:auto;white-space:${props.multiline ? 'pre-wrap' : 'pre'};`;
     if (el.dataset.box !== css) {
       el.dataset.box = css;
