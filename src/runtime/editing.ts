@@ -1,3 +1,4 @@
+import { attribute, property } from './attributes.ts';
 import type { HostNode } from './nodes.ts';
 
 import type { EditorProps } from '../platform/editor-types.ts';
@@ -165,16 +166,16 @@ export class EditorManager {
       };
     }
     if (el instanceof HTMLInputElement && el.type !== (props.type ?? 'text')) el.type = props.type ?? 'text';
-    el.disabled = !eligible;
-    el.readOnly = Boolean(props.readOnly);
-    el.placeholder = props.placeholder ?? '';
-    el.inputMode = props.inputMode ?? 'text';
-    el.setAttribute('autocomplete', props.autoComplete ?? 'off');
-    el.spellcheck = props.spellCheck ?? false;
-    el.dir = props.dir ?? 'auto';
-    el.tabIndex = node.props.tabIndex ?? 0;
-    el.setAttribute('aria-label', node.props.label!);
-    el.setAttribute('aria-hidden', String(!visible));
+    property(el, 'disabled', !eligible);
+    property(el, 'readOnly', Boolean(props.readOnly));
+    property(el, 'placeholder', props.placeholder ?? '');
+    property(el, 'inputMode', props.inputMode ?? 'text');
+    attribute(el, 'autocomplete', props.autoComplete ?? 'off');
+    property(el, 'spellcheck', props.spellCheck ?? false);
+    property(el, 'dir', props.dir ?? 'auto');
+    property(el, 'tabIndex', node.props.tabIndex ?? 0);
+    attribute(el, 'aria-label', node.props.label!);
+    attribute(el, 'aria-hidden', String(!visible));
     if (props.maxLength === undefined) el.removeAttribute('maxlength');
     else el.maxLength = props.maxLength;
     entry.description.textContent = props.error ?? '';

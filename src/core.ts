@@ -1,8 +1,17 @@
 /** Platform-independent entry point. No DOM or WebGL implementations are imported. */
 export { createPortableUI } from './platform/root.ts';
 export type { PortableUIOptions, PortableImages } from './platform/root.ts';
-export type { UIRoot, UITheme, FrameInfo, FontSource, NativeScrollInfo, LiveImage } from './platform/root-types.ts';
 export type {
+  UIRoot,
+  UITheme,
+  FrameInfo,
+  FontSource,
+  NativeScrollInfo,
+  LiveImage,
+  ScrollDiagnostics,
+} from './platform/root-types.ts';
+export type {
+  LayerProperties,
   LayoutBackend,
   RenderContext,
   Recording,
@@ -23,7 +32,8 @@ export {
   DRAW_COMMAND_STRIDE,
   DRAW_COMMAND_VERSION,
 } from './platform/commands.ts';
-export type { DrawFrame } from './platform/commands.ts';
+export { RetainedLayerDecoder } from './platform/layer-decoder.ts';
+export type { DrawFrame, CommandRendererOptions } from './platform/commands.ts';
 export { Font, FontBook, validateFontMetrics } from './gfx/font.ts';
 export type { FrameProfile } from './runtime/profile.ts';
 export type { ReactCacheCounts } from './runtime/react-cache.ts';
@@ -39,12 +49,13 @@ export type {
   VirtualItemState,
   ScrollAlignment,
 } from './virtual-list.tsx';
-export { View, Text, Image, Line } from './primitives.ts';
+export { View, Text, Image, Line, RectBatch } from './primitives.ts';
 export type {
   ViewProps,
   TextProps,
   ImageProps,
   LineProps,
+  RectBatchProps,
   CommonProps,
   Interactive,
   UIPointerEvent,
