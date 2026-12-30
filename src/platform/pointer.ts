@@ -128,6 +128,7 @@ export class PointerRouter {
     this.#transforms = this.surface.presentedTransforms?.();
   }
   #lostCapture() {
+    if (this.#thumb && (!this.#thumb.node.thumb || this.#thumb.node.scrollDriver)) return true;
     const owner = this.#thumb?.node ?? this.#capture;
     if (!this.#transforms || owner?.hitLayer === undefined) return false;
     for (let node: HostNode | undefined = owner; node?.hitLayer !== undefined; node = node.parent)

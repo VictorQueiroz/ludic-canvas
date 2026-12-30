@@ -1696,7 +1696,7 @@ describe('canvas scroll thumb', () => {
     let presses = 0;
     let clock = 0;
     vi.spyOn(host.scheduler, 'now').mockImplementation(() => clock);
-    const resize = (width: number) =>
+    const resize = (width: number, height = 400) =>
       ui.render(
         <ScrollArea
           pointerEvents={boxNone ? 'box-none' : undefined}
@@ -1707,7 +1707,7 @@ describe('canvas scroll thumb', () => {
           <View
             onPointerDown={prevent ? (e) => e.preventDefault() : undefined}
             onPress={passive ? undefined : () => presses++}
-            style={{ height: 400, width: 200, flexShrink: 0 }}
+            style={{ height, width: 200, flexShrink: 0 }}
           />
         </ScrollArea>,
       );
@@ -1753,6 +1753,22 @@ describe('canvas scroll thumb', () => {
       presses: () => presses,
     };
   }
+  it('drops a thumb grip when overflow disappears and does not resume it on regrowth', async ({ onTestFinished }) => {
+    const { ui, host, resize, pointer, scroll } = await region();
+    onTestFinished(ui.destroy);
+    pointer('pointerdown', 10);
+    expect(host.hasPointerCapture(1)).toBe(true);
+    resize(200, 50);
+    await settle();
+    ui.frame(1);
+    expect(host.hasPointerCapture(1)).toBe(false);
+    resize(200);
+    await settle();
+    ui.frame(2);
+    pointer('pointermove', 80);
+    ui.frame(3);
+    expect(scroll.getSnapshot().offset).toBe(0);
+  });
   it('maps a thumb grip through a rotated layer and cancels on presentation loss', async ({ onTestFinished }) => {
     const owned = await services();
     const { host } = owned;
