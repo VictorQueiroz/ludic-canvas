@@ -163,7 +163,7 @@ void main() {
   } else if (mode < 4.5) {                // soft glow ellipse
     vec2 q = v_local / v_shape.xy;
     float r2 = dot(q, q);
-    float a = exp(-r2 * v_shape.z) * (1.0 - smoothstep(0.7, 1.0, sqrt(r2)));
+    float a = v_params.z > 0.5 ? max(0.0, 1.0 - sqrt(r2)) : exp(-r2 * v_shape.z) * (1.0 - smoothstep(0.7, 1.0, sqrt(r2)));
     float pulse = 1.0 + v_shape.w * sin(u_time * 2.2 + v_params.y);
     gl_FragColor = v_color * a * pulse;
   } else if (mode < 5.5) {                // capsule line, optional marching dashes
@@ -572,7 +572,7 @@ export class UiBatch {
   }
 
   /** A soft elliptical glow centred on (cx, cy). falloff ≈ 2–6; pulse 0..1. */
-  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0) {
+  glow(cx: number, cy: number, rx: number, ry: number, color: Rgba, falloff = 3, pulse = 0, phase = 0, linear = false) {
     if (color[3] <= 0) return;
     this.#quad(
       cx - rx,
@@ -580,7 +580,7 @@ export class UiBatch {
       rx * 2,
       ry * 2,
       color,
-      [enum_.glow, phase, 0, 0],
+      [enum_.glow, phase, Number(linear), 0],
       [rx, ry, falloff, pulse],
       0,
       0,

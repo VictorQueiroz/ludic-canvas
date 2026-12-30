@@ -146,6 +146,7 @@ fn surfaceCoverage(v: Vertex) -> f32 {
       let q = v.local / s.xy;
       let r2 = dot(q,q);
       let pulse = 1.0 + s.w * sin(frame.z * 2.2 + p.y);
+      if (p.z > 0.5) { return c * max(0.0, 1.0 - sqrt(r2)) * pulse; }
       return c * exp(-r2*s.z) * (1.0 - smoothstep(0.7,1.0,sqrt(r2))) * pulse;
     }
     case 5u: {
