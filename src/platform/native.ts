@@ -1,3 +1,4 @@
+import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { CommandRenderer } from './commands.ts';
 import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
@@ -7,6 +8,10 @@ import type { TextureResource } from './contracts.ts';
 import type { UIRoot } from './root-types.ts';
 
 interface NativeBridge extends NativeLayoutBinding {
+  scrollRegions?(surface: number, geometry: number[]): void;
+  scrollOffset?(surface: number, id: number): number | undefined;
+  /** `contentHeight`, when given, is the region's extent now, ahead of its next published geometry. */
+  setScrollOffset?(surface: number, id: number, offset: number, contentHeight?: number): void;
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
@@ -158,8 +163,17 @@ export function createNativeUI(options: NativeUIOptions = {}): UIRoot {
         frame.time,
       ),
     );
+    const presentation =
+      bridge.scrollRegions && bridge.scrollOffset && bridge.setScrollOffset
+        ? new NativeScrollPresentation(
+            (geometry) => bridge.scrollRegions!(surface, geometry),
+            (id) => bridge.scrollOffset!(surface, id),
+            (id, offset, contentHeight) => bridge.setScrollOffset!(surface, id, offset, contentHeight),
+          )
+        : undefined;
     root = createPortableUI({
       ...options,
+      ...(presentation ? { presentation } : {}),
       host,
       layout,
       renderer,
