@@ -228,11 +228,18 @@ export class AnimatedValue extends AnimatedNode {
   }
 
   /** @internal Follows a scroll region's offset, read when the frame paints. */
-  follow(offset: number) {
-    if (offset === this.#value) return;
+  follow(offset: number, frameTime?: number) {
+    // A scroll region, not a running tween, owns the bound value. Sample any
+    // interruption on the frame clock, even when the two positions coincide.
+    if (this.#local && frameTime !== undefined) {
+      this.#interruptLocal(frameTime);
+      this.#current = undefined;
+    }
+    if (offset === this.#value && !this.#velocity) return;
     this.#value = offset;
     this.#velocity = 0;
-    this.system.changed();
+    // During a frame the painter will already consume this sample.
+    if (frameTime === undefined) this.system.changed();
   }
 
   /** @internal The motion compositor's report. */

@@ -85,7 +85,14 @@ function App() {
             : undefined
       }
       style={{
-        translateY: kind === 'bound-row' && index === 1 ? offset : undefined,
+        translateY:
+          index === 1
+            ? kind === 'follow-row'
+              ? offset.linear(-1)
+              : kind === 'bound-row'
+                ? offset
+                : undefined
+            : undefined,
         height: 40,
         flexShrink: 0,
         opacity: kind === 'transition-hidden' ? 0 : 1,
@@ -168,6 +175,7 @@ function App() {
       ) : (
         <ScrollArea
           label="Native rows"
+          scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}
           scrollHandle={scroll}

@@ -47,3 +47,29 @@ animates from the last painted sample. Hover and press overrides remain numeric.
 driving frames, pass times from the same clock as the host scheduler.
 Unmounting interrupts pending animations and destroys the component's
 value. Do not bind it in another root or after unmount.
+
+### Follow a scroll region
+
+Pass a writable value to `scrollValue` on a scrolling View, ScrollArea or
+VirtualList. Each frame samples the clamped vertical offset in CSS pixels,
+excluding elastic stretch. The same sample drives earlier siblings and
+native scroll tiles, even when a scroll subscription queues another move.
+
+```tsx
+function Panel() {
+  const y = useAnimatedValue(0);
+  return (
+    <View>
+      <View style={{ width: 100, height: 4, background: '#80afff', opacity: y.linear(-0.01, 1).clamp(0, 1) }} />
+      <ScrollArea label="Details" style={{ width: 300, height: 200 }} scrollValue={y}>
+        <View style={{ height: 800 }} />
+      </ScrollArea>
+    </View>
+  );
+}
+```
+
+Use one value per region, in the same root. While attached, the scroll
+region owns the value and interrupts any animation on it. Use a scroll
+handle to move the viewport; assigning a value does not scroll the region.
+The last sampled value remains available after the region detaches.
