@@ -302,7 +302,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             }
             let next: UiBatch;
             try {
-              next = new UiBatch(gl!);
+              next = new UiBatch(gl!, !options.context);
               next.setFonts(replacement);
             } catch (error) {
               for (const font of replacement) uploader!.release(font.texture.handle);
@@ -359,7 +359,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       report,
       limits,
     );
-    if (gl) batch = new UiBatch(gl);
+    if (gl) batch = new UiBatch(gl, !options.context);
     batch!.setFonts(fonts.all());
     const nativeScrolling =
       gl &&

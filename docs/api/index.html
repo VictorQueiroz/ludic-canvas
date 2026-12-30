@@ -1008,6 +1008,9 @@
 <span class="line"><span style="color:#8B949E">    /** Edge flares extend outside the layout box; horizontal ends take precedence. */</span></span>
 <span class="line"><span style="color:#FFA657">    edges</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Partial</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">Record</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#A5D6FF">'top'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'right'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'bottom'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'left'</span><span style="color:#E6EDF3">, </span><span style="color:#FFA657">EdgeTreatment</span><span style="color:#E6EDF3">>>;</span></span>
 <span class="line"><span style="color:#FFA657">    glow</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> GlowStyle</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Blur earlier canvas pixels under the background. Positive radius in local points.</span></span>
+<span class="line"><span style="color:#8B949E">     * Use a translucent fill. Unsupported renderers omit the blur. */</span></span>
+<span class="line"><span style="color:#FFA657">    backdropBlur</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Gaussian tint under the border. Center, sigma and plain-box edge fade are</span></span>
 <span class="line"><span style="color:#8B949E">     * local points. Without a tracked pointer only the floor remains. */</span></span>
 <span class="line"><span style="color:#FFA657">    innerGlow</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>

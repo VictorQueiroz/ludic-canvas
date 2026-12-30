@@ -1,6 +1,8 @@
+import { backdropRegion } from '../backdrop.ts';
 import type { Treatments } from '../../runtime/treatments.ts';
 import type { Font } from '../font.ts';
 import type { RenderContext, Rgba, TextureResource } from '../../platform/contracts.ts';
+declare const GPUTextureUsage: Record<'TEXTURE_BINDING' | 'COPY_DST', GPUTextureUsageFlags>;
 declare const GPUBufferUsage: Record<'VERTEX' | 'COPY_DST' | 'UNIFORM', GPUBufferUsageFlags>;
 
 export const STRIDE = 20; // bounds, UV, color, parameters, shape
@@ -32,6 +34,7 @@ export class GpuBatch implements RenderContext {
   #sx = 1;
   #sy = 1;
   #target!: GPUTexture;
+  #snapshot?: GPUTexture;
   clearColor: Rgba = [0, 0, 0, 0];
   drawCalls = 0;
   submittedQuads = 0;
@@ -53,6 +56,7 @@ export class GpuBatch implements RenderContext {
   }
 
   dispose() {
+    this.#snapshot?.destroy();
     this.#context.unconfigure();
     this.#device.destroy();
   }
@@ -169,6 +173,41 @@ export class GpuBatch implements RenderContext {
     this.#data.set(color, offset + 8);
     this.#data.set(params, offset + 12);
     this.#data.set(shape, offset + 16);
+  }
+
+  backdrop(x: number, y: number, w: number, h: number, shape: Treatments, sigma: number, opacity: number) {
+    const { width, height, format } = this.#target;
+    const region = backdropRegion(width, height, this.#sx, this.#sy, x, y, w, h, sigma, shape);
+    if (!region) return;
+    this.end();
+    const device = this.#device;
+    if (this.#snapshot?.width !== width || this.#snapshot.height !== height) {
+      this.#snapshot?.destroy();
+      this.#snapshot = device.createTexture({
+        format,
+        size: [width, height],
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+    }
+    const encoder = device.createCommandEncoder();
+    const origin = { x: region.x, y: region.y };
+    encoder.copyTextureToTexture({ texture: this.#target, origin }, { texture: this.#snapshot, origin }, [
+      region.w,
+      region.h,
+    ]);
+    device.queue.submit([encoder.finish()]);
+    const { overhang, flags, radii } = shape;
+    this.#quad(
+      x,
+      y,
+      w,
+      h,
+      [0, 0, 0, opacity],
+      [flags | (1 << 14), 0, Math.max(overhang.left, overhang.right), Math.max(overhang.top, overhang.bottom)],
+      radii,
+      [width, height, sigma * this.#sx, sigma * this.#sy],
+      this.#snapshot,
+    );
   }
 
   innerGlow(

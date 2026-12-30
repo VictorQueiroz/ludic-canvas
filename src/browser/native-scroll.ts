@@ -193,6 +193,8 @@ export class NativeScrollManager implements ScrollPresentation {
         return blame(ancestor, 'browser-owned pointer and wheel gestures');
     }
     const visit = (n: HostNode): string | undefined => {
+      const blur = n.props.style?.backdropBlur ?? 0;
+      if (blur > 0 && Number.isFinite(blur)) return blame(n, 'canvas presentation for backdrop blur');
       if (n.props.style?.innerGlow?.followPointer) return blame(n, 'canvas presentation for pointer lighting');
       if (n.props.editor) return blame(n, 'canvas presentation for native editors');
       if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
@@ -220,6 +222,18 @@ export class NativeScrollManager implements ScrollPresentation {
     for (let i = at + 1; i < visible.length; i++) {
       const other = visible[i]!;
       if (inside(other, node) || inside(node, other)) continue;
+      // A clipped pane may still sample pixels just outside its own clip.
+      // Expand the source region before intersecting it with the visible mask.
+      const blur = other.props.style?.backdropBlur ?? 0;
+      if (blur > 0 && Number.isFinite(blur)) {
+        const pad = blur * other.paintedScale * 2 + 2 * pixelSize;
+        const { x, y, w, h } = node.abs;
+        if (
+          overlaps(other, { x: x - pad, y: y - pad, w: w + 2 * pad, h: h + 2 * pad }, paintedBounds(other, pixelSize))
+        ) {
+          return blame(other, 'canvas presentation for overlapping backdrop samples');
+        }
+      }
       // Use the router's actual targets, including transparent cursor and role
       // surfaces. An input-disabled ancestor removes its children from this list.
       if (

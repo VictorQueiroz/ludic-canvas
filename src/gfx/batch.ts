@@ -1,15 +1,17 @@
 // The UI batcher: one uber-shader draws every 2D primitive the interface
 // needs — SDF rounded rects and borders, images with rounded clipping, MSDF
 // glyphs from four font atlases, soft glows, dashed capsule lines and
-// gradients — as quads in a single dynamic vertex buffer. A draw call is only
-// issued when the image texture or the clip rectangle changes.
+// gradients — as quads in a single dynamic vertex buffer. Image, clip and
+// light changes and backdrop sampling can split a batch.
 //
 // All coordinates are device pixels, origin top-left.
 
+import type { RenderContext } from '../platform/contracts.ts';
 import type { Treatments } from '../runtime/treatments.ts';
 import { vertexArrays, isWebGL2 } from './webgl.ts';
 import type { Font } from './font.ts';
-import { createProgram, fragmentPrecision, type GL, type Program, type Texture } from './gl.ts';
+import { backdropRegion } from './backdrop.ts';
+import { createTexture, createProgram, fragmentPrecision, type GL, type Program, type Texture } from './gl.ts';
 
 export type Rgba = readonly [number, number, number, number];
 
@@ -23,6 +25,7 @@ const enum_ = {
   gradient: 6,
   surface: 7,
   innerGlow: 8,
+  backdrop: 9,
 } as const;
 const FLOATS = 18; // pos2 uv2 color4 params4 shape4 local2
 const MAX_QUADS = 8192;
@@ -179,6 +182,20 @@ void main() {
     gl_FragColor = c * clamp(0.5 - d, 0.0, 1.0);
   } else {
     float coverage = surfaceCoverage();
+    if (mode > 8.5) {
+      vec4 sum = vec4(0.0);
+      float total = 0.0;
+      for (int y = -3; y <= 3; y++) {
+        for (int x = -3; x <= 3; x++) {
+          vec2 q = vec2(float(x),float(y)) * (2.0/3.0);
+          float weight = exp(-0.5 * dot(q,q));
+          sum += texture2D(u_image,(gl_FragCoord.xy + q * u_light.zw) / u_light.xy) * weight;
+          total += weight;
+        }
+      }
+      gl_FragColor = sum * (v_color.a * coverage / total);
+      return;
+    }
     if (mode > 7.5) {
       vec2 offset = (v_local + v_uv - u_light.xy) / u_light.z;
       coverage *= mix(exp(-0.5 * dot(offset,offset)),1.0,u_light.w);
@@ -217,7 +234,11 @@ export class UiBatch {
   drawCalls = 0;
   submittedQuads = 0;
 
-  constructor(gl: GL) {
+  #snapshot?: Texture;
+  readonly backdrop?: RenderContext['backdrop'];
+
+  constructor(gl: GL, owned = false) {
+    if (owned) this.backdrop = this.#captureBackdrop;
     this.#gl = gl;
     this.#program = createProgram(gl, VERTEX, FRAGMENT(fragmentPrecision(gl)));
     this.#arrays = vertexArrays(gl);
@@ -266,6 +287,7 @@ export class UiBatch {
     this.#retained.clear();
     this.#oldest = this.#newest = undefined;
     this.#retainedBytes = 0;
+    if (this.#snapshot) this.#gl.deleteTexture(this.#snapshot.handle);
     this.#gl.deleteBuffer(this.#vbo);
     this.#gl.deleteBuffer(this.#ibo);
     this.#gl.deleteProgram(this.#program.handle);
@@ -334,6 +356,30 @@ export class UiBatch {
   }
 
   // ── Primitives ─────────────────────────────────────────────────────────────
+
+  #captureBackdrop(x: number, y: number, w: number, h: number, shape: Treatments, sigma: number, opacity: number) {
+    const gl = this.#gl;
+    const [width, height] = this.#physical;
+    const sx = width / this.#viewport[0],
+      sy = height / this.#viewport[1];
+    const region = backdropRegion(width, height, sx, sy, x, y, w, h, sigma, shape);
+    if (!region) return;
+    this.flush();
+    if (this.#snapshot?.width !== width || this.#snapshot.height !== height) {
+      if (Math.max(width, height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return;
+      if (this.#snapshot) gl.deleteTexture(this.#snapshot.handle);
+      this.#snapshot = undefined;
+      this.#snapshot = createTexture(gl, { width, height, data: null }, { maxSize: Math.max(width, height) });
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.#snapshot.handle);
+    const bottom = height - region.y - region.h;
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, region.x, bottom, region.x, bottom, region.w, region.h);
+    this.#image = this.#snapshot;
+    this.#light = [width, height, sigma * sx, sigma * sy];
+    const color = [0, 0, 0, opacity] as const;
+    this.surface(x, y, w, h, color, color, shape, 0, enum_.backdrop);
+  }
 
   innerGlow(x: number, y: number, w: number, h: number, color: Rgba, shape: Treatments, light: Rgba, edgeFade: number) {
     if (color[3] <= 0) return;

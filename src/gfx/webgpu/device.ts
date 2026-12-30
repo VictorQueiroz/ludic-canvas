@@ -3,7 +3,10 @@ import { throwIfAborted } from '../../resources.ts';
 import { shader } from './shader.ts';
 import { GpuBatch, STRIDE } from './batch.ts';
 // DOM declarations include the flag types but not their runtime namespaces.
-declare const GPUTextureUsage: Record<'TEXTURE_BINDING' | 'COPY_DST' | 'RENDER_ATTACHMENT', GPUTextureUsageFlags>;
+declare const GPUTextureUsage: Record<
+  'TEXTURE_BINDING' | 'COPY_SRC' | 'COPY_DST' | 'RENDER_ATTACHMENT',
+  GPUTextureUsageFlags
+>;
 
 function textures(device: GPUDevice): TextureUploader {
   const maxSize = () => device.limits.maxTextureDimension2D;
@@ -87,7 +90,12 @@ export async function createWebGPU(
     throwIfAborted(signal);
     context = canvas.getContext('webgpu') as GPUCanvasContext | null;
     if (!context) throw new Error('WebGPU canvas unavailable');
-    context.configure({ device, format, alphaMode: 'premultiplied' });
+    context.configure({
+      device,
+      format,
+      alphaMode: 'premultiplied',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
     void device.lost.then(() => {
       if (!signal.aborted) lost();
     });

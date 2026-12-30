@@ -91,6 +91,20 @@ fn surfaceCoverage(v: Vertex) -> f32 {
   let p = v.params;
   let s = v.shape;
   let c = vec4f(v.color);
+  if (p.x >= 16384.0) {
+    var sum = vec4f(0.0);
+    var total = 0.0;
+    for (var y = -3; y <= 3; y++) {
+      for (var x = -3; x <= 3; x++) {
+        let q = vec2f(f32(x),f32(y)) * (2.0/3.0);
+        let weight = exp(-0.5 * dot(q,q));
+        let uv = (v.position.xy + q * v.extra.zw) / v.extra.xy;
+        sum += textureSampleLevel(image,linearSampler,uv,0) * weight;
+        total += weight;
+      }
+    }
+    return sum * (c.a * surfaceCoverage(v) / total);
+  }
   if (p.x >= 8192.0) {
     let offset = (v.local + v.uv - v.extra.xy) / v.extra.z;
     let strength = mix(exp(-0.5 * dot(offset,offset)),1.0,v.extra.w);
