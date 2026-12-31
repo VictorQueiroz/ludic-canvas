@@ -38,12 +38,31 @@ const mixColor = (a: Rgba, b: Rgba, t: number): Rgba => [
   a[2] + (b[2] - a[2]) * t,
   a[3] + (b[3] - a[3]) * t,
 ];
+const inked = new WeakMap<ShapedText, readonly [x0: number, y0: number, x1: number, y1: number]>();
+/**
+ * Everything a shaped text can draw, in layout pixels. Its measured width is not enough: lines
+ * may be aligned within a wider box, and negative spacing can run glyphs back past their start.
+ */
+function ink(shaped: ShapedText) {
+  let bounds = inked.get(shaped);
+  if (!bounds) {
+    let [x0, y0, x1, y1] = [0, 0, shaped.width, shaped.height];
+    const add = (left: number, top: number, right: number, bottom: number) => {
+      x0 = Math.min(x0, left, right);
+      y0 = Math.min(y0, top);
+      x1 = Math.max(x1, left, right);
+      y1 = Math.max(y1, bottom);
+    };
+    for (const glyph of shaped.glyphs) add(glyph.x0, glyph.y0, glyph.x1, glyph.y1);
+    for (const run of shaped.runs ?? []) add(run.x0, 0, run.x1, 0);
+    for (const cell of shaped.selection.cells) add(cell.x0, 0, cell.x1, 0);
+    for (const line of shaped.selection.lines) add(line.x, line.y, line.x + line.width, line.y + line.height);
+    bounds = [x0, y0, x1, y1];
+    inked.set(shaped, bounds);
+  }
+  return bounds;
+}
 /** An optional authored number, or zero when it is missing or not finite. */
-/** Where lines of a text can be: aligned ones may start anywhere in its box, or before it when wider. */
-const lineReach = (align: TextStyleProp['textAlign'], lines: number, box: number) =>
-  align === 'center' || align === 'right'
-    ? ([Math.min(0, box - lines), Math.max(lines, box)] as const)
-    : ([0, lines] as const);
 const finite = (value: number | undefined) => (value !== undefined && Number.isFinite(value) ? value : 0);
 const isColor = (channels: readonly number[]): channels is Rgba => channels.length === 4;
 import { defaultMotion } from '../motion/spec.ts';
@@ -1368,16 +1387,16 @@ export class Painter {
     const ts = node.textStyle();
     const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
-    // Glyphs, lines and shadows may leave the text's lines by less than its largest size, and backgrounds by
-    // their padding too.
+    // Decoration and shadows may leave the glyphs and lines by less than the text's largest size, and
+    // backgrounds by their padding too.
     const spans = shaped.runs && node.spanPaint();
     const around =
       (ts.spans ?? []).reduce((most, span) => Math.max(most, (span.size ?? 0) * scale), size) +
       (spans ?? []).reduce((most, { box }) => Math.max(most, (box?.paddingY ?? 0) * scale), 0);
-    const [start, end] = lineReach(style.textAlign, shaped.width, node.box.w);
-    const [left, wide, high] = [x + start * scale, (end - start) * scale, shaped.height * scale];
-    if (this.#recording) this.#cache.text(left, y, wide, high, around);
-    if (!this.#overlaps(clip, left - around, y - around, left + wide + around, y + high + around)) return shaped;
+    const [x0, y0, x1, y1] = ink(shaped);
+    const [left, top, wide, high] = [x + x0 * scale, y + y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale];
+    if (this.#recording) this.#cache.text(left, top, wide, high, around);
+    if (!this.#overlaps(clip, left - around, top - around, left + wide + around, top + high + around)) return shaped;
     const range = (font: ReturnType<typeof f.fonts.get>, own?: number) =>
       Math.max(1, font.distanceRange * (((own === undefined ? size : own * scale) * d) / font.atlasEm));
     const base = stateColor('color', style.color ?? f.textColor);
