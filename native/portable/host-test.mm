@@ -51,6 +51,17 @@ int main() {
         rejected = true;
       }
       check(rejected, "truncated accessibility updates must be rejected");
+      std::array<uint8_t, Batch::size + Record::size + 8> wrongType{};
+      Batch::write(wrongType.data(), version, wrongType.size(), 1);
+      Record::write(wrongType.data() + Batch::size, Record::size + 8, Kind::Update, 1, 60, Value::Number);
+      rejected = false;
+      try {
+        applySemanticDelta(next, wrongType);
+      } catch (const std::runtime_error &) {
+        rejected = true;
+      }
+      check(rejected && [next[0][@"editor"][@"value"] isEqual:value],
+            "well-sized numeric textbox value must not replace accepted text");
     }
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];

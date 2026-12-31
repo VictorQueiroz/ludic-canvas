@@ -580,4 +580,55 @@ inline std::uint32_t value(const std::uint8_t* in) {
   return (std::uint32_t(in[16]) << 0) | (std::uint32_t(in[17]) << 8) | (std::uint32_t(in[18]) << 16) | (std::uint32_t(in[19]) << 24);
 }
 }
+inline bool validSemanticValue(std::uint32_t tag, std::uint32_t value) {
+  switch (tag) {
+    case 1: return value == Value::Clear || value == Value::Number;
+    case 2: return value == Value::Clear || value == Value::String;
+    case 3: return value == Value::Clear || value == Value::String;
+    case 4: return value == Value::Clear || value == Value::String;
+    case 5: return value == Value::Clear || value == Value::Number;
+    case 6: return value == Value::Clear || value == Value::Number;
+    case 7: return value == Value::Clear || value == Value::Number;
+    case 8: return value == Value::Clear || value == Value::Number;
+    case 9: return value == Value::Clear || value == Value::Number;
+    case 10: return value == Value::Clear || value == Value::Boolean;
+    case 11: return value == Value::Clear || value == Value::Boolean;
+    case 12: return value == Value::Clear || value == Value::Number;
+    case 13: return value == Value::Clear || value == Value::Boolean;
+    case 14: return value == Value::Clear || value == Value::Boolean;
+    case 15: return value == Value::Clear || value == Value::Boolean;
+    case 16: return value == Value::Clear || value == Value::Number;
+    case 17: return value == Value::Clear || value == Value::Number;
+    case 18: return value == Value::Clear || value == Value::Number;
+    case 19: return value == Value::Clear || value == Value::String;
+    case 20: return value == Value::Clear || value == Value::Boolean;
+    case 40: return value == Value::Clear || value == Value::Number;
+    case 41: return value == Value::Clear || value == Value::Number;
+    case 42: return value == Value::Clear || value == Value::Number;
+    case 43: return value == Value::Clear || value == Value::Number;
+    case 60: return value == Value::Clear || value == Value::String;
+    case 61: return value == Value::Clear || value == Value::Boolean;
+    case 62: return value == Value::Clear || value == Value::String;
+    case 63: return value == Value::Clear || value == Value::Boolean;
+    case 64: return value == Value::Clear || value == Value::Number;
+    case 65: return value == Value::Clear || value == Value::String;
+    case 66: return value == Value::Clear || value == Value::String;
+    case 67: return value == Value::Clear || value == Value::String;
+    case 68: return value == Value::Clear || value == Value::Boolean;
+    case 69: return value == Value::Clear || value == Value::String;
+    case 70: return value == Value::Clear || value == Value::String;
+    case 80: return value == Value::Clear || value == Value::String;
+    case 81: return value == Value::Clear || value == Value::Number;
+    case 82: return value == Value::Clear || value == Value::Number;
+    case 83: return value == Value::Clear || value == Value::Number;
+    case 84: return value == Value::Clear || value == Value::String;
+    case 85: return value == Value::Clear || value == Value::String;
+    case 86: return value == Value::Clear || value == Value::Number;
+    case 100: return value == Value::Clear || value == Value::Number;
+    case 101: return value == Value::Clear || value == Value::Number;
+    case 102: return value == Value::Clear || value == Value::Number;
+    case 103: return value == Value::Clear || value == Value::Number;
+    default: return false;
+  }
+}
 }  // namespace lc::wire

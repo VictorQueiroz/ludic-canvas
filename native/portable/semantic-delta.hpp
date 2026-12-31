@@ -22,7 +22,7 @@ template <class Apply> void readSemanticDelta(std::span<const std::uint8_t> byte
     require(node && length >= Record::size && length <= bytes.size());
     const auto payload = bytes.subspan(Record::size, length - Record::size);
     if (kind == Kind::Update) {
-      require(key && ((value == Value::Clear && payload.empty()) ||
+      require(validSemanticValue(key, value) && ((value == Value::Clear && payload.empty()) ||
                       (value == Value::Number && payload.size() == 8) ||
                       (value == Value::Boolean && payload.size() == 1 && payload.front() <= 1) ||
                       (value == Value::String && payload.size() % 2 == 0)));

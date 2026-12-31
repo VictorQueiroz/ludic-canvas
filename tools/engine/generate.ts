@@ -63,14 +63,14 @@ inline void write(std::uint8_t* out, ${fields.map((f) => 'std::uint32_t ' + f).j
   ts += '};\n';
   cpp += '}\n';
 }
-cpp += '}  // namespace lc::wire\n';
+cpp += 'inline bool validSemanticValue(std::uint32_t tag, std::uint32_t value) {\n  switch (tag) {\n';
 
 let fields =
   banner +
   "import type { SemanticNode } from './host.ts';\nexport function semanticFields(n: SemanticNode) {\n  return [\n";
 let names = banner + 'switch (tag) {\n';
 const tags = new Set<number>();
-for (const [path, start, keys] of semantics) {
+for (const [path, start, scalar, keys] of semantics) {
   const prefix = path
     ? path
         .split('.')
@@ -81,11 +81,13 @@ for (const [path, start, keys] of semantics) {
     const tag = start + i;
     if (tags.has(tag)) throw new Error('Duplicate semantic tag');
     tags.add(tag);
+    cpp += `    case ${tag}: return value == Value::Clear || value == Value::${scalar};\n`;
     fields += '    [' + tag + ', n' + prefix + (Number.isNaN(Number(key)) ? key : '[' + key + ']') + '],\n';
     names += 'case ' + tag + ': return {@"' + path + '", @"' + key + '"};\n';
   }
 }
 fields += '  ] as const;\n}\n';
+cpp += '    default: return false;\n  }\n}\n}  // namespace lc::wire\n';
 names += 'default: throw std::runtime_error("Invalid semantic field");\n}\n';
 
 for (const [file, content] of [
