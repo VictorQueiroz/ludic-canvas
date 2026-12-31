@@ -337,3 +337,21 @@ The stalled consumer in range-pixels.spec.ts (seed 88, installed Chrome)
 delivered 1,024 ordered records despite 933 visual replacements and 21
 rejections. Peak ownership was three leases (base, active, pending) plus
 at most 32 ordered bytes. This bounds count, not arbitrary input frame size.
+
+### Optional package reactor
+
+The engine-reactor target links only reachable shipping objects from the
+library, never the contract or its fixtures. Rebuild with the pinned WASI SDK
+above; after intentionally changing runtime code copy build/engine-wasm/engine.wasm
+to assets/engine.wasm and review the binary delta. CI compares the bytes. This
+is distinct from the existing Yoga layout module. The first packaged build
+is 183,022 bytes (SHA-256 7f3eeb64de298eb64b7154dd3ef537374ef7422a8b4653977d6e5119c945cb5f).
+The executable has no imports, shared memory or test export.
+
+Prepare one module per thread from a trusted, matching installation. Reuse
+the returned factory across roots. A different compiled module cannot silently
+reuse the first instance. Pass no loader to opt out. A failed load or ABI
+check returns the TypeScript mode with a reason. Each mirror must be attached
+to its own layout before creating a portable root, then disposed after the UI.
+This opt-in duplicates commit work for comparison; it does **not** switch the
+renderer, replace the authoritative layout or qualify a production migration.

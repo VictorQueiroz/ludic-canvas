@@ -249,3 +249,71 @@ for (const kind of ['first-interface', 'canvas2d', 'three', 'kestrel-survey']) {
     await serve(project, 'preview', (url) => check(page, url, kind));
   });
 }
+
+test('optional reactor from the installed tarball mirrors one root without isolation', async ({ page }) => {
+  test.skip(identity.kind !== 'packed', 'Pre-release subpath');
+  const project = join(staging, 'engine-consumer');
+  await cp(join(root, 'examples/first-interface'), project, {
+    recursive: true,
+    filter: (path) => !path.split(/[\\/]/).some((part) => part === 'node_modules' || part === 'dist'),
+  });
+  const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
+  manifest.dependencies['ludic-canvas'] = artifact;
+  await writeFile(join(project, 'package.json'), JSON.stringify(manifest));
+  await writeFile(
+    join(project, 'src/main.tsx'),
+    `
+import {useLayoutEffect} from 'react';
+import {createHeadlessHost,createPortableUI,RecordingRenderer,FontBook,View} from 'ludic-canvas/core';
+import {prepareEngine,YogaLayout} from 'ludic-canvas/engine';
+import engine from 'ludic-canvas/engine.wasm?url';
+import yoga from 'ludic-canvas/layout.wasm?url';
+
+async function run(){
+ const mode=location.search;
+ const runtime=await prepareEngine(mode==='?off'?undefined:()=>WebAssembly.compileStreaming(fetch(mode==='?missing'?'/missing.wasm':mode==='?abi'?yoga:engine)));
+ const layout=await YogaLayout.load(yoga);
+ const mirror=runtime.attach(layout);
+ const host=createHeadlessHost({width:100,height:100});
+ const ui=createPortableUI({layout,host,renderer:new RecordingRenderer(),fonts:new FontBook()});
+ try{
+  await new Promise<void>(ready=>{
+   function Scene(){
+     useLayoutEffect(()=>{ready()},[]);
+     return <View label="Visible" focusable style={{width:50,height:40,background:'#123'}}/>;
+   }
+   ui.render(<Scene/>);
+  });
+  const commits=mirror.metrics.commits;
+  ui.frame();
+  return [runtime.mode,commits,host.semantics[0]?.label,!!runtime.reason,window.crossOriginIsolated].join(':');
+ }finally{ui.destroy();mirror.dispose();}
+}
+run().then(value=>document.body.dataset.result=value);
+`,
+  );
+  npm(['install', '--no-audit', '--no-fund'], project);
+  npm(['run', 'build'], project);
+  for (const script of ['dev', 'preview'] as const)
+    await serve(project, script, async (url) => {
+      const requests: string[] = [];
+      const observe = (request: import('@playwright/test').Request) => {
+        if (/engine[^/]*\.wasm(?:$|\?)/.test(request.url()) && !request.url().includes('?import'))
+          requests.push(request.url());
+      };
+      page.on('request', observe);
+      try {
+        for (const mode of ['off', 'missing', 'abi', 'on', 'off']) {
+          requests.length = 0;
+          await page.goto(url + '?' + mode);
+          await expect(page.locator('body')).toHaveAttribute(
+            'data-result',
+            mode === 'on' ? 'wasm-mirror:1:Visible:false:false' : 'typescript:0:Visible:' + (mode !== 'off') + ':false',
+          );
+          if (mode === 'off') expect(requests).toEqual([]);
+        }
+      } finally {
+        page.off('request', observe);
+      }
+    });
+});
