@@ -44,7 +44,9 @@ for (const mode of ['canvas', 'native']) {
       root.frame();
     });
     await expect(first).toHaveCount(0);
-    expect(present(await target.boundingBox()).y).toBeCloseTo(-7, 0);
+    // Firefox keeps native offsets in single precision: half a pixel at six million, rounded more than once.
+    const { y } = present(await target.boundingBox());
+    expect(Math.abs(y + 7)).toBeLessThan(mode === 'native' ? 1 : 0.5);
     expect(
       await page.evaluate(() => {
         const { root, handle, errors } = window.flow;
