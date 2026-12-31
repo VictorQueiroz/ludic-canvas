@@ -23,6 +23,7 @@ class Engine {
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
+  bool alive(Root root) const noexcept { return find(root) != nullptr; }
   Root create() noexcept;
   bool destroy(Root root) noexcept;
   Handle insert(Root root, Lease subscription = {}, Lease resource = {}) noexcept;

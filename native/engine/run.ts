@@ -1,3 +1,4 @@
+import { openEngine } from './adapter.ts';
 import { readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { isMainThread, Worker, workerData } from 'node:worker_threads';
@@ -6,16 +7,31 @@ import { threadInstance } from './instance.ts';
 const module = isMainThread ? new WebAssembly.Module(readFileSync(process.argv[2]!)) : workerData;
 assert.deepEqual(WebAssembly.Module.imports(module), []);
 const instance = threadInstance(module);
-const { create, destroy, contract } = instance.exports;
-assert(typeof create === 'function' && typeof destroy === 'function' && typeof contract === 'function');
+const { lc_open, lc_close, memory, contract } = instance.exports;
+assert(typeof lc_open === 'function' && typeof lc_close === 'function' && typeof contract === 'function');
+assert(memory instanceof WebAssembly.Memory);
+assert.equal(lc_open(2, 1), 0);
+assert.equal(lc_open(1, 2), 0);
+assert.equal(openEngine(module, 2), undefined);
+assert.equal(openEngine(module, 1, 2), undefined);
+assert.equal(lc_open(1, 1), 1);
+assert.equal(lc_close(1), 0);
 assert.equal(contract(), 0);
-const a = create();
-assert.equal(a, 1);
+const a = openEngine(module)!;
 assert.equal(threadInstance(module), instance);
-const b = create();
-assert.equal(b, 2);
-assert.equal(destroy(a), 1);
-assert.equal(destroy(a), 0);
+const b = openEngine(module)!;
+assert.throws(() => a.submit(7, 3));
+assert.throws(() => a.read(() => {}));
+a.submit(0xfedcba98);
+const initial = memory.buffer;
+b.submit(17, initial.byteLength + 65536);
+assert.notEqual(memory.buffer, initial);
+a.read((value) => assert.equal(value, 0xfedcba98));
+b.read((value) => assert.equal(value, 17));
+a.dispose();
+a.dispose();
+assert.throws(() => a.submit(9));
+assert.throws(() => a.read(() => {}));
 if (isMainThread) {
   // A new worker receives the same compiled module but must start at root one.
   const worker = new Worker(new URL(import.meta.url), { workerData: module });
@@ -24,4 +40,5 @@ if (isMainThread) {
     worker.once('exit', (code) => (code ? reject(new Error('Worker failed')) : resolve()));
   });
 }
-assert.equal(destroy(b), 1);
+b.read((value) => assert.equal(value, 17));
+b.dispose();

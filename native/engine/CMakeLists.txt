@@ -18,7 +18,7 @@ if(NOT LC_ENGINE_HAS_CXX23)
   message(FATAL_ERROR "Engine requires C++23 if consteval, std::span and 32-bit uint32_t. See CMakeConfigureLog.yaml.")
 endif()
 
-add_library(lc_engine STATIC range.cpp scene.cpp)
+add_library(lc_engine STATIC range.cpp scene.cpp abi.cpp)
 target_include_directories(lc_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(engine-contract contract.cpp lifecycle.cpp)
 target_link_libraries(engine-contract PRIVATE lc_engine)

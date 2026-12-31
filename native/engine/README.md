@@ -44,3 +44,26 @@ high-water marks. Node repeats this in a worker using the same compiled
 module. Slot lookup by handle is constant time after root lookup; insertion
 currently scans for a vacant slot. These are ownership checks, not throughput
 or browser-default qualification.
+
+## Compatibility and failure behavior
+
+| ABI   | Required mask  | Result                          |
+| ----- | -------------- | ------------------------------- |
+| 1     | 0 or 1 (probe) | Explicit root, native or wasm32 |
+| 1     | any other bit  | Unsupported, no root            |
+| Other | any            | Unsupported, no root            |
+
+The adapter returns undefined on unsupported initialization so the caller
+can keep using TypeScript. After opening, never retry a submission on a
+different runtime: failures are reported to the caller. No UI code selects
+the probe as its renderer.
+
+The C entry points in abi.h use no C++ layouts or exceptions. Open returns
+zero on failure. Reserve a nonzero byte capacity, write a four-byte
+little-endian unsigned probe and submit its exact length. Reserve and
+result return null on failure. Submit and close return 0 on success,
+1 for an invalid root, or 2 for an invalid submission size. The probe
+returns the same four bytes in place; the result pointer aliases scratch
+and is meaningful only after successful submission. Never share it across
+roots. The adapter reads synchronously into a scalar before calling the
+receiver. There are no retained JS callbacks or per-node imports.
