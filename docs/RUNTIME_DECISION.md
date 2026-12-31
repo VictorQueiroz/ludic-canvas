@@ -63,3 +63,32 @@ requires identical dimensions and every decoded channel byte at 0, 200 and
 Do not apply that tolerance to other adapters without fixture-specific review.
 Rerun on the final integrated revision; results from independent PR heads
 cannot establish a qualified package.
+
+## Reconstructing the local evidence
+
+Use [the historical recipe](qualification/reconstruct.sh) from a full clone
+with origin pointing to this repository, Git identity configured, GNU sed,
+Node 26, CMake and Clang (set CXX=clang++ if not named clang++-18). Run `bash docs/qualification/reconstruct.sh`.
+It fetches pinned review commits, builds in a new detached worktree and
+checks both **tree** IDs; local merge commit IDs will differ. The first tree
+is the first parent of the final octopus merge. Do not substitute this
+documentation branch or later PR tips.
+
+[Original case results](qualification/intchrome2.txt) and
+[docs-server retry](qualification/scroll-retry.log.txt) retain the individual
+Playwright result lines, not private traces. From the final worktree run:
+
+```sh
+node_modules/.bin/playwright test --project=chromium --project=mobile-chromium \
+  commit-bridge.spec.ts range-pixels.spec.ts presented.spec.ts typography.spec.ts \
+  shaping.spec.ts motion.spec.ts webgpu.spec.ts webgpu-precision.spec.ts \
+  runtime.spec.ts input.spec.ts selection-parity.spec.ts scroll.spec.ts \
+  --trace retain-on-failure --workers=1
+```
+
+Use a local config override setting both launchOptions.executablePath values
+to the installed Chrome binary, preserving launch arguments. The original
+invocation used fixture port 6176 and omitted the second server. The unanchored
+scroll selector also selects elastic-scroll and native-scroll. The retry used
+only native-scroll.spec.ts and the production preview on 6174. Keep both
+servers for replay rather than deliberately reproducing the navigation error.
