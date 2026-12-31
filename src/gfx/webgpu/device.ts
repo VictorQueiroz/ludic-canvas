@@ -51,14 +51,32 @@ export async function createWebGPU(
   signal: AbortSignal,
   report: (error: unknown) => void,
   lost: () => void,
-  allowFallback = false,
+  skip?: (reason: string) => void,
 ) {
   let context: GPUCanvasContext | null = null;
   let device: GPUDevice | undefined;
   try {
     throwIfAborted(signal);
-    const adapter = await navigator.gpu?.requestAdapter();
+    let adapter: GPUAdapter | null | undefined;
+    try {
+      adapter = await navigator.gpu?.requestAdapter();
+    } catch (error) {
+      throwIfAborted(signal);
+      if (
+        skip &&
+        error instanceof DOMException &&
+        ['SecurityError', 'NotAllowedError', 'NotSupportedError'].includes(error.name)
+      ) {
+        skip('webgpu:' + error.name);
+        return;
+      }
+      throw error;
+    }
     throwIfAborted(signal);
+    if (!adapter && skip) {
+      skip('webgpu:no-adapter');
+      return;
+    }
     if (!adapter) throw new Error('WebGPU adapter unavailable; use a secure context with a supported GPU');
     const half = adapter.features.has('shader-f16');
     device = await adapter.requestDevice({ requiredFeatures: half ? ['shader-f16'] : [] });
@@ -89,6 +107,11 @@ export async function createWebGPU(
     });
     throwIfAborted(signal);
     context = canvas.getContext('webgpu') as GPUCanvasContext | null;
+    if (!context && skip) {
+      device.destroy();
+      skip('webgpu:no-context');
+      return;
+    }
     if (!context) throw new Error('WebGPU canvas unavailable');
     context.configure({
       device,
@@ -99,13 +122,13 @@ export async function createWebGPU(
     void device.lost.then(() => {
       if (!signal.aborted) lost();
     });
-    return { batch: new GpuBatch(device, context, pipeline), uploader: textures(device) };
+    return { half, batch: new GpuBatch(device, context, pipeline), uploader: textures(device) };
   } catch (error) {
     context?.unconfigure();
     device?.destroy();
     // After a successful getContext the surface can never be rebound to WebGL.
     throwIfAborted(signal);
-    if (allowFallback && !context) return undefined;
+    // Device requests, allocation and pipeline failures are not feature probes.
     throw error;
   }
 }
