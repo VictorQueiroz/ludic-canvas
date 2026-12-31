@@ -271,6 +271,7 @@ export class HostNode {
           'style',
           'zIndex',
           'layer',
+          'scrollAxis',
           'scrollContent',
           'hoverStyle',
           'pressStyle',
@@ -500,13 +501,14 @@ export class HostNode {
   declare anchorShift?: number;
   scrollInitialized = false;
   hiddenScrollOffset?: number;
+  /** The offset along the region's axis, like the other scroll measures here (scroll-axis.ts). */
   scrollY = 0;
   paintedScrollY = 0;
   /** The destination is reserved before the host supplies its start time. */
   scrollSeek?: import('../platform/scroll-steps.ts').ScrollSeek | undefined;
   /**
    * Elastic overscroll of a canvas-scrolled region (macOS/iOS rubber band): how far the content shows past its
-   * top (negative) or bottom (positive) end, in layout pixels. Visual only; scrollY stays in range.
+   * start (negative) or far (positive) end, in layout pixels. Visual only; scrollY stays in range.
    */
   overscrollY = 0;
   /** The rubber band's input state (scroll.ts). */
@@ -772,8 +774,14 @@ export class HostNode {
         next.scrollHandle !== prev.scrollHandle)
     )
       this.scrollSeek = undefined;
-    const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
+    const turned = (prev.scrollAxis === 'horizontal') !== (next.scrollAxis === 'horizontal');
+    const scrollChanged = turned || (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
     if (scrollChanged) {
+      if (turned) {
+        interruptGlide(this);
+        this.scrollSeek = undefined;
+        this.scrollY = 0;
+      }
       this.hiddenScrollOffset = undefined;
       this.elastic = undefined;
       this.overscrollY = 0;

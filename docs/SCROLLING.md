@@ -76,6 +76,28 @@ snapshot still needs another round, the frame throws rather than hanging.
 An ordinary ScrollArea retains all its children. Clipping and scrolling alone do
 not virtualize content or reduce the number of Yoga nodes.
 
+## Horizontal regions
+
+`scrollAxis="horizontal"` turns a region sideways. `ScrollArea` then lays its
+children out in a row by default; with a plain `View`, set `flexDirection: 'row'`
+so that children can be wider than the region. The snapshot reports `axis`, and
+`offset`, `maxOffset` and `initialScrollOffset` follow it. `contentWidth` is the
+laid-out extent and `contentHeight` is the viewport height.
+
+A region responds only to input along its axis:
+
+- **Wheel:** where regions on both axes are under the pointer, an event goes to
+  the axis it mostly points along. Shift turns a vertical wheel sideways.
+- **Touch:** the first 8 pixels decide. A drag mostly across the touched region
+  moves the nearest region around it on the other axis, until the finger lifts.
+- **Keyboard:** left and right arrows. Page keys, Space, Home and End go to a
+  vertical region if there is one, and otherwise to the horizontal one.
+- **Focus:** every region around the target moves by the least that shows it.
+
+Horizontal regions always scroll on the canvas, and so does a vertical region
+that contains one. `scrollMode="native"`, `scrollContent` and `VirtualList` are
+vertical only.
+
 ## Canvas touch momentum
 
 Set `touchMomentum` on a `ScrollArea`, `VirtualList`, or `View` with

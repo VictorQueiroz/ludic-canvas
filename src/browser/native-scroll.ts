@@ -8,6 +8,7 @@ import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
 import { attribute } from '../runtime/attributes.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
+import { horizontal, maxScroll, viewportOf } from '../runtime/scroll-axis.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
 import { isNativeScrollCallback, type ScrollMode } from '../scroll.ts';
@@ -194,6 +195,7 @@ export class NativeScrollManager implements ScrollPresentation {
       return 'content within the browser scrollable-height limit';
     }
     if (node.type !== 'view') return 'a View scrolling region';
+    if (horizontal(node)) return 'a vertical scrolling region';
     if (node.props.onPress || node.props.focusable) return 'a separate pressable child';
     if (Math.abs(node.abs.w - node.box.w) > 0.01 || Math.abs(node.abs.h - node.box.h) > 0.01)
       return 'an unscaled scroll surface';
@@ -288,7 +290,8 @@ export class NativeScrollManager implements ScrollPresentation {
   #retire(node: HostNode) {
     const entry = this.#entries.get(node);
     if (!entry) return;
-    node.scrollY = Math.max(0, Math.min(node.scrollY, Math.max(0, node.contentHeight - node.box.h)));
+    // The region may have turned since this surface was made.
+    node.scrollY = Math.max(0, Math.min(node.scrollY, maxScroll(node)));
     entry.edge?.dispose();
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
@@ -909,12 +912,13 @@ function regionDiagnostics(node: HostNode, seen: PresentationReason, entry?: Ent
     for (const child of n.children) if (child instanceof HostNode) visit(child);
   };
   for (const child of node.children) if (child instanceof HostNode) visit(child);
-  const viewports = node.box.h > 0 ? node.contentHeight / node.box.h : 0;
+  const viewport = viewportOf(node);
+  const viewports = viewport > 0 ? node.contentHeight / viewport : 0;
   const visibleTiles = entry ? Math.max(1, Math.ceil(node.box.h / entry.plan.tileHeight) + 1) : 0;
   const raster = entry?.stats.last ?? { full: 0, partial: 0, tiles: 0, causes: {} };
   const advice: string[] = [];
   const native = Boolean(entry);
-  const scrolls = node.contentHeight > node.box.h + 1;
+  const scrolls = node.contentHeight > viewport + 1;
   if (!native && scrolls)
     advice.push(
       `Scrolls on the canvas, without the browser's momentum and iOS bounce: native scrolling needs ${seen.reason ?? 'a supported browser root'}${seen.culprit ? `, and ${seen.culprit} prevents it` : ''}.`,
