@@ -210,9 +210,8 @@ export interface ShapeSpan {
   size?: number;
   tracking?: number;
   lineHeight?: number;
-  /** Room before the first and after the last character. */
-  lead: number;
-  tail: number;
+  /** Room around longer stretches that start here, before their first and after their last character. */
+  pads?: readonly { end: number; room: number }[];
 }
 
 /** One line's part of a span. Vertical distances are from the baseline, down is positive. */
@@ -650,15 +649,15 @@ export class FontBook {
         if (code > 0xffff) i++;
         const start = plain.length;
         plain += String.fromCodePoint(code);
-        const spot = locate?.(code > 0xffff ? i - 1 : i, i + 1);
+        const spot = locate?.(code > 0xffff ? i - 1 : i);
         scalars.push({ code, start, end: plain.length, emphasis, ...(spot ? { spot } : {}) });
       } else if (ch === ' ') {
         flush();
-        pendingSpaces.push(resolve(32, ' ', locate?.(i, i + 1)));
+        pendingSpaces.push(resolve(32, ' ', locate?.(i)));
       } else {
         const code = text.codePointAt(i) ?? 0;
         if (code > 0xffff) i++;
-        word.push(resolve(code, String.fromCodePoint(code), locate?.(code > 0xffff ? i - 1 : i, i + 1)));
+        word.push(resolve(code, String.fromCodePoint(code), locate?.(code > 0xffff ? i - 1 : i)));
       }
     }
     finish();
@@ -824,19 +823,42 @@ function spots(raw: string, text: string, style: TextStyle, spans: CharSpan[]) {
       i += value.length - 1;
     }
   }
+  const at = (index: number) => (source ? (source[index] ?? raw.length) : index);
+  const leads = new Map<number, number>();
+  const tails = new Map<number, number>();
+  const pads = ranges.flatMap(({ start, pads: own }) => (own ?? []).map((pad) => ({ ...pad, start })));
+  if (pads.length) {
+    // Room goes beside the first and last characters that are drawn, not beside emphasis markers and controls.
+    const drawn = drawnCharacters(text, style);
+    for (const { start, end, room } of pads) {
+      const first = drawn.find((index) => at(index) >= start);
+      const last = drawn.findLast((index) => at(index) < end);
+      if (first === undefined || last === undefined || last < first) continue;
+      leads.set(first, (leads.get(first) ?? 0) + room);
+      tails.set(last, (tails.get(last) ?? 0) + room);
+    }
+  }
   let next = 0;
-  return (from: number, to: number): CharSpot | undefined => {
-    const start = source ? (source[from] ?? raw.length) : from;
-    const end = source ? (source[to] ?? raw.length) : to;
+  return (from: number): CharSpot | undefined => {
+    const start = at(from);
     let range = ranges[next];
     while (range && range.end <= start) range = ranges[++next];
     const span = spans[next];
     if (!range || !span || range.start > start) return;
-    const first = range.start === start && (!source || source[from - 1] !== start);
-    return {
-      span,
-      lead: first ? range.lead : 0,
-      tail: end >= Math.min(range.end, raw.length) ? range.tail : 0,
-    };
+    return { span, lead: leads.get(from) ?? 0, tail: tails.get(from) ?? 0 };
   };
+}
+/** Where each character with a glyph of its own starts. */
+function drawnCharacters(text: string, style: TextStyle) {
+  const drawn: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (style.rich && text[i] === '*' && text[i + 1] === '*') {
+      i++;
+      continue;
+    }
+    const code = text.codePointAt(i) ?? 0;
+    if (code !== 10 && !(style.wrap && invisible(code))) drawn.push(i);
+    if (code > 0xffff) i++;
+  }
+  return drawn;
 }

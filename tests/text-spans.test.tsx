@@ -88,10 +88,10 @@ describe('text spans in layout', () => {
       ],
       1,
     );
-    expect(flat?.shape.map(({ start, end, lead, tail }) => [start, end, lead, tail])).toEqual([
-      [0, 2, 2, 0],
-      [2, 4, 0, 0],
-      [4, 6, 0, 2],
+    expect(flat?.shape.map(({ start, end, pads }) => [start, end, pads])).toEqual([
+      [0, 2, [{ end: 6, room: 2 }]],
+      [2, 4, undefined],
+      [4, 6, undefined],
     ]);
     expect(flat?.paint.map(({ color, decoration }) => [color, decoration])).toEqual([
       ['#111111', undefined],
@@ -99,6 +99,11 @@ describe('text spans in layout', () => {
       ['#111111', undefined],
     ]);
     const shaped = fonts().shape('abcdef', { ...base, spans: flat?.shape ?? [] });
+    expect(shaped.runs?.map(({ lead, tail }) => [lead, tail])).toEqual([
+      [2, 0],
+      [0, 0],
+      [0, 2],
+    ]);
     expect(spanMarks(shaped, flat?.paint ?? [])).toMatchObject([
       { x: 0, w: 34, line: false },
       { x: 12, w: 10, line: true, color: '#ffffff' },
@@ -159,6 +164,29 @@ describe('normal wrapping of Latin punctuation', () => {
     expect(lines('one\u2014two', 4)).toEqual(['one\u2014', 'two']);
     expect(lines('three\u2014two', 5)).toEqual(['three', '\u2014two']);
     expect(lines('9\u201312', 3)).toEqual(['9\u2013', '12']);
+  });
+});
+
+describe('span padding beside characters that are not drawn', () => {
+  it.each([
+    ['emphasis markers', '**a**', { rich: true }],
+    ['a trailing wrapping control', 'a\u200b', {}],
+    ['a leading wrapping control', '\u200ba', {}],
+    ['a trailing line break', 'a\n', {}],
+  ] as const)('stays with the text next to %s', (_name, text, style) => {
+    const span = (paddingX: number) => shape(text, [{ start: 0, end: text.length, style: { paddingX } }], 100, style);
+    expect(span(4).shaped.width).toBe(span(0).shaped.width + 8);
+    expect(span(4).shaped.runs?.[0]).toMatchObject({ lead: 4, tail: 4 });
+  });
+  it('is kept when a nested span covers the hidden characters', () => {
+    const outer = { start: 0, end: 5, style: { paddingX: 4 } };
+    const marker = { start: 0, end: 2, style: { color: '#ff0000' } };
+    const { shaped } = shape('**a**', [outer, marker], 100, { rich: true });
+    expect(shaped.runs).toMatchObject([{ lead: 4, tail: 4 }]);
+  });
+  it('takes no room when the span draws nothing', () => {
+    const { shaped } = shape('ab\u200b', [{ start: 2, end: 3, style: { paddingX: 4 } }], 100);
+    expect(shaped.width).toBe(shape('ab', [], 100).shaped.width);
   });
 });
 
