@@ -1,4 +1,5 @@
 import { present } from '../../src/present.ts';
+import { docsShown } from '../canvas/index.ts';
 const query = new URLSearchParams(location.search);
 if (query.get('embed') === '1') {
   // Preserve embeds created before /play/ became the gallery.
@@ -13,6 +14,7 @@ if (query.get('embed') === '1') {
   const announcement = present(document.querySelector<HTMLElement>('#example-announcement'), '#example-announcement');
   const notes = [...document.querySelectorAll<HTMLElement>('[data-integration]')];
   const galleryReady = Promise.all([
+    docsShown(),
     document.fonts.ready,
     ...[...document.querySelectorAll<HTMLImageElement>('.game-thumbnail img')].map((image) =>
       image.decode().catch(() => undefined),
