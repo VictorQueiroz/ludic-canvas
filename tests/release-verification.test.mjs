@@ -75,3 +75,21 @@ it('rejects a same-origin redirect to the overview even with a matching badge', 
   };
   await expect(verifySitePage(url, response, version)).rejects.toThrow(/path|redirect/i);
 });
+
+it('records a normalized final URL without accepting a different origin', async () => {
+  const url = new URL('https://example.org/docs/guide/');
+  const response = {
+    url: 'https://example.org/docs/guide?lang=en',
+    status: 200,
+    text: async () => `<span class="version">${version}</span>`,
+  };
+  await expect(verifySitePage(url, response, version)).resolves.toEqual({
+    url: url.href,
+    resolvedUrl: response.url,
+    status: 200,
+    version,
+  });
+  await expect(verifySitePage(url, { ...response, url: 'https://other.example/docs/guide/' }, version)).rejects.toThrow(
+    /origin/,
+  );
+});

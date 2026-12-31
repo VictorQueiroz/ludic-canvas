@@ -40,9 +40,13 @@ export function verifyPage(html, version) {
 }
 
 export async function verifySitePage(url, response, version) {
-  if (new URL(response.url).origin !== url.origin) throw new Error('Public site redirected to another origin');
+  const resolved = new URL(response.url);
+  if (resolved.origin !== url.origin) throw new Error('Public site redirected to another origin');
+  const route = (page) => page.pathname.replace(/\/$/, '');
+  if (route(resolved) !== route(url))
+    throw new Error(`Public site redirected from ${url.pathname} to ${resolved.pathname}`);
   verifyPage(await response.text(), version);
-  return { url: url.href, status: response.status, version };
+  return { url: url.href, resolvedUrl: resolved.href, status: response.status, version };
 }
 
 async function request(url) {
