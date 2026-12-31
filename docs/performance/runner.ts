@@ -9,6 +9,7 @@ import {
   type CollectionWorkload,
 } from './collections.tsx';
 import type { Workload } from './workloads.tsx';
+import { present } from '../../src/present.ts';
 
 declare const __LUDIC_REVISION__: string;
 export interface BenchmarkOptions {
@@ -67,7 +68,7 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
   evaluateBudgets([0], [0], budgets);
   const signal = options.signal;
   signal.throwIfAborted();
-  const parent = canvas.parentElement!;
+  const parent = present(canvas.parentElement, 'parentElement');
   const previousWidth = canvas.style.width;
   const metrics = (await (await fetch(defaultAssets.fontMetrics, { signal })).json()) as AtlasJson;
   const ascii: AtlasJson = {
@@ -154,7 +155,7 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
         textureBytes: number;
       }[] = [];
       const inputs: { timeMs: number; beforeFrame: number | null; focus?: string; scrollTo?: number }[] = [];
-      const commits = [{ beforeFrame: null as number | null, durationMs: commitMs[0]! }];
+      const commits = [{ beforeFrame: null as number | null, durationMs: present(commitMs[0], 'first commit') }];
       const offsets: { requested: number; actual: number; jump: boolean }[] = [];
       let previous = 0;
       const startedAt = performance.now();

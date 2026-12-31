@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import { nonnegativeScale } from './motion/scale.ts';
 import type { RenderContext } from '../platform/contracts.ts';
 import type { PlatformMotion } from './types.ts';
@@ -94,9 +95,9 @@ export class TimelineRegistry {
     this.#live.delete(timeline);
     for (const node of live.targets) {
       node.repaint();
-      const ids = this.#targets.get(node)!;
-      ids.delete(timeline);
-      if (!ids.size) this.#targets.delete(node);
+      const ids = this.#targets.get(node);
+      ids?.delete(timeline);
+      if (!ids?.size) this.#targets.delete(node);
     }
     live.listener('cancelled');
   }
@@ -128,7 +129,7 @@ export class TimelineRegistry {
     const snapshots = (this.#withdrawn ??= new WeakMap());
     const first = live.targets.values().next().value;
     if (first) {
-      const now = first.ctx.scheduler!.now();
+      const now = present(first.ctx.scheduler, 'root scheduler').now();
       if (now !== this.#withdrawnAt) this.#store.sample(now);
       this.#withdrawnAt = now;
     }
@@ -270,7 +271,7 @@ export class TimelineRegistry {
     }
     const commands = queue.slice();
     for (const command of commands) {
-      batch.timeline!(
+      batch.timeline?.(
         command.type === 'create' ? { ...command, description: inLayerUnits(command.description, this.#dpr) } : command,
       );
     }
@@ -294,7 +295,7 @@ export class TimelineRegistry {
   // An implicit start must see the previous presentation, not the model. Read
   // the dormant clock only when a control compiles a new track, never per paint.
   current(node: HostNode) {
-    if (this.#host && this.#targets.has(node)) this.#store.sample(node.ctx.scheduler!.now());
+    if (this.#host && this.#targets.has(node)) this.#store.sample(present(node.ctx.scheduler, 'root scheduler').now());
     return this.#values(node);
   }
   values(node: HostNode) {

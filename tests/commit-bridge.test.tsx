@@ -7,6 +7,7 @@ import { CommitBridge } from '../src/runtime/engine/commits.ts';
 import { Batch, Kind, Record } from '../src/runtime/engine/wire.ts';
 import { FixedLayout } from './support/fixed-layout.ts';
 import { probe } from './support/commit-probe.tsx';
+import { exactly, nth } from './support/narrow.ts';
 
 it('retains keys and publishes exactly one delta per affected commit', () => {
   const { calls, snapshots, sibling } = probe();
@@ -16,13 +17,12 @@ it('retains keys and publishes exactly one delta per affected commit', () => {
     ['b1', 'a1'],
     ['b2', 'a2'],
   ]);
-  expect(calls).toHaveLength(4);
-  const [initial, reordered, cleared, unmount] = calls;
-  expect(initial!.ops.filter((op) => op === Kind.Create)).toHaveLength(3);
-  expect(reordered!.ops).toEqual([Kind.Text, Kind.Text, Kind.Insert]);
-  expect(reordered!.ids.slice(0, 2)).toEqual(initial!.ids.filter((_, i) => initial!.ops[i] === Kind.Text).reverse());
-  expect(cleared!.ops).toEqual([Kind.Update, Kind.Text, Kind.Text]);
-  expect(unmount!.ops).toEqual([Kind.Remove]);
+  const [initial, reordered, cleared, unmount] = exactly(calls, 4);
+  expect(initial.ops.filter((op) => op === Kind.Create)).toHaveLength(3);
+  expect(reordered.ops).toEqual([Kind.Text, Kind.Text, Kind.Insert]);
+  expect(reordered.ids.slice(0, 2)).toEqual(initial.ids.filter((_, i) => initial.ops[i] === Kind.Text).reverse());
+  expect(cleared.ops).toEqual([Kind.Update, Kind.Text, Kind.Text]);
+  expect(unmount.ops).toEqual([Kind.Remove]);
 });
 
 it('ignores abandoned descendants and separates nested layout-effect commits', () => {
@@ -80,7 +80,7 @@ it('isolates a rejected mirror from the committed TypeScript tree', () => {
   });
   try {
     for (const label of ['first', 'second']) root.flushSync(() => root.render(<Text>{label}</Text>));
-    expect(root.root.children[0]!.text).toBe('second');
+    expect(nth(root.root.children, 0).text).toBe('second');
     expect(failures).toHaveLength(1);
   } finally {
     root.destroy();

@@ -6,20 +6,44 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
 import type { Page } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 const root = resolve(import.meta.dirname, '../..');
-const npmCli = process.env.npm_execpath!;
+const npmCli = process.env.npm_execpath;
 let staging: string;
 let artifact: string;
 let identity: Record<string, unknown>;
 const npm = (args: string[], cwd: string) =>
-  execFileSync(process.execPath, [npmCli, ...args], {
+  execFileSync(process.execPath, [present(npmCli, 'npm_execpath'), ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 180000,
     maxBuffer: 8 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+
+/** Follows string keys through parsed JSON; a missing step throws rather than reading as undefined. */
+const field = (value: unknown, ...path: string[]): unknown =>
+  path.reduce<unknown>((parent, key) => {
+    if (typeof parent !== 'object' || parent === null || !Object.hasOwn(parent, key))
+      throw new Error(`Missing JSON field ${path.join('.')}`);
+    return Reflect.get(parent, key);
+  }, value);
+const text = (value: unknown, ...path: string[]) => {
+  const found = field(value, ...path);
+  if (typeof found !== 'string') throw new Error(`JSON field ${path.join('.')} is not a string`);
+  return found;
+};
+const readJSON = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'));
+/** Points the copied consumer at the artifact under test. */
+async function useArtifact(project: string, indent?: number) {
+  const path = join(project, 'package.json');
+  const manifest = await readJSON(path);
+  const dependencies = field(manifest, 'dependencies');
+  if (typeof dependencies !== 'object' || dependencies === null) throw new Error('Consumer has no dependencies');
+  Object.assign(dependencies, { 'ludic-canvas': artifact });
+  await writeFile(path, JSON.stringify(manifest, null, indent) + (indent ? '\n' : ''));
+}
 
 test.beforeAll(async () => {
   if (!npmCli) throw new Error('Run through npm run test:consumer');
@@ -28,16 +52,18 @@ test.beforeAll(async () => {
   // the actual release tarball, never a workspace alias or symlink.
   artifact = process.env.LUDIC_CONSUMER_PACKAGE ?? '';
   if (artifact === 'registry') {
-    artifact = JSON.parse(await readFile(join(root, 'examples/first-interface/package.json'), 'utf8')).dependencies[
-      'ludic-canvas'
-    ];
+    artifact = text(
+      await readJSON(join(root, 'examples/first-interface/package.json')),
+      'dependencies',
+      'ludic-canvas',
+    );
   }
   if (!artifact) {
-    const packed = JSON.parse(npm(['pack', '--json', '--pack-destination', staging], root))[0];
-    artifact = join(staging, packed.filename);
+    const packed: unknown = JSON.parse(npm(['pack', '--json', '--pack-destination', staging], root));
+    artifact = join(staging, text(packed, '0', 'filename'));
     identity = {
       kind: 'packed',
-      version: packed.version,
+      version: text(packed, '0', 'version'),
       integrity: `sha512-${createHash('sha512')
         .update(await readFile(artifact))
         .digest('base64')}`,
@@ -48,12 +74,12 @@ test.beforeAll(async () => {
       signal: AbortSignal.timeout(60000),
     });
     if (!response.ok) throw new Error(`Registry metadata HTTP ${response.status}`);
-    const metadata = await response.json();
+    const metadata: unknown = await response.json();
     identity = {
       kind: 'registry',
-      version: metadata.version,
-      integrity: metadata.dist.integrity,
-      gitHead: metadata.gitHead,
+      version: text(metadata, 'version'),
+      integrity: text(metadata, 'dist', 'integrity'),
+      gitHead: typeof metadata === 'object' && metadata && 'gitHead' in metadata ? metadata.gitHead : undefined,
     };
   }
   identity.checkout = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
@@ -76,7 +102,17 @@ async function serve(project: string, script: 'dev' | 'preview', action: (url: s
   const assigned = await port();
   const child = spawn(
     process.execPath,
-    [npmCli, 'run', script, '--', '--host', '127.0.0.1', '--port', String(assigned), '--strictPort'],
+    [
+      present(npmCli, 'npm_execpath'),
+      'run',
+      script,
+      '--',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(assigned),
+      '--strictPort',
+    ],
     { cwd: project, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let log = '';
@@ -140,8 +176,8 @@ async function check(page: Page, url: string, kind: string) {
             magic: [...bytes.subarray(0, 4)],
           });
         })
-        .catch((error) => {
-          errors.push(`Asset body ${response.url()}: ${error.message}`);
+        .catch((error: unknown) => {
+          errors.push(`Asset body ${response.url()}: ${error instanceof Error ? error.message : String(error)}`);
         }),
     );
   };
@@ -172,16 +208,17 @@ async function check(page: Page, url: string, kind: string) {
         const surface = page.locator('#packed-study canvas');
         const painted = () =>
           surface.evaluate((canvas) => {
-            const ctx = document.createElement('canvas').getContext('2d')!;
+            const ctx = document.createElement('canvas').getContext('2d');
+            if (!ctx) throw new Error('Missing 2d context');
             ctx.drawImage(canvas as HTMLCanvasElement, 0, 0, 96, 84);
             return ctx.getImageData(0, 0, 96, 84).data.some((value, i) => i % 4 === 3 && value > 0);
           });
         await expect.poll(painted).toBe(true);
 
-        const original = await surface.elementHandle();
+        const original = present(await surface.elementHandle(), 'original element');
 
         await worker.evaluate(() => self.postMessage({ type: 'lost' }));
-        await expect.poll(() => original!.evaluate((el) => el.isConnected)).toBe(false);
+        await expect.poll(() => original.evaluate((el) => el.isConnected)).toBe(false);
         await expect(surface).toHaveCount(1);
         await expect.poll(painted).toBe(true);
         await expect.poll(() => page.workers().includes(worker)).toBe(false);
@@ -261,9 +298,7 @@ for (const kind of ['first-interface', 'canvas2d', 'three', 'kestrel-survey']) {
         kind,
       ]);
     }
-    const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
-    manifest.dependencies['ludic-canvas'] = artifact;
-    await writeFile(join(project, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+    await useArtifact(project, 2);
     npm(['install', '--no-audit', '--no-fund'], project);
     if (kind === 'first-interface' && identity.kind === 'packed') {
       for (const name of ['study', 'recovery'])
@@ -289,8 +324,8 @@ window.addEventListener('start-study', () => {
 `,
       );
     }
-    const lock = JSON.parse(await readFile(join(project, 'package-lock.json'), 'utf8'));
-    expect(lock.packages['node_modules/ludic-canvas'].integrity).toBe(identity.integrity);
+    const lock = await readJSON(join(project, 'package-lock.json'));
+    expect(field(lock, 'packages', 'node_modules/ludic-canvas', 'integrity')).toBe(identity.integrity);
     await serve(project, 'dev', (url) => check(page, url, kind));
     npm(['run', 'build'], project);
     await serve(project, 'preview', (url) => check(page, url, kind));
@@ -304,9 +339,7 @@ test('optional reactor from the installed tarball mirrors one root without isola
     recursive: true,
     filter: (path) => !path.split(/[\\/]/).some((part) => part === 'node_modules' || part === 'dist'),
   });
-  const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
-  manifest.dependencies['ludic-canvas'] = artifact;
-  await writeFile(join(project, 'package.json'), JSON.stringify(manifest));
+  await useArtifact(project);
   await writeFile(
     join(project, 'src/main.tsx'),
     `
@@ -372,9 +405,7 @@ test('packed shaping is absent from atlas builds and fetched only on demand', as
     recursive: true,
     filter: (path) => !path.split(/[\\/]/).some((part) => part === 'node_modules' || part === 'dist'),
   });
-  const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
-  manifest.dependencies['ludic-canvas'] = artifact;
-  await writeFile(join(project, 'package.json'), JSON.stringify(manifest));
+  await useArtifact(project);
   npm(['install', '--no-audit', '--no-fund'], project);
   const output = join(project, 'dist/assets');
   async function assets() {

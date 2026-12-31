@@ -1,3 +1,4 @@
+/// <reference types="node" />
 // Run in a separate process so each revision owns its actual compiled module.
 import { deepStrictEqual } from 'node:assert';
 import { execFileSync } from 'node:child_process';
@@ -19,6 +20,8 @@ const expected = {
   bytes: 148,
 };
 const actual: Partial<typeof expected> = {};
+const [, , engineFile] = process.argv;
+if (!engineFile) throw new Error('Usage: differential.ts <engine.wasm> [--inject-mismatch]');
 const report = {
   revision,
   fixture: 'engine-v1',
@@ -33,7 +36,7 @@ const report = {
   replay: 'node tools/engine/differential.ts build/differential/engine.wasm' + (seed ? ' --inject-mismatch' : ''),
 };
 try {
-  const bytes = readFileSync(process.argv[2]!);
+  const bytes = readFileSync(engineFile);
   report.sha256 = createHash('sha256').update(bytes).digest('hex');
   writeFileSync(out + '/engine.wasm', bytes);
   const module = new WebAssembly.Module(bytes);

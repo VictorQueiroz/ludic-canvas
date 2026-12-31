@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import type { Font } from './font.ts';
 import type { RenderContext, TextureResource } from '../platform/contracts.ts';
 import type { DrawFrame } from '../platform/commands.ts';
@@ -28,24 +29,30 @@ export class FlatReplay {
 function paint(frame: DrawFrame, fonts: ReadonlyMap<TextureResource, Font>, batch: RenderContext) {
   if (frame.version !== 1) throw new Error('Expected flat draws');
   const c = frame.commands;
-  const tuple = (at: number): [number, number, number, number] => [c[at]!, c[at + 1]!, c[at + 2]!, c[at + 3]!];
-  const resource = (i: number) => frame.resources[c[i + 13]!]!;
+  // The reader accepts only whole records, so these reads are always in range.
+  const tuple = (at: number): [number, number, number, number] => [
+    c[at] ?? 0,
+    c[at + 1] ?? 0,
+    c[at + 2] ?? 0,
+    c[at + 3] ?? 0,
+  ];
+  const resource = (i: number) => present(frame.resources[c[i + 13] ?? -1], 'flat texture');
   for (let i = 0; i < c.length; i += stride) {
-    if (c[i]! > DrawOp.Clip) throw new Error('Unsupported flat command');
+    if ((c[i] ?? 0) > DrawOp.Clip) throw new Error('Unsupported flat command');
     if (c[i] === DrawOp.Glyph && fonts.get(resource(i))?.texture !== resource(i))
       throw new Error('Missing glyph atlas');
   }
   batch.begin(frame.width, frame.height, frame.time, frame.physicalWidth, frame.physicalHeight);
   try {
     for (let i = 0; i < c.length; i += stride) {
-      const x = c[i + 1]!,
-        y = c[i + 2]!,
-        w = c[i + 3]!,
-        h = c[i + 4]!;
+      const x = c[i + 1] ?? 0,
+        y = c[i + 2] ?? 0,
+        w = c[i + 3] ?? 0,
+        h = c[i + 4] ?? 0;
       const color = tuple(i + 5),
-        a = c[i + 9]!,
-        b = c[i + 10]!,
-        d = c[i + 11]!;
+        a = c[i + 9] ?? 0,
+        b = c[i + 10] ?? 0,
+        d = c[i + 11] ?? 0;
       switch (c[i]) {
         case DrawOp.Clip:
           batch.setClip(x ? tuple(i + 2) : undefined);
@@ -57,13 +64,23 @@ function paint(frame: DrawFrame, fonts: ReadonlyMap<TextureResource, Font>, batc
           batch.ring(x, y, w, h, color, a, b);
           break;
         case DrawOp.Gradient:
-          batch.gradient(x, y, w, h, color, tuple(i + 9), c[i + 13]!);
+          batch.gradient(x, y, w, h, color, tuple(i + 9), c[i + 13] ?? 0);
           break;
         case DrawOp.Image:
-          batch.image(resource(i), x, y, w, h, tuple(i + 9), color, c[i + 14]!, c[i + 15]!, c[i + 16]!);
+          batch.image(resource(i), x, y, w, h, tuple(i + 9), color, c[i + 14] ?? 0, c[i + 15] ?? 0, c[i + 16] ?? 0);
           break;
         case DrawOp.Glyph:
-          batch.glyph(fonts.get(resource(i))!, x, y, x + w, y + h, tuple(i + 9), color, c[i + 14]!, c[i + 15]!);
+          batch.glyph(
+            present(fonts.get(resource(i)), 'glyph atlas'),
+            x,
+            y,
+            x + w,
+            y + h,
+            tuple(i + 9),
+            color,
+            c[i + 14] ?? 0,
+            c[i + 15] ?? 0,
+          );
           break;
         case DrawOp.Glow:
           batch.glow(x, y, w, h, color, a, b, d, !!c[i + 12]);

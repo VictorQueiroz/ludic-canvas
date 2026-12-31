@@ -1,14 +1,15 @@
 import { pauseReader, startReader } from '../reader/lifetime.ts';
 import { runBenchmark, type BenchmarkOptions, type BenchmarkReport } from './runner.ts';
+import { present } from '../../src/present.ts';
 
-const canvas = document.querySelector<HTMLCanvasElement>('#performance-canvas')!;
-const form = document.querySelector<HTMLFormElement>('#performance-options')!;
-const status = document.querySelector<HTMLOutputElement>('#performance-status')!;
-const start = document.querySelector<HTMLButtonElement>('#performance-start')!;
-const stop = document.querySelector<HTMLButtonElement>('#performance-stop')!;
-const download = document.querySelector<HTMLAnchorElement>('#performance-download')!;
-const summary = document.querySelector<HTMLElement>('#performance-results')!;
-const raw = document.querySelector<HTMLElement>('#performance-json')!;
+const canvas = present(document.querySelector<HTMLCanvasElement>('#performance-canvas'), '#performance-canvas');
+const form = present(document.querySelector<HTMLFormElement>('#performance-options'), '#performance-options');
+const status = present(document.querySelector<HTMLOutputElement>('#performance-status'), '#performance-status');
+const start = present(document.querySelector<HTMLButtonElement>('#performance-start'), '#performance-start');
+const stop = present(document.querySelector<HTMLButtonElement>('#performance-stop'), '#performance-stop');
+const download = present(document.querySelector<HTMLAnchorElement>('#performance-download'), '#performance-download');
+const summary = present(document.querySelector<HTMLElement>('#performance-results'), '#performance-results');
+const raw = present(document.querySelector<HTMLElement>('#performance-json'), '#performance-json');
 let active: AbortController | undefined;
 let report: BenchmarkReport | undefined;
 let url = '';
@@ -101,7 +102,8 @@ async function run(overrides: Omit<Partial<BenchmarkOptions>, 'signal'> = {}) {
 }
 form.addEventListener('submit', (event) => {
   event.preventDefault();
-  void run().catch(() => {});
+  // run() reports its own failure in the status line.
+  run().catch(() => {});
 });
 stop.addEventListener('click', () => active?.abort(new Error('Stopped by operator')));
 addEventListener(
@@ -113,11 +115,11 @@ addEventListener(
   { once: true },
 );
 // The same entry point serves interactive acquisition and the CI structural smoke test.
-Object.assign(window, {
-  ludicPerformance: {
-    run,
-    get report() {
-      return report;
-    },
+const ludicPerformance = {
+  run,
+  get report() {
+    return report;
   },
-});
+};
+export type Harness = { ludicPerformance: typeof ludicPerformance };
+Object.assign(window, { ludicPerformance } satisfies Harness);

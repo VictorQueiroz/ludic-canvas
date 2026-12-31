@@ -3,10 +3,19 @@ import assert from 'node:assert/strict';
 import { NativeScrollPresentation } from '../src/platform/native-scroll.ts';
 import { FontBook } from '../src/gfx/font.ts';
 import { HostNode, type RuntimeContext } from '../src/runtime/nodes.ts';
-import type { Painter } from '../src/runtime/paint.ts';
+import { Painter } from '../src/runtime/paint.ts';
+import { present } from '../src/present.ts';
 
 const layout = new Proxy({}, { get: () => () => 0 }) as RuntimeContext['layout'];
 const ctx: RuntimeContext = { layout, fonts: new FontBook(), textScale: 1, invalidate() {} };
+
+/** The result of a paint that drew these nodes in order. */
+function painted(...nodes: HostNode[]) {
+  const painter = new Painter();
+  painter.visible = [...nodes];
+  painter.hitList = [...nodes];
+  return painter;
+}
 
 function scroller(props: HostNode['props'], x: number) {
   const node = new HostNode('view', { style: { overflow: 'scroll' }, ...props }, ctx);
@@ -25,10 +34,7 @@ test('a scroller that pans sideways itself keeps its native vertical scroller', 
     () => undefined,
     () => {},
   );
-  presentation.prepare(list, [], {
-    visible: [list, console, custom],
-    hitList: [list, console, custom],
-  } as unknown as Painter);
+  presentation.prepare(list, [], painted(list, console, custom));
   presentation.afterPaint();
   // Eight fields each: id, x, y, width, height, content height, offset and whether it pans sideways.
   assert.deepEqual(geometry, [list.id, 0, 0, 100, 80, 400, 0, 0, console.id, 100, 0, 100, 80, 400, 0, 1]);
@@ -45,9 +51,9 @@ test('host offsets stretch paint without changing the logical range and detach w
     () => current,
     (...args) => writes.push(args),
   );
-  presentation.prepare(list, [], { visible: [list], hitList: [list] } as unknown as Painter);
+  presentation.prepare(list, [], painted(list));
   presentation.afterPaint();
-  const driver = list.scrollDriver!;
+  const driver = present(list.scrollDriver, 'scrollDriver');
   assert.equal(driver.getOffset(), -20);
   assert.equal(driver.elasticOffset?.(0), -20);
   current = 5;
@@ -72,13 +78,13 @@ test('host offsets stretch paint without changing the logical range and detach w
 test('opening a non-overlapping modal detaches background host scrolling', () => {
   const list = scroller({}, 0);
   const modal = scroller({ modal: true }, 200);
-  const painter = { hitList: [list], visible: [list] };
+  const painter = painted(list);
   const presentation = new NativeScrollPresentation(
     () => {},
     () => undefined,
     () => {},
   );
-  presentation.prepare(list, [], painter as unknown as Painter);
+  presentation.prepare(list, [], painter);
   presentation.afterPaint();
   assert.ok(list.scrollDriver);
   painter.visible.push(modal);
@@ -97,7 +103,7 @@ test('an ancestor wheel listener can veto scrolling even when outside the region
     () => undefined,
     () => {},
   );
-  presentation.prepare(parent, [], { visible: [parent, list], hitList: [parent, list] } as unknown as Painter);
+  presentation.prepare(parent, [], painted(parent, list));
   presentation.afterPaint();
   assert.equal(list.scrollDriver, undefined);
 });
@@ -106,13 +112,13 @@ test('overlapping foreground controls retain wheel routing while background cont
   const list = scroller({}, 0);
   const overlay = new HostNode('view', { onWheel: (event) => event.preventDefault() }, ctx);
   overlay.abs = { x: 5, y: 0, w: 20, h: 20 };
-  const painter = { visible: [list, overlay], hitList: [list, overlay] };
+  const painter = painted(list, overlay);
   const presentation = new NativeScrollPresentation(
     () => {},
     () => undefined,
     () => {},
   );
-  presentation.prepare(list, [], painter as unknown as Painter);
+  presentation.prepare(list, [], painter);
   presentation.afterPaint();
   assert.equal(list.scrollDriver, undefined);
   painter.hitList.reverse();
@@ -130,9 +136,9 @@ test('a shorter range clamps the host before the next paint without losing later
       offset = value;
     },
   );
-  host.prepare(list, [], { visible: [list], hitList: [list] } as unknown as Painter);
+  host.prepare(list, [], painted(list));
   host.afterPaint();
-  const driver = list.scrollDriver!;
+  const driver = present(list.scrollDriver, 'scrollDriver');
   driver.setExtent(100, 80);
   assert.equal(driver.getOffset(), 20);
   assert.equal(driver.elasticOffset?.(20), 0);

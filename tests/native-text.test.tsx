@@ -18,6 +18,8 @@ import { HostNode } from '../src/runtime/nodes.ts';
 import { FixedLayout } from './support/fixed-layout.ts';
 import { FixedText } from './support/fixed-text.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { nth } from './support/narrow.ts';
+import { present } from '../src/present.ts';
 
 test('a native label renders without an atlas, including the accessible name of its button', async ({
   onTestFinished,
@@ -35,14 +37,14 @@ test('a native label renders without an atlas, including the accessible name of 
   expect(ui.fonts.all()).toHaveLength(0);
   const frame = await ui.render(button('Open'));
   expect(commands(frame, DrawOp.Glyph)).toHaveLength(0);
-  const [run] = commands(frame, DrawOp.TextRun);
-  expect(nativeText.runs.get(run![1]!)?.text).toBe('Open');
+  const run = nth(nth(commands(frame, DrawOp.TextRun), 0), 1);
+  expect(nativeText.runs.get(run)?.text).toBe('Open');
   expect(ui.host.semantics.find((node) => node.role === 'button')?.label).toBe('Open');
   expect(ui.advance(1)).toBe(frame);
   const renamed = await ui.render(button('Edit'));
   expect(ui.host.semantics.find((node) => node.role === 'button')?.label).toBe('Edit');
-  expect(nativeText.runs.has(run![1]!)).toBe(false);
-  expect(nativeText.runs.get(commands(renamed, DrawOp.TextRun)[0]![1]!)?.text).toBe('Edit');
+  expect(nativeText.runs.has(run)).toBe(false);
+  expect(nativeText.runs.get(nth(nth(commands(renamed, DrawOp.TextRun), 0), 1))?.text).toBe('Edit');
   ui.destroy();
   expect(nativeText.runs.size).toBe(0);
 });
@@ -55,7 +57,7 @@ test('probing layout at a different width does not release the last painted run'
     { children: 'label' },
     { nativeText, layout, fonts: new FontBook(), textScale: 1, invalidate() {} },
   );
-  const measured = node.nativeShape(100, 0)!;
+  const measured = present(node.nativeShape(100, 0), 'nativeShape()');
   expect(node.nativeShape(100, 1)).toBe(measured);
   node.nativeShape(200, 0);
   expect(nativeText.runs.has(measured.id)).toBe(true);
@@ -88,8 +90,8 @@ test('a native selection follows timeline placement and transaction color withou
     );
   }
   const initial = await ui.render(<Label />);
-  const runId = commands(initial, DrawOp.TextRun)[0]![1]!;
-  expect([...commands(initial, DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([12, 0, 24, 20]);
+  const runId = nth(nth(commands(initial, DrawOp.TextRun), 0), 1);
+  expect([...nth(commands(initial, DrawOp.Rect), 0).slice(1, 5)]).toEqual([12, 0, 24, 20]);
   const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
   const move = createTimeline(animate(target, { translateX: [0, 20] }, linear));
   await ui.flush(() => {
@@ -97,8 +99,8 @@ test('a native selection follows timeline placement and transaction color withou
     withAnimation(linear, () => update(true));
   });
   const mid = ui.advance(50);
-  expect([...commands(mid, DrawOp.TextRun)[0]!.slice(1, 9)]).toEqual([runId, 20, 0, 2, 0.5, 0, 0.5, 1]);
-  expect([...commands(mid, DrawOp.Rect)[0]!.slice(1, 9)]).toEqual([32, 0, 2, 20, 1, 1, 1, 1]);
+  expect([...nth(commands(mid, DrawOp.TextRun), 0).slice(1, 9)]).toEqual([runId, 20, 0, 2, 0.5, 0, 0.5, 1]);
+  expect([...nth(commands(mid, DrawOp.Rect), 0).slice(1, 9)]).toEqual([32, 0, 2, 20, 1, 1, 1, 1]);
   expect(nativeText.runs.size).toBe(1);
   await ui.render(null);
   expect(await move.finished).toBe(false);
@@ -156,12 +158,12 @@ test('a retiring batch releases its handle but keeps its last painted runs until
     </View>
   );
   set('old');
-  const first = commands(await ui.render(scene('a')), DrawOp.TextRun)[0]!;
-  handle.content.texts[0]!.text = 'mutated';
+  const first = nth(commands(await ui.render(scene('a')), DrawOp.TextRun), 0);
+  nth(handle.content.texts, 0).text = 'mutated';
   set('new');
   await ui.render(scene('b'));
   const runs = (time: number) =>
-    commands(ui.at(time), DrawOp.TextRun).map((r) => [nativeText.runs.get(r[1]!)?.text, r[8]]);
+    commands(ui.at(time), DrawOp.TextRun).map((r) => [nativeText.runs.get(nth(r, 1))?.text, r[8]]);
   expect(runs(50)).toEqual([
     ['old', 0.5],
     ['new', 1],
@@ -171,9 +173,9 @@ test('a retiring batch releases its handle but keeps its last painted runs until
     ['old', 0.25],
     ['updated', 1],
   ]);
-  expect(nativeText.runs.has(first[1]!)).toBe(true);
+  expect(nativeText.runs.has(nth(first, 1))).toBe(true);
   expect(runs(100)).toEqual([['updated', 1]]);
-  expect(nativeText.runs.has(first[1]!)).toBe(false);
+  expect(nativeText.runs.has(nth(first, 1))).toBe(false);
   ui.destroy();
   expect(nativeText.runs.size).toBe(0);
 });

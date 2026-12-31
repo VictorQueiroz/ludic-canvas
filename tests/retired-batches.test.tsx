@@ -2,6 +2,7 @@ import { useState, useLayoutEffect } from 'react';
 import { expect, test } from 'vitest';
 import { DrawOp, Line, RectBatch, View } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { nth } from './support/narrow.ts';
 
 const exit = { opacity: 0, animation: { type: 'timing', duration: 100, curve: 'linear' } } as const;
 test.for(['batch', 'ancestor'])(
@@ -38,7 +39,7 @@ test.for(['batch', 'ancestor'])(
     };
     await ui.render(scene('a', 1));
     columns.x[0] = 10;
-    const first = commands(await ui.render(scene('a', 2)), DrawOp.Rect)[0]!;
+    const first = nth(commands(await ui.render(scene('a', 2)), DrawOp.Rect), 0);
     expect(first[1]).toBe(10);
     columns.x[0] = 50;
     columns.y[0] = 51;
@@ -66,7 +67,7 @@ test('retiring lines keep their last endpoints for edge distance and painting', 
   from[0] = 70;
   to[0] = 100;
   await ui.render(null);
-  expect([...commands(ui.at(50), DrawOp.Line)[0]!.slice(1, 5)]).toEqual([18, 15, 33, 30]);
+  expect([...nth(commands(ui.at(50), DrawOp.Line), 0).slice(1, 5)]).toEqual([18, 15, 33, 30]);
 });
 
 test('an exit armed during cleanup borrows the columns only until removal', async ({ onTestFinished }) => {
@@ -151,21 +152,24 @@ test('an armed batch reads only the drawable prefix and never touches its produc
       throw new Error('outside shortest column');
     },
   };
-  const painted = commands(
-    await ui.render(
-      <RectBatch
-        exit={exit}
-        style={{ width: 100, height: 100 }}
-        x={x}
-        y={[2]}
-        width={[3, 5]}
-        height={[4, 6]}
-        colorIndex={[0, 0]}
-        palette={['#ff0000']}
-      />,
+  const painted = nth(
+    commands(
+      await ui.render(
+        <RectBatch
+          exit={exit}
+          style={{ width: 100, height: 100 }}
+          x={x}
+          y={[2]}
+          width={[3, 5]}
+          height={[4, 6]}
+          colorIndex={[0, 0]}
+          palette={['#ff0000']}
+        />,
+      ),
+      DrawOp.Rect,
     ),
-    DrawOp.Rect,
-  )[0]![1];
+    0,
+  )[1];
   expect(painted).toBe(reads);
   retired = true;
   await ui.render(null);

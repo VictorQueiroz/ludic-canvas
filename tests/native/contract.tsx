@@ -11,6 +11,8 @@ import {
 import { Edge, LengthProp, Unit } from '../../src/wasm/abi.ts';
 import metrics from '../../assets/default-font.json';
 import { App } from '../../examples/portable/App.tsx';
+import { exactly } from '../support/narrow.ts';
+import { present } from '../../src/present.ts';
 
 export async function contract(createLayout: () => Promise<LayoutBackend> | LayoutBackend) {
   let checks = 0;
@@ -60,36 +62,39 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     if (failures.length) throw failures[0];
     roots.push({ ui, host, renderer });
   }
-  const [a, b] = roots;
-  a!.ui.frame(0);
-  b!.ui.frame(0);
-  const initial = a!.ui.inspect();
-  check(a!.renderer.frame.commands.length > 1000, 'No drawing commands');
-  check(a!.ui.isPointerOverUI({ x: 50, y: 140 }), 'Pointer occupancy');
-  a!.host.activate('increment');
-  a!.ui.frame(16);
-  check(JSON.stringify(a!.ui.inspect()).includes('Count: 1'), 'React activation');
-  check(JSON.stringify(b!.ui.inspect()).includes('Count: 0'), 'Root isolation');
-  a!.host.activate('open-dialog');
-  a!.ui.frame(32);
-  check(a!.host.focused === a!.host.semantics.find((n) => n.id === 'close-dialog')?.key, 'Modal focus');
-  a!.host.activate('increment');
-  a!.ui.frame(48);
-  check(JSON.stringify(a!.ui.inspect()).includes('Count: 1'), 'Background activation');
-  a!.host.activate('close-dialog');
-  a!.ui.frame(64);
-  const editor = a!.host.semantics.find((n) => n.id === 'name')!;
-  a!.host.dispatch({ type: 'edit', key: editor.key, value: 'Ada', composing: false });
-  a!.ui.frame(80);
-  check(JSON.stringify(a!.ui.inspect()).includes('Hello, Ada.'), 'Controlled editing');
-  a!.host.resize(480, 400, 1);
-  a!.ui.frame(96);
-  check(a!.renderer.frame.width === 480, 'Resize');
-  const resized = a!.ui.inspect();
-  a!.ui.destroy();
-  b!.ui.frame(112);
-  b!.ui.destroy();
-  check(a!.host.destroyed && b!.host.destroyed && a!.renderer.destroyed && b!.renderer.destroyed, 'Teardown');
+  const [a, b] = exactly(roots, 2);
+  a.ui.frame(0);
+  b.ui.frame(0);
+  const initial = a.ui.inspect();
+  check(a.renderer.frame.commands.length > 1000, 'No drawing commands');
+  check(a.ui.isPointerOverUI({ x: 50, y: 140 }), 'Pointer occupancy');
+  a.host.activate('increment');
+  a.ui.frame(16);
+  check(JSON.stringify(a.ui.inspect()).includes('Count: 1'), 'React activation');
+  check(JSON.stringify(b.ui.inspect()).includes('Count: 0'), 'Root isolation');
+  a.host.activate('open-dialog');
+  a.ui.frame(32);
+  check(a.host.focused === a.host.semantics.find((n) => n.id === 'close-dialog')?.key, 'Modal focus');
+  a.host.activate('increment');
+  a.ui.frame(48);
+  check(JSON.stringify(a.ui.inspect()).includes('Count: 1'), 'Background activation');
+  a.host.activate('close-dialog');
+  a.ui.frame(64);
+  const editor = present(
+    a.host.semantics.find((n) => n.id === 'name'),
+    'semantics match',
+  );
+  a.host.dispatch({ type: 'edit', key: editor.key, value: 'Ada', composing: false });
+  a.ui.frame(80);
+  check(JSON.stringify(a.ui.inspect()).includes('Hello, Ada.'), 'Controlled editing');
+  a.host.resize(480, 400, 1);
+  a.ui.frame(96);
+  check(a.renderer.frame.width === 480, 'Resize');
+  const resized = a.ui.inspect();
+  a.ui.destroy();
+  b.ui.frame(112);
+  b.ui.destroy();
+  check(a.host.destroyed && b.host.destroyed && a.renderer.destroyed && b.renderer.destroyed, 'Teardown');
   if (failures.length) throw failures[0];
   return { initial, resized, checks };
 }

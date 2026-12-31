@@ -55,7 +55,8 @@ function value(part: Resume, key: keyof Pose, node: HostNode) {
 }
 
 function recover(node: HostNode, phase: Phase, pose: Pose, now: number, context: SpecContext, textColor: string) {
-  const { owner, colors: shown } = phase.recovery!;
+  if (!phase.recovery) return;
+  const { owner, colors: shown } = phase.recovery;
   phase.recovery = undefined;
   const { duration, animation, reducedMotion } = owner;
   const resume: Resume = { duration, animation, reducedMotion };

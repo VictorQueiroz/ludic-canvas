@@ -1,6 +1,5 @@
 import { RangeWriter, RangeReader } from '../src/runtime/engine/ranges.ts';
 import { FixedText } from './support/fixed-text.ts';
-import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { Font, FontBook } from '../src/gfx/font.ts';
 import { RetainedLayerDecoder } from '../src/platform/layer-decoder.ts';
@@ -12,8 +11,11 @@ import { AnimatedValueSystem } from '../src/runtime/motion/values.ts';
 import { HostNode, type RuntimeContext, type Box } from '../src/runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../src/runtime/paint.ts';
 import type { AnyProps, HostType } from '../src/runtime/types.ts';
+import { present } from '../src/present.ts';
+import { last, nth } from './support/narrow.ts';
+import { defaultMetrics } from './support/json.ts';
 
-const metrics = JSON.parse(readFileSync(new URL('../assets/default-font.json', import.meta.url), 'utf8'));
+const metrics = defaultMetrics();
 const texture = (handle: string): TextureResource => ({ width: 8, height: 8, bytes: 256, handle });
 function surface(cached = true, version: 1 | 2 = 1) {
   const painter = new Painter(),
@@ -177,22 +179,22 @@ it('matches inline commands, resource slots, visible bounds and hits through ret
       });
       const { visible, hits } = s.paint();
       const { commands, resources } = decoder.decode(s.batch.frame);
-      const stack = [[0, 0]];
+      const stack: [number, number][] = [[0, 0]];
       const absolute: number[] = [];
       for (let i = 0; i < commands.length; i += stride) {
-        const op = commands[i]!,
-          [dx, dy] = stack.at(-1)!;
-        if (op === DrawOp.LayerOpen) stack.push([dx! + commands[i + 2]!, dy! + commands[i + 3]!]);
+        const op = nth(commands, i),
+          [dx, dy] = last(stack);
+        if (op === DrawOp.LayerOpen) stack.push([dx + nth(commands, i + 2), dy + nth(commands, i + 3)]);
         else if (op === DrawOp.LayerClose) stack.pop();
         else {
           const row = [...commands.slice(i, i + stride)];
           if (op !== DrawOp.Clip || row[1]) {
             const at = op === DrawOp.Clip ? 2 : 1;
-            row[at] = row[at]! + dx!;
-            row[at + 1] = row[at + 1]! + dy!;
+            row[at] = nth(row, at) + dx;
+            row[at + 1] = nth(row, at + 1) + dy;
             if (op === DrawOp.Line) {
-              row[3] = row[3]! + dx!;
-              row[4] = row[4]! + dy!;
+              row[3] = nth(row, 3) + dx;
+              row[4] = nth(row, 4) + dy;
             }
           }
           absolute.push(...row);
@@ -211,7 +213,10 @@ it('matches inline commands, resource slots, visible bounds and hits through ret
     [true, 12],
   ] as const) {
     const expected = inline(layer, x);
-    expect(retained(layer, x)).toEqual({ ...expected, absolute: expected.absolute.map((v) => expect.closeTo(v, 4)) });
+    expect(retained(layer, x)).toEqual({
+      ...expected,
+      absolute: expected.absolute.map((v): unknown => expect.closeTo(v, 4)),
+    });
   }
 });
 
@@ -225,7 +230,7 @@ it('moves only fully contained rows, keeps chrome and updates descendant hit geo
     if (y === 20) {
       expect(moved).toHaveBeenCalledTimes(4);
       expect(a.painter.walked).toBe(6);
-      expect(a.rows[2]!.cell.abs.y).toBe(20);
+      expect(nth(a.rows, 2).cell.abs.y).toBe(20);
     }
   }
   moved.mockClear();
@@ -379,18 +384,18 @@ it('does not borrow stale descendants after hiding, reparenting or changing inpu
     b = table(false);
   const check = () => expect(a.paint()).toEqual(b.paint());
   check();
-  for (const s of [a, b]) s.rows[1]!.row.hidden = true;
+  for (const s of [a, b]) nth(s.rows, 1).row.hidden = true;
   check();
   for (const s of [a, b]) {
-    const { cell, row } = s.rows[1]!;
+    const { cell, row } = nth(s.rows, 1);
     cell.update(button('#993333'));
     row.hidden = false;
-    s.rows[4]!.row.append(cell);
-    s.rows[3]!.row.update({ ...button(), zIndex: 22 });
+    nth(s.rows, 4).row.append(cell);
+    nth(s.rows, 3).row.update({ ...button(), zIndex: 22 });
   }
   check();
   check();
-  for (const s of [a, b]) s.rows[4]!.cell.update({ style: { background: '#888888' } });
+  for (const s of [a, b]) nth(s.rows, 4).cell.update({ style: { background: '#888888' } });
   check();
 });
 
@@ -424,7 +429,7 @@ for (let seed = 1; seed <= 12; seed++)
         v = roll(90),
         on = v % 2 === 1;
       for (const s of [a, b]) {
-        const { row, cell } = s.rows[which]!;
+        const { row, cell } = nth(s.rows, which);
         switch (op) {
           case 0:
             s.scroll.scrollY = v;
@@ -539,7 +544,7 @@ it('retargets state colors continuously without restarting a base transition on 
   const rect = vi.spyOn(s.batch, 'rect');
   const color = (now: number) => {
     s.paint(now);
-    return rect.mock.lastCall![4];
+    return present(rect.mock.lastCall, 'lastCall')[4];
   };
   color(0);
   child.hovered = true;
@@ -657,19 +662,19 @@ it('paints selected newlines on blank rows and extends a selection across wraps'
     s.paint();
     return rect.mock.calls.map(([x, y, w, h]) => ({ x, y, w, h }));
   }
-  const first = painted(0, 1)[0]!;
+  const first = nth(painted(0, 1), 0);
   const newline = painted(1, 3);
   expect(newline).toHaveLength(2);
   expect(newline[0]).toEqual({ ...first, x: first.w, w: first.h / 4 });
   expect(newline[1]).toEqual({ ...first, y: first.h, w: first.h / 4 });
   expect(painted(1, 1)).toEqual([]);
-  expect(painted(0, 4)[0]!.w).toBeCloseTo(first.w + first.h / 4);
+  expect(nth(painted(0, 4), 0).w).toBeCloseTo(first.w + first.h / 4);
   expect(painted(3, 4)).toHaveLength(1);
   label.update({ children: 'AB' });
   label.box.w = first.w + 0.01;
   const wrapped = painted(0, 2);
   expect(wrapped).toHaveLength(2);
-  expect(wrapped[0]!.w).toBeCloseTo(first.w + first.h / 4);
+  expect(nth(wrapped, 0).w).toBeCloseTo(first.w + first.h / 4);
   expect(painted(1, 2)).toEqual([wrapped[1]]);
 });
 
@@ -818,7 +823,7 @@ it('reuses only the live native paint slot, never the atlas or an evicted measur
     expect(left.runs).toEqual(right.runs);
     expect(left.runs.size).toBeLessThanOrEqual(2);
     for (let i = 0; i < output.commands.length; i += stride)
-      if (output.commands[i] === DrawOp.TextRun) expect(left.runs.has(output.commands[i + 1]!)).toBe(true);
+      if (output.commands[i] === DrawOp.TextRun) expect(left.runs.has(nth(output.commands, i + 1))).toBe(true);
   };
   probe(a.label.box.w, 0);
   compare();
@@ -933,13 +938,14 @@ it.each([false, true])('drops native reuse on passes without text commands (reco
 });
 
 it('rejects custom props and styled or interactive labels', () => {
+  const inherits = { color: '#333333' };
+  Object.setPrototypeOf(inherits, { opacity: 0.5 });
   for (const change of [
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, onPress() {} }),
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, rich: true }),
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: { color: '#77aa88', shadow: true } }),
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: { color: '#44aa88', translateY: 4 } }),
-    (s: ReturnType<typeof cells>) =>
-      s.label.update({ ...s.label.props, style: Object.assign(Object.create({ opacity: 0.5 }), { color: '#333333' }) }),
+    (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: inherits }),
     (s: ReturnType<typeof cells>) => s.label.update({ ...s.label.props, style: undefined }),
   ]) {
     const s = cells(true);
@@ -1066,12 +1072,12 @@ it('aligns portable arc scanlines to the final device grid through nested fracti
       count = 0;
     for (let i = 0; i < commands.length; i += stride) {
       if (commands[i] === DrawOp.LayerOpen) {
-        x += commands[i + 2]!;
-        y += commands[i + 3]!;
+        x += nth(commands, i + 2);
+        y += nth(commands, i + 3);
       }
       if (commands[i] === DrawOp.Rect) {
-        expect(Number.isInteger(x + commands[i + 1]!)).toBe(true);
-        expect(Number.isInteger(y + commands[i + 2]!)).toBe(true);
+        expect(Number.isInteger(x + nth(commands, i + 1))).toBe(true);
+        expect(Number.isInteger(y + nth(commands, i + 2))).toBe(true);
         count++;
       }
     }
@@ -1240,18 +1246,18 @@ function projectedRects(data: Float32Array) {
     if (op !== DrawOp.Rect) continue;
     for (const u of [0, 1])
       for (const v of [0, 1]) {
-        let x = data[i + 1]! + u * data[i + 3]!,
-          y = data[i + 2]! + v * data[i + 4]!;
+        let x = nth(data, i + 1) + u * nth(data, i + 3),
+          y = nth(data, i + 2) + v * nth(data, i + 4);
         for (let j = stack.length - 1; j >= 0; j--) {
-          const l = stack[j]!,
-            ax = l[4]! * l[6]!,
-            ay = l[5]! * l[7]!;
-          const dx = (x - ax) * l[11]!,
-            dy = (y - ay) * l[12]!,
-            cos = Math.cos(l[13]!),
-            sin = Math.sin(l[13]!);
-          x = l[2]! + ax + l[9]! + cos * dx - sin * dy;
-          y = l[3]! + ay + l[10]! + sin * dx + cos * dy;
+          const l = nth(stack, j),
+            ax = nth(l, 4) * nth(l, 6),
+            ay = nth(l, 5) * nth(l, 7);
+          const dx = (x - ax) * nth(l, 11),
+            dy = (y - ay) * nth(l, 12),
+            cos = Math.cos(nth(l, 13)),
+            sin = Math.sin(nth(l, 13));
+          x = nth(l, 2) + ax + nth(l, 9) + cos * dx - sin * dy;
+          y = nth(l, 3) + ay + nth(l, 10) + sin * dx + cos * dy;
         }
         result.push(x, y);
       }
@@ -1292,7 +1298,7 @@ it('bridges shear across moving layer boundaries for the complete fading subtree
   const verify = (time: number) => {
     const actual = sample(time);
     expect(actual).toHaveLength(expected.length);
-    for (let i = 0; i < actual.length; i++) expect(actual[i]).toBeCloseTo(expected[i]!, 3);
+    for (let i = 0; i < actual.length; i++) expect(actual[i]).toBeCloseTo(nth(expected, i), 3);
   };
   verify(0);
   verify(10);
@@ -1332,7 +1338,7 @@ it('scrolled exits keep their former axes for local slides and release their wra
   const half = projectedRects(decoder.decode(batch.frame).commands);
   expect(half).toHaveLength(8);
   // Local +10 on X becomes +20 on Y, then the viewport moves up 15.
-  half.forEach((v, i) => expect(v).toBeCloseTo(before[i]! + (i % 2 ? 5 : 0), 4));
+  half.forEach((v, i) => expect(v).toBeCloseTo(nth(before, i) + (i % 2 ? 5 : 0), 4));
   paint(100);
   const stream = decoder.decode(batch.frame).commands;
   for (let i = 0; i < stream.length; i += stride) expect(stream[i]).not.toBe(DrawOp.LayerOpen);
@@ -1423,10 +1429,10 @@ it('carries the reflow gap in the former axes after an outer layer is removed du
   corners(0);
   parent.beginExit();
   group.update({});
-  expect(corners(20)).toEqual(before.map((v) => expect.closeTo(v, 3)));
+  expect(corners(20)).toEqual(before.map((v): unknown => expect.closeTo(v, 3)));
   const dx = exit.translateX * 0.5 * scaleX;
   expect(corners(70)).toEqual(
-    before.map((v, i) => expect.closeTo(v + dx * (i % 2 ? Math.sin(angle) : Math.cos(angle)), 3)),
+    before.map((v, i): unknown => expect.closeTo(v + dx * (i % 2 ? Math.sin(angle) : Math.cos(angle)), 3)),
   );
 });
 
@@ -1567,7 +1573,7 @@ it('reconstructs sibling ranges in order across seeded edits and scrolling', () 
   for (let i = 0; i < 32; i++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     for (const scene of [cached, full]) {
-      scene.rows[seed % 6]!.cell.update(button(seed & 8 ? '#12abcd' : '#453210'));
+      nth(scene.rows, seed % 6).cell.update(button(seed & 8 ? '#12abcd' : '#453210'));
       if (i % 4 === 0) scene.scroll.scrollY = seed % 20;
     }
     const expected = full.paint(),

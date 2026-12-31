@@ -1,13 +1,24 @@
 import { TextSelectionManager } from '../../../src/browser/text-selection.ts';
+import { HostNode } from '../../../src/runtime/nodes.ts';
 import { LightingPointers } from '../../../src/runtime/lighting-pointers.ts';
-import { createScrollHandle, ScrollArea, Button, Image, View, Text, type UIRoot } from 'ludic-canvas';
+import {
+  createScrollHandle,
+  ScrollArea,
+  Button,
+  Image,
+  View,
+  Text,
+  type ScrollHandle,
+  type UIRoot,
+} from 'ludic-canvas';
+import { present } from '../../../src/present.ts';
 
 const source = document.createElement('canvas');
 source.width = source.height = 4;
-source.getContext('2d')!.fillRect(0, 0, 4, 4);
+present(source.getContext('2d'), '2d context').fillRect(0, 0, 4, 4);
 const opaque = source.toDataURL();
 
-Object.assign(window, {
+const actions = {
   renderHint(root: UIRoot, ancestor: boolean) {
     const gestures: string[] = [];
     Object.assign(window, { hintGestures: gestures });
@@ -83,13 +94,11 @@ Object.assign(window, {
       </View>,
     );
   },
-});
 
-Object.assign(window, {
   renderParagraph(root: UIRoot, text = 'words here\n'.repeat(45), fontSize = 12) {
     const ref = {
-      ref: (node: any) => {
-        if (node) (window as any).paragraph = node;
+      ref: (node: unknown) => {
+        if (node instanceof HostNode) window.paragraph = node;
       },
     };
     root.render(
@@ -102,9 +111,7 @@ Object.assign(window, {
       </Text>,
     );
   },
-});
 
-Object.assign(window, {
   nativeEdges(root: UIRoot) {
     const scroll = createScrollHandle();
     root.render(
@@ -124,7 +131,7 @@ Object.assign(window, {
   },
   nativeLabels(root: UIRoot, mode: 'native' | 'canvas' = 'native') {
     const press = () => {
-      (window as any).presses = ((window as any).presses ?? 0) + 1;
+      window.presses = (window.presses ?? 0) + 1;
     };
     root.render(
       <ScrollArea label="Labels" tooltip="Labels" scrollMode={mode} style={{ height: 150, width: 300 }}>
@@ -140,11 +147,9 @@ Object.assign(window, {
       </ScrollArea>,
     );
   },
-});
 
-Object.assign(window, {
   selectionProbes() {
-    const node = (window as any).paragraph;
+    const node = present(window.paragraph, 'paragraph');
     let calls = 0;
     const noop = () => {};
     const manager = new TextSelectionManager(
@@ -169,4 +174,25 @@ Object.assign(window, {
       manager.destroy();
     }
   },
-});
+};
+type Actions = typeof actions;
+export type Harness = {
+  renderHint: Actions['renderHint'];
+  renderTrack: Actions['renderTrack'];
+  renderHits: Actions['renderHits'];
+  renderParagraph: Actions['renderParagraph'];
+  nativeEdges: Actions['nativeEdges'];
+  nativeLabels: Actions['nativeLabels'];
+  selectionProbes: Actions['selectionProbes'];
+  // Written by the actions as their scenes commit.
+  hintGestures: string[];
+  hintReady?: boolean;
+  trackScroll: ScrollHandle;
+  hitsReady?: boolean;
+  appended?: boolean;
+  paragraph?: HostNode;
+  paragraphReady?: boolean;
+  edgeScroll: ScrollHandle;
+  presses?: number;
+};
+Object.assign(window, actions satisfies Partial<Harness>);

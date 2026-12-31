@@ -3,31 +3,9 @@
 // back into JavaScript through the `lcl_measure` import.
 
 import { LAYOUT_ABI_VERSION, MeasureMode } from './abi.ts';
+import { present } from '../present.ts';
 import { hostImports, instantiate } from './host.ts';
-
-interface LayoutExports {
-  memory: WebAssembly.Memory;
-  lcl_abi_version(): number;
-  lcl_measure_slot(): number;
-  lcl_set_point_scale(scale: number): void;
-  lcl_node_new(): number;
-  lcl_node_free(n: number): void;
-  lcl_insert_child(p: number, c: number, i: number): void;
-  lcl_remove_child(p: number, c: number): void;
-  lcl_child_count(n: number): number;
-  lcl_mark_dirty(n: number): void;
-  lcl_set_measured(n: number, ctx: number): void;
-  lcl_set_enum(n: number, prop: number, v: number): void;
-  lcl_set_number(n: number, prop: number, v: number): void;
-  lcl_set_length(n: number, prop: number, slot: number, v: number, unit: number): void;
-  lcl_calculate(root: number, w: number, h: number): void;
-  lcl_has_new_layout(n: number): number;
-  lcl_padding_bottom(n: number): number;
-  lcl_margin_bottom?(n: number): number;
-  lcl_read_layouts(handles: number, count: number, out: number): void;
-  lcl_alloc(bytes: number): number;
-  lcl_free(p: number): void;
-}
+import { hasLayoutExports, type LayoutExports } from './layout-exports.ts';
 
 export type MeasureFn = (width: number, widthMode: number, height: number, heightMode: number) => [number, number];
 
@@ -45,12 +23,12 @@ export class YogaLayout {
   #nextMeasureId = 1;
   #scratch = { ptr: 0, capacity: 0 };
 
-  private constructor(x: LayoutExports) {
-    this.#x = x;
-    if (x.lcl_abi_version() !== LAYOUT_ABI_VERSION)
+  private constructor(x: WebAssembly.Exports) {
+    if (!hasLayoutExports(x) || x.lcl_abi_version() !== LAYOUT_ABI_VERSION)
       throw new Error(
         `lc_layout ABI mismatch: expected ${LAYOUT_ABI_VERSION}; use the layout module shipped with this package`,
       );
+    this.#x = x;
   }
 
   static async load(
@@ -63,12 +41,12 @@ export class YogaLayout {
       (mem) =>
         hostImports('lc_layout', mem, {
           lcl_measure(ctx: number, w: number, wm: number, h: number, hm: number) {
-            self!.#measure(ctx, w, wm, h, hm);
+            present(self, 'loaded layout module').#measure(ctx, w, wm, h, hm);
           },
         }),
       options,
     );
-    self = new YogaLayout(instance.exports as unknown as LayoutExports);
+    self = new YogaLayout(instance.exports);
     return self;
   }
 

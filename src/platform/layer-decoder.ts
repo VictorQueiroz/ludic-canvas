@@ -5,12 +5,12 @@ import type { TextureResource } from './contracts.ts';
 
 function checkSurface(data: Float32Array, at: number) {
   const shape = at + (data[at] === DrawOp.Gradient ? 14 : 11);
-  const flags = data[shape]!;
+  const flags = data[shape] ?? 0;
   if (!flags) return;
-  const w = data[at + 3]!,
-    h = data[at + 4]!,
-    padX = data[shape + 5]!,
-    padY = data[shape + 6]!;
+  const w = data[at + 3] ?? 0,
+    h = data[at + 4] ?? 0,
+    padX = data[shape + 5] ?? 0,
+    padY = data[shape + 6] ?? 0;
   if (
     !Number.isInteger(flags) ||
     flags < 4096 ||
@@ -19,20 +19,20 @@ function checkSurface(data: Float32Array, at: number) {
     h <= 0 ||
     padX < 0 ||
     padY < 0 ||
-    (data[at] === DrawOp.Ring && data[at + 10]! <= 0)
+    (data[at] === DrawOp.Ring && (data[at + 10] ?? 0) <= 0)
   )
     throw new Error('Invalid surface header');
   for (let i = 0; i < 4; i++) {
     const kind = (flags >> (2 * i)) & 3;
     const limit = kind === 2 ? h : kind === 3 ? w : Math.min(w, h);
-    const radius = data[shape + 1 + i]!;
+    const radius = data[shape + 1 + i] ?? 0;
     if (radius < 0 || radius > limit / 2 || (kind === 2 && radius > padX) || (kind === 3 && radius > padY))
       throw new Error('Invalid surface radius');
     // An open join extends the stroke perpendicular to the flare.
     if (data[at] === DrawOp.Ring && radius > 0 && kind >= 2) {
       const horizontal = kind === 2;
       const edge = horizontal ? (i & 2 ? 10 : 8) : i & 1 ? 9 : 11;
-      if (flags & (1 << edge) && (horizontal ? padY : padX) < data[at + 10]!)
+      if (flags & (1 << edge) && (horizontal ? padY : padX) < (data[at + 10] ?? 0))
         throw new Error('Invalid surface join padding');
     }
   }
@@ -68,7 +68,7 @@ export class RetainedLayerDecoder {
     const out = new Float32Array(data.length + (version === 2 ? (previous?.commands.length ?? 0) : 0));
     let write = 0;
     function append(source: Float32Array, at: number, table: readonly TextureResource[]) {
-      const op = source[at]!;
+      const op = source[at] ?? 0;
       if (
         !Number.isInteger(op) ||
         op < 0 ||
@@ -78,9 +78,9 @@ export class RetainedLayerDecoder {
         throw new Error('Unsupported draw operation');
       for (let j = 0; j < stride; j++)
         if (!Number.isFinite(source[at + j])) throw new Error('Non-finite drawing command');
-      if (op === DrawOp.TextRun) checkTextRun(source[at + 1]!, source[at + 4]!);
+      if (op === DrawOp.TextRun) checkTextRun(source[at + 1] ?? 0, source[at + 4] ?? 0);
       if (op === DrawOp.LayerOpen || op === DrawOp.LayerReuse) {
-        const id = source[at + 1]!;
+        const id = source[at + 1] ?? 0;
         checkId(id);
         if (layers.has(id)) throw new Error('Duplicate layer id');
         if (source[at + 15] !== 0 && source[at + 15] !== 1) throw new Error('Invalid layer clip');
@@ -96,7 +96,7 @@ export class RetainedLayerDecoder {
       out.set(source.subarray(at, at + stride), write);
       if (op === DrawOp.LayerReuse) out[write] = DrawOp.LayerOpen;
       if (textured(op)) {
-        const slot = source[at + 13]!,
+        const slot = source[at + 13] ?? 0,
           texture = table[slot];
         if (!Number.isInteger(slot) || !texture) throw new Error('Unknown texture');
         if (table !== frame.resources) {
@@ -114,7 +114,7 @@ export class RetainedLayerDecoder {
     for (let at = 0; at < data.length; at += stride) {
       append(data, at, frame.resources);
       if (data[at] === DrawOp.LayerReuse) {
-        const layer = previous?.layers.get(data[at + 1]!);
+        const layer = previous?.layers.get(data[at + 1] ?? 0);
         if (!previous || !layer) throw new Error('Unknown retained layer');
         for (let i = layer.open + stride; i <= layer.close; i += stride)
           append(previous.commands, i, previous.resources);

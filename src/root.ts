@@ -1,3 +1,4 @@
+import { present } from './present.ts';
 import { noTooltips } from './platform/tooltip.ts';
 import { measureText } from './runtime/text-metrics.ts';
 import type { PlatformMotion } from './runtime/types.ts';
@@ -197,7 +198,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   let gl: WebGLRenderingContext | undefined;
   let limit: number | undefined;
   const negotiate = () => {
-    if (managed && cap !== undefined) limit = backingLimit(cap, uploader!.maxSize(), gl);
+    if (managed && cap !== undefined && uploader) limit = backingLimit(cap, uploader.maxSize(), gl);
   };
   let destroyed = false,
     lost = false,
@@ -236,6 +237,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   const abort = () => cleanup();
   options.signal?.addEventListener('abort', abort, { once: true });
   const uploadFonts = async () => {
+    const target = present(uploader, 'texture uploader');
     const created: Font[] = [];
     try {
       for (const [index, source] of loaded.entries()) {
@@ -244,11 +246,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           throwIfAborted(signal);
           if (gl?.isContextLost()) throw new Error('WebGL context lost while loading fonts');
           if (!gl && lost) throw new Error('WebGPU device lost while loading fonts');
-          const texture = uploader!.upload(bitmap, { premultiply: false, maxSize: limits.maxTextureSize });
+          const texture = target.upload(bitmap, { premultiply: false, maxSize: limits.maxTextureSize });
           try {
             created.push(new Font(source.name, index, source.metrics, texture));
           } catch (error) {
-            uploader!.release(texture.handle);
+            target.release(texture.handle);
             throw error;
           }
         } finally {
@@ -257,7 +259,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       }
       return created;
     } catch (error) {
-      for (const font of created) uploader!.release(font.texture.handle);
+      for (const font of created) target.release(font.texture.handle);
       throw error;
     }
   };
@@ -330,23 +332,23 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         () => {
           if (!runtime || destroyed) return;
           const attempt = ++generation;
-          void (async () => {
+          (async () => {
             const replacement = await uploadFonts();
             if (destroyed || attempt !== generation) {
-              for (const font of replacement) uploader!.release(font.texture.handle);
+              for (const font of replacement) uploader?.release(font.texture.handle);
               return;
             }
             let next: UiBatch;
             try {
               negotiate();
-              next = new UiBatch(gl!, !options.context);
+              next = new UiBatch(present(gl, 'WebGL context'), !options.context);
               next.setFonts(replacement);
             } catch (error) {
-              for (const font of replacement) uploader!.release(font.texture.handle);
+              for (const font of replacement) uploader?.release(font.texture.handle);
               throw error;
             }
             batch?.dispose();
-            for (const font of fonts.all()) uploader!.release(font.texture.handle);
+            for (const font of fonts.all()) uploader?.release(font.texture.handle);
             for (const font of replacement) fonts.replace(font);
             batch = next;
             lost = false;
@@ -398,17 +400,18 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     );
     negotiate();
     if (gl) batch = new UiBatch(gl, !options.context);
-    batch!.setFonts(fonts.all());
+    present(batch, 'renderer').setFonts(fonts.all());
+    const drawing = gl;
     const nativeScrolling =
-      gl &&
-      new NativeScrollManager(canvas, a11y, gl, {
+      drawing &&
+      new NativeScrollManager(canvas, a11y, drawing, {
         edge: options.nativeElasticScroll ? () => !!runtime && !runtime.reducedMotion : undefined,
         mode: options.scrollMode ?? 'auto',
         budget: options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET,
         ownedContext: !options.context,
         clear: () => {
-          gl!.clearColor(...(clear ?? ([0, 0, 0, 0] as const)));
-          gl!.clear(gl!.COLOR_BUFFER_BIT);
+          drawing.clearColor(...(clear ?? ([0, 0, 0, 0] as const)));
+          drawing.clear(drawing.COLOR_BUFFER_BIT);
         },
       });
     const textSelection = selectionStyle(
@@ -550,8 +553,9 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         cache.tick();
         const dt = last ? Math.max(0, Math.min(0.1, (now - last) / 1000)) : 1 / 60;
         last = now;
+        const renderer = present(batch, 'renderer');
         const profile = ui.frame(
-          batch!,
+          renderer,
           cache,
           fonts,
           { width, height, dpr, layoutScale, cssWidth: rect.width, cssHeight: rect.height },
@@ -561,7 +565,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         );
         return {
           ...info,
-          drawCalls: batch!.drawCalls + (nativeScrolling?.info.drawCalls ?? 0),
+          drawCalls: renderer.drawCalls + (nativeScrolling?.info.drawCalls ?? 0),
           textureBytes: cache.bytes,
           nativeScroll: nativeScrolling && { ...nativeScrolling.info },
           ...(profile ? { profile } : {}),

@@ -1,3 +1,4 @@
+/// <reference types="node" />
 // Build-only: use the reference sampler to emit inputs and expected outputs together.
 import { activeDuration, sampleVector, type VectorSpec } from '../../src/motion/sample.ts';
 import { writeFileSync } from 'node:fs';
@@ -66,4 +67,6 @@ const rows = tracks.map(([track, cpp]) => {
     '}'
   );
 });
-writeFileSync(process.argv[2]!, rows.join(',\n'));
+const [, , output] = process.argv;
+if (!output) throw new Error('Usage: motion-vectors.ts <output>');
+writeFileSync(output, rows.join(',\n'));

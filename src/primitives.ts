@@ -2,13 +2,19 @@
 // each is just a host type string; the reconciler maps it to a HostNode.
 
 import type { ComponentType } from 'react';
-import type { ImageProps, LineProps, RectBatchProps, TextProps, ViewProps } from './runtime/types.ts';
+import type { HostType, ImageProps, LineProps, RectBatchProps, TextProps, ViewProps } from './runtime/types.ts';
 
-export const View = 'view' as unknown as ComponentType<ViewProps>;
-export const TextBatch = 'texts' as unknown as ComponentType<import('./runtime/types.ts').TextBatchProps>;
-export const Text = 'text' as unknown as ComponentType<TextProps>;
-export const Image = 'image' as unknown as ComponentType<ImageProps>;
-export const RectBatch = 'rects' as unknown as ComponentType<RectBatchProps>;
-export const Line = 'line' as unknown as ComponentType<LineProps>;
+/** What the reconciler accepts: the tag itself, carrying the props its host node reads. */
+type HostTag<Tag extends HostType, Props> = Tag & ComponentType<Props>;
+
+export const View: ComponentType<ViewProps> = 'view' as HostTag<'view', ViewProps>;
+export const TextBatch: ComponentType<import('./runtime/types.ts').TextBatchProps> = 'texts' as HostTag<
+  'texts',
+  import('./runtime/types.ts').TextBatchProps
+>;
+export const Text: ComponentType<TextProps> = 'text' as HostTag<'text', TextProps>;
+export const Image: ComponentType<ImageProps> = 'image' as HostTag<'image', ImageProps>;
+export const RectBatch: ComponentType<RectBatchProps> = 'rects' as HostTag<'rects', RectBatchProps>;
+export const Line: ComponentType<LineProps> = 'line' as HostTag<'line', LineProps>;
 
 export type { ImageProps, LineProps, RectBatchProps, TextProps, ViewProps } from './runtime/types.ts';

@@ -28,6 +28,8 @@ import {
   type ViewProps,
 } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 const timing = { type: 'timing', duration: 100, curve: 'linear' } as const;
 const item = (key = 'card', props: ViewProps = {}) => (
   <View
@@ -223,7 +225,7 @@ test('an outgoing press releases capture and fades from the last interaction sam
   const event = { x: 5, y: 5, pointerType: 'mouse', pointerId: 7, button: 0 };
   ui.host.dispatch({ type: 'pointerdown', ...event });
   ui.at(1);
-  const opacity = commands(ui.at(31), DrawOp.Rect)[0]![8]!;
+  const opacity = nth(nth(commands(ui.at(31), DrawOp.Rect), 0), 8);
   expect(opacity).toBeLessThan(1);
   expect(ui.host.hasPointerCapture(7)).toBe(true);
   await ui.render(null);
@@ -231,7 +233,7 @@ test('an outgoing press releases capture and fades from the last interaction sam
   expect(cancel).toHaveBeenCalledTimes(1);
   ui.host.dispatch({ type: 'pointerup', ...event });
   expect(press).not.toHaveBeenCalled();
-  expect(commands(ui.at(81), DrawOp.Rect)[0]![8]).toBeCloseTo(opacity / 2);
+  expect(nth(commands(ui.at(81), DrawOp.Rect), 0)[8]).toBeCloseTo(opacity / 2);
 });
 
 for (const [pointerType, x] of [
@@ -261,12 +263,12 @@ test('an exiting pane keeps breathing on the root clock without applying opacity
       style: { width: 60, height: 40, background: '#fff', breathe: 0.5, glow: { color: '#fff', pulse: 0.7 } },
     }),
   );
-  const phase = commands(first, DrawOp.Glow)[0]![11]!;
+  const phase = nth(nth(commands(first, DrawOp.Glow), 0), 11);
   ui.at(600);
   await ui.render(null);
   const midway = ui.at(700);
   const breath = 1 - 0.5 * (0.5 + 0.5 * Math.sin(1.3 * 0.35 + phase));
-  expect(commands(midway, DrawOp.Rect)[0]![8]).toBeCloseTo(0.5 * breath, 5);
+  expect(nth(commands(midway, DrawOp.Rect), 0)[8]).toBeCloseTo(0.5 * breath, 5);
   expect(commands(ui.at(800), DrawOp.Rect)).toHaveLength(0);
 });
 
@@ -279,7 +281,7 @@ test('exit retains the last bound pose after its hook owner unmounts', async ({ 
   }
   await ui.render(<Panel />);
   await ui.render(null);
-  const rect = commands(ui.at(50), DrawOp.Rect)[0]!;
+  const rect = nth(commands(ui.at(50), DrawOp.Rect), 0);
   expect(rect[1]).toBe(8);
   expect(rect[8]).toBeCloseTo(0.5);
   expect(commands(ui.at(100), DrawOp.Rect)).toHaveLength(0);
@@ -290,10 +292,10 @@ test('a fade holds the last translated and scaled entrance pose until removal', 
   onTestFinished(ui.destroy);
   const card = item('card', { enter: { translateX: 80, translateY: 20, scale: 2, animation: timing } });
   await ui.render(card);
-  const before = commands(ui.at(50), DrawOp.Rect)[0]!;
+  const before = nth(commands(ui.at(50), DrawOp.Rect), 0);
   expect([...before.slice(1, 5)]).toEqual([30, 5, 60, 30]);
   expect(commands(await ui.render(null), DrawOp.Rect)[0]).toEqual(before);
-  const half = commands(ui.at(100), DrawOp.Rect)[0]!;
+  const half = nth(commands(ui.at(100), DrawOp.Rect), 0);
   expect(half.slice(1, 5)).toEqual(before.slice(1, 5));
   expect(half[8]).toBeCloseTo(0.5);
   expect(commands(ui.at(150), DrawOp.Rect)).toHaveLength(0);
@@ -341,7 +343,7 @@ for (const hosted of [false, true])
     root.frame();
     expect(await action.finished).toBe(false);
     if (hosted) expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['cancel']);
-    const rect = () => commands(renderer.frame, DrawOp.Rect)[0]!;
+    const rect = () => nth(commands(renderer.frame, DrawOp.Rect), 0);
     expect([...rect().slice(1, 5)]).toEqual([60, -2, 120, 60]);
     expect(rect()[8]).toBeCloseTo(0.75);
     clock.set(100);
@@ -377,8 +379,8 @@ for (const hosted of [false, true])
     );
     await vi.waitFor(() => expect(right.current).not.toBeNull(), { interval: 2 });
     frame();
-    const a = left.current!.id,
-      b = right.current!.id;
+    const a = present(left.current, 'mounted node').id,
+      b = present(right.current, 'mounted node').id;
     const action = createTimeline(
       parallel([
         animate(left, { translateX: [0, 80], scale: [1, 2] }, timing),
@@ -418,9 +420,9 @@ test('an ancestor fade holds a descendant midway through its entrance', async ({
       {item('child', { enter: { translateX: 80, animation: timing } })}
     </View>,
   );
-  expect(commands(ui.at(50), DrawOp.Rect)[0]![1]).toBe(40);
+  expect(nth(commands(ui.at(50), DrawOp.Rect), 0)[1]).toBe(40);
   await ui.render(null);
-  const half = commands(ui.at(100), DrawOp.Rect)[0]!;
+  const half = nth(commands(ui.at(100), DrawOp.Rect), 0);
   expect(half[1]).toBe(40);
   expect(half[8]).toBeCloseTo(0.5);
 });
@@ -444,13 +446,13 @@ test('retired descendants hold bound values, interaction blends and transitions'
   await ui.render(<Panel zoom={1} />);
   ui.host.dispatch({ type: 'pointermove', x: 18, y: 10, pointerId: 1, pointerType: 'mouse' });
   await ui.render(<Panel zoom={2} />);
-  const before = commands(ui.at(50), DrawOp.Rect)[0]!;
+  const before = nth(commands(ui.at(50), DrawOp.Rect), 0);
   expect(before[1]).toBe(-2);
   expect(before[7]).toBeGreaterThan(0);
   await ui.render(null);
-  const half = commands(ui.at(100), DrawOp.Rect)[0]!;
+  const half = nth(commands(ui.at(100), DrawOp.Rect), 0);
   expect(half.slice(1, 5)).toEqual(before.slice(1, 5));
-  expect(half[7]).toBeCloseTo(before[7]! * 0.5);
+  expect(half[7]).toBeCloseTo(nth(before, 7) * 0.5);
 });
 
 for (const firstExits of [true, false])
@@ -473,7 +475,7 @@ for (const firstExits of [true, false])
           ),
       );
     root.render(rows(0));
-    await vi.waitFor(() => expect(refs[2]!.current).not.toBeNull(), { interval: 2 });
+    await vi.waitFor(() => expect(nth(refs, 2).current).not.toBeNull(), { interval: 2 });
     root.frame();
     const action = createTimeline(parallel(refs.map((ref) => animate(ref, { translateX: [0, 80] }, timing))));
     action.play();
@@ -481,14 +483,14 @@ for (const firstExits of [true, false])
     expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['create', 'play']);
     clock.set(50);
     root.render(rows(2));
-    await vi.waitFor(() => expect(refs[1]!.current).toBeNull(), { interval: 2 });
+    await vi.waitFor(() => expect(nth(refs, 1).current).toBeNull(), { interval: 2 });
     root.frame();
     expect(await action.finished).toBe(false);
     expect(renderer.frame.timelines?.map((c) => c.type)).toEqual(['cancel']);
     const xs = () => commands(renderer.frame, DrawOp.Rect).map((r) => r[1]);
     expect(xs()).toEqual(firstExits ? [40, 40, 0] : [40, 0]);
     root.render(null);
-    await vi.waitFor(() => expect(refs[2]!.current).toBeNull(), { interval: 2 });
+    await vi.waitFor(() => expect(nth(refs, 2).current).toBeNull(), { interval: 2 });
     clock.set(100);
     root.frame();
     expect(xs()).toEqual(firstExits ? [40, 40, 0] : [40, 0]);
@@ -522,7 +524,11 @@ test('unmount revokes focused, editor and semantic actions before another paint'
     other,
   ]);
   expect(ui.root.focus('control')).toBe(true);
-  const key = (id: string) => ui.host.semantics.find((n) => n.id === id)!.key;
+  const key = (id: string) =>
+    present(
+      ui.host.semantics.find((n) => n.id === id),
+      'semantics match',
+    ).key;
   const input = key('input'),
     control = key('control');
   ui.root.render([other]);
@@ -625,7 +631,7 @@ test('retained scroll content no longer contributes extent or queued callbacks',
   expect(onScroll).not.toHaveBeenCalled();
   ui.at(0);
   expect(handle.getSnapshot().maxOffset).toBe(0);
-  expect(commands(ui.at(50), DrawOp.Rect)[0]![8]).toBeCloseTo(0.5);
+  expect(nth(commands(ui.at(50), DrawOp.Rect), 0)[8]).toBeCloseTo(0.5);
 });
 
 test('relative line entry and exit transform endpoints, stroke and dash on the same clock', async ({
@@ -640,14 +646,14 @@ test('relative line entry and exit transform endpoints, stroke and dash on the s
     </View>
   );
   await ui.render(scene(true));
-  const line = (time: number) => commands(ui.at(time), DrawOp.Line)[0]!;
+  const line = (time: number) => nth(commands(ui.at(time), DrawOp.Line), 0);
   const midway = line(50);
   expect([...midway.slice(1, 5)]).toEqual([50, 40, 350, 160]);
   expect([...midway.slice(9, 11)]).toEqual([12, 18]);
   expect([...line(100).slice(1, 5)]).toEqual([20, 40, 220, 120]);
   await ui.render(scene(false));
   expect(line(150)).toEqual(midway);
-  expect(line(200)).toBeUndefined();
+  expect(commands(ui.at(200), DrawOp.Line)).toHaveLength(0);
 });
 
 test('line exits interrupt a timeline at the drawn endpoints before continuing the slide', async ({
@@ -661,10 +667,10 @@ test('line exits interrupt a timeline at the drawn endpoints before continuing t
   );
   const action = createTimeline(animate(ref, { translateX: [0, 40], scale: [1, 2] }, timing));
   action.seek(50);
-  const sample = commands(ui.at(0), DrawOp.Line)[0]!;
+  const sample = nth(commands(ui.at(0), DrawOp.Line), 0);
   expect([...sample.slice(1, 5)]).toEqual([10, -5, 70, 25]);
   expect(commands(await ui.render(null), DrawOp.Line)[0]).toEqual(sample);
-  expect([...commands(ui.at(50), DrawOp.Line)[0]!.slice(1, 5)]).toEqual([45, -2.5, 95, 22.5]);
+  expect([...nth(commands(ui.at(50), DrawOp.Line), 0).slice(1, 5)]).toEqual([45, -2.5, 95, 22.5]);
   expect(commands(ui.at(100), DrawOp.Line)).toHaveLength(0);
 });
 
@@ -679,9 +685,9 @@ test('a translated replay supplies the last scroll position to a later exit', as
     </View>
   );
   await ui.render(scene(true));
-  expect(commands(await ui.flush(() => handle.scrollTo(20)), DrawOp.Rect)[0]![2]).toBe(30);
-  expect(commands(await ui.render(scene(false)), DrawOp.Rect)[0]![2]).toBe(30);
-  const half = commands(ui.at(50), DrawOp.Rect)[0]!;
+  expect(nth(commands(await ui.flush(() => handle.scrollTo(20)), DrawOp.Rect), 0)[2]).toBe(30);
+  expect(nth(commands(await ui.render(scene(false)), DrawOp.Rect), 0)[2]).toBe(30);
+  const half = nth(commands(ui.at(50), DrawOp.Rect), 0);
   expect(half[2]).toBe(30);
   expect(half[8]).toBeCloseTo(0.5);
 });
@@ -695,13 +701,13 @@ test.for([30, 1.3])(
       item('panel', { transition: timing, style: { translateX, width: 40, height: 20, background: '#fff' } });
     await ui.render(panel(0));
     await ui.render(panel(100));
-    expect(commands(ui.at(pause), DrawOp.Rect)[0]![1]).toBeCloseTo(pause);
+    expect(nth(commands(ui.at(pause), DrawOp.Rect), 0)[1]).toBeCloseTo(pause);
     await ui.render(null);
-    const before = commands(ui.at(80.1), DrawOp.Rect)[0]!;
+    const before = nth(commands(ui.at(80.1), DrawOp.Rect), 0);
     expect(before[1]).toBeCloseTo(pause);
     expect(commands(await ui.render(panel(100)), DrawOp.Rect)[0]).toEqual(before);
-    expect(commands(ui.at(100.1), DrawOp.Rect)[0]![1]).toBeCloseTo(pause + 20);
-    expect(commands(ui.at(180.1), DrawOp.Rect)[0]![1]).toBe(100);
+    expect(nth(commands(ui.at(100.1), DrawOp.Rect), 0)[1]).toBeCloseTo(pause + 20);
+    expect(nth(commands(ui.at(180.1), DrawOp.Rect), 0)[1]).toBe(100);
   },
 );
 
@@ -713,7 +719,7 @@ test('edge slides use the relative line stroke extent, not its empty layout node
       <Line relative from={[0.8, 0.5]} to={[0.2, 0.5]} width={4} enter={{ edge: 'right', animation: timing }} />
     </View>,
   );
-  expect([...commands(ui.at(50), DrawOp.Line)[0]!.slice(1, 5)]).toEqual([112, 20, 52, 20]);
+  expect([...nth(commands(ui.at(50), DrawOp.Line), 0).slice(1, 5)]).toEqual([112, 20, 52, 20]);
 });
 
 test('a revived keyed subtree resumes nested entry poses without restoring input ownership', async ({
@@ -740,22 +746,22 @@ test('a revived keyed subtree resumes nested entry poses without restoring input
   );
   await ui.render(scene(first));
   const previous = ref.current;
-  expect(commands(ui.at(50), DrawOp.Rect)[0]![1]).toBe(40);
+  expect(nth(commands(ui.at(50), DrawOp.Rect), 0)[1]).toBe(40);
   expect(ui.root.focus('child')).toBe(true);
   await ui.render(null);
-  const held = commands(ui.at(100), DrawOp.Rect)[0]!;
+  const held = nth(commands(ui.at(100), DrawOp.Rect), 0);
   expect(held[1]).toBe(40);
   expect(held[8]).toBe(0.5);
   expect(commands(await ui.render(scene(second)), DrawOp.Rect)[0]).toEqual(held);
   expect(ref.current).not.toBe(previous);
-  expect(ref.current!.id).toBe(previous!.id);
+  expect(present(ref.current, 'mounted node').id).toBe(present(previous, 'previous').id);
   expect(ui.root.activateFocused()).toBe(false);
   expect(ui.root.focus('child')).toBe(true);
   expect(ui.root.activateFocused()).toBe(true);
   expect(first).not.toHaveBeenCalled();
   expect(second).toHaveBeenCalledOnce();
-  expect(commands(ui.at(150), DrawOp.Rect)[0]![1]).toBe(20);
-  expect(commands(ui.at(200), DrawOp.Rect)[0]![1]).toBe(0);
+  expect(nth(commands(ui.at(150), DrawOp.Rect), 0)[1]).toBe(20);
+  expect(nth(commands(ui.at(200), DrawOp.Rect), 0)[1]).toBe(0);
 });
 
 test('reordered descendant matches are scoped by host parent, wrapper type and complete key path', async ({
@@ -822,12 +828,12 @@ test('revival transfers the interrupted descendant tween but keeps the new model
   );
   await ui.render(panel(0));
   await ui.render(panel(100));
-  expect(commands(ui.at(30), DrawOp.Rect)[0]![1]).toBe(30);
+  expect(nth(commands(ui.at(30), DrawOp.Rect), 0)[1]).toBe(30);
   await ui.render(null);
-  const before = commands(ui.at(80), DrawOp.Rect)[0]!;
+  const before = nth(commands(ui.at(80), DrawOp.Rect), 0);
   expect(commands(await ui.render(panel(70)), DrawOp.Rect)[0]).toEqual(before);
-  expect(commands(ui.at(130), DrawOp.Rect)[0]![1]).toBe(50);
-  expect(commands(ui.at(180), DrawOp.Rect)[0]![1]).toBe(70);
+  expect(nth(commands(ui.at(130), DrawOp.Rect), 0)[1]).toBe(50);
+  expect(nth(commands(ui.at(180), DrawOp.Rect), 0)[1]).toBe(70);
 });
 
 test('a returning descendant leaves a cancelled timeline pose without resurrecting its clock', async ({
@@ -844,14 +850,14 @@ test('a returning descendant leaves a cancelled timeline pose without resurrecti
   await ui.render(scene());
   const action = createTimeline(animate(ref, { translateX: [0, 80], scale: [1, 2] }, timing));
   action.seek(50);
-  const sample = commands(ui.at(0), DrawOp.Rect)[0]!;
+  const sample = nth(commands(ui.at(0), DrawOp.Rect), 0);
   expect([...sample.slice(1, 5)]).toEqual([30, -5, 60, 30]);
   await ui.render(null);
   expect(await action.finished).toBe(false);
-  const before = commands(ui.at(50), DrawOp.Rect)[0]!;
+  const before = nth(commands(ui.at(50), DrawOp.Rect), 0);
   expect(commands(await ui.render(scene()), DrawOp.Rect)[0]).toEqual(before);
-  expect([...commands(ui.at(100), DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([15, -2.5, 50, 25]);
-  expect([...commands(ui.at(150), DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([0, 0, 40, 20]);
+  expect([...nth(commands(ui.at(100), DrawOp.Rect), 0).slice(1, 5)]).toEqual([15, -2.5, 50, 25]);
+  expect([...nth(commands(ui.at(150), DrawOp.Rect), 0).slice(1, 5)]).toEqual([0, 0, 40, 20]);
 });
 
 test('a retiring wrapper sharing a slot with its replacement cannot mask that replacement', async ({
@@ -895,15 +901,15 @@ test.for(['hover', 'press'] as const)(
     const pointer = { pointerId: 1, pointerType: 'mouse', x: 50, y: 10, button: 0 } as const;
     ui.host.dispatch({ type: state === 'hover' ? 'pointermove' : 'pointerdown', ...pointer });
     ui.at(0);
-    expect(commands(ui.at(500), DrawOp.Rect)[0]![1]).toBe(40);
+    expect(nth(commands(ui.at(500), DrawOp.Rect), 0)[1]).toBe(40);
     await ui.render(null);
     ui.host.dispatch({ type: 'pointerup', ...pointer, x: 250 });
     ui.host.dispatch({ type: 'pointermove', ...pointer, x: 250 });
-    const held = commands(ui.at(550), DrawOp.Rect)[0]!;
+    const held = nth(commands(ui.at(550), DrawOp.Rect), 0);
     expect(held[1]).toBe(40);
     expect(commands(await ui.render(scene(10)), DrawOp.Rect)[0]).toEqual(held);
-    expect(commands(ui.at(600), DrawOp.Rect)[0]![1]).toBe(25);
-    expect(commands(ui.at(650), DrawOp.Rect)[0]![1]).toBe(10);
+    expect(nth(commands(ui.at(600), DrawOp.Rect), 0)[1]).toBe(25);
+    expect(nth(commands(ui.at(650), DrawOp.Rect), 0)[1]).toBe(10);
   },
 );
 
@@ -929,7 +935,7 @@ test.for([false, true])(
     await ui.render(scene('#ff0000'));
     const action = createTimeline(animate(ref, { background: '#0000ff' }, timing));
     action.seek(50);
-    const color = (frame: ReturnType<typeof ui.at>) => [...commands(frame, DrawOp.Rect)[0]!.slice(5, 9)];
+    const color = (frame: ReturnType<typeof ui.at>) => [...nth(commands(frame, DrawOp.Rect), 0).slice(5, 9)];
     expect(color(ui.at(0))).toEqual([0.5, 0, 0.5, 1]);
     await ui.render(null);
     expect(await action.finished).toBe(false);
@@ -968,7 +974,7 @@ test('a cancelled host color can retire again while recovering without advancing
     frame();
   };
   await show(true);
-  const id = ref.current!.id;
+  const id = present(ref.current, 'mounted node').id;
   const action = createTimeline(animate(ref, { background: '#0000ff' }, timing));
   action.play();
   frame();
@@ -1018,7 +1024,7 @@ test('the recovery of a cancelled background always settles on the live color, i
   await ui.render(null);
   ui.at(50);
   await ui.render(scene);
-  const color = (ms: number) => [...commands(ui.at(ms), DrawOp.Rect)[0]!.slice(5, 9)];
+  const color = (ms: number) => [...nth(commands(ui.at(ms), DrawOp.Rect), 0).slice(5, 9)];
   expect(color(100)).toEqual([0.75, 0, 0.25, 1]);
   expect(color(250)).toEqual([1, 0, 0, 1]);
 });
@@ -1044,19 +1050,19 @@ test.for([false, true])(
     action.seek(50);
     ui.at(0);
     await ui.render(null);
-    const held = commands(ui.at(50), DrawOp.Rect)[0]!;
+    const held = nth(commands(ui.at(50), DrawOp.Rect), 0);
     expect(commands(await ui.render(scene(false)), DrawOp.Rect)[0]).toEqual(held);
     if (hover) ui.host.dispatch({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x: 20, y: 10 });
     ui.at(50);
-    const half = commands(ui.at(100), DrawOp.Rect)[0]!;
-    const green = half[6]!;
+    const half = nth(commands(ui.at(100), DrawOp.Rect), 0);
+    const green = nth(half, 6);
     if (hover) expect(green).toBeCloseTo(0.5, 1);
     else expect(green).toBe(0);
     expect(half[5]).toBeCloseTo(0.25 * (1 - green));
     expect(half[7]).toBeCloseTo(0.25 * (1 - green));
     expect(half[8]).toBeCloseTo(0.5 * (1 - green) + green);
     const end = commands(ui.at(600), DrawOp.Rect)[0];
-    if (hover) expect([...end!.slice(5, 9)]).toEqual([0, 1, 0, 1]);
+    if (hover) expect([...present(end, 'end').slice(5, 9)]).toEqual([0, 1, 0, 1]);
     else expect(end?.[8] ?? 0).toBe(0);
   },
 );
@@ -1095,7 +1101,7 @@ test.for([false, true])(
     expect(await finished).toBe(false);
     root.frame();
     if (hosted) expect(renderer.frame.timelines?.map((command) => command.type)).toEqual(['cancel']);
-    const rect = () => commands(renderer.frame, DrawOp.Rect)[0]!;
+    const rect = () => nth(commands(renderer.frame, DrawOp.Rect), 0);
     expect(rect()[1]).toBe(40);
     expect([...rect().slice(5, 9)]).toEqual([0.5, 0, 0.5, 1]);
     clock.set(100);
@@ -1103,7 +1109,7 @@ test.for([false, true])(
     expect([...rect().slice(5, 9)]).toEqual([0.25, 0, 0.25, 0.5]);
     clock.set(150);
     root.frame();
-    expect(rect()).toBeUndefined();
+    expect(commands(renderer.frame, DrawOp.Rect)).toHaveLength(0);
     expect(onFinished).not.toHaveBeenCalled();
   },
 );
@@ -1134,7 +1140,7 @@ test.for(['hover', 'press'] as const)(
         tile
       );
     };
-    const color = (frame: ReturnType<typeof ui.at>) => [...commands(frame, DrawOp.Rect)[0]!.slice(5, 9)];
+    const color = (frame: ReturnType<typeof ui.at>) => [...nth(commands(frame, DrawOp.Rect), 0).slice(5, 9)];
     const pointer = { pointerId: 1, pointerType: 'mouse', x: 10, y: 10, button: 0 } as const;
     await ui.render(scene('#f00'));
     ui.host.dispatch({ type: nested ? 'pointerdown' : 'pointermove', ...pointer });
@@ -1153,7 +1159,7 @@ test.for(['hover', 'press'] as const)(
     expect(color(await ui.render(returning))).toEqual(again);
     const final = commands(ui.at(800), DrawOp.Rect)[0];
     if (nested) expect(final?.[8] ?? 0).toBe(0);
-    else expect([...final!.slice(5, 9)]).toEqual([1, 0, 0, 1]);
+    else expect([...present(final, 'final').slice(5, 9)]).toEqual([1, 0, 0, 1]);
   },
 );
 
@@ -1166,11 +1172,11 @@ test('a painted cancellation cannot leak back into a later exit', async ({ onTes
   );
   const action = createTimeline(animate(ref, { background: '#0000ff', translateX: [0, 80] }, timing));
   action.seek(50);
-  expect(commands(ui.at(0), DrawOp.Rect)[0]![1]).toBe(40);
+  expect(nth(commands(ui.at(0), DrawOp.Rect), 0)[1]).toBe(40);
   action.cancel();
-  expect(commands(ui.at(1), DrawOp.Rect)[0]![1]).toBe(0);
+  expect(nth(commands(ui.at(1), DrawOp.Rect), 0)[1]).toBe(0);
   await ui.render(null);
-  const held = commands(ui.at(51), DrawOp.Rect)[0]!;
+  const held = nth(commands(ui.at(51), DrawOp.Rect), 0);
   expect(held[1]).toBe(0);
   expect([...held.slice(5, 9)]).toEqual([0.5, 0, 0, 0.5]);
 });
@@ -1190,15 +1196,15 @@ test('a partially blended translucent fill is sampled before inherited opacity',
   await ui.render(scene);
   ui.host.dispatch({ type: 'pointermove', pointerType: 'mouse', pointerId: 1, x: 10, y: 10 });
   ui.at(0);
-  const before = commands(ui.at(50), DrawOp.Rect)[0]!.slice(5, 9);
+  const before = nth(commands(ui.at(50), DrawOp.Rect), 0).slice(5, 9);
   expect(before[0]).toBeGreaterThan(0);
   expect(before[2]).toBeGreaterThan(0);
   await ui.render(null);
   ui.host.dispatch({ type: 'pointermove', pointerType: 'mouse', pointerId: 1, x: 250, y: 10 });
-  expect(commands(ui.at(100), DrawOp.Rect)[0]!.slice(5, 9)).toEqual(before);
-  expect(commands(await ui.render(scene), DrawOp.Rect)[0]!.slice(5, 9)).toEqual(before);
-  expect(commands(ui.at(150), DrawOp.Rect)[0]![7]).toBeCloseTo(before[2]! / 2);
-  expect(commands(ui.at(200), DrawOp.Rect)[0]![7]).toBe(0);
+  expect(nth(commands(ui.at(100), DrawOp.Rect), 0).slice(5, 9)).toEqual(before);
+  expect(nth(commands(await ui.render(scene), DrawOp.Rect), 0).slice(5, 9)).toEqual(before);
+  expect(nth(commands(ui.at(150), DrawOp.Rect), 0)[7]).toBeCloseTo(nth(before, 2) / 2);
+  expect(nth(commands(ui.at(200), DrawOp.Rect), 0)[7]).toBe(0);
 });
 
 test('a revived child regains its in-flight asymmetric scale and pivot on an inline surface', async ({
@@ -1220,7 +1226,7 @@ test('a revived child regains its in-flight asymmetric scale and pivot on an inl
   const move = (x: number) => ui.host.dispatch({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y: 10 });
   move(10);
   ui.at(0);
-  const rect = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Rect)[0]!;
+  const rect = (frame: ReturnType<typeof ui.at>) => nth(commands(frame, DrawOp.Rect), 0);
   expect([...rect(ui.at(500)).slice(1, 5)]).toEqual([-12.5, -20, 100, 40]);
   await ui.render(null);
   move(250);
@@ -1228,8 +1234,8 @@ test('a revived child regains its in-flight asymmetric scale and pivot on an inl
   expect(rect(await ui.render(scene(false)))).toEqual(held);
   const half = rect(ui.at(600));
   expect(half[3]).toBeCloseTo(50 * Math.sqrt(2.5));
-  expect(half[1]).toBeCloseTo((50 - half[3]!) * 0.375);
-  expect(half[2]).toBeCloseTo((20 - half[4]!) * 0.75);
+  expect(half[1]).toBeCloseTo((50 - nth(half, 3)) * 0.375);
+  expect(half[2]).toBeCloseTo((20 - nth(half, 4)) * 0.75);
   await ui.render(null);
   const again = rect(ui.at(650));
   expect(again.slice(1, 5)).toEqual(half.slice(1, 5));
@@ -1266,7 +1272,7 @@ test('layer revival recovers pressed axes, rotation and both anchors into a new 
     layers.read(renderer.frame);
   };
   await show(true, true);
-  const id = ref.current!.id;
+  const id = present(ref.current, 'mounted node').id;
   const pointer = { pointerId: 1, pointerType: 'mouse', x: 15, y: 10, button: 0 } as const;
   host.dispatch({ type: 'pointerdown', ...pointer });
   const sample = (ms: number) => {
@@ -1300,7 +1306,7 @@ test('interrupted affine model transitions resume without being eased twice', as
   );
   await ui.render(card(1));
   await ui.render(card(3));
-  const width = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Rect)[0]![3];
+  const width = (frame: ReturnType<typeof ui.at>) => nth(commands(frame, DrawOp.Rect), 0)[3];
   expect(width(ui.at(25))).toBe(75);
   await ui.render(null);
   expect(width(ui.at(75))).toBe(75);
@@ -1340,7 +1346,7 @@ test.for(['border', 'text', 'image'] as const)(
         )}
       </View>
     );
-    const color = (frame: ReturnType<typeof ui.at>) => [...commands(frame, op)[0]!.slice(5, 9)];
+    const color = (frame: ReturnType<typeof ui.at>) => [...nth(commands(frame, op), 0).slice(5, 9)];
     await ui.render(scene(true));
     const move = (x: number) => ui.host.dispatch({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y: 4 });
     move(4);
@@ -1412,7 +1418,7 @@ test.for([true, false])(
     root.frame();
     clock.set(50);
     root.frame();
-    const rect = commands(renderer.frame, DrawOp.Rect)[0]!;
+    const rect = nth(commands(renderer.frame, DrawOp.Rect), 0);
     expect([...rect.slice(1, 3)]).toEqual(grouped ? [34, 46] : [10, 6]);
     expect(rect[8]).toBeCloseTo(0.5);
     expect(child.abs).toMatchObject({ x: 17, y: 23 });
@@ -1518,10 +1524,10 @@ test.for([true, false])(
     if (!cancelFirst) action.cancel();
     clock.set(75);
     root.frame();
-    expect(commands(renderer.frame, DrawOp.Rect)[0]![1]).toBeCloseTo(80);
+    expect(nth(commands(renderer.frame, DrawOp.Rect), 0)[1]).toBeCloseTo(80);
     clock.set(125);
     root.frame();
-    const rect = commands(renderer.frame, DrawOp.Rect)[0]!;
+    const rect = nth(commands(renderer.frame, DrawOp.Rect), 0);
     expect([rect[1], rect[8]]).toEqual([80, 0.5]);
   },
 );
@@ -1534,7 +1540,7 @@ test('a relative line freezes its painted basis for exit geometry and edge dista
       {show && <Line relative from={[0, 0]} to={[1, 1]} width={4} exit={{ edge: 'right', animation: timing }} />}
     </View>
   );
-  const line = (frame: ReturnType<typeof ui.at>) => [...commands(frame, DrawOp.Line)[0]!.slice(1, 5)];
+  const line = (frame: ReturnType<typeof ui.at>) => [...nth(commands(frame, DrawOp.Line), 0).slice(1, 5)];
   expect(line(await ui.render(scene(true)))).toEqual([10, 20, 110, 60]);
   expect(line(await ui.render(scene(false)))).toEqual([10, 20, 110, 60]);
   expect(line(ui.at(50))).toEqual([62, 20, 162, 60]);
@@ -1605,7 +1611,7 @@ test('nested departing layers project independent withdrawal samples in their or
   await vi.waitFor(() => expect(child.current).toBeNull(), { interval: 2 });
   clock.set(75);
   root.frame();
-  expect([...commands(renderer.frame, DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([102, 56, 36, 24]);
+  expect([...nth(commands(renderer.frame, DrawOp.Rect), 0).slice(1, 5)]).toEqual([102, 56, 36, 24]);
 });
 
 test.for(['opacity', 'scale', 'display'] as const)(
@@ -1641,7 +1647,7 @@ test('an inline exit keeps its painted parent scale together with its saved orig
   );
   await ui.render(scene(true));
   await ui.render(scene(false));
-  expect([...commands(ui.at(50), DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([10, 12, 20, 12]);
+  expect([...nth(commands(ui.at(50), DrawOp.Rect), 0).slice(1, 5)]).toEqual([10, 12, 20, 12]);
 });
 
 test('a delegated ancestor can reveal children from a collapsed model scale', async ({ onTestFinished }) => {
@@ -1677,7 +1683,7 @@ test('a virtual window rebase changes the live origin but only scroll movement c
       {show && item('row', { style: { top: 85, width: 40, height: 20, background: '#fff' } })}
     </View>
   );
-  const y = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Rect)[0]![2];
+  const y = (frame: ReturnType<typeof ui.at>) => nth(commands(frame, DrawOp.Rect), 0)[2];
   scroll.scrollTo(base + 10);
   expect(y(await ui.render(scene(true)))).toBe(75);
   scroll.scrollTo(base + 30);
@@ -1698,7 +1704,7 @@ test('clamping a shortened extent carries the outgoing row by the accepted offse
   );
   await ui.render(scene(true));
   await ui.flush(() => scroll.scrollTo(50));
-  const y = (frame: ReturnType<typeof ui.at>) => commands(frame, DrawOp.Rect)[0]![2];
+  const y = (frame: ReturnType<typeof ui.at>) => nth(commands(frame, DrawOp.Rect), 0)[2];
   expect(y(ui.at(0))).toBe(30);
   expect(y(await ui.render(scene(false)))).toBe(60);
   expect(scroll.getSnapshot().offset).toBe(20);

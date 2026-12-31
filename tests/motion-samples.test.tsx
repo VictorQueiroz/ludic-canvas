@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import { DrawOp, View } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
 import { expectClose, expectInterrupted, expectSettled } from './support/motion-samples.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 test('a retarget preserves the position and premultiplied color on the interruption frame', async ({
   onTestFinished,
@@ -13,13 +15,13 @@ test('a retarget preserves the position and premultiplied color on the interrupt
   );
   await ui.render(card(0, '#ff0000'));
   await ui.render(card(100, '#0000ff'));
-  const before = commands(ui.at(600), DrawOp.Rect)[0]!;
-  expectClose(before[1]!, 87.5);
+  const before = nth(commands(ui.at(600), DrawOp.Rect), 0);
+  expectClose(nth(before, 1), 87.5);
   expectClose([...before.slice(5, 9)], [0.0625, 0, 0.4375, 0.5]);
-  const after = commands(await ui.render(card(-20, '#00ff00')), DrawOp.Rect)[0]!;
+  const after = nth(commands(await ui.render(card(-20, '#00ff00')), DrawOp.Rect), 0);
   expectClose([...after.slice(1, 9)], [...before.slice(1, 9)]);
-  const final = commands(ui.at(800), DrawOp.Rect)[0]!;
-  expectClose(final[1]!, -20);
+  const final = nth(commands(ui.at(800), DrawOp.Rect), 0);
+  expectClose(nth(final, 1), -20);
   expectClose([...final.slice(5, 9)], [0, 0.5, 0, 0.5]);
 });
 
@@ -29,7 +31,13 @@ test('manual host time determines release velocity in points per second, includi
   const ui = createMotionHarness();
   onTestFinished(ui.destroy);
   const releases: number[][] = [];
-  await ui.render(<View onPointerUp={({ velocityX, velocityY }) => releases.push([velocityX!, velocityY!])} />);
+  await ui.render(
+    <View
+      onPointerUp={({ velocityX, velocityY }) =>
+        releases.push([present(velocityX, 'velocityX'), present(velocityY, 'velocityY')])
+      }
+    />,
+  );
   for (const pause of [0, 40]) {
     ui.host.dispatch({ type: 'pointerdown', x: 10, y: 100 });
     ui.advance(10);
@@ -38,8 +46,8 @@ test('manual host time determines release velocity in points per second, includi
     ui.host.dispatch({ type: 'pointerup', x: 20, y: 80 });
   }
   expect(releases).toHaveLength(2);
-  expectClose(releases[0]!, { x: 500, y: -1000 });
-  expectClose(releases[1]!, { x: 0, y: 0 });
+  expectClose(nth(releases, 0), { x: 500, y: -1000 });
+  expectClose(nth(releases, 1), { x: 0, y: 0 });
 });
 
 test('settlement requires the target and zero velocity, not just a stationary sample', () => {

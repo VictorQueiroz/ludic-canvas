@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 for (const mode of ['ui', 'external']) {
   test(`map example routes ${mode} wheel input and blocks sidebar zoom`, async ({ page }, testInfo) => {
@@ -9,7 +10,7 @@ for (const mode of ['ui', 'external']) {
     await expect(page.locator('#map-external').getByRole('button', { name: 'Reset map zoom' })).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath(`map-${mode}.png`), fullPage: true });
     await stage.scrollIntoViewIfNeeded();
-    const rect = (await stage.boundingBox())!;
+    const rect = present(await stage.boundingBox(), 'bounding box');
     const status = page.locator(`#zoom-${mode}`);
     await page.mouse.move(rect.x + 50, rect.y + 100);
     await page.mouse.wheel(0, 100);
@@ -23,13 +24,19 @@ for (const mode of ['ui', 'external']) {
     await expect
       .poll(async () => {
         await page.mouse.wheel(0, 10000);
-        const row = (await stage.getByRole('button', { name: 'Waypoint 12', exact: true }).boundingBox())!;
-        const reset = (await stage.getByRole('button', { name: 'Reset map zoom' }).boundingBox())!;
+        const row = present(
+          await stage.getByRole('button', { name: 'Waypoint 12', exact: true }).boundingBox(),
+          'boundingBox',
+        );
+        const reset = present(
+          await stage.getByRole('button', { name: 'Reset map zoom' }).boundingBox(),
+          'bounding box',
+        );
         return row.y + row.height <= reset.y;
       })
       .toBe(true);
     await page.mouse.wheel(0, 100);
-    await expect(status).toHaveText(zoom!);
+    await expect(status).toHaveText(present(zoom, 'zoom'));
     await stage.getByRole('button', { name: 'Reset map zoom' }).press('Enter');
     await expect(status).toHaveText('Map zoom: 1.00×');
   });

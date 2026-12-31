@@ -1,6 +1,7 @@
 import { StrictMode, useLayoutEffect, useState } from 'react';
 import { createUI, createVirtualListHandle, VirtualList, Text, View, Dialog } from '../../../src/index.ts';
-const canvas = document.querySelector('canvas')!;
+import { present } from '../../../src/present.ts';
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const handle = createVirtualListHandle();
 const errors: string[] = [];
 let renders = 0;
@@ -115,35 +116,35 @@ root.render(
 );
 const frame = () => {
   const info = root.frame();
-  document.querySelector('output')!.textContent = JSON.stringify(info);
+  present(document.querySelector('output'), 'output').textContent = JSON.stringify(info);
   return info;
 };
-Object.assign(window, {
-  virtual: {
-    root,
-    handle,
-    frame,
-    errors,
-    get reads() {
-      return reads;
-    },
-    get renders() {
-      return renders;
-    },
-    get commits() {
-      return commits;
-    },
-    pause: (value: boolean) => {
-      paused = value;
-    },
-    changeCount: (count: number) => changeCount(count),
-    reverse: () => reverse(),
-    remove: (key: number) => remove(key),
-    modal: (open: boolean) => modal(open),
-    rowHeight: (height: number) => rowHeight(height),
-    pressed,
+const virtual = {
+  root,
+  handle,
+  frame,
+  errors,
+  get reads() {
+    return reads;
   },
-});
+  get renders() {
+    return renders;
+  },
+  get commits() {
+    return commits;
+  },
+  pause: (value: boolean) => {
+    paused = value;
+  },
+  changeCount: (count: number) => changeCount(count),
+  reverse: () => reverse(),
+  remove: (key: number) => remove(key),
+  modal: (open: boolean) => modal(open),
+  rowHeight: (height: number) => rowHeight(height),
+  pressed,
+};
+export type Harness = { virtual: typeof virtual };
+Object.assign(window, { virtual } satisfies Harness);
 function tick() {
   try {
     if (!paused) frame();

@@ -51,12 +51,12 @@ export function showThumb(node: HostNode, now: number, defaults: MotionDefaults,
   const opacity =
     idle < restDuration
       ? 1
-      : sampleVector(
+      : (sampleVector(
           { type: 'timing', duration: defaults.duration * scale, curve: { cubicBezier: defaults.curve } },
           [1],
           [0],
           idle - restDuration,
-        ).value[0]!;
+        ).value[0] ?? 0);
   state.visible = opacity > 0;
   return opacity;
 }

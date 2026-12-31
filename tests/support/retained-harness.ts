@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import { RecordingRenderer, LayerTimelinePlayer, LayerValuePlayer } from '../../src/core.ts';
 import { LayerSnapshots } from './layer-snapshots.ts';
 import { createMotionHarness } from './motion-harness.ts';
+import { present } from '../../src/present.ts';
 
 type Target = Parameters<LayerSnapshots['layer']>[0];
 
@@ -60,9 +61,9 @@ export function createRetainedHarness() {
       const frame = player.sample(time);
       if (!frame) throw new Error('No accepted frame');
       presented.read(frame);
-      for (const event of values.takeEvents()) ui.root.animatedValueEvent!(event);
-      for (const event of player.takeAnimationEvents()) ui.root.animationEvent!(event);
-      for (const event of player.takeEvents()) ui.root.timelineEvent!(event);
+      for (const event of values.takeEvents()) present(ui.root.animatedValueEvent, 'animatedValueEvent')(event);
+      for (const event of player.takeAnimationEvents()) present(ui.root.animationEvent, 'animationEvent')(event);
+      for (const event of player.takeEvents()) present(ui.root.timelineEvent, 'timelineEvent')(event);
       return presented.layer(target);
     },
     destroy() {

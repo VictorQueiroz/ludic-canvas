@@ -1,4 +1,5 @@
 import { createMotionCompositor, type MotionScene } from 'ludic-canvas';
+import { present } from '../../../src/present.ts';
 
 const scene: MotionScene = {
   width: 120,
@@ -33,7 +34,7 @@ const scene: MotionScene = {
     ],
   },
 };
-const canvas = document.querySelector('canvas')!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const owned = location.search === '?owned';
 if (owned) canvas.remove();
 const player = createMotionCompositor(owned ? { container: document.body } : canvas, scene, {
@@ -48,11 +49,12 @@ const player = createMotionCompositor(owned ? { container: document.body } : can
   },
 });
 player.seek(200);
-Object.assign(window, { player });
+export type Harness = { player: typeof player; mountOwned: () => void };
+Object.assign(window, { player } satisfies Pick<Harness, 'player'>);
 
 // Keep the document alive across lifetimes so navigation cannot mask leaks.
-Object.assign(window, {
-  mountOwned() {
-    Object.assign(window, { player: createMotionCompositor({ container: document.body }, scene, { autoplay: false }) });
-  },
-});
+const mountOwned = () => {
+  const player = createMotionCompositor({ container: document.body }, scene, { autoplay: false });
+  Object.assign(window, { player } satisfies Pick<Harness, 'player'>);
+};
+Object.assign(window, { mountOwned } satisfies Pick<Harness, 'mountOwned'>);

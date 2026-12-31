@@ -22,8 +22,7 @@ export function nativeSemantics(send: (packet: ArrayBuffer) => void) {
       const fields = semanticFields(node);
       next.set(id, { index, fields });
       if (prior?.index !== index) writer.insert(id, index);
-      for (let i = 0; i < fields.length; i++) {
-        const [tag, value] = fields[i]!;
+      for (const [i, [tag, value]] of fields.entries()) {
         if (prior?.fields[i]?.[1] !== value) writer.update(id, tag, value ?? null);
       }
     }

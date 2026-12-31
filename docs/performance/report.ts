@@ -1,15 +1,16 @@
+import { present } from '../../src/present.ts';
 /** Nearest-rank percentiles. Raw samples remain in each downloadable report. */
 export function summarize(samples: readonly number[]) {
   if (!samples.length || samples.some((value) => !Number.isFinite(value) || value < 0))
     throw new Error('Provide nonempty, finite, nonnegative measurement samples');
   const sorted = [...samples].sort((a, b) => a - b);
-  const percentile = (p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
+  const percentile = (p: number) => present(sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)], 'sorted entry');
   return {
     count: samples.length,
-    min: sorted[0]!,
+    min: present(sorted[0], 'sorted entry'),
     median: percentile(0.5),
     p95: percentile(0.95),
-    max: sorted.at(-1)!,
+    max: present(sorted.at(-1), 'sorted entry'),
     mean: samples.reduce((sum, value) => sum + value, 0) / samples.length,
   };
 }
@@ -19,7 +20,7 @@ export interface PerformanceBudgets {
   frameIntervalP95Ms?: number;
 }
 export function evaluateBudgets(cpu: readonly number[], intervals: readonly number[], budgets: PerformanceBudgets) {
-  const checks = Object.entries(budgets).map(([metric, limit]) => {
+  const checks = Object.entries({ ...budgets }).map(([metric, limit]) => {
     if (!Number.isFinite(limit) || limit <= 0) throw new Error('Performance budgets must be positive finite numbers');
     const measured = summarize(metric === 'cpuFrameP95Ms' ? cpu : intervals).p95;
     return { metric, limit, measured, passed: measured <= limit };

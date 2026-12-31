@@ -12,11 +12,11 @@ export function parseColor(input: string | undefined, alpha = 1): [number, numbe
     b = (v & 255) / 255;
     if (hex.length === 8) a = parseInt(hex.slice(6), 16) / 255;
   } else {
-    const m = /rgba?\(([^)]+)\)/.exec(input);
-    if (m) {
-      const parts = m[1]!.split(',').map((s) => parseFloat(s));
-      [r, g, b] = [parts[0]! / 255, parts[1]! / 255, parts[2]! / 255];
-      a = parts[3] ?? 1;
+    const list = /rgba?\(([^)]+)\)/.exec(input)?.[1];
+    if (list !== undefined) {
+      const [red = NaN, green = NaN, blue = NaN, alpha = 1] = list.split(',').map((s) => parseFloat(s));
+      [r, g, b] = [red / 255, green / 255, blue / 255];
+      a = alpha;
     }
   }
   a *= alpha;

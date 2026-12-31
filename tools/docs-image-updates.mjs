@@ -1,3 +1,6 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/** @param {CodeRenderer['code']} code */
 export function imageUpdatesGuide(code) {
   return `<p>Vector cache dimensions are rounded for reuse. <code>contain</code> and <code>cover</code> fit the decoded SVG's intrinsic dimensions independently of those physical raster buckets; <code>fill</code> stretches into the destination. Give SVGs explicit intrinsic dimensions for predictable fitting. Asset <code>width</code>/<code>height</code> remain rasterization hints.</p>
 <p>For a changing diagram, keep one image identifier and replace its resolver URL before invalidating it:</p>${code(

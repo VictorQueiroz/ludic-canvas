@@ -1,3 +1,4 @@
+import { nth } from './narrow.ts';
 // Keep the assertions structural: motion samples and recorded channels can be
 // checked without importing the evaluator or duplicating its interpolation.
 type Channels =
@@ -34,7 +35,7 @@ export function expectClose(actual: Channels, expected: Channels, tolerance = 1e
   const b = components(expected, `expected ${name}`);
   if (a.length !== b.length) throw new Error(`${name}: ${a.length} components, expected ${b.length}`);
   for (const [i, value] of a.entries()) {
-    if (Math.abs(value - b[i]!) > tolerance)
+    if (Math.abs(value - nth(b, i)) > tolerance)
       throw new Error(`${name}${a.length > 1 ? `[${i}]` : ''} is ${value}, expected ${b[i]} within ${tolerance}`);
   }
 }

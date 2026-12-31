@@ -13,6 +13,7 @@ import {
   type ViewProps,
 } from '../src/core.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
+import { present } from '../src/present.ts';
 
 async function fixture(props: ViewProps = {}, children?: ReactNode) {
   const host = createHeadlessHost({ width: 400, height: 300 });
@@ -53,7 +54,12 @@ async function fixture(props: ViewProps = {}, children?: ReactNode) {
 it('tabs to the region and clamps repeated key steps to its layout extent', async () => {
   const { key, host } = await fixture();
   expect(key('Tab').handled).toBe(true);
-  expect(host.focused).toBe(host.semantics.find((n) => n.id === 'outer')!.key);
+  expect(host.focused).toBe(
+    present(
+      host.semantics.find((n) => n.id === 'outer'),
+      'semantics match',
+    ).key,
+  );
   expect(key('ArrowDown')).toEqual({ handled: true, offset: 48 });
   expect(key('ArrowDown', { repeat: true }).offset).toBe(96);
   expect(key('ArrowUp').offset).toBe(48);

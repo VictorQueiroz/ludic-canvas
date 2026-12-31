@@ -3,6 +3,8 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { nativeSemantics } from '../src/platform/native-semantics.ts';
 import type { SemanticNode } from '../src/platform/host.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 test('each native surface sends only changed accessibility snapshots', () => {
   const sent: ArrayBuffer[] = [];
@@ -34,16 +36,16 @@ test('each native surface sends only changed accessibility snapshots', () => {
   sync([]);
   nativeSemantics((packet) => sent.push(packet))([]);
   assert.equal(sent.length, 6);
-  const clipUpdate = new DataView(sent[2]!);
+  const clipUpdate = new DataView(nth(sent, 2));
   assert.equal(Batch.count(clipUpdate, 0), 1);
   assert.equal(Record.key(clipUpdate, Batch.size), 40);
   assert.equal(clipUpdate.getFloat64(Batch.size + Record.size, true), 0.25);
-  const disabled = new DataView(sent[3]!);
+  const disabled = new DataView(nth(sent, 3));
   assert.equal(Batch.count(disabled, 0), 1);
   assert.equal(Record.key(disabled, Batch.size), 10);
   assert.equal(disabled.getUint8(Batch.size + Record.size), 1);
-  assert.equal(Record.kind(new DataView(sent[4]!), Batch.size), Kind.Remove);
-  assert.equal(Record.kind(new DataView(sent[5]!), Batch.size), Kind.SemanticReset);
+  assert.equal(Record.kind(new DataView(nth(sent, 4)), Batch.size), Kind.Remove);
+  assert.equal(Record.kind(new DataView(nth(sent, 5)), Batch.size), Kind.SemanticReset);
 });
 
 test('a failed native update can be retried', () => {
@@ -91,19 +93,19 @@ test('in-place editor changes, ordering, clearing and reentrant invalidation', (
   sync([a, b]);
   sync([a, b]);
   assert.equal(sent.length, 2);
-  assert.equal(Record.kind(sent[1]!, Batch.size), Kind.SemanticReset);
-  a.editor!.value = '\0😀';
+  assert.equal(Record.kind(nth(sent, 1), Batch.size), Kind.SemanticReset);
+  present(a.editor, 'editor').value = '\0😀';
   sync([a, b]);
-  const change = sent[2]!;
+  const change = nth(sent, 2);
   assert.equal(Batch.count(change, 0), 1);
   assert.equal(Record.key(change, Batch.size), 60);
   assert.equal(Record.value(change, Batch.size), Value.String);
   assert.equal(change.byteLength, Batch.size + Record.size + 6);
   sync([b, a]);
-  assert.equal(Batch.count(sent[3]!, 0), 2);
-  assert.equal(Record.kind(sent[3]!, Batch.size), Kind.Insert);
-  assert.equal(Record.id(sent[3]!, Batch.size), 2);
+  assert.equal(Batch.count(nth(sent, 3), 0), 2);
+  assert.equal(Record.kind(nth(sent, 3), Batch.size), Kind.Insert);
+  assert.equal(Record.id(nth(sent, 3), Batch.size), 2);
   delete a.editor;
   sync([b, a]);
-  assert.equal(Record.value(sent[4]!, Batch.size), Value.Clear);
+  assert.equal(Record.value(nth(sent, 4), Batch.size), Value.Clear);
 });

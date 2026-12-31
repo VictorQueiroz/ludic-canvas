@@ -1,4 +1,5 @@
 import { startReader } from './reader/lifetime.ts';
+import { present } from '../src/present.ts';
 // Static documentation enhancements. Highlighted code remains readable without JS.
 const feedback = document.createElement('p');
 feedback.className = 'visually-hidden';
@@ -6,12 +7,12 @@ feedback.setAttribute('role', 'status');
 document.body.append(feedback);
 
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-code]')) {
-  const pre = document.getElementById(button.getAttribute('aria-controls')!);
+  const pre = document.getElementById(present(button.getAttribute('aria-controls'), 'aria-controls'));
   const code = pre?.querySelector('code');
   if (!pre || !code) continue;
   button.hidden = false;
   let reset = 0;
-  button.addEventListener('click', async () => {
+  const copy = async () => {
     clearTimeout(reset);
     try {
       await navigator.clipboard.writeText(code.textContent ?? '');
@@ -30,6 +31,9 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-co
     reset = window.setTimeout(() => {
       button.textContent = 'Copy';
     }, 2200);
+  };
+  button.addEventListener('click', () => {
+    copy().catch(console.error);
   });
 }
 

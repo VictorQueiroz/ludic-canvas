@@ -11,7 +11,9 @@ test('documentation paints text and code while keeping real links, selection and
   await expect(heading.locator('canvas')).toBeAttached();
   expect(
     await heading.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
-      const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Missing 2d context');
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
       return pixels.some((alpha, i) => i % 4 === 3 && alpha > 100);
     }),
   ).toBe(true);
@@ -23,7 +25,8 @@ test('documentation paints text and code while keeping real links, selection and
   const source = await code.textContent();
   expect(
     await code.evaluate((node) => {
-      const selection = getSelection()!;
+      const selection = getSelection();
+      if (!selection) throw new Error('Missing document selection');
       selection.selectAllChildren(node);
       return selection.toString();
     }),
@@ -58,7 +61,8 @@ test('changing text at the same dimensions repaints rather than hiding the new l
   });
   await expect(heading.locator('canvas')).toBeAttached();
   await heading.evaluate((el) => {
-    el.firstChild!.textContent = 'Uncovered ✓';
+    if (!el.firstChild) throw new Error('Missing heading text');
+    el.firstChild.textContent = 'Uncovered ✓';
   });
   await expect(heading).not.toHaveAttribute('data-ink', '');
 });

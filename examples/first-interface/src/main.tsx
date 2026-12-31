@@ -21,18 +21,21 @@ function Counter() {
 }
 
 async function main() {
-  const canvas = document.querySelector<HTMLCanvasElement>('#ui')!;
+  const canvas = document.querySelector<HTMLCanvasElement>('#ui');
+  const status = document.querySelector<HTMLElement>('#status');
+  if (!canvas || !status) throw new Error('The page needs #ui and #status');
   const ui = await createUI({ canvas, clearColor: '#0c1728' });
   ui.render(<Counter />);
-  document.querySelector<HTMLElement>('#status')!.hidden = true;
+  status.hidden = true;
 
   // Release the renderer when Vite reloads this module after an edit.
   if (import.meta.hot) import.meta.hot.dispose(() => ui.destroy());
 }
 
-void main().catch((error: unknown) => {
-  const status = document.querySelector<HTMLElement>('#status')!;
+main().catch((error: unknown) => {
+  console.error(error);
+  const status = document.querySelector<HTMLElement>('#status');
+  if (!status) return;
   status.hidden = false;
   status.textContent = `Unable to start: ${String(error)}`;
-  console.error(error);
 });

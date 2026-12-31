@@ -11,7 +11,7 @@ const move = (polygon: Point[], axis: Point, by: number) =>
 
 function corners(node: HostNode, projected: Projection) {
   const shown = projected.get(node);
-  const { x, y, w, h } = shown ? node.layerBox! : node.abs;
+  const { x, y, w, h } = (shown && node.layerBox) ?? node.abs;
   const [a, b, c, d, tx, ty] = shown?.matrix ?? [1, 0, 0, 1, 0, 0];
   const point = (u: number, v: number) => ({ x: a * u + c * v + tx, y: b * u + d * v + ty });
   const box = [point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h)];
@@ -29,9 +29,10 @@ function resolution(polygon: Point[]) {
 
 // Every edge of a convex polygon bounds one inward-facing half-plane.
 function edges(polygon: Point[]) {
-  const result = [];
+  const result: { axis: Point; min: number }[] = [];
   const tolerance = resolution(polygon);
-  let before = polygon.at(-1)!;
+  let before = polygon.at(-1);
+  if (!before) return result;
   for (const point of polygon) {
     const axis = normal({ x: point.x - before.x, y: point.y - before.y });
     if (Math.max(Math.abs(axis.x), Math.abs(axis.y)) > tolerance) result.push({ axis, min: dot(axis, point) });
@@ -42,9 +43,9 @@ function edges(polygon: Point[]) {
 
 function clip(polygon: Point[], planes: ReturnType<typeof edges>) {
   for (const { axis, min } of planes) {
-    if (!polygon.length) break;
+    let a = polygon.at(-1);
+    if (!a) break;
     const next: Point[] = [];
-    let a = polygon.at(-1)!;
     let da = dot(axis, a) - min;
     for (const b of polygon) {
       const db = dot(axis, b) - min;
@@ -64,12 +65,13 @@ function clip(polygon: Point[], planes: ReturnType<typeof edges>) {
 function hasArea(polygon: Point[]) {
   // Test triangles relative to a vertex to avoid cancellation between
   // large absolute coordinates. A shared edge has no resolvable height.
-  if (polygon.length < 3) return false;
-  const origin = polygon[0]!;
+  const origin = polygon[0];
+  if (!origin || polygon.length < 3) return false;
   const tolerance = resolution(polygon);
   for (let i = 2; i < polygon.length; i++) {
-    const a = polygon[i - 1]!,
-      b = polygon[i]!;
+    const a = polygon[i - 1],
+      b = polygon[i];
+    if (!a || !b) break;
     const ax = a.x - origin.x,
       ay = a.y - origin.y;
     const bx = b.x - origin.x,
@@ -138,7 +140,7 @@ export function projectedFocus(node: HostNode, clips: HostNode[], projected: Pro
     const matrix = projected.get(p)?.matrix;
     // One unit of scroll moves content along this viewport's local Y
     // column. Its painted box already includes any inline layout scale.
-    const scale = p.box.h > 0 ? (matrix ? p.layerBox! : p.abs).h / p.box.h : 0;
+    const scale = p.box.h > 0 ? ((matrix && p.layerBox) ?? p.abs).h / p.box.h : 0;
     const direction = { x: (matrix?.[2] ?? 0) * scale, y: (matrix?.[3] ?? 1) * scale };
     const scroll = p.props.style?.overflow === 'scroll' && scale > 0;
     const start = scroll ? -p.paintedScrollY : 0;

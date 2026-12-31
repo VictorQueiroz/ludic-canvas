@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
+import { present } from '../../src/present.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium software adapters');
 test.use({
@@ -19,7 +20,7 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
     await page.goto('/tests/browser/system-mask/?backend=' + backend);
     const out = page.locator('output');
     await expect(out).toContainText('bounds');
-    const report = JSON.parse(await out.innerText());
+    const report: unknown = JSON.parse(await out.innerText());
     expect(report).toMatchObject({ missing: [937], colored: 0, truncated: true, lines: 2 });
     const { pixels, width, channels } = decodeScreenshot(
       await page.screenshot({ clip: { x: 0, y: 0, width: 160, height: 160 }, scale: 'css' }),
@@ -30,15 +31,18 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
     for (let i = 0; i < pixels.length; i += channels) {
       const x = (i / channels) % width,
         y = Math.floor(i / channels / width);
-      if (pixels[i]! > 3 || pixels[i + 2]! > 3) stray++;
-      if (pixels[i + 1]! < 128) continue;
+      if (present(pixels[i], 'pixels entry') > 3 || present(pixels[i + 2], 'pixels entry') > 3) stray++;
+      if (present(pixels[i + 1], 'pixels entry') < 128) continue;
       xs.push(x);
       ys.push(y);
     }
     expect(stray).toBe(0);
     expect(ys.filter((y) => y >= 20 && y < 68).length).toBeGreaterThan(100);
     expect(ys.filter((y) => y >= 68 && y < 116).length).toBeGreaterThan(100);
+    const reported =
+      typeof report === 'object' && report && 'bounds' in report && Array.isArray(report.bounds) ? report.bounds : [];
+    expect(reported).toHaveLength(4);
     const bounds = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    bounds.forEach((v, i) => expect(Math.abs(v - report.bounds[i])).toBeLessThanOrEqual(2));
+    bounds.forEach((v, i) => expect(Math.abs(v - Number(reported[i]))).toBeLessThanOrEqual(2));
   });
 }

@@ -1,9 +1,12 @@
+/** @import {} from './host-bridge.d.ts' */
 const api = globalThis.__ludicNative;
 const a = api.createSurface('Text', 200, 120);
 const b = api.createSurface('Other', 200, 120);
+/** @param {boolean} ok */
 function check(ok) {
   if (!ok) throw new Error('Native text contract mismatch');
 }
+/** @param {() => void} callback */
 function reject(callback) {
   try {
     callback();

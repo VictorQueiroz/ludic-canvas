@@ -1,3 +1,9 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/**
+ * @param {CodeRenderer['code']} code
+ * @param {string} version
+ */
 export function componentsPage(code, version) {
   const pending = Number(version.split('.')[1]) < 4;
   const editingPending = Number(version.split('.')[0]) === 0 && Number(version.split('.')[1]) < 7;

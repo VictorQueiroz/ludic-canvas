@@ -4,12 +4,13 @@ import { HostNode, type Box } from '../../src/runtime/nodes.ts';
 import { Painter } from '../../src/runtime/paint.ts';
 import type { AnyProps } from '../../src/runtime/types.ts';
 import { FixedLayout } from './fixed-layout.ts';
+import { present } from '../../src/present.ts';
 
 export function cullingPixels() {
   const canvas = document.createElement('canvas');
   canvas.width = 200;
   canvas.height = 150;
-  const gl = canvas.getContext('webgl')!;
+  const gl = present(canvas.getContext('webgl'), 'WebGL context');
   gl.viewport(0, 0, 200, 150);
   const batch = new UiBatch(gl);
   function scene(disableCulling: boolean) {

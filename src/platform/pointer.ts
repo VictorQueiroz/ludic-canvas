@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import { geometry, holdThumb } from '../runtime/scroll-thumb.ts';
 import {
   intersect,
@@ -310,15 +311,15 @@ export class PointerRouter {
   surfaceAt(x: number, y: number): HostNode | undefined {
     if (!this.enabled) return;
     for (let i = this.painter.hitList.length - 1; i >= 0; i--) {
-      const n = this.painter.hitList[i]!;
-      if (this.contains(n, x, y)) return n;
+      const n = this.painter.hitList[i];
+      if (n && this.contains(n, x, y)) return n;
     }
   }
   hit(x: number, y: number, predicate: (n: HostNode) => boolean, blockDisabled = true): HostNode | undefined {
     if (!this.enabled) return;
     for (let i = this.painter.hitList.length - 1; i >= 0; i--) {
-      const n = this.painter.hitList[i]!;
-      if (!this.contains(n, x, y)) continue;
+      const n = this.painter.hitList[i];
+      if (!n || !this.contains(n, x, y)) continue;
       const matches = predicate(n);
       if (!matches && !n.props.block && (!n.props.disabled || !blockDisabled)) continue;
       return matches && !n.props.disabled ? n : undefined;
@@ -338,7 +339,7 @@ export class PointerRouter {
     if (!node || node === this.#pressedTooltip) return this.tooltips.set(undefined);
     const matrix = node.hitLayer === undefined ? undefined : this.#transforms?.[node.hitLayer];
     const box = matrix && node.layerBox ? layerBounds(matrix, node.layerBox) : node.abs;
-    this.tooltips.set({ text: node.props.tooltip!, x: box.x, y: box.y, width: box.w, height: box.h });
+    this.tooltips.set({ text: node.props.tooltip ?? '', x: box.x, y: box.y, width: box.w, height: box.h });
   }
   hover(x: number, y: number) {
     if (!this.#thumb) this.#hold(this.trackAt(x, y));
@@ -668,7 +669,7 @@ export class PointerRouter {
       e.pointerType === 'touch'
     ) {
       const { node, velocity } = drag;
-      const now = node.ctx.scheduler!.now();
+      const now = present(node.ctx.scheduler, 'root scheduler').now();
       if (this.#drag !== drag || this.#pointerId !== e.pointerId) return;
       if (node.ctx.pendingGlide === drag) {
         this.#glideRoot = node.ctx;

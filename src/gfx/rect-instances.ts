@@ -1,5 +1,5 @@
 import { createProgram, fragmentPrecision, type GL, type Program } from './gl.ts';
-import { isWebGL2, type vertexArrays } from './webgl.ts';
+import { boundObject, isWebGL2, type vertexArrays } from './webgl.ts';
 
 export const roundRectDistance = `
 float sdRoundRect(vec2 p, vec2 b, float r) {
@@ -50,6 +50,8 @@ export function rectInstances(gl: GL, arrays: NonNullable<ReturnType<typeof vert
     // rejects this specialization and don't retry until context restoration.
     return null;
   }
+  // -1 is GL's own answer for an attribute the program does not have.
+  const { a_corner: corner = -1, a_box: box = -1, a_color: color = -1, a_shape: shape = -1 } = program.attrib;
   const vao = arrays.create();
   const corners = gl.createBuffer();
   function dispose() {
@@ -62,18 +64,17 @@ export function rectInstances(gl: GL, arrays: NonNullable<ReturnType<typeof vert
     return null;
   }
   const previous = arrays.current();
-  const buffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING) as WebGLBuffer | null;
-  const { a_corner: corner, a_box: box, a_color: color, a_shape: shape } = program.attrib;
+  const buffer = boundObject(gl, gl.ARRAY_BUFFER_BINDING);
   try {
     arrays.bind(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, corners);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(corner!);
-    gl.vertexAttribPointer(corner!, 2, gl.FLOAT, false, 0, 0);
-    for (const location of [box!, color!, shape!]) {
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+    for (const location of [box, color, shape]) {
       gl.enableVertexAttribArray(location);
       if (core) core.vertexAttribDivisor(location, 1);
-      else angle!.vertexAttribDivisorANGLE(location, 1);
+      else angle?.vertexAttribDivisorANGLE(location, 1);
     }
   } catch (error) {
     dispose();
@@ -88,18 +89,18 @@ export function rectInstances(gl: GL, arrays: NonNullable<ReturnType<typeof vert
     begin(width: number, height: number) {
       arrays.bind(vao);
       gl.useProgram(program.handle);
-      gl.uniform2f(program.uniform.u_viewport!, width, height);
+      gl.uniform2f(program.uniform.u_viewport ?? null, width, height);
     },
     draw(bound: WebGLBuffer, count: number) {
       if (source !== bound) {
         const stride = rectFloats * 4;
-        gl.vertexAttribPointer(box!, 4, gl.FLOAT, false, stride, 0);
-        gl.vertexAttribPointer(color!, 4, gl.FLOAT, false, stride, 16);
-        gl.vertexAttribPointer(shape!, 3, gl.FLOAT, false, stride, 32);
+        gl.vertexAttribPointer(box, 4, gl.FLOAT, false, stride, 0);
+        gl.vertexAttribPointer(color, 4, gl.FLOAT, false, stride, 16);
+        gl.vertexAttribPointer(shape, 3, gl.FLOAT, false, stride, 32);
         source = bound;
       }
       if (core) core.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      else angle!.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, 4, count);
+      else angle?.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, 4, count);
     },
   };
 }

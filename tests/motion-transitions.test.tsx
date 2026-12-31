@@ -4,6 +4,7 @@ import { DrawOp, Image, Text, View, useTimeline, animate, type NodeHandle, type 
 import { sample } from '../src/motion/sample.ts';
 import { commands, createMotionHarness, recordTransitions } from './support/motion-harness.ts';
 import { expectClose, expectInterrupted, expectSettled } from './support/motion-samples.ts';
+import { exactly, last, nth } from './support/narrow.ts';
 
 test('recorded content channels agree with the evaluator on one clock', async ({ onTestFinished }) => {
   const ui = createMotionHarness({
@@ -43,23 +44,23 @@ test('recorded content channels agree with the evaluator on one clock', async ({
     ...times.slice(1).map((time) => ({ time })),
   ]);
   const samples = frames.map((frame, i) => {
-    const fraction = sample<number>({ type: 'timing', duration: 400, curve: 'linear' }, 0, 1, times[i]! - 100);
+    const fraction = sample<number>({ type: 'timing', duration: 400, curve: 'linear' }, 0, 1, nth(times, i) - 100);
     const p = fraction.value;
     const rgba = [1 - p, 0, p, 1];
     const amount = 0.2 + 0.6 * p;
-    const [background, fill] = commands(frame, DrawOp.Rect);
-    expectClose(background![9]!, 2 + 8 * p);
-    expectClose(fill![3]!, 100 * amount);
-    const [first, second] = commands(frame, DrawOp.Image);
-    for (const item of [background, commands(frame, DrawOp.Ring)[0], commands(frame, DrawOp.Glyph)[0], first])
-      expectClose([...item!.slice(5, 9)], rgba);
+    const [background, fill] = exactly(commands(frame, DrawOp.Rect), 2);
+    expectClose(nth(background, 9), 2 + 8 * p);
+    expectClose(nth(fill, 3), 100 * amount);
+    const [first, second] = exactly(commands(frame, DrawOp.Image), 2);
+    for (const item of [background, nth(commands(frame, DrawOp.Ring), 0), nth(commands(frame, DrawOp.Glyph), 0), first])
+      expectClose([...item.slice(5, 9)], rgba);
     expectClose(
-      [...second!.slice(5, 9)],
+      [...second.slice(5, 9)],
       rgba.map((value) => value * amount),
     );
     return fraction;
   });
-  expectSettled(samples.at(-1)!, 1);
+  expectSettled(last(samples), 1);
 });
 
 test('spring interruptions keep velocity without an intervening paint', async ({ onTestFinished }) => {
@@ -82,14 +83,14 @@ test('spring interruptions keep velocity without an intervening paint', async ({
   ]);
   const interrupted = sample<number>(spring, 0, 100, 80);
   expect(interrupted.velocity).toBeGreaterThan(0);
-  const position = (i: number) => commands(frames[i]!, DrawOp.Rect)[0]![1]! - 120;
+  const position = (i: number) => nth(nth(commands(nth(frames, i), DrawOp.Rect), 0), 1) - 120;
   expectClose(position(2), interrupted.value);
   const values = [0, 16, 70, 3910].map((elapsed) =>
     sample<number>(spring, interrupted.value, -30, elapsed, interrupted.velocity),
   );
-  expectInterrupted(values[0]!, interrupted.velocity);
+  expectInterrupted(nth(values, 0), interrupted.velocity);
   for (const [i, value] of values.entries()) expectClose(position(i + 2), value.value);
-  expectSettled(values.at(-1)!, -30);
+  expectSettled(last(values), -30);
 });
 
 test('transition runs stop at the first invalid step and distinguish unmounting from sampling', async ({
@@ -97,14 +98,17 @@ test('transition runs stop at the first invalid step and distinguish unmounting 
 }) => {
   const ui = createMotionHarness();
   onTestFinished(ui.destroy);
-  const [first, same, empty] = await recordTransitions(ui, [
-    { time: 3, render: <View style={{ background: '#ff0000' }} /> },
-    { time: 3 },
-    { time: 3, render: null },
-  ]);
-  expect(first!.commands.length).toBeGreaterThan(0);
-  expect(same!.commands).toEqual(first!.commands);
-  expect(empty!.commands).toHaveLength(0);
+  const [first, same, empty] = exactly(
+    await recordTransitions(ui, [
+      { time: 3, render: <View style={{ background: '#ff0000' }} /> },
+      { time: 3 },
+      { time: 3, render: null },
+    ]),
+    3,
+  );
+  expect(first.commands.length).toBeGreaterThan(0);
+  expect(same.commands).toEqual(first.commands);
+  expect(empty.commands).toHaveLength(0);
   await expect(recordTransitions(ui, [{ time: 2 }, { time: 7 }])).rejects.toThrow(/cannot go back/);
   expect(ui.clock.now()).toBe(3);
 });
@@ -139,8 +143,8 @@ test('timeline controls share the sample clock and completion effects settle bef
     { time: 135 },
   ];
   const frames = await recordTransitions(ui, steps);
-  const cards = frames.map((frame) => commands(frame, DrawOp.Rect)[0]!);
+  const cards = frames.map((frame) => nth(commands(frame, DrawOp.Rect), 0));
   expect(cards.map((card) => card[1])).toEqual([0, 0, 40, 60, 0]);
-  expectClose([...cards[4]!.slice(5, 9)], [0, 1, 0, 1]);
+  expectClose([...nth(cards, 4).slice(5, 9)], [0, 1, 0, 1]);
   expect(await handle.finished).toBe(true);
 });

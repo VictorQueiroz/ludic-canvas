@@ -1,3 +1,5 @@
+import { itemAt } from './items.ts';
+
 export type ItemKey = string | number;
 
 export class ItemIndex<T, K extends ItemKey = ItemKey> {
@@ -29,13 +31,14 @@ export class ItemIndex<T, K extends ItemKey = ItemKey> {
     const enabled = new Int32Array(items.length);
     let count = 0;
     for (let index = 0; index < items.length; index++) {
+      const item = itemAt(items, index);
       if (this.#validated) {
-        const key = getKey(items[index]!, index);
+        const key = getKey(item, index);
         if (this.#found.has(key)) throw new Error(`Duplicate virtual item key: ${key}`);
         this.#validated.push(key);
         this.#found.set(key, index);
       }
-      if (allDisabled || isDisabled?.(items[index]!, index)) positions[index] = -1;
+      if (allDisabled || isDisabled?.(item, index)) positions[index] = -1;
       else {
         positions[index] = count;
         enabled[count++] = index;
@@ -50,7 +53,7 @@ export class ItemIndex<T, K extends ItemKey = ItemKey> {
   }
 
   key(index: number): K {
-    return this.#validated?.[index] ?? this.#getKey(this.items[index]!, index);
+    return this.#validated?.[index] ?? this.#getKey(itemAt(this.items, index), index);
   }
 
   /** Keep the position of a pointer or focus target before publishing its key to the list. */
@@ -61,7 +64,7 @@ export class ItemIndex<T, K extends ItemKey = ItemKey> {
   }
 
   isEnabled(index: number | undefined): index is number {
-    return index !== undefined && index >= 0 && index < this.positions.length && this.positions[index]! >= 0;
+    return index !== undefined && (this.positions[index] ?? -1) >= 0;
   }
 
   /** The first enabled row at or after `index`, or the last enabled row. */
@@ -72,7 +75,7 @@ export class ItemIndex<T, K extends ItemKey = ItemKey> {
       high = enabled.length;
     while (low < high) {
       const middle = (low + high) >> 1;
-      if (enabled[middle]! < index) low = middle + 1;
+      if ((enabled[middle] ?? Infinity) < index) low = middle + 1;
       else high = middle;
     }
     return enabled[Math.min(low, enabled.length - 1)];
@@ -94,8 +97,8 @@ export class ItemIndex<T, K extends ItemKey = ItemKey> {
       const after = origin + distance,
         before = origin - distance - 1;
       if (after >= count && before < 0) break;
-      if (after < count && this.#getKey(this.items[after]!, after) === key) return this.#remember(key, after);
-      if (before >= 0 && this.#getKey(this.items[before]!, before) === key) return this.#remember(key, before);
+      if (after < count && this.#getKey(itemAt(this.items, after), after) === key) return this.#remember(key, after);
+      if (before >= 0 && this.#getKey(itemAt(this.items, before), before) === key) return this.#remember(key, before);
     }
     this.#remember(key, -1);
     return undefined;
@@ -105,7 +108,10 @@ export class ItemIndex<T, K extends ItemKey = ItemKey> {
     // Only the few keys a list follows are looked up; this bound keeps a stray caller from growing it.
     // Keep recent targets: a pointer down can publish before focus leaves the previous row.
     this.#found.delete(key);
-    if (this.#found.size >= 64) this.#found.delete(this.#found.keys().next().value!);
+    if (this.#found.size >= 64) {
+      const oldest = this.#found.keys().next();
+      if (!oldest.done) this.#found.delete(oldest.value);
+    }
     this.#found.set(key, index);
     return index;
   }

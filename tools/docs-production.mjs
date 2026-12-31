@@ -1,3 +1,6 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/** @param {CodeRenderer['code']} code */
 export function productionGuide(code) {
   return `<p>Ludic Canvas is an interface layer for desktop and mobile browser games. Build HUDs, menus, inventory grids, dialogue panels, maps and settings by composing primitives. A general-purpose renderer does not automatically supply every widget, text system or engine adapter.</p>
 <h3>Choose the right boundary</h3><table><thead><tr><th>Use case</th><th>Support and integration</th></tr></thead><tbody>
@@ -29,6 +32,7 @@ lifetime.abort();`,
 <h3>Release qualification</h3><p>CI runs Node tests and packed-package consumers on Linux, macOS and Windows, plus browser contracts on Chromium, Firefox and WebKit, with Android-sized Chromium and iPhone-sized WebKit emulation. Browser tests cover pixel alpha/orientation, inherited transforms, scrolling, modal keys/focus, custom pointer controls, context recovery, cleanup and a 1,000-node batch case. The draw-call check is a batching regression. Use the <a href="/performance/">performance lab</a> to acquire raw CPU frame-call, commit-latency and RAF-interval samples with explicit device/workload budgets. The lab does not measure GPU execution or memory.</p><p>For each game release, test representative scenes on physical target phones and desktops, including low-memory devices, browser zoom, orientation changes, screen readers, text scaling, background/resume and your engine's GL state reset. Mobile emulation does not certify Safari on an iPhone or Chrome on an Android device. Measure frame time and memory with your assets and scene complexity before setting a performance budget.</p><p>Changesets opens a version PR after changes merge to the default branch. npm publication occurs after that version PR merges and all checks pass, using trusted publishing and provenance. The API is still versioned below 1.0; pin compatible versions and review release notes.</p>`;
 }
 
+/** @param {CodeRenderer['code']} code */
 export function controlRecipes(code) {
   return `<p>The <a href="/components/">shared controlled components</a> provide common interaction mechanics without a visual theme. Use Dialog for pause menus, confirmations and inventory inspectors. The topmost dialog restricts this root's hotkeys, Tab order and spatial navigation, focuses its first control, and restores each scope's trigger when it closes. Your game separately controls simulation and its own global input bindings.</p>${code(
     `<Dialog label="Pause menu" open={paused} onOpenChange={setPaused}

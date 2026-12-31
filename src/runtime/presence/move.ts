@@ -34,7 +34,7 @@ export function layoutOffset(
     const sample = sampleTween(tween === previous ? { ...tween } : tween, now, context.defaults);
     if (sample.running) {
       if (tween !== previous) surface?.move(node, key, tween);
-      return sample.value[0]!;
+      return sample.value[0] ?? 0;
     }
   }
   if (previous) surface?.move(node, key);

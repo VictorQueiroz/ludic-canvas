@@ -6,6 +6,11 @@ export const STOPS = [
   { id: 2, name: 'Echo', cargo: 'Research samples', x: 740, y: 490, color: '#afa5ef' },
   { id: 3, name: 'Relay', cargo: 'Delivery station', x: 210, y: 460, color: '#9ecbfa' },
 ] as const;
+export function stopAt(id: number) {
+  const stop = STOPS[id];
+  if (!stop) throw new RangeError(`No stop ${id}`);
+  return stop;
+}
 export type Status = 'ready' | 'playing' | 'paused' | 'won' | 'lost';
 export interface Snapshot {
   status: Status;
@@ -73,7 +78,7 @@ export function createGame() {
       state.message = 'Cargo secured. Choose another beacon or return to Relay.';
     } else {
       state.target = id;
-      state.message = id === 3 ? 'Returning to Relay. Cargo unloads on arrival.' : `Course set: ${STOPS[id]!.name}.`;
+      state.message = id === 3 ? 'Returning to Relay. Cargo unloads on arrival.' : `Course set: ${stopAt(id).name}.`;
     }
     publish();
   }
@@ -99,7 +104,7 @@ export function createGame() {
     state.cooling = Math.max(0, state.cooling - dt);
     state.boost = Math.max(0, state.boost - dt);
     if (state.target !== null) {
-      const stop = STOPS[state.target]!;
+      const stop = stopAt(state.target);
       const dx = stop.x - flight.x,
         dy = stop.y - flight.y,
         distance = Math.hypot(dx, dy);

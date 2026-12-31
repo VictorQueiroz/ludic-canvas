@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
+import { present } from '../../src/present.ts';
 
 test.use({
   launchOptions: {
@@ -27,7 +28,7 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
           let peak = 0;
           for (let y = 0; y < 32 * scale; y++)
             for (let x = i * 32 * scale; x < (i + 1) * 32 * scale; x++)
-              peak = Math.max(peak, pixels[(y * width + x) * channels]!);
+              peak = Math.max(peak, present(pixels[(y * width + x) * channels], 'pixels entry'));
           expect.soft(peak, 'ring ' + i).toBeLessThanOrEqual(255 * stroke * scale + 2);
           expect.soft(peak, 'ring ' + i).toBeGreaterThanOrEqual(255 * stroke * scale - 2);
         }
@@ -41,7 +42,10 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
         );
         expect(width).toBe(160 * scale);
         const red = (index: number, x: number, y: number) =>
-          pixels[(Math.floor(y * scale) * width + Math.floor((32 * index + x) * scale)) * channels]!;
+          present(
+            pixels[(Math.floor(y * scale) * width + Math.floor((32 * index + x) * scale)) * channels],
+            'pixels entry',
+          );
         for (const [i, sweep, expected] of [
           [0, 360, 64],
           [1, 90, 128],

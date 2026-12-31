@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createWebGPU } from '../src/gfx/webgpu/device.ts';
+import { fake } from './support/narrow.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -21,7 +22,13 @@ it('releases the failed pipeline device and leaves the destination and fallback 
   const getContext = vi.fn(),
     skip = vi.fn();
   await expect(
-    createWebGPU({ getContext } as unknown as HTMLCanvasElement, new AbortController().signal, vi.fn(), vi.fn(), skip),
+    createWebGPU(
+      fake<HTMLCanvasElement>('canvas', { getContext }),
+      new AbortController().signal,
+      vi.fn(),
+      vi.fn(),
+      skip,
+    ),
   ).rejects.toBe(failure);
   expect(requestDevice).toHaveBeenCalledWith({ requiredFeatures: [] });
   expect(getContext).not.toHaveBeenCalled();

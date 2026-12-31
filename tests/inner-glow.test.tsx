@@ -1,6 +1,7 @@
 import { test, vi, expect } from 'vitest';
 import { View, DrawOp, type RenderContext } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
 
 const style = {
   width: 48,
@@ -57,14 +58,14 @@ test('retained paint follows pointer movement and returns to the floor on touch 
       />
     </View>,
   );
-  expect(innerGlow.mock.lastCall![4]).toEqual([0.25, 0, 0, 0.25]);
+  expect(present(innerGlow.mock.lastCall, 'lastCall')[4]).toEqual([0.25, 0, 0, 0.25]);
   ui.host.dispatch({ type: 'pointerdown', pointerType: 'touch', x: 8, y: 12 });
   ui.at(1);
-  expect(innerGlow.mock.lastCall![6]).toEqual([16, 24, 16, 0.25]);
+  expect(present(innerGlow.mock.lastCall, 'lastCall')[6]).toEqual([16, 24, 16, 0.25]);
   ui.host.dispatch({ type: 'pointermove', pointerType: 'touch', x: 9, y: 10 });
   ui.at(2);
-  expect(innerGlow.mock.lastCall![6]).toEqual([18, 20, 16, 0.25]);
+  expect(present(innerGlow.mock.lastCall, 'lastCall')[6]).toEqual([18, 20, 16, 0.25]);
   ui.host.dispatch({ type: 'pointercancel', pointerType: 'touch', x: 9, y: 10 });
   ui.at(3);
-  expect(innerGlow.mock.lastCall![4]).toEqual([0.25, 0, 0, 0.25]);
+  expect(present(innerGlow.mock.lastCall, 'lastCall')[4]).toEqual([0.25, 0, 0, 0.25]);
 });

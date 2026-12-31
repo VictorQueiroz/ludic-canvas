@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { decodeScreenshot, screenshotColors } from './rendered-pixels.ts';
+import { present } from '../../src/present.ts';
 test.beforeEach(async ({ page }) => {
   await page.goto('http://127.0.0.1:6174/3d/');
   await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true');
@@ -88,10 +89,10 @@ test('the regional archive virtualizes real game UI with modal focus and control
   await expect(last).toHaveAttribute('aria-setsize', '4000');
   await page.keyboard.press('Enter');
   await expect(last).toHaveAttribute('aria-selected', 'true');
-  const canvas = await page.locator('#survey-ui').boundingBox();
-  const row = await last.boundingBox();
-  expect(row!.x).toBeGreaterThanOrEqual(canvas!.x);
-  expect(row!.x + row!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width + 1);
+  const canvas = present(await page.locator('#survey-ui').boundingBox(), 'bounding box');
+  const row = present(await last.boundingBox(), 'bounding box');
+  expect(row.x).toBeGreaterThanOrEqual(canvas.x);
+  expect(row.x + row.width).toBeLessThanOrEqual(canvas.x + canvas.width + 1);
   await page.keyboard.press('Escape');
   await expect(page.locator('#survey-stage')).toHaveAttribute('data-phase', 'playing');
 });
@@ -123,7 +124,7 @@ for (const width of [1280, 320]) {
       // Capture one viewport PNG for the artifact and both checks. On software
       // GPUs a single readback can outlast the entire assertion retry window.
       const capture = async () => {
-        const box = (await target.boundingBox())!;
+        const box = present(await target.boundingBox(), 'bounding box');
         const png = await page.screenshot({
           scale: 'css',
           path: test.info().outputPath(archive ? 'archive-painted.png' : 'collection-painted.png'),
@@ -136,7 +137,7 @@ for (const width of [1280, 320]) {
         .poll(async () => {
           if (retry) sample = await capture();
           retry = true;
-          return sample.counts[0]! / sample.pixels;
+          return present(sample.counts[0], 'counts entry') / sample.pixels;
         })
         .toBeGreaterThan(0.35);
       expect(sample.light, 'label glyphs are visible on top of the row/button fill').toBeGreaterThan(20);

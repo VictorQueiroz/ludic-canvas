@@ -7,6 +7,7 @@ import { copyLayerAnimation } from './timeline-command.ts';
 
 interface Run {
   change: LayerAnimation;
+  spec: NonNullable<LayerAnimation['spec']>;
   start: number;
   from: MotionValue;
   velocity?: MotionValue;
@@ -64,8 +65,8 @@ function report(events: LayerAnimationEvent[], run: Run, phase: LayerAnimationEv
 }
 
 function at(run: Run, now: number) {
-  const { change, from, start, velocity } = run;
-  return sampleOnClock(change.spec!, from, change.target, Math.max(now, start), start, velocity, defaultMotion);
+  const { change, spec, from, start, velocity } = run;
+  return sampleOnClock(spec, from, change.target, Math.max(now, start), start, velocity, defaultMotion);
 }
 
 /** Independent property clocks, with a retained presentation for non-target endpoints. */
@@ -115,7 +116,7 @@ export class LayerAnimations {
         change.velocity ??
         (prior && !prior.sample.settled && carriesVelocity(change.spec) ? prior.sample.velocity : undefined);
       const sample = sampleOnClock(change.spec, from, change.target, now, now, velocity, defaultMotion);
-      const run = { change, start: now, from, velocity, sample };
+      const run = { change, spec: change.spec, start: now, from, velocity, sample };
       next.set(k, run);
       report(events, run, 'started');
       if (sample.settled) report(events, run, 'completed');

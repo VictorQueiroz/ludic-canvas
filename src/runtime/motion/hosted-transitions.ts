@@ -31,7 +31,7 @@ const properties = (key: AnimatableProperty): LayerProperty[] => {
   }
 };
 const value = (v: number[], unit: number): MotionValue =>
-  v.length === 4 ? [v[0]!, v[1]!, v[2]!, v[3]!] : v[0]! * unit;
+  v.length === 4 ? [v[0] ?? NaN, v[1] ?? NaN, v[2] ?? NaN, v[3] ?? NaN] : (v[0] ?? NaN) * unit;
 
 // A retiring parent freezes its children at the last locally painted pose.
 function insideExit(node: HostNode) {
@@ -187,14 +187,15 @@ export class HostedTransitions {
   moving(node: HostNode) {
     return this.#held.has(node.id) || this.#moving.has(node.id);
   }
+  /** Only a change that plays has a clock to hold, and an id to report. */
   #stage(node: HostNode, change: LayerAnimation, playback?: Playback) {
     this.#changes.push(change);
-    if (change.id !== undefined) this.#moving.add(node.id);
+    if (playback) this.#moving.add(node.id);
     this.#commit.push(() => {
       let held = this.#held.get(node.id);
-      if (change.id !== undefined) {
+      if (playback) {
         if (!held) this.#held.set(node.id, (held = { node, channels: new Map() }));
-        held.channels.set(change.property, { ...change, ...playback! });
+        held.channels.set(change.property, { ...change, ...playback });
       } else if (held) {
         held.channels.delete(change.property);
         if (!held.channels.size) this.#held.delete(node.id);
@@ -265,9 +266,9 @@ export class HostedTransitions {
     if (this.#settled.size) {
       const stops = new Map(this.#settled);
       for (const { layer, property } of this.#changes) stops.delete(layer + ':' + property);
-      for (const stop of stops.values()) batch.animate!(stop);
+      for (const stop of stops.values()) batch.animate?.(stop);
     }
-    for (const change of this.#changes) batch.animate!(change);
+    for (const change of this.#changes) batch.animate?.(change);
     // A synchronous bridge can report an instant animation from inside submit.
     this.#deferred = [];
   }
@@ -299,14 +300,10 @@ export class HostedTransitions {
       return;
     }
     const held = this.#held.get(event.layer);
-    if (
-      !held ||
-      held.channels.get(event.property)?.id !== event.id ||
-      (event.phase !== 'completed' && event.phase !== 'interrupted')
-    )
-      return;
+    const channel = held?.channels.get(event.property);
+    if (!held || channel?.id !== event.id || (event.phase !== 'completed' && event.phase !== 'interrupted')) return;
     const { layer, property } = event;
-    const { target, key, tween } = held.channels.get(property)!;
+    const { target, key, tween } = channel;
     if (event.phase === 'completed') this.#settled.set(layer + ':' + property, { layer, property, target });
     // A hidden layer can disappear without a replacement transaction.
     // Its logical clock still advances while the view is mounted.

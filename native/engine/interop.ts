@@ -1,10 +1,8 @@
+import type { ContractExports } from './contract-exports.ts';
 import { Mutations } from '../../src/runtime/engine/mutations.ts';
 import { Batch, Kind, Record, version } from '../../src/runtime/engine/wire.ts';
 
-export function interop(exports: WebAssembly.Exports) {
-  const { fixture, verify_fixture, memory } = exports;
-  if (typeof fixture !== 'function' || typeof verify_fixture !== 'function' || !(memory instanceof WebAssembly.Memory))
-    throw new Error('Missing contract');
+export function interop({ fixture, verify_fixture, memory }: ContractExports) {
   const writer = new Mutations();
   writer.create(1, 'text');
   writer.create(2, 'view');

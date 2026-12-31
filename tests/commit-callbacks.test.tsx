@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createHeadlessHost, createPortableUI, RecordingRenderer, FontBook, View } from '../src/core.ts';
 import { FixedLayout } from './support/fixed-layout.ts';
+import { present } from '../src/present.ts';
 
 it('delivers one deferred layout group, isolates throws and drops work after disposal', async () => {
   const events: string[] = [];
@@ -45,13 +46,13 @@ it('delivers one deferred layout group, isolates throws and drops work after dis
   ui.frame();
   expect(events).toEqual([]);
   expect(queued).toHaveLength(1);
-  queued.shift()!();
+  present(queued.shift(), 'shift()')();
   expect(events).toEqual(['layout 10', 'Error: test failure', 'last']);
   await vi.waitFor(() => expect(mounted).toBe(20));
   ui.frame();
   expect(queued).toHaveLength(1);
   ui.destroy();
-  queued.shift()!();
+  present(queued.shift(), 'shift()')();
   expect(events).toHaveLength(3);
   expect(queued).toHaveLength(0);
 });

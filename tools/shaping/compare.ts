@@ -12,7 +12,9 @@ const input = Buffer.concat(
     return [count, Buffer.from(text, 'utf16le')];
   }),
 );
-const { stdout, status } = spawnSync(process.argv[2]!, [font], { input });
+const native = process.argv[2];
+if (!native) throw new Error('Usage: node tools/shaping/compare.ts NATIVE_BINARY');
+const { stdout, status } = spawnSync(native, [font], { input });
 assert.equal(status, 0);
 const provider = await createShaper(Uint8Array.from(readFileSync(font)).buffer);
 let cursor = 0;

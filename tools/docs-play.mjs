@@ -1,3 +1,6 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/** @param {CodeRenderer['code']} code */
 export function playPage(code) {
   return `<div class="play-heading"><p class="eyebrow"><span class="status-dot"></span> PLAYABLE EXAMPLES</p><h1>Choose your next world.</h1><p class="lead">Two small games. Two rendering engines. Every in-game interface is built with Ludic Canvas.</p></div>
 <div class="play-layout"><nav class="game-picker" aria-label="Choose a playable example">

@@ -5,9 +5,9 @@ import { expect, test, type Page } from '@playwright/test';
 // stops it springs back, as the system's and the browser's own scroll views do. Ctrl + wheel (a pinch) is the
 // browser's zoom, never a scroll.
 
-const state = (page: Page, name: string) => page.evaluate((n) => (window as any).elastic.state(n), name);
+const state = (page: Page, name: string) => page.evaluate((n) => window.elastic.state(n), name);
 const wheel = (page: Page, name: string, deltaY: number, ctrlKey = false) =>
-  page.evaluate(([n, d, c]) => (window as any).elastic.wheel(n, d, c) as boolean, [name, deltaY, ctrlKey] as const);
+  page.evaluate(([n, d, c]) => window.elastic.wheel(n, d, c) as boolean, [name, deltaY, ctrlKey] as const);
 
 test.skip(({ isMobile }) => isMobile, 'trackpad');
 
@@ -58,7 +58,7 @@ test('a fast swipe into an end bounces briefly and settles while its momentum st
   const trace = await page.evaluate(
     () =>
       new Promise<number[]>((resolve) => {
-        const e = (window as any).elastic;
+        const e = window.elastic;
         const seen: number[] = [];
         let delta = -45;
         const send = setInterval(() => {

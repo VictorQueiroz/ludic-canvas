@@ -1,6 +1,7 @@
 // MSDF fonts: metrics from msdf-atlas-gen's JSON, text layout (word wrap,
 // alignment, tracking, **emphasis** runs) into glyph quads in CSS pixels.
 
+import { present } from '../present.ts';
 import { invisible, wrapParagraph, type Scalar } from './atlas-wrap.ts';
 import type { TextureResource as Texture } from '../platform/contracts.ts';
 
@@ -151,9 +152,12 @@ export class Font {
         advance: g.advance / em,
         ...(g.planeBounds
           ? {
-              plane: Object.fromEntries(
-                Object.entries(g.planeBounds).map(([key, value]) => [key, value / em]),
-              ) as unknown as Bounds,
+              plane: {
+                left: g.planeBounds.left / em,
+                top: g.planeBounds.top / em,
+                right: g.planeBounds.right / em,
+                bottom: g.planeBounds.bottom / em,
+              },
             }
           : {}),
         ...(a
@@ -177,7 +181,7 @@ export class Font {
   }
 
   glyph(code: number): Glyph {
-    return this.glyphs.get(code) ?? this.glyphs.get(63)!; // '?'
+    return this.glyphs.get(code) ?? present(this.glyphs.get(63), 'replacement glyph (?)');
   }
 }
 
@@ -245,11 +249,14 @@ export interface ResolvedChar {
   font: Font;
   glyph: Glyph;
   emphasis: boolean;
-  start?: number;
-  end?: number;
+}
+/** A character with the UTF-16 range it covers in the plain text. */
+export interface PlacedChar extends ResolvedChar {
+  start: number;
+  end: number;
 }
 interface TextLine {
-  chars: ResolvedChar[];
+  chars: PlacedChar[];
   width: number;
   start: number;
 }
@@ -347,13 +354,14 @@ export class FontBook {
     if (style.wrap !== undefined && style.wrap !== 'normal' && style.wrap !== 'anywhere' && style.wrap !== 'none')
       throw new Error('Invalid atlas wrap policy');
     let descriptor = this.#styleKeys.get(style);
+    const input = descriptor?.input;
     const family = style.font;
     const sameFamily =
       descriptor &&
       (typeof family === 'string'
         ? descriptor.names.length === 1 && descriptor.names[0] === family
         : descriptor.names.length === family.length && descriptor.names.every((name, i) => name === family[i]));
-    if (!descriptor || !sameFamily || SHAPE_STYLE_KEYS.some((key) => descriptor!.input[key] !== style[key])) {
+    if (!descriptor || !sameFamily || SHAPE_STYLE_KEYS.some((key) => input?.[key] !== style[key])) {
       const names = typeof family === 'string' ? [family] : [...family];
       if (!names.length || names.length > 4 || new Set(names).size !== names.length)
         throw new Error('Provide a font name or an ordered chain of one to four unique font names');
@@ -391,7 +399,7 @@ export class FontBook {
         while (this.#cache.size >= 2000 || this.#cachedGlyphs + shaped.glyphs.length > 100000) {
           const oldest = this.#cache.keys().next().value;
           if (oldest === undefined) break;
-          this.#cachedGlyphs -= this.#cache.get(oldest)!.glyphs.length;
+          this.#cachedGlyphs -= this.#cache.get(oldest)?.glyphs.length ?? 0;
           this.#cache.delete(oldest);
         }
         shapeKeys.set(shaped, key);
@@ -423,7 +431,7 @@ export class FontBook {
         });
       }
     }
-    const font = fonts[0]!;
+    const font = present(fonts[0], 'primary font');
     return { code: 63, font, glyph: font.glyph(63), emphasis };
   }
 
@@ -442,13 +450,13 @@ export class FontBook {
   /** Single-line editing uses every advance, including spaces omitted at a wrapping boundary. */
   measureLine(text: string, style: TextStyle) {
     const { height } = this.shape(text, style);
-    const fonts = this.#styleKeys.get(style)!.fonts;
+    const fonts = present(this.#styleKeys.get(style), 'shaped style').fonts;
     const advance = this.#advance(style);
     let width = 0,
       previous: ResolvedChar | undefined;
     const offsets = [0];
     for (const character of text) {
-      const code = character.codePointAt(0)!;
+      const code = character.codePointAt(0) ?? 0;
       if (character.length === 2) offsets.push(width);
       if (style.wrap && invisible(code)) {
         offsets.push(width);
@@ -463,7 +471,7 @@ export class FontBook {
   }
 
   #layout(raw: string, style: TextStyle, maxWidth: number, fonts: Font[]): ShapedText {
-    const primary = fonts[0]!;
+    const primary = present(fonts[0], 'primary font');
     const size = style.size;
     const tracking = (style.tracking ?? 0) * size;
     const advance = this.#advance(style);
@@ -475,31 +483,32 @@ export class FontBook {
       }
       return width;
     };
-    const lines: TextLine[] = [{ chars: [], width: 0, start: 0 }];
-    let line = lines[0]!;
+    let line: TextLine = { chars: [], width: 0, start: 0 };
+    const lines = [line];
     const nextLine = (start: number) => {
       line = { chars: [], width: 0, start };
       lines.push(line);
     };
-    const append = (char: ResolvedChar) => {
+    const append = (char: PlacedChar) => {
       line.width += advance(line.chars.at(-1), char);
       line.chars.push(char);
     };
-    let pendingSpaces: ResolvedChar[] = [];
-    let word: ResolvedChar[] = [];
+    let pendingSpaces: PlacedChar[] = [];
+    let word: PlacedChar[] = [];
     const flush = () => {
-      if (!word.length) return;
+      const [first] = word;
+      if (!first) return;
       const last = pendingSpaces.at(-1) ?? line.chars.at(-1);
       const needed = measure(pendingSpaces, line.chars.at(-1)) + measure(word, last);
       if (line.chars.length && line.width + needed > maxWidth + 0.01) {
-        nextLine(word[0]!.start!);
+        nextLine(first.start);
         pendingSpaces = [];
       }
       // Whitespace at a wrapping boundary is discarded; explicit leading spaces survive.
       for (const char of pendingSpaces) append(char);
       pendingSpaces = [];
       for (const char of word) {
-        if (line.chars.length && line.width + advance(line.chars.at(-1), char) > maxWidth + 0.01) nextLine(char.start!);
+        if (line.chars.length && line.width + advance(line.chars.at(-1), char) > maxWidth + 0.01) nextLine(char.start);
         append(char);
       }
       word = [];
@@ -535,7 +544,7 @@ export class FontBook {
     };
     let emphasis = false;
     for (let i = 0; i < text.length; i++) {
-      const ch = text[i]!;
+      const ch = text.charAt(i);
       if (style.rich && ch === '*' && text[i + 1] === '*') {
         emphasis = !emphasis;
         i++;
@@ -545,7 +554,7 @@ export class FontBook {
         plain += '\n';
         nextLine(plain.length);
       } else if (style.wrap) {
-        const code = text.codePointAt(i)!;
+        const code = text.codePointAt(i) ?? 0;
         if (code > 0xffff) i++;
         const start = plain.length;
         plain += String.fromCodePoint(code);
@@ -554,7 +563,7 @@ export class FontBook {
         flush();
         pendingSpaces.push(resolve(32, ' '));
       } else {
-        const code = text.codePointAt(i)!;
+        const code = text.codePointAt(i) ?? 0;
         if (code > 0xffff) i++;
         word.push(resolve(code, String.fromCodePoint(code)));
       }
@@ -567,13 +576,10 @@ export class FontBook {
       line.width > maxWidth + 0.01;
     if (style.maxLines && (lines.length > style.maxLines || overflows)) {
       lines.length = style.maxLines;
-      line = lines.at(-1)!;
+      line = lines.at(-1) ?? line;
       const removeCluster = () => {
-        let last: ResolvedChar;
-        do {
-          last = line.chars.pop()!;
+        for (let last = line.chars.pop(); last; last = last.joined ? line.chars.pop() : undefined)
           line.width -= advance(line.chars.at(-1), last);
-        } while (last.joined);
         if (!line.chars.length) line.width = 0;
       };
       if (style.ellipsis) {
@@ -587,10 +593,9 @@ export class FontBook {
         }
         plain = plain.slice(0, line.chars.at(-1)?.end ?? line.start);
         for (const char of marker) {
-          char.start = plain.length;
+          const start = plain.length;
           plain += String.fromCodePoint(char.code);
-          char.end = plain.length;
-          append(char);
+          append({ ...char, start, end: plain.length });
         }
       } else if (style.wrap === 'none') {
         while (line.chars.length && line.width > maxWidth + 0.01) removeCluster();
@@ -633,8 +638,8 @@ export class FontBook {
         const g = char.glyph;
         const step = advance(previous, char);
         selection.cells.push({
-          start: char.start!,
-          end: char.end!,
+          start: char.start,
+          end: char.end,
           x0: pen,
           x1: pen + step,
           line: selection.lines.length - 1,
@@ -642,8 +647,8 @@ export class FontBook {
         pen += step - g.advance * size - tracking;
         if (g.plane && g.uv)
           glyphs.push({
-            start: char.start!,
-            end: char.end!,
+            start: char.start,
+            end: char.end,
             font: char.font.name,
             x0: pen + g.plane.left * size,
             y0: baseline + g.plane.top * size,

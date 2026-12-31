@@ -1,7 +1,8 @@
 import { useLayoutEffect } from 'react';
 import { createUI, View } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
-const canvas = document.querySelector('canvas')!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const renderer = new URLSearchParams(location.search).get('backend') as 'webgl1' | 'webgl2' | 'webgpu';
 const ui = await createUI({ canvas, renderer, autoStart: false, scrollMode: 'canvas', clearColor: '#000000' });
 const style = { width: 32, height: 32 };
@@ -10,7 +11,7 @@ function Scene() {
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
       ui.frame(900);
-      document.querySelector('output')!.textContent = renderer;
+      present(document.querySelector('output'), 'output').textContent = renderer;
     });
     return () => cancelAnimationFrame(id);
   }, []);

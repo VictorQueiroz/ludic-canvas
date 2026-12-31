@@ -41,6 +41,7 @@ test('a tile that was not ready asks for one more frame', () => {
 
 import { nativeImages } from '../src/platform/native-images.ts';
 import { CommandRenderer } from '../src/platform/commands.ts';
+import { present } from '../src/present.ts';
 const options = { assets: { icon: 'fallback' }, vectors: { icon: { path: 'icon.svg', mask: true } } };
 test('bundled fallback, tile sizes and command masks', () => {
   const calls: number[] = [];
@@ -62,7 +63,7 @@ test('bundled fallback, tile sizes and command masks', () => {
     options,
   );
   assert.equal(images.get('icon'), undefined);
-  const icon = images.get('icon', 8.1, 7.9)!;
+  const icon = present(images.get('icon', 8.1, 7.9), 'images icon');
   assert.equal(images.get('icon', 8, 8), icon);
   images.get('icon', 12, 10);
   assert.deepEqual(calls, [10, 8, 8, 12, 10]);

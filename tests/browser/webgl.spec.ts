@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/tests/browser/');
@@ -7,10 +8,10 @@ test.beforeEach(async ({ page }) => {
 
 test('auto chooses WebGL 2 on a fresh canvas and reuses an existing WebGL 1 canvas', async ({ page }) => {
   const actual = await page.evaluate(async () => {
-    const { createUI } = (window as any).contract;
+    const { createUI } = window.contract;
     const supported = Boolean(document.createElement('canvas').getContext('webgl2'));
     const result = [];
-    for (const renderer of ['auto', 'webgl1']) {
+    for (const renderer of ['auto', 'webgl1'] as const) {
       const canvas = document.createElement('canvas');
       document.body.appendChild(canvas);
       const ui = await createUI({ canvas, renderer, autoStart: false });
@@ -46,7 +47,7 @@ test('shared WebGL 2 paints over engine state without stealing its VAO or unpack
     gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, pbo);
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 8);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 2000);
-    const { createUI, renderInto } = (window as any).contract;
+    const { createUI, renderInto } = window.contract;
     const root = await createUI({ canvas, context: gl, autoStart: false });
     renderInto(root);
     for (let i = 0; i < 60; i++) {
@@ -66,14 +67,16 @@ test('shared WebGL 2 paints over engine state without stealing its VAO or unpack
     gl.readPixels(10, 150, 240, 90, gl.RGBA, gl.UNSIGNED_BYTE, text);
     root.destroy();
     canvas.remove();
+    const skip: unknown = gl.getParameter(gl.UNPACK_SKIP_PIXELS);
+    const row: unknown = gl.getParameter(gl.UNPACK_ROW_LENGTH);
     return {
       pixel: [...pixel],
       text: text.some((value, index) => index % 4 === 0 && value > 100),
       vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING) === vao,
       element: gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING) === element,
       unpack: gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING) === pbo,
-      skip: gl.getParameter(gl.UNPACK_SKIP_PIXELS),
-      row: gl.getParameter(gl.UNPACK_ROW_LENGTH),
+      skip,
+      row,
       error: gl.getError(),
     };
   });
@@ -106,14 +109,17 @@ for (const backend of ['webgl', 'webgl2'] as const) {
       const arrays = vertexArrays(gl);
       const core = isWebGL2(gl) ? gl : undefined;
       const angle = core ? undefined : gl.getExtension('ANGLE_instanced_arrays');
-      if (!arrays || (!core && !angle)) return null;
+      if (!arrays) return null;
+      // WebGL 2 has core instancing; WebGL 1 needs the extension.
+      const instancing = core
+        ? { key: core.VERTEX_ATTRIB_ARRAY_DIVISOR, set: core.vertexAttribDivisor.bind(core) }
+        : angle && { key: angle.VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE, set: angle.vertexAttribDivisorANGLE.bind(angle) };
+      if (!instancing) return null;
       const vao = arrays.create();
       arrays.bind(vao);
       const indices = gl.createBuffer();
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
-      if (core) core.vertexAttribDivisor(1, 3);
-      else angle!.vertexAttribDivisorANGLE(1, 3);
-      const divisor = core?.VERTEX_ATTRIB_ARRAY_DIVISOR ?? angle!.VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE;
+      instancing.set(1, 3);
       const batch = new UiBatch(gl);
       const count = 256;
       const run = {
@@ -134,8 +140,8 @@ for (const backend of ['webgl', 'webgl2'] as const) {
         bottom: 48,
         radius: 2.25,
       };
-      function paint(fast: boolean) {
-        gl!.clear(gl!.COLOR_BUFFER_BIT);
+      const paint = (fast: boolean) => {
+        gl.clear(gl.COLOR_BUFFER_BIT);
         batch.begin(160, 96, 0);
         batch.setClip([5, 6, 150, 84]);
         batch.rect(0, 0, 160, 96, [0, 0, 1, 1]);
@@ -144,18 +150,19 @@ for (const backend of ['webgl', 'webgl2'] as const) {
         batch.rect(50, 30, 40, 24, [1, 1, 1, 1], 4);
         batch.end();
         const pixels = new Uint8Array(160 * 96 * 4);
-        gl!.readPixels(0, 0, 160, 96, gl!.RGBA, gl!.UNSIGNED_BYTE, pixels);
+        gl.readPixels(0, 0, 160, 96, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
         return pixels;
-      }
+      };
       const deltas = [];
       for (const radius of [0, 2.25]) {
         run.radius = radius;
         const expected = paint(false);
         const actual = paint(true);
-        deltas.push(actual.reduce((max, v, i) => Math.max(max, Math.abs(v - expected[i]!)), 0));
+        deltas.push(actual.reduce((max, v, i) => Math.max(max, Math.abs(v - (expected[i] ?? NaN))), 0));
       }
       const pixels = paint(true);
       batch.dispose();
+      const divisor: unknown = gl.getVertexAttrib(1, instancing.key);
       return {
         deltas,
         calls: batch.drawCalls,
@@ -165,7 +172,7 @@ for (const backend of ['webgl', 'webgl2'] as const) {
         fill: pixels[(160 * 48 + 12) * 4 + 1],
         vao: arrays.current() === vao,
         element: gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING) === indices,
-        divisor: gl.getVertexAttrib(1, divisor),
+        divisor,
         error: gl.getError(),
       };
     }, backend);
@@ -180,7 +187,7 @@ for (const backend of ['webgl', 'webgl2'] as const) {
       divisor: 3,
       error: 0,
     });
-    expect(result!.fill).toBeGreaterThan(0);
-    expect(Math.max(...result!.deltas)).toBeLessThanOrEqual(1);
+    expect(present(result, 'result').fill).toBeGreaterThan(0);
+    expect(Math.max(...present(result, 'result').deltas)).toBeLessThanOrEqual(1);
   });
 }

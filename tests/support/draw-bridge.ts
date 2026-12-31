@@ -2,6 +2,7 @@ import { DRAW_COMMAND_STRIDE, DrawOp, type DrawFrame, type TextureResource } fro
 import { nativeCommands, type DrawBridge } from '../../src/platform/native-commands.ts';
 import { nativeImages, type ImageBridge } from '../../src/platform/native-images.ts';
 import { LayerSnapshots } from './layer-snapshots.ts';
+import { nth } from './narrow.ts';
 
 /** A single native draw target, not a GUI or GPU emulator. The production
  * adapters convert textures to handles and negotiate protocol versions.
@@ -44,7 +45,7 @@ export function captureDrawBridge(surface: number, drawVersion?: number) {
         const resources: TextureResource[] = [];
         for (let at = 0; at < data.length; at += DRAW_COMMAND_STRIDE) {
           if (data[at] !== DrawOp.Image && data[at] !== DrawOp.Glyph) continue;
-          const handle = handles[data[at + 13]!];
+          const handle = handles[nth(data, at + 13)];
           if (handle === undefined) throw new Error('Invalid image slot');
           let slot = slots.get(handle);
           if (slot === undefined) {

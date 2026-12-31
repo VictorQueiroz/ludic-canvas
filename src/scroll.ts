@@ -1,3 +1,4 @@
+import { present } from './present.ts';
 import type { HostNode } from './runtime/nodes.ts';
 import type { Dim } from './runtime/types.ts';
 
@@ -386,15 +387,14 @@ function track(state: ElasticState, delta: number, now: number) {
   }
   state.lastInput = now;
   state.recent.push([now, delta]);
-  while (
-    state.recent.length > 64 ||
-    (state.recent.length > 2 && now - state.recent[0]![0] > RUBBER_BAND.velocityWindowMs)
-  )
+  let first = present(state.recent[0], 'scroll delta');
+  while (state.recent.length > 64 || (state.recent.length > 2 && now - first[0] > RUBBER_BAND.velocityWindowMs)) {
     state.recent.shift();
-  const first = state.recent[0]!;
+    first = present(state.recent[0], 'scroll delta');
+  }
   const span = now - first[0];
   let sum = 0;
-  for (let i = 1; i < state.recent.length; i++) sum += state.recent[i]![1];
+  for (let i = 1; i < state.recent.length; i++) sum += state.recent[i]?.[1] ?? 0;
   state.velocity = span >= 1 ? sum / (span / 1000) : 0;
 }
 
@@ -563,7 +563,7 @@ export function updateScroll(node: HostNode, notifications: (() => void)[], publ
       node.scrollEventQueued = false;
       if (node.unmounted) return;
       try {
-        node.props.onScroll?.(node.scrollSnapshot!);
+        if (node.scrollSnapshot) node.props.onScroll?.(node.scrollSnapshot);
       } catch (error) {
         if (node.ctx.onError) node.ctx.onError(error);
         else console.error(error);
@@ -585,7 +585,7 @@ export function detachScroll(handle: ScrollHandle | undefined, node: HostNode) {
 
 /** @internal Collection focus settles after painted geometry and mirrors exist. */
 export function observeScrollFrames(handle: ScrollHandle, listener: () => void): () => void {
-  const state = stores.get(handle)!;
+  const state = present(stores.get(handle), 'scroll handle');
   state.frameListeners.add(listener);
   return () => {
     state.frameListeners.delete(listener);

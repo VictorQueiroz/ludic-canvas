@@ -123,14 +123,14 @@ export class LayerTimelinePlayer {
     applyBlends(commands, this.#blends, this.#animations);
     if (this.#clock.size || this.#values || this.#animations.size) {
       for (const at of this.#layers) {
-        const layer = commands[at + 1]!;
+        const layer = commands[at + 1] ?? 0;
         const transform = this.#clock.presented(layer, 'transform') as Transform | undefined;
         for (const property of keys) {
           const value = this.#presented(layer, property, transform);
           if (value !== undefined) commands[at + properties[property]] = value;
         }
-        commands[at + 2]! += Number(this.#animations.presented(layer, 'moveX') ?? 0);
-        commands[at + 3]! += Number(this.#animations.presented(layer, 'moveY') ?? 0);
+        commands[at + 2] = (commands[at + 2] ?? 0) + Number(this.#animations.presented(layer, 'moveX') ?? 0);
+        commands[at + 3] = (commands[at + 3] ?? 0) + Number(this.#animations.presented(layer, 'moveY') ?? 0);
         const background = this.#clock.presented(layer, 'background') as Color | undefined;
         if (background) {
           // The layer's own solid background precedes child content, after any glow or clip.

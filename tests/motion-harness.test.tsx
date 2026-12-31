@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { View, Image, Text, DrawOp } from '../src/core.ts';
 import { createMotionHarness, commands } from './support/motion-harness.ts';
+import { exactly, nth } from './support/narrow.ts';
 
 const card = (translateX: number, opacity = 1, background = '#ff0000') => (
   <View transition={200} style={{ left: 20, top: 30, width: 50, height: 40, background, opacity, translateX }} />
@@ -14,11 +15,11 @@ test('samples drawn position and premultiplied color at exact times, including i
   onTestFinished(ui.destroy);
   await ui.render(card(0));
   await ui.render(card(100, 0.5, '#0000ff'));
-  const [start, half] = ui.sample([1000, 1100]);
+  const [start, half] = exactly(ui.sample([1000, 1100]), 2);
   // The default curve has traveled seven eighths at the midpoint.
-  expect([...commands(start!, DrawOp.Rect)[0]!.slice(1, 9)]).toEqual([20, 30, 50, 40, 1, 0, 0, 1]);
+  expect([...nth(commands(start, DrawOp.Rect), 0).slice(1, 9)]).toEqual([20, 30, 50, 40, 1, 0, 0, 1]);
   const alpha = 0.5625;
-  expect([...commands(half!, DrawOp.Rect)[0]!.slice(1, 9)]).toEqual([
+  expect([...nth(commands(half, DrawOp.Rect), 0).slice(1, 9)]).toEqual([
     107.5,
     30,
     50,
@@ -29,9 +30,9 @@ test('samples drawn position and premultiplied color at exact times, including i
     alpha,
   ]);
   await ui.render(card(0));
-  expect(commands(ui.advance(100), DrawOp.Rect)[0]![1]).toBeCloseTo(20 + 87.5 / 8);
-  expect(commands(ui.advance(100), DrawOp.Rect)[0]![1]).toBe(20);
-  expect(commands(half!, DrawOp.Rect)[0]![1]).toBe(107.5);
+  expect(nth(commands(ui.advance(100), DrawOp.Rect), 0)[1]).toBeCloseTo(20 + 87.5 / 8);
+  expect(nth(commands(ui.advance(100), DrawOp.Rect), 0)[1]).toBe(20);
+  expect(nth(commands(half, DrawOp.Rect), 0)[1]).toBe(107.5);
   expect(() => ui.at(1000)).toThrow(/cannot go back/);
 });
 
@@ -46,10 +47,10 @@ test('enters from mount time and respects reduced motion on an independent root'
   await ui.render(content);
   await reduced.render(content);
   expect(commands(ui.frame(), DrawOp.Rect)).toHaveLength(0);
-  const [mid, end] = ui.sample([650, 800]);
-  expect(commands(mid!, DrawOp.Rect)[0]![2]).toBe(32.5);
-  expect(commands(end!, DrawOp.Rect)[0]![2]).toBe(30);
-  expect(commands(reduced.frame(), DrawOp.Rect)[0]![2]).toBe(30);
+  const [mid, end] = exactly(ui.sample([650, 800]), 2);
+  expect(nth(commands(mid, DrawOp.Rect), 0)[2]).toBe(32.5);
+  expect(nth(commands(end, DrawOp.Rect), 0)[2]).toBe(30);
+  expect(nth(commands(reduced.frame(), DrawOp.Rect), 0)[2]).toBe(30);
   expect(reduced.clock.now()).toBe(0);
 });
 
@@ -62,7 +63,7 @@ test('uses scaled nested percentage boxes and reports layout changes once', asyn
       <View onLayout={changed} style={{ left: '10%', top: 5, width: '50%', background: '#abcdef' }} />
     </View>,
   );
-  expect([...commands(ui.frame(), DrawOp.Rect)[0]!.slice(1, 5)]).toEqual([28, 22, 100, 240]);
+  expect([...nth(commands(ui.frame(), DrawOp.Rect), 0).slice(1, 5)]).toEqual([28, 22, 100, 240]);
   ui.host.resize(400, 120);
   await ui.flush();
   expect(changed).toHaveBeenCalledTimes(2);
@@ -81,7 +82,7 @@ test('flushes effect updates before painting without advancing time, and tears d
     return card(x);
   }
   await ui.render(<Moving />);
-  expect(commands(ui.frame(), DrawOp.Rect)[0]![1]).toBe(120);
+  expect(nth(commands(ui.frame(), DrawOp.Rect), 0)[1]).toBe(120);
   expect(ui.clock.now()).toBe(0);
   ui.destroy();
   ui.destroy();
@@ -167,7 +168,7 @@ test('waits for asynchronous host actions, then paints the updated control on th
   await new Promise<void>((resolve) => setImmediate(resolve));
   release();
   const next = await pending;
-  expect(commands(next, DrawOp.Rect)[0]![5]).toBe(1);
+  expect(nth(commands(next, DrawOp.Rect), 0)[5]).toBe(1);
   expect(ui.host.semantics[0]?.label).toBe('On');
   expect(ui.clock.now()).toBe(0);
 });
@@ -194,7 +195,7 @@ test('settles chained layout updates before returning the drawing at the same ti
     return <View onLayout={(box) => setWidth(Math.min(80, box.width + 20))} style={{ width, background: '#000000' }} />;
   }
   const result = await ui.render(<Measure />);
-  expect(commands(result, DrawOp.Rect)[0]![3]).toBe(80);
+  expect(nth(commands(result, DrawOp.Rect), 0)[3]).toBe(80);
   expect(ui.clock.now()).toBe(125);
 });
 
@@ -221,7 +222,7 @@ test('a stepped property reaches its endpoint on a fractional frame boundary', a
   );
   await ui.render(step(0));
   await ui.render(step(100));
-  const x = (time: number) => commands(ui.at(time), DrawOp.Rect)[0]![1];
+  const x = (time: number) => nth(commands(ui.at(time), DrawOp.Rect), 0)[1];
   expect(x(1024.099)).toBe(0);
   expect(x(1024.1)).toBe(100);
 });

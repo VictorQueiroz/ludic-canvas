@@ -17,8 +17,10 @@ import {
   type DrawFrame,
   type NodeHandle,
 } from '../../src/core.ts';
-import type { AnimatedValueCommand } from '../../src/motion/index.ts';
+import { AnimationInterrupted, type AnimatedValueCommand } from '../../src/motion/index.ts';
 import { FixedLayout } from '../support/fixed-layout.ts';
+import { present as required } from '../../src/present.ts';
+import { nth } from '../support/narrow.ts';
 
 function fixture(transforms = true) {
   const clock = new ManualClock();
@@ -47,8 +49,8 @@ function fixture(transforms = true) {
   const ui = createPortableUI({ host, layout: new FixedLayout(), renderer, fonts: new FontBook(), retainFrame: true });
   const present = (time: number, offsets?: ReadonlyMap<number, number>) => {
     clock.set(time);
-    const frame = player.sample(time, offsets)!;
-    for (const event of values.takeEvents()) ui.animatedValueEvent!(event);
+    const frame = required(player.sample(time, offsets), 'sampled frame');
+    for (const event of values.takeEvents()) required(ui.animatedValueEvent, 'animatedValueEvent')(event);
     return frame.commands;
   };
   return {
@@ -113,10 +115,10 @@ test('reads a scroll region on the host before its first sibling, keeping zero-o
   ui.render(<Panel />);
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
   ui.frame();
-  const link = frames[0]!.bindings?.find((b) => 'scrollRegion' in b);
+  const link = nth(frames, 0).bindings?.find((b) => 'scrollRegion' in b);
   expect(link).toBeDefined();
   expect(present(0)[8]).toBe(0);
-  expect(present(30, new Map([[link!.scrollRegion, 50]]))[8]).toBe(0.5);
+  expect(present(30, new Map([[required(link, 'link').scrollRegion, 50]]))[8]).toBe(0.5);
   ui.destroy();
 });
 
@@ -131,13 +133,14 @@ test('without transform readback even a value-capable renderer stays on the loca
   ui.render(<Control />);
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
   ui.frame();
-  void x.animateTo(100, linear);
+  const moving = x.animateTo(100, linear);
   clock.set(50);
   ui.frame();
   expect(frames.at(-1)?.commands[2]).toBe(100);
   expect(log).toHaveLength(0);
   expect(ui.animatedValueEvent).toBeUndefined();
   ui.destroy();
+  await expect(moving).rejects.toBeInstanceOf(AnimationInterrupted);
 });
 
 test('a locally sampled timeline owns its channel until cancellation even with a host value clock', async () => {
@@ -261,7 +264,7 @@ test('a rejected replacement releases only the new graph and retries without dou
     if (factor === 3) {
       reject(true);
       expect(() => ui.frame()).toThrow('Rejected bindings');
-      const created = log.at(-2)!;
+      const created = required(log.at(-2), 'at()');
       expect(created.op).toBe('derive');
       expect(log.at(-1)).toEqual({ op: 'destroy', handle: created.handle });
       x.snapTo(5);
@@ -289,12 +292,15 @@ test('late events after disposal cannot settle a sibling with matching handle an
     await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
     f.ui.frame();
   }
-  const interrupted = values[0]!.animateTo(10, linear);
-  const running = values[1]!.animateTo(20, linear);
+  const interrupted = nth(values, 0).animateTo(10, linear);
+  const running = nth(values, 1).animateTo(20, linear);
   a.ui.destroy();
-  a.ui.animatedValueEvent!({ phase: 'completed', handle: values[0]!.handle, id: 1, value: 10, velocity: 0 });
+  required(
+    a.ui.animatedValueEvent,
+    'animatedValueEvent',
+  )({ phase: 'completed', handle: nth(values, 0).handle, id: 1, value: 10, velocity: 0 });
   await expect(interrupted).rejects.toMatchObject({ value: 0 });
-  expect(values[1]!.isRunning).toBe(true);
+  expect(nth(values, 1).isRunning).toBe(true);
   b.present(100);
   await expect(running).resolves.toMatchObject({ value: 20 });
   b.ui.destroy();
@@ -323,7 +329,7 @@ test('unmount freezes a derived exit at the accepted presentation and survives r
   reject(false);
   ui.frame();
   const frame = present(50);
-  expect(frame[2]! + frame[9]!).toBe(100);
+  expect(nth(frame, 2) + nth(frame, 9)).toBe(100);
   expect(log.filter((c) => c.op === 'destroy')).toHaveLength(2);
   ui.destroy();
 });
@@ -399,7 +405,7 @@ test('hover and press own the bound opacity until interaction ends', async ({ on
     ui.frame();
     return present(clock.now())[8];
   };
-  void scale.animateTo(3, linear).catch(() => {});
+  const scaling = scale.animateTo(3, linear);
   expect(present(50)[11]).toBe(2);
   pointer('pointermove');
   present(75);
@@ -412,6 +418,8 @@ test('hover and press own the bound opacity until interaction ends', async ({ on
   expect(pointer('pointerdown')).toBe(0.25);
   pointer('pointerup');
   expect(pointer('pointermove', 100)).toBe(1);
+  ui.destroy();
+  await expect(scaling).rejects.toBeInstanceOf(AnimationInterrupted);
 });
 
 test.each([true, false])('numeric takeover with axis retained: %s', async (retainAxis) => {
@@ -444,19 +452,20 @@ test.each([true, false])('numeric takeover with axis retained: %s', async (retai
     ui.render(<Card />);
     await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
     ui.frame();
-    void offset.animateTo(100, linear).catch(() => {});
+    const moving = offset.animateTo(100, linear);
     expect(present(50)[9]).toBe(100);
     ui.render(<Card numeric />);
     await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
     ui.frame();
     const start = present(50);
-    expect(start[2]! + start[9]!).toBe(100);
+    expect(nth(start, 2) + nth(start, 9)).toBe(100);
     expect([...start.slice(11, 13)]).toEqual([3, 2]);
     present(100);
     ui.frame();
     const frame = present(100);
-    expect(frame[2]! + frame[9]!).toBeCloseTo(250);
+    expect(nth(frame, 2) + nth(frame, 9)).toBeCloseTo(250);
     if (retainAxis) expect(frame[11]).toBe(3);
+    await expect(moving).resolves.toEqual({ value: 100, velocity: 0 });
   } finally {
     ui.destroy();
   }
@@ -533,8 +542,8 @@ test('an entrance approaches a moving hosted target and uses root timing default
   ui.render(<Panel />);
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
   ui.frame();
-  void alpha.animateTo(0.5, linear);
-  void x.animateTo(100, { ...linear, duration: 'platform' });
+  const fading = alpha.animateTo(0.5, linear);
+  const moving = x.animateTo(100, { ...linear, duration: 'platform' });
   present(99);
   ui.frame();
   expect.soft(present(99)[8]).toBeCloseTo(0.505 * 0.99);
@@ -542,6 +551,9 @@ test('an entrance approaches a moving hosted target and uses root timing default
   ui.frame();
   expect(present(100)[8]).toBeCloseTo(0.5);
   expect(present(250)[9]).toBeCloseTo(50);
+  await expect(fading).resolves.toEqual({ value: 0.5, velocity: 0 });
+  ui.destroy();
+  await expect(moving).rejects.toBeInstanceOf(AnimationInterrupted);
 });
 
 test.each(['scale', 'scaleX'] as const)(
@@ -593,7 +605,7 @@ test('a new expression samples its running input before the first entrance frame
   ui.render(<App />);
   await vi.waitFor(() => expect(show).toBeDefined(), { interval: 2 });
   ui.frame();
-  void source.animateTo(100, linear);
+  const moving = source.animateTo(100, linear);
   present(50);
   show();
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
@@ -602,6 +614,8 @@ test('a new expression samples its running input before the first entrance frame
   present(51);
   ui.frame();
   expect(present(51)[9]).toBeCloseTo(2.04);
+  ui.destroy();
+  await expect(moving).rejects.toBeInstanceOf(AnimationInterrupted);
 });
 test('an interrupted axis entrance retires in layer units', async () => {
   // Exercise the internal presence channel set without widening public Enter.

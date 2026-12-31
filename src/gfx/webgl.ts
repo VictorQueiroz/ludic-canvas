@@ -38,11 +38,17 @@ interface VertexArrays {
   release(array: WebGLVertexArrayObjectOES): void;
 }
 
+/** The buffer, texture or vertex array at a binding point, or null when nothing is bound. */
+export function boundObject(gl: GL, point: number): object | null {
+  const bound: unknown = gl.getParameter(point);
+  return typeof bound === 'object' ? bound : null;
+}
+
 /** Resolve the core or extension dispatch once per batch, including on context restoration. */
 export function vertexArrays(gl: GL): VertexArrays | undefined {
   if (isWebGL2(gl))
     return {
-      current: () => gl.getParameter(gl.VERTEX_ARRAY_BINDING),
+      current: () => boundObject(gl, gl.VERTEX_ARRAY_BINDING),
       create: () => gl.createVertexArray(),
       bind: (array) => gl.bindVertexArray(array),
       release: (array) => gl.deleteVertexArray(array),
@@ -50,7 +56,7 @@ export function vertexArrays(gl: GL): VertexArrays | undefined {
   const ext = gl.getExtension('OES_vertex_array_object');
   if (ext)
     return {
-      current: () => gl.getParameter(ext.VERTEX_ARRAY_BINDING_OES),
+      current: () => boundObject(gl, ext.VERTEX_ARRAY_BINDING_OES),
       create: () => ext.createVertexArrayOES(),
       bind: (array) => ext.bindVertexArrayOES(array),
       release: (array) => ext.deleteVertexArrayOES(array),

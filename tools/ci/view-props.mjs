@@ -1,24 +1,40 @@
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { parsers } from 'prettier/plugins/typescript';
+import { get, isArray } from '../lib/json.ts';
+
+/** @import { ParserOptions } from 'prettier' */
 
 const path = 'src/runtime/types.ts';
+/**
+ * @param {string} source
+ * @returns {Set<string>}
+ */
 function properties(source) {
-  const file = parsers.typescript.parse(source, {});
-  const props = file.body.find(
+  // The syntax tree is untyped and this parser reads no required options.
+  /** @type {unknown} */
+  const file = parsers.typescript.parse(source, /** @type {ParserOptions} */ ({}));
+  const body = get(file, 'body');
+  const props = (isArray(body) ? body : []).find(
     (node) =>
-      node.type === 'ExportNamedDeclaration' &&
-      node.declaration?.type === 'TSInterfaceDeclaration' &&
-      node.declaration.id.name === 'ViewProps',
+      get(node, 'type') === 'ExportNamedDeclaration' &&
+      get(node, 'declaration', 'type') === 'TSInterfaceDeclaration' &&
+      get(node, 'declaration', 'id', 'name') === 'ViewProps',
   );
-  if (!props) throw new Error(`Cannot find ViewProps in ${path}`);
+  const members = get(props, 'declaration', 'body', 'body');
+  if (!isArray(members)) throw new Error(`Cannot find ViewProps in ${path}`);
   return new Set(
-    props.declaration.body.body
-      .filter((member) => member.type === 'TSPropertySignature')
-      .map((member) => member.key.name ?? member.key.value),
+    members
+      .filter((member) => get(member, 'type') === 'TSPropertySignature')
+      .map((member) => String(get(member, 'key', 'name') ?? get(member, 'key', 'value'))),
   );
 }
 
+/**
+ * @param {string} before
+ * @param {string} after
+ * @param {readonly string[]} entries
+ */
 export function checkViewProps(before, after, entries) {
   const existing = properties(before);
   const added = [...properties(after)].filter((name) => !existing.has(name));
@@ -36,7 +52,7 @@ if (import.meta.main) {
     positionals: [base, head],
   } = parseArgs({ allowPositionals: true });
   if (![base, head].every((sha) => /^[a-f0-9]{40}$/.test(sha))) throw new Error('Expected PR base and head SHAs');
-  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd();
+  const git = (/** @type {string[]} */ ...args) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd();
   const start = git('merge-base', base, head);
   const before = git('show', `${start}:${path}`);
   const after = git('show', `${head}:${path}`);

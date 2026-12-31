@@ -3,6 +3,8 @@ import { expect, test, vi } from 'vitest';
 import { createScrollHandle, type NodeHandle, TextInput, type TextInputHandle, View } from '../src/core.ts';
 import { NativeScrollPresentation } from '../src/platform/native-scroll.ts';
 import { createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 const exit = { opacity: 0, duration: 100 };
 
@@ -25,11 +27,15 @@ test('a delayed composition from a retired editor cannot overwrite its keyed rep
       />
     </View>
   );
-  const semantic = (id: string) => ui.host.semantics.find((n) => n.id === id)!;
+  const semantic = (id: string) =>
+    present(
+      ui.host.semantics.find((n) => n.id === id),
+      'semantics match',
+    );
   await ui.render(form('first'));
   const previous = semantic('name').key;
   const group = semantic('form').key;
-  expect(field.current!.focus()).toBe(true);
+  expect(present(field.current, 'mounted node').focus()).toBe(true);
   ui.host.dispatch({ type: 'edit', key: previous, value: 'preedit', composing: true });
   expect(change).toHaveBeenCalledWith('preedit');
   change.mockClear();
@@ -43,7 +49,7 @@ test('a delayed composition from a retired editor cannot overwrite its keyed rep
   const current = semantic('name').key;
   expect(current).not.toBe(previous);
   expect(semantic('name')).toMatchObject({ parent: semantic('form').key, editor: { value: 'next' } });
-  expect(field.current!.select()).toBe(true);
+  expect(present(field.current, 'mounted node').select()).toBe(true);
   expect(ui.host.focused).toBe(current);
   ui.host.dispatch({ type: 'edit', key: current, value: 'fresh', composing: false });
   expect(change).toHaveBeenCalledWith('fresh');
@@ -59,7 +65,7 @@ test('a reused presentation does not transfer the previous semantic activation o
     <View id="button" label="Button" key="button" onPress={press} exit={exit} style={{ width: 80, height: 36 }} />
   );
   await ui.render(button);
-  const previous = ui.host.semantics[0]!.key;
+  const previous = nth(ui.host.semantics, 0).key;
   await ui.render(null);
   ui.at(40);
   await ui.render(button);
@@ -67,12 +73,12 @@ test('a reused presentation does not transfer the previous semantic activation o
   expect(ui.root.activateFocused()).toBe(false);
   ui.host.dispatch({ type: 'activate', key: previous });
   expect(press).not.toHaveBeenCalled();
-  const current = ui.host.semantics[0]!.key;
+  const current = nth(ui.host.semantics, 0).key;
   expect(current).not.toBe(previous);
   expect(ui.root.focus('button')).toBe(true);
   expect(ui.host.focused).toBe(current);
   ui.at(90);
-  expect(ui.host.semantics[0]!.key).toBe(current);
+  expect(nth(ui.host.semantics, 0).key).toBe(current);
   ui.host.dispatch({ type: 'activate', key: current });
   expect(press).toHaveBeenCalledTimes(1);
 });
@@ -84,9 +90,9 @@ test('reviving a scroll layer between paints gives its native viewport a fresh o
     (geometry) => {
       const active = new Set<number>();
       for (let i = 0; i < geometry.length; i += 8) {
-        const id = geometry[i]!;
+        const id = nth(geometry, i);
         active.add(id);
-        if (!offsets.has(id)) offsets.set(id, geometry[i + 6]!);
+        if (!offsets.has(id)) offsets.set(id, nth(geometry, i + 6));
       }
       for (const id of offsets.keys()) if (!active.has(id)) offsets.delete(id);
     },
@@ -114,7 +120,7 @@ test('reviving a scroll layer between paints gives its native viewport a fresh o
   before.scrollTo(120);
   ui.at(10);
   expect(before.getSnapshot().offset).toBe(120);
-  const previousKey = ui.host.semantics[0]!.key;
+  const previousKey = nth(ui.host.semantics, 0).key;
   expect(offsets.get(previousKey)).toBe(120);
 
   ui.root.render(null);
@@ -123,7 +129,7 @@ test('reviving a scroll layer between paints gives its native viewport a fresh o
   const next = createScrollHandle();
   await ui.render(list(next));
   ui.at(20);
-  const key = ui.host.semantics[0]!.key;
+  const key = nth(ui.host.semantics, 0).key;
   expect(offsets.has(previousKey)).toBe(false);
   expect(offsets.get(key)).toBe(0);
   expect(next.getSnapshot().offset).toBe(0);

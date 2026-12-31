@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
+import { present } from '../../src/present.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium software adapters');
 test.use({
@@ -26,12 +27,12 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
         await page.goto('/tests/browser/light/?backend=' + backend);
         await expect(page.locator('output')).toHaveText(backend);
         const paint = async () => {
-          await page.evaluate(() => (window as any).paintLight());
+          await page.evaluate(() => window.paintLight());
           const { pixels, width, channels } = decodeScreenshot(
             await page.screenshot({ clip: { x: 0, y: 0, width: 340, height: 160 }, scale: 'device' }),
           );
           return (x: number, y: number, c = 0) =>
-            pixels[(Math.floor(y * scale) * width + Math.floor(x * scale)) * channels + c]!;
+            present(pixels[(Math.floor(y * scale) * width + Math.floor(x * scale)) * channels + c], 'pixels entry');
         };
         const pixel = await paint();
         expect(pixel(50, 138)).toBeGreaterThan(245);
@@ -69,9 +70,11 @@ function sampleLight(page: Page) {
   return (x: number, y: number) =>
     page.evaluate(
       ({ x, y }) => {
-        (window as any).paintLight();
-        const canvas = document.querySelector('canvas')!;
-        const gl = canvas.getContext('webgl')!;
+        window.paintLight();
+        const canvas = document.querySelector('canvas');
+        if (!canvas) throw new Error('Missing canvas');
+        const gl = canvas.getContext('webgl');
+        if (!gl) throw new Error('Missing webgl context');
         const pixel = new Uint8Array(4);
         gl.readPixels(
           Math.floor((x * canvas.width) / canvas.clientWidth),
@@ -82,7 +85,7 @@ function sampleLight(page: Page) {
           gl.UNSIGNED_BYTE,
           pixel,
         );
-        return pixel[0]!;
+        return pixel[0] ?? NaN;
       },
       { x, y },
     );
@@ -110,7 +113,7 @@ test('pointer lighting follows native fields without routing their gestures to t
       await field.evaluate((el: HTMLInputElement | HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]),
     ).toEqual([0, 3]);
   }
-  expect(await page.evaluate(() => (window as any).canvasMoves())).toBe(0);
+  expect(await page.evaluate(() => window.canvasMoves())).toBe(0);
   await page.mouse.move(390, 90);
   expect(await light(313, 90)).toBeCloseTo(26, -1);
 });
@@ -120,12 +123,12 @@ test('selection capture moves the light without dispatching a canvas drag', asyn
   await page.goto('/tests/browser/light/?backend=webgl1&selectable');
   await expect(page.locator('output')).toHaveText('webgl1');
   const light = sampleLight(page);
-  const moves = () => page.evaluate(() => (window as any).canvasMoves());
+  const moves = () => page.evaluate(() => window.canvasMoves());
   await page.mouse.move(236, 24);
   const before = await moves();
   await page.mouse.down();
   await page.mouse.move(312, 84);
-  await expect.poll(() => page.evaluate(() => (window as any).selected())).toBe('Select me');
+  await expect.poll(() => page.evaluate(() => window.selected())).toBe('Select me');
   expect(await light(312, 84)).toBeGreaterThan(246);
   await page.mouse.move(265, 84);
   expect(await light(265, 84)).toBeGreaterThan(246);
@@ -178,9 +181,9 @@ test('touch selection handles carry a paint-only sample until release or cancell
   const end = (type: 'touchCancel' | 'touchEnd') => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [] });
   try {
     await start(253, 24);
-    await expect.poll(() => page.evaluate(() => (window as any).selected())).toBe('Select');
+    await expect.poll(() => page.evaluate(() => window.selected())).toBe('Select');
     await end('touchEnd');
-    const moves = await page.evaluate(() => (window as any).canvasMoves());
+    const moves = await page.evaluate(() => window.canvasMoves());
     for (const [endpoint, x, finish] of [
       ['focus', 310, 'touchEnd'],
       ['anchor', 256, 'touchCancel'],
@@ -188,8 +191,8 @@ test('touch selection handles carry a paint-only sample until release or cancell
     ] as const) {
       const handle = page.locator('[data-ludic-selection-handle="' + endpoint + '"]');
       await expect(handle).toBeVisible();
-      const box = await handle.boundingBox();
-      await start(box!.x + 10, box!.y + 10);
+      const box = present(await handle.boundingBox(), 'bounding box');
+      await start(box.x + 10, box.y + 10);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 87, id: 7 }] });
       expect(await light(x, 87)).toBeGreaterThan(246);
       if (finish === 'blur') {
@@ -199,7 +202,7 @@ test('touch selection handles carry a paint-only sample until release or cancell
       } else await end(finish);
       expect(await light(x, 87)).toBeCloseTo(26, -1);
     }
-    expect(await page.evaluate(() => (window as any).canvasMoves())).toBe(moves);
+    expect(await page.evaluate(() => window.canvasMoves())).toBe(moves);
   } finally {
     await cdp.detach();
   }
@@ -212,7 +215,7 @@ test('active touches across canvas and native fields take precedence over mouse 
   await expect(page.locator('output')).toHaveText('webgl1');
   const light = sampleLight(page);
   const cdp = await page.context().newCDPSession(page);
-  const moves = () => page.evaluate(() => (window as any).canvasMoves());
+  const moves = () => page.evaluate(() => window.canvasMoves());
   try {
     for (const [mouseX, mouseY, x, y, finish] of [
       [326, 40, 303, 90, 'touchCancel'],
@@ -247,12 +250,12 @@ test('an editor touch and a captured mouse selection share one lighting clock wi
   const cdp = await page.context().newCDPSession(page);
   try {
     const editor = page.getByRole('textbox', { name: 'Name' });
-    const box = await editor.boundingBox();
-    const y = Math.round(box!.y + box!.height / 2);
+    const box = present(await editor.boundingBox(), 'bounding box');
+    const y = Math.round(box.y + box.height / 2);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y, id: 5 }] });
     expect(await light(300, y)).toBeGreaterThan(246);
     await page.mouse.move(236, 24);
-    const moves = await page.evaluate(() => (window as any).canvasMoves());
+    const moves = await page.evaluate(() => window.canvasMoves());
     await page.mouse.down();
     await page.mouse.move(265, 84);
     expect(await light(265, 84)).toBeGreaterThan(246);
@@ -264,8 +267,8 @@ test('an editor touch and a captured mouse selection share one lighting clock wi
     await page.mouse.move(306, 92);
     expect(await light(306, 92)).toBeGreaterThan(246);
     await page.mouse.up();
-    expect(await page.evaluate(() => (window as any).selected())).toBe('Select me');
-    expect(await page.evaluate(() => (window as any).canvasMoves())).toBe(moves);
+    expect(await page.evaluate(() => window.selected())).toBe('Select me');
+    expect(await page.evaluate(() => window.canvasMoves())).toBe(moves);
   } finally {
     await cdp.detach();
   }

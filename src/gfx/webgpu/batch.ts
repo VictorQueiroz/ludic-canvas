@@ -1,3 +1,4 @@
+import { present } from '../../present.ts';
 import { backdropRegion } from '../backdrop.ts';
 import type { Treatments } from '../../runtime/treatments.ts';
 import type { Font } from '../font.ts';
@@ -104,7 +105,7 @@ export class GpuBatch implements RenderContext {
         entries: [
           { binding: 0, resource: { buffer: this.#frame } },
           { binding: 1, resource: this.#sampler },
-          ...[image, ...[0, 1, 2, 3].map((i) => fonts[i] ?? fonts[0]!)].map((texture, i) => ({
+          ...[image, ...[0, 1, 2, 3].map((i) => fonts[i] ?? present(fonts[0], 'font texture'))].map((texture, i) => ({
             binding: i + 2,
             resource: texture.createView(),
           })),
@@ -168,7 +169,7 @@ export class GpuBatch implements RenderContext {
     let range = this.#ranges.at(-1);
     if (!range || range.clip !== clip || (image && image !== range.image)) {
       // A font is always available as an unused texture binding.
-      range = { start: this.#count, count: 0, clip, image: image ?? this.#fonts[0]! };
+      range = { start: this.#count, count: 0, clip, image: image ?? present(this.#fonts[0], 'font texture') };
       this.#ranges.push(range);
     }
     const offset = this.#count++ * STRIDE;

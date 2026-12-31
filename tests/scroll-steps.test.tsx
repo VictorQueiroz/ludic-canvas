@@ -16,6 +16,7 @@ import {
   type ViewProps,
 } from '../src/core.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
+import { present } from '../src/present.ts';
 
 async function fixture(
   props: ViewProps = {},
@@ -248,7 +249,7 @@ it.each(['focus', 'pixel', 'step', 'touch', 'destroy'])(
   async (kind) => {
     const ref = createRef<HostNode>();
     const { ui, host, key, wheel, frame } = await fixture({ ref, touchMomentum: true });
-    const node = ref.current!;
+    const node = present(ref.current, 'mounted node');
     const now = host.scheduler.now;
     host.scheduler.now = () => {
       host.scheduler.now = now;
@@ -331,7 +332,7 @@ it('does not move a retained exit or transfer its destination to a replacement',
     ref,
     exit: { opacity: 0, animation: { type: 'timing', duration: 500, curve: 'linear' } },
   });
-  const old = ref.current!;
+  const old = present(ref.current, 'mounted node');
   key('End');
   const offset = frame(55);
   await new Promise<void>((resolve) => {
@@ -413,8 +414,8 @@ it('does not revive a step whose ancestor hides and reappears during the clock q
   const now = host.scheduler.now;
   host.scheduler.now = () => {
     host.scheduler.now = now;
-    ref.current!.hidden = true;
-    ref.current!.hidden = false;
+    present(ref.current, 'mounted node').hidden = true;
+    present(ref.current, 'mounted node').hidden = false;
     return 0;
   };
   key('End');
@@ -491,7 +492,7 @@ it('does not submit or reactivate a seek if the host tears down during a placeme
       return ref.current ? { [ref.current.id]: [1, 0, 0, 1, 0, 0] } : undefined;
     },
   );
-  const node = ref.current!;
+  const node = present(ref.current, 'mounted node');
   key('End');
   const position = frame(20);
   const submit = vi.spyOn(renderer, 'submit');
@@ -544,7 +545,7 @@ it.each(['inner failure', 'outer failure', 'cancellation', 'reduced'])(
     const { host, frame, key, ui, wheel } = await fixture({ ref });
     const error = new Error('clock failure');
     const reports: unknown[] = [];
-    ref.current!.ctx.onError = (reason) => reports.push(reason);
+    present(ref.current, 'mounted node').ctx.onError = (reason) => reports.push(reason);
     key('End');
     const clock = host.scheduler.now;
     host.scheduler.now = () => {
@@ -597,7 +598,7 @@ it.each([NaN, Infinity])(
     const ref = createRef<HostNode>();
     const { host, key, frame } = await fixture({ ref });
     const errors: unknown[] = [];
-    ref.current!.ctx.onError = (reason) => errors.push(reason);
+    present(ref.current, 'mounted node').ctx.onError = (reason) => errors.push(reason);
     key('End');
     const clock = host.scheduler.now;
     host.scheduler.now = () => timestamp;
@@ -624,7 +625,7 @@ it('keeps a nested discrete wheel step if the outer placement query then fails',
   );
   const error = new Error('placement rejected');
   const reports: unknown[] = [];
-  ref.current!.ctx.onError = (reason) => reports.push(reason);
+  present(ref.current, 'mounted node').ctx.onError = (reason) => reports.push(reason);
   key('End');
   at(55);
   hook = () => {
@@ -648,7 +649,10 @@ it.each(['edit', 'composition', 'compositionend', 'ArrowLeft', 'PageDown', 'draf
       <TextInput id="editor" label="Editor" value="" onValueChange={onValueChange} />,
     );
     expect(ui.focus('editor')).toBe(true);
-    const id = host.semantics.find((n) => n.id === 'editor')!.key;
+    const id = present(
+      host.semantics.find((n) => n.id === 'editor'),
+      'semantics match',
+    ).key;
     expect(wheel(2, 1)).toBe(true);
     const offset = frame(20);
     expect(offset).toBeGreaterThan(0);

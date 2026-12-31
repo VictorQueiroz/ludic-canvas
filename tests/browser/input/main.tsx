@@ -10,9 +10,10 @@ import {
   type UIWheelEvent,
   type UIRoot,
 } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
-const canvas = document.querySelector('canvas')!;
-const stage = document.querySelector('#stage')!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
+const stage = present(document.querySelector('#stage'), '#stage');
 const errors: string[] = [];
 const calls: {
   name: string;
@@ -73,7 +74,7 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
       root.selection?.selectAll();
       labels.beforePaint = root.selection?.text() ?? '';
     }
-    if (name === 'editor-external') document.querySelector<HTMLElement>('output')!.focus();
+    if (name === 'editor-external') present(document.querySelector<HTMLElement>('output'), 'output').focus();
     if (name === 'removed') {
       const button = document.activeElement as HTMLElement;
       retired.activated = root.activateFocused();
@@ -192,7 +193,7 @@ function render(name: string) {
 function frame() {
   for (const ui of roots) ui.frame();
   ready = committed;
-  document.querySelector('output')!.textContent = ready;
+  present(document.querySelector('output'), 'output').textContent = ready;
 }
 const externalEvents = new AbortController();
 stage.addEventListener(
@@ -234,38 +235,38 @@ async function second() {
   roots.add(ui);
   return { ui, surface };
 }
-Object.assign(window, {
-  routing: {
-    retired,
-    labels,
-    root,
-    canvas,
-    render,
-    wheel,
-    over,
-    frame,
-    calls,
-    errors,
-    outer,
-    inner,
-    second,
-    get ready() {
-      return ready;
-    },
-    get external() {
-      return external;
-    },
-    mode(value: string) {
-      mode = value;
-      render('bubble');
-    },
-    destroy() {
-      roots.delete(root);
-      externalEvents.abort();
-      root.destroy();
-    },
+const routing = {
+  retired,
+  labels,
+  root,
+  canvas,
+  render,
+  wheel,
+  over,
+  frame,
+  calls,
+  errors,
+  outer,
+  inner,
+  second,
+  get ready() {
+    return ready;
   },
-});
+  get external() {
+    return external;
+  },
+  mode(value: string) {
+    mode = value;
+    render('bubble');
+  },
+  destroy() {
+    roots.delete(root);
+    externalEvents.abort();
+    root.destroy();
+  },
+};
+export type Harness = { routing: typeof routing };
+Object.assign(window, { routing } satisfies Harness);
 render('map');
 function tick() {
   frame();

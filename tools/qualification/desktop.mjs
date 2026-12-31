@@ -8,6 +8,18 @@ import { pathToFileURL } from 'node:url';
 import { chromium, expect } from '@playwright/test';
 import { verifyArtifact, verifyConsumer } from '../release/verify.mjs';
 import { writeCheckpoint } from './record.mjs';
+import { errorCode, errorMessage, expectShape, get, parseJson, string } from '../lib/json.ts';
+
+/** @import { Browser } from '@playwright/test' */
+/** @import { PreviewServer } from 'vite' */
+/** @import { DesktopReport } from './acquisition.d.ts' */
+
+/**
+ * The consumer's own Vite, loaded from its installed dependencies.
+ * @param {unknown} value
+ * @returns {value is Pick<typeof import('vite'), 'preview'>}
+ */
+const isVite = (value) => typeof get(value, 'preview') === 'function';
 
 const root = resolve(import.meta.dirname, '../..');
 const { values } = parseArgs({
@@ -32,10 +44,14 @@ try {
   await access(output);
   throw new Error('Choose a new --output path; acquired reports are never overwritten');
 } catch (error) {
-  if (error.code !== 'ENOENT') throw error;
+  if (errorCode(error) !== 'ENOENT') throw error;
 }
-const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+const digest = (/** @type {string | Uint8Array} */ bytes) => createHash('sha256').update(bytes).digest('hex');
+const git = (/** @type {string[]} */ ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+/**
+ * @param {string[]} args
+ * @param {string} cwd
+ */
 const npm = (args, cwd) =>
   execFileSync(process.execPath, [npmCli, ...args], {
     cwd,
@@ -44,6 +60,7 @@ const npm = (args, cwd) =>
     maxBuffer: 16 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+/** @type {DesktopReport} */
 const report = {
   schema: 1,
   startedAt,
@@ -85,7 +102,12 @@ const freeBytes = async () => {
   return disk.bavail * disk.bsize;
 };
 const save = () => writeCheckpoint(output, report);
-let staging, browser, server;
+/** @type {string | undefined} */
+let staging;
+/** @type {Browser | undefined} */
+let browser;
+/** @type {PreviewServer | undefined} */
+let server;
 try {
   if ((await freeBytes()) < 512 * 1024 * 1024)
     throw new Error('Desktop acquisition needs at least 512 MiB free before preparation');
@@ -99,24 +121,27 @@ try {
         .split(/[\\/]/)
         .some((part) => ['node_modules', 'dist'].includes(part)),
   });
-  const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
-  const version = manifest.dependencies['ludic-canvas'];
-  const lock = JSON.parse(await readFile(join(project, 'package-lock.json'), 'utf8'));
+  const manifest = parseJson(await readFile(join(project, 'package.json'), 'utf8'));
+  const version = expectShape(get(manifest, 'dependencies', 'ludic-canvas'), string, 'consumer SDK version');
+  const lock = parseJson(await readFile(join(project, 'package-lock.json'), 'utf8'));
+  /** @type {unknown} */
   const metadata = await fetch(`https://registry.npmjs.org/ludic-canvas/${version}`, {
     signal: AbortSignal.timeout(60000),
   }).then((response) => {
     if (!response.ok) throw new Error(`Registry metadata HTTP ${response.status}`);
     return response.json();
   });
-  const tarball = await fetch(metadata.dist.tarball, { signal: AbortSignal.timeout(60000) }).then((response) => {
+  const tarballUrl = expectShape(get(metadata, 'dist', 'tarball'), string, 'registry tarball URL');
+  const tarball = await fetch(tarballUrl, { signal: AbortSignal.timeout(60000) }).then((response) => {
     if (!response.ok) throw new Error(`Registry tarball HTTP ${response.status}`);
     return response.arrayBuffer();
   });
-  report.artifact = verifyArtifact(metadata, Buffer.from(tarball), {
+  const artifact = verifyArtifact(metadata, Buffer.from(tarball), {
     version,
     commit: git('rev-parse', `v${version}^{commit}`),
   });
-  verifyConsumer(manifest, lock, report.artifact);
+  report.artifact = artifact;
+  verifyConsumer(manifest, lock, artifact);
   report.source.sdkDiffFromRelease = git('diff', `v${version}`, '--', 'src') || 'identical';
   report.consumerSource = {
     mainSha256: digest(await readFile(join(project, 'src/main.tsx'))),
@@ -167,21 +192,26 @@ await acquisition.mount();\n`,
   };
   console.log(npm(['run', 'build'], project));
   if ((await freeBytes()) < 256 * 1024 * 1024) throw new Error('Insufficient disk headroom after consumer preparation');
-  const { preview } = await import(pathToFileURL(join(project, 'node_modules/vite/dist/node/index.js')).href);
-  server = await preview({
+  /** @type {unknown} */
+  const vite = await import(pathToFileURL(join(project, 'node_modules/vite/dist/node/index.js')).href);
+  if (!isVite(vite)) throw new Error('The consumer Vite does not export preview');
+  server = await vite.preview({
     root: project,
     preview: { host: '127.0.0.1', port: 0, strictPort: true },
     logLevel: 'error',
   });
   const address = server.httpServer.address();
+  if (!address || typeof address === 'string') throw new Error('The preview server is not listening on a port');
   report.server = { mode: 'production-preview', host: 'loopback' };
   browser = await chromium.launch({ channel: 'chrome', headless: values.headless });
-  report.browser = {
+  /** @type {NonNullable<DesktopReport['browser']>} */
+  const browserReport = {
     name: 'installed Chrome',
     version: browser.version(),
     isolatedProfile: true,
     softwareGpuRequested: false,
   };
+  report.browser = browserReport;
   const context = await browser.newContext({ viewport: report.configuration.viewport, deviceScaleFactor: 2 });
   const page = await context.newPage();
   page.on('pageerror', (error) => report.errors.push({ at: new Date().toISOString(), message: error.message }));
@@ -194,17 +224,20 @@ await acquisition.mount();\n`,
     await expect(page.getByRole('button', { name: 'Pause survey', exact: true })).toBeAttached();
   };
   await ready();
-  report.browser.graphics = await page.locator('#survey-world').evaluate((canvas) => {
-    const gl = canvas.getContext('webgl2');
+  const graphics = await page.locator('#survey-world').evaluate((canvas) => {
+    const gl = canvas instanceof HTMLCanvasElement ? canvas.getContext('webgl2') : null;
+    if (!gl) throw new Error('The survey world does not expose its WebGL 2 context');
     const extension = gl.getExtension('WEBGL_debug_renderer_info');
-    return {
-      renderer: gl.getParameter(extension ? extension.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
-      vendor: gl.getParameter(extension ? extension.UNMASKED_VENDOR_WEBGL : gl.VENDOR),
-    };
+    /** @type {unknown} */
+    const renderer = gl.getParameter(extension ? extension.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    /** @type {unknown} */
+    const vendor = gl.getParameter(extension ? extension.UNMASKED_VENDOR_WEBGL : gl.VENDOR);
+    return { renderer, vendor };
   });
-  if (/swiftshader|llvmpipe|software/i.test(report.browser.graphics.renderer))
+  browserReport.graphics = graphics;
+  if (/swiftshader|llvmpipe|software/i.test(String(graphics.renderer)))
     throw new Error('Physical acquisition requires a hardware GPU');
-  const checkpoint = async (phase) => {
+  const checkpoint = async (/** @type {string} */ phase) => {
     const diskFreeBytes = await freeBytes();
     if (diskFreeBytes < 128 * 1024 * 1024)
       throw new Error('Storage headroom below 128 MiB; acquisition stopped before persistence failure');
@@ -317,18 +350,20 @@ await acquisition.mount();\n`,
     report.remaining.push('No hidden/visible transition observed; tab background/resume remains unqualified');
 } catch (error) {
   report.status = 'failed';
-  report.error = error.stack;
+  const stack = get(error, 'stack');
+  report.error = typeof stack === 'string' ? stack : errorMessage(error);
   process.exitCode = 1;
 } finally {
   report.finishedAt = new Date().toISOString();
   try {
     await save();
   } catch (error) {
-    console.error(`Report persistence failed; the last completed checkpoint is retained: ${error.message}`);
+    console.error(`Report persistence failed; the last completed checkpoint is retained: ${errorMessage(error)}`);
     process.exitCode = 1;
   } finally {
     if (browser) await browser.close();
-    if (server) await new Promise((done) => server.httpServer.close(done));
+    const started = server;
+    if (started) await new Promise((done) => started.httpServer.close(done));
     if (staging) await rm(staging, { recursive: true, force: true });
   }
   console.log(`Qualification record: ${output}`);

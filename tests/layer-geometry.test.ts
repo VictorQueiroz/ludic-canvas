@@ -7,6 +7,7 @@ import {
   verticalRange,
   type LayerTransform,
 } from '../src/platform/layer-geometry.ts';
+import { present } from '../src/present.ts';
 
 const layer: LayerProperties = {
   x: 20,
@@ -32,10 +33,10 @@ it('converts device placement once, rotating clockwise after independent scales 
     2,
   );
   // Fixed center (35,20); the top-left corner moves to (65,-20).
-  const center = unproject(matrix, 35, 20)!;
+  const center = present(unproject(matrix, 35, 20), 'unproject()');
   expect(center.x).toBeCloseTo(20);
   expect(center.y).toBeCloseTo(10);
-  const corner = unproject(matrix, 65, -20)!;
+  const corner = present(unproject(matrix, 65, -20), 'unproject()');
   expect(corner.x).toBeCloseTo(0);
   expect(corner.y).toBeCloseTo(0);
   const box = layerBounds(matrix, bounds);

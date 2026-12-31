@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { createScrollHandle, profileRegion, View, type FrameMetrics } from '../src/core.ts';
 import { createMotionHarness } from './support/motion-harness.ts';
+import { exactly } from './support/narrow.ts';
 
 test('React samples are opt-in per root and reset after each reported frame', async ({ onTestFinished }) => {
   const plain: FrameMetrics[] = [];
@@ -61,23 +62,22 @@ test('every scroll region keeps its frame identity and offset when labels change
   await ui.render(panels('Overview'));
 
   await ui.render(panels());
-  const [first, scrolled, renamed, removed] = frames;
-  expect(first!.regions).toHaveLength(2);
-  const [a, b] = first!.regions;
-  expect(a!.id).not.toBe(b!.id);
-  expect(a!.handle).toBe(left);
-  expect(b!.handle).toBe(right);
-  expect(first!.regions.map(({ label, offset }) => [label, offset])).toEqual([
+  const [first, scrolled, renamed, removed] = exactly(frames, 4);
+  const [a, b] = exactly([...first.regions], 2);
+  expect(a.id).not.toBe(b.id);
+  expect(a.handle).toBe(left);
+  expect(b.handle).toBe(right);
+  expect(first.regions.map(({ label, offset }) => [label, offset])).toEqual([
     ['Items', 0],
     ['Items', 0],
   ]);
-  expect(scrolled!.regions).toEqual([
+  expect(scrolled.regions).toEqual([
     { ...a, offset: 32 },
     { ...b, offset: 47 },
   ]);
-  expect(renamed!.regions).toEqual([
+  expect(renamed.regions).toEqual([
     { ...a, label: 'Overview', offset: 32 },
     { ...b, offset: 47 },
   ]);
-  expect(removed!.regions).toEqual([{ ...b, offset: 47 }]);
+  expect(removed.regions).toEqual([{ ...b, offset: 47 }]);
 });

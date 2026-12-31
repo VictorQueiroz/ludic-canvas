@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
+import { present } from '../../src/present.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium software adapters');
 test.use({
@@ -28,7 +29,7 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
             await page.screenshot({ clip: { x: 0, y: 0, width: 340, height: 160 }, scale: 'device' }),
           );
           return (x: number, y: number, c = 0) =>
-            pixels[(Math.floor(y * scale) * width + Math.floor(x * scale)) * channels + c]!;
+            present(pixels[(Math.floor(y * scale) * width + Math.floor(x * scale)) * channels + c], 'pixels entry');
         };
         const pixel = await shot();
         expect(pixel(70, 55)).toBeGreaterThan(55);
@@ -53,7 +54,7 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
         expect(pixel(240, 71, 2)).toBeGreaterThan(90);
         expect(pixel(240, 71, 2)).toBeLessThan(155);
         expect(pixel(296, 68, 2)).toBe(0);
-        await page.evaluate(() => (window as any).updateScene());
+        await page.evaluate(() => window.updateScene());
         await expect(page.locator('output')).toHaveText('Updated');
         const after = await shot();
         expect(after(70, 55)).toBeGreaterThan(129);

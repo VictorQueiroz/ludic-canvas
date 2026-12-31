@@ -6,6 +6,8 @@ import { Font, FontBook, type AtlasJson } from '../src/gfx/font.ts';
 import { createUiRoot } from '../src/runtime/reconciler.ts';
 import { HostNode } from '../src/runtime/nodes.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 async function setup(onError?: (error: unknown) => void) {
   const layout = await YogaLayout.load(readFileSync(new URL('../assets/layout.wasm', import.meta.url)));
   const fonts = new FontBook();
@@ -30,7 +32,7 @@ describe('public React primitives', () => {
     const { root, layout } = await setup(onError);
     root.render(createElement('div'));
     await vi.waitFor(() => expect(onError).toHaveBeenCalled());
-    expect(String(onError.mock.calls[0]![0])).toContain('Unsupported');
+    expect(String(nth(onError.mock.calls, 0)[0])).toContain('Unsupported');
     root.destroy();
     layout.dispose();
   });
@@ -50,7 +52,7 @@ describe('public React primitives', () => {
     }
     root.render(createElement(Counter));
     await vi.waitFor(() => expect(texts(root.root)).toBe('Count 0'));
-    increment!();
+    present(increment, 'increment')();
     await vi.waitFor(() => expect(texts(root.root)).toBe('Count 1'));
     layout.calculate(root.root.yoga, 320, 200);
     root.destroy();

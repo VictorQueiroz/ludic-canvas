@@ -27,7 +27,7 @@ for (const kind of [
       await panTouch(page, viewport, 160);
       expect(
         await viewport.evaluate((el) => {
-          const { root, scroll } = (window as any).nativeScrolling;
+          const { root, scroll } = window.nativeScrolling;
           const before = el.scrollTop;
           root.frame();
           const snapshot = scroll.getSnapshot();
@@ -37,7 +37,7 @@ for (const kind of [
       return;
     }
     const start = await page.evaluate(() => {
-      (window as any).nativeScrolling.pause();
+      window.nativeScrolling.pause();
       return Date.now() / 1000;
     });
     // Set input timestamps independently of transport delays. Drive rendering only after delivery.
@@ -64,7 +64,7 @@ for (const kind of [
       await expect(item).toBeFocused();
     }
     const result = await page.evaluate(() => {
-      const { root, scroll, errors } = (window as any).nativeScrolling;
+      const { root, scroll, errors } = window.nativeScrolling;
       const now = performance.now();
       root.frame(now);
       root.frame(now + 250);

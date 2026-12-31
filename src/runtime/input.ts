@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import { LightingPointers } from './lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 // Per-root pointer capture, keyboard routing, modal focus and DOM semantics.
@@ -90,8 +91,8 @@ export class InputSystem extends PointerRouter {
         const track = top && this.trackAt(x, y, top);
         if (track && inside(node, track)) return false;
         for (let i = painter.visible.length - 1; i >= 0; i--) {
-          const front = painter.visible[i]!;
-          if (front === node) break;
+          const front = painter.visible[i];
+          if (!front || front === node) break;
           if (!this.contains(front, x, y) || inside(front, node) || inside(node, front)) continue;
           if (front.props.pointerEvents === 'box-none') continue;
           let layer: HostNode | undefined = front;
@@ -468,19 +469,20 @@ export class InputSystem extends PointerRouter {
   }
   navigate(direction: Direction): boolean {
     const candidates = this.#eligible();
-    if (!candidates.length) return false;
+    const [first] = candidates;
+    if (!first) return false;
     const current = this.#focused();
     for (let node = current; node && inside(node, this.modal); node = node.parent) {
       if (node.props.onNavigate) {
         let handled = false;
         this.call(() => {
-          handled = node.props.onNavigate!(direction);
+          handled = node.props.onNavigate?.(direction) ?? false;
         });
         if (handled) return true;
       }
     }
     if (!current) {
-      candidates[0]![1].focus({ preventScroll: true });
+      first[1].focus({ preventScroll: true });
       return true;
     }
     const cx = current.abs.x + current.abs.w / 2,
@@ -594,8 +596,9 @@ export class InputSystem extends PointerRouter {
       if (current) return;
     }
     for (let i = this.painter.hitList.length - 1; i >= 0; i--) {
-      const n = this.painter.hitList[i]!;
+      const n = this.painter.hitList[i];
       if (
+        n &&
         !n.unmounted &&
         inside(n, this.modal) &&
         !n.props.disabled &&
@@ -691,7 +694,8 @@ export class InputSystem extends PointerRouter {
       if (group && focusedBefore === n && (replacing || !keyboardRegion(n))) group.blur();
       if (native && group !== native) {
         if (group) {
-          for (const child of [...group.childNodes]) this.#native!.content(n)!.append(child);
+          const content = present(this.#native?.content(n), 'native scroll content');
+          for (const child of [...group.childNodes]) content.append(child);
           group.remove();
         }
         group = native;

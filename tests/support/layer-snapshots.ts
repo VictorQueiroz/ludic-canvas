@@ -7,6 +7,7 @@ import {
 } from '../../src/core.ts';
 import type { Color, Transform } from '../../src/motion/spec.ts';
 import { expectClose } from './motion-samples.ts';
+import { nth } from './narrow.ts';
 
 interface LayerSnapshot extends LayerProperties {
   id: number;
@@ -52,10 +53,10 @@ export class LayerSnapshots {
     const { commands } = this.#expanded;
     const references = new Set<number>();
     for (let i = 0; i < frame.commands.length; i += stride)
-      if (frame.commands[i] === DrawOp.LayerReuse) references.add(frame.commands[i + 1]!);
+      if (frame.commands[i] === DrawOp.LayerReuse) references.add(nth(frame.commands, i + 1));
     const stack: LayerSnapshot[] = [];
     for (let i = 0; i < commands.length; i += stride) {
-      const field = (index: number) => commands[i + index]!;
+      const field = (index: number) => nth(commands, i + index);
       const parent = stack.at(-1);
       switch (field(0)) {
         case DrawOp.LayerOpen: {

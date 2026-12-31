@@ -3,9 +3,14 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, basename } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-// Stage complete bytes before replacing the previous checkpoint. A failed write
-// must not truncate the last acquired report. The pair of renames is not a
-// filesystem-wide transaction; readers still verify the companion checksum.
+/**
+ * Stage complete bytes before replacing the previous checkpoint. A failed write
+ * must not truncate the last acquired report. The pair of renames is not a
+ * filesystem-wide transaction; readers still verify the companion checksum.
+ * @param {string} output
+ * @param {unknown} report
+ * @param {(path: string, bytes: string | Uint8Array) => Promise<void>} [write]
+ */
 export async function writeCheckpoint(output, report, write = writeFile) {
   const temporary = `${output}.${process.pid}.pending`;
   const checksum = `${temporary}.sha256`;

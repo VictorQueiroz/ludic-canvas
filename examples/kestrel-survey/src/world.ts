@@ -35,7 +35,7 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
   const sand = material('#b79a70', { vertexColors: true, flatShading: true });
   const terrain = new THREE.PlaneGeometry(110, 110, 100, 100);
   terrain.rotateX(-Math.PI / 2);
-  const positions = terrain.attributes.position!;
+  const positions = terrain.getAttribute('position');
   const colors: number[] = [];
   const color = new THREE.Color();
   for (let i = 0; i < positions.count; i++) {
@@ -269,7 +269,8 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
       for (const [index, ring] of beaconRings.entries()) {
         ring.visible = !state.samples[index];
         ring.scale.setScalar(index === state.selected ? 1.12 : 1);
-        crystals[index]!.position.y = state.samples[index] ? -0.35 : 0;
+        const crystal = crystals[index];
+        if (crystal) crystal.position.y = state.samples[index] ? -0.35 : 0;
       }
       const distance = state.overview ? 45 : 20 + state.zoom * 18;
       const aspectBoost = w / h < 0.75 ? 1.12 : 1;
@@ -287,7 +288,7 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
       if (!state.reducedMotion) dust.position.x = Math.sin(state.elapsed * 0.1) * 2;
       route.visible = Boolean(state.destination);
       if (state.destination) {
-        const position = routeGeometry.attributes.position!;
+        const position = routeGeometry.getAttribute('position');
         for (let i = 0; i < 33; i++) {
           const t = i / 32,
             x = state.x + (state.destination.x - state.x) * t,

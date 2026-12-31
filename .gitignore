@@ -12,3 +12,5 @@ build/
 .env*
 playwright-report/
 test-results/
+# Linked by tools/types/examples.mjs for type-aware lint.
+cli/templates/shared/src/world.ts

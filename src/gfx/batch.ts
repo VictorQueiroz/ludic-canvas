@@ -386,7 +386,8 @@ export class UiBatch {
   innerGlow(x: number, y: number, w: number, h: number, color: Rgba, shape: Treatments, light: Rgba, edgeFade: number) {
     if (color[3] <= 0) return;
     // Keep ordinary quads compact. Only changing lights need another uniform.
-    if (this.#light && light.some((v, i) => v !== this.#light![i])) this.flush();
+    const current = this.#light;
+    if (current && light.some((v, i) => v !== current[i])) this.flush();
     this.#ensure();
     this.#light = light;
     this.surface(x, y, w, h, color, color, shape, -edgeFade, enum_.innerGlow);
@@ -412,7 +413,7 @@ export class UiBatch {
     const hy = v + 1 + Math.max(overhang.top, overhang.bottom);
     const cx = x + u,
       cy = y + v;
-    const params = [mode, flags & 255, (flags >> 8) & 15, stroke];
+    const params: readonly [number, number, number, number] = [mode, flags & 255, (flags >> 8) & 15, stroke];
     const strip = (start: number, end: number, a: Rgba, b: Rgba) => {
       this.#ensure();
       let o = this.#quads * 4 * FLOATS;
@@ -603,10 +604,10 @@ export class UiBatch {
       color,
       [enum_.glyph, font.index, pxRange, weight],
       [0, 0, 0, 0],
-      uv[0]!,
-      uv[1]!,
-      uv[2]!,
-      uv[3]!,
+      uv[0] ?? 0,
+      uv[1] ?? 0,
+      uv[2] ?? 0,
+      uv[3] ?? 0,
       1,
     );
   }
@@ -664,15 +665,15 @@ export class UiBatch {
     const gl = this.#gl;
     const p = this.#program;
     gl.useProgram(p.handle);
-    gl.uniform2f(p.uniform.u_viewport!, this.#viewport[0], this.#viewport[1]);
-    gl.uniform1f(p.uniform.u_time!, this.#time);
-    if (this.#light) gl.uniform4f(p.uniform.u_light!, ...this.#light);
+    gl.uniform2f(p.uniform.u_viewport ?? null, this.#viewport[0], this.#viewport[1]);
+    gl.uniform1f(p.uniform.u_time ?? null, this.#time);
+    if (this.#light) gl.uniform4f(p.uniform.u_light ?? null, ...this.#light);
     this.#light = undefined;
-    gl.uniform1i(p.uniform.u_image!, 0);
+    gl.uniform1i(p.uniform.u_image ?? null, 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.#image?.handle ?? null);
     this.#fonts.forEach((font, i) => {
-      gl.uniform1i(p.uniform[`u_font${i}`]!, i + 1);
+      gl.uniform1i(p.uniform[`u_font${i}`] ?? null, i + 1);
       gl.activeTexture(gl.TEXTURE0 + i + 1);
       gl.bindTexture(gl.TEXTURE_2D, font.texture.handle as WebGLTexture);
     });
@@ -739,9 +740,11 @@ export class UiBatch {
     // overflow directly; never scan that subset again for each small batch.
     if (!entry && length * 4 <= RETAINED_BYTES - this.#scope.bytes) {
       while (this.#retainedBytes + length * 4 > RETAINED_BYTES) {
-        const scope = this.#oldest!;
-        if (scope === this.#scope) break;
-        const [oldIndex, old] = (scope.eviction ??= scope.batches.entries()).next().value!;
+        const scope = this.#oldest;
+        if (!scope || scope === this.#scope) break;
+        const next = (scope.eviction ??= scope.batches.entries()).next();
+        if (next.done) break;
+        const [oldIndex, old] = next.value;
         this.#releaseRetained(scope, oldIndex, old);
         if (!scope.batches.size) this.#removeScope(scope);
       }
@@ -845,8 +848,8 @@ export class UiBatch {
     u: number,
     v: number,
     c: Rgba,
-    params: readonly number[],
-    shape: readonly number[],
+    params: readonly [number, number, number, number],
+    shape: readonly [number, number, number, number],
     lx: number,
     ly: number,
   ): number {
@@ -859,14 +862,14 @@ export class UiBatch {
     d[o + 5] = c[1];
     d[o + 6] = c[2];
     d[o + 7] = c[3];
-    d[o + 8] = params[0]!;
-    d[o + 9] = params[1]!;
-    d[o + 10] = params[2]!;
-    d[o + 11] = params[3]!;
-    d[o + 12] = shape[0]!;
-    d[o + 13] = shape[1]!;
-    d[o + 14] = shape[2]!;
-    d[o + 15] = shape[3]!;
+    d[o + 8] = params[0];
+    d[o + 9] = params[1];
+    d[o + 10] = params[2];
+    d[o + 11] = params[3];
+    d[o + 12] = shape[0];
+    d[o + 13] = shape[1];
+    d[o + 14] = shape[2];
+    d[o + 15] = shape[3];
     d[o + 16] = lx;
     d[o + 17] = ly;
     return o + FLOATS;

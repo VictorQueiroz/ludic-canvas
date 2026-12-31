@@ -14,7 +14,7 @@ import {
   type TextStyleProp,
   type ViewStyle,
 } from 'ludic-canvas';
-import { sites, type SurveyGame, type SurveyState, type Dialog } from '../game.ts';
+import { siteAt, sites, type SurveyGame, type SurveyState, type Dialog } from '../game.ts';
 import { FieldArchive } from './Archive.tsx';
 
 const c = {
@@ -160,7 +160,7 @@ function SiteList({ game, state, dismiss = false }: { game: SurveyGame; state: S
     >
       {(item, { selected }) => {
         const index = Number(item.value),
-          site = sites[index]!;
+          site = siteAt(index);
         return (
           <>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -190,7 +190,7 @@ function SiteList({ game, state, dismiss = false }: { game: SurveyGame; state: S
 function MiniMap({ state }: { state: SurveyState }) {
   const pos = (x: number, z: number): [number, number] => [15 + ((x + 25) / 50) * 164, 8 + ((z + 25) / 50) * 110];
   const rover = pos(state.x, state.z),
-    target = pos(sites[state.selected]!.x, sites[state.selected]!.z);
+    target = pos(siteAt(state.selected).x, siteAt(state.selected).z);
   return (
     <View style={{ height: 126, width: 194, background: '#70806918', overflow: 'hidden' }}>
       {[0, 1, 2, 3, 4].map((i) => (
@@ -497,7 +497,7 @@ export function SurveyHud({
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot),
     compact = width < 850 || height < 680,
     pad = compact ? 14 : 24;
-  const site = sites[state.selected]!,
+  const site = siteAt(state.selected),
     range = Math.hypot(state.x - site.x, state.z - site.z),
     count = state.samples.filter(Boolean).length,
     secured = state.samples[state.selected];
@@ -532,7 +532,7 @@ export function SurveyHud({
           <View
             key={marker.index}
             zIndex={1}
-            label={`Track ${sites[marker.index]!.name}`}
+            label={`Track ${siteAt(marker.index).name}`}
             hotkey={String(marker.index + 1)}
             onPress={() => game.select(marker.index)}
             hoverStyle={{ background: '#344c3a' }}
@@ -550,11 +550,11 @@ export function SurveyHud({
             }}
           >
             <View style={{ flexDirection: 'row', gap: 7, alignItems: 'center' }}>
-              <Mono style={{ color: sites[marker.index]!.color, fontSize: 10 }}>{number(marker.index + 1)}</Mono>
-              <T style={{ fontSize: 12 }}>{sites[marker.index]!.name}</T>
+              <Mono style={{ color: siteAt(marker.index).color, fontSize: 10 }}>{number(marker.index + 1)}</Mono>
+              <T style={{ fontSize: 12 }}>{siteAt(marker.index).name}</T>
             </View>
             <Mono style={{ fontSize: 7 }}>
-              {Math.hypot(state.x - sites[marker.index]!.x, state.z - sites[marker.index]!.z).toFixed(1)} m /{' '}
+              {Math.hypot(state.x - siteAt(marker.index).x, state.z - siteAt(marker.index).z).toFixed(1)} m /{' '}
               {marker.index === state.selected ? 'TRACKING' : 'SELECT'}
             </Mono>
             <Line from={[64, 42]} to={[64, 59]} color="#e7edce88" />

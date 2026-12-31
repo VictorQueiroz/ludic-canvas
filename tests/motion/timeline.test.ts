@@ -1,6 +1,5 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import timelines from '../fixtures/motion/timelines.json' with { type: 'json' };
 import { activeDuration, sampleVector } from '../../src/motion/sample.ts';
 import type { AnimationSpec, MotionValue } from '../../src/motion/spec.ts';
 import {
@@ -11,12 +10,16 @@ import {
   type TimelineProperty,
 } from '../../src/motion/timeline.ts';
 import { toVector } from '../../src/motion/values.ts';
+import { present } from '../../src/present.ts';
+import { nth } from '../support/narrow.ts';
+import { motionTimelines } from '../support/motion-fixtures.ts';
+import { defaultMotion } from '../../src/motion/spec.ts';
 
 const close = (actual: number, expected: number, message: string, tolerance = 1e-9) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual}, not ${expected}`);
 const values = (description: TimelineDescription, time: number) => {
   const presented = new Map<string, number[]>();
-  sampleTimeline(resolveTimeline(description), time, undefined as never, (layer, property, value) =>
+  sampleTimeline(resolveTimeline(description), time, defaultMotion, (layer, property, value) =>
     presented.set(`${layer}:${property}`, toVector(value)),
   );
   return presented;
@@ -28,31 +31,27 @@ const fade = (layer: number, spec: AnimationSpec, from = 0, to = 1): TimelineDes
 const linear = (duration: number): AnimationSpec => ({ type: 'timing', duration, curve: 'linear' });
 
 test('the resolver reproduces the shared timelines', () => {
-  for (const timeline of timelines as unknown as {
-    name: string;
-    description: TimelineDescription;
-    expect: {
-      duration: number | null;
-      labels: Record<string, { start: number | null; end: number | null }>;
-      tracks: { start: number | null; duration: number | null }[];
-      samples: { time: number; values: { layer: number; property: TimelineProperty; value: MotionValue }[] }[];
-    };
-  }[]) {
+  for (const timeline of motionTimelines) {
     const resolved = resolveTimeline(timeline.description);
     const finite = (value: number | null) => value ?? Infinity;
     close(resolved.duration, finite(timeline.expect.duration), `${timeline.name}: duration`, 1e-4);
     resolved.tracks.forEach((track, i) => {
-      close(track.start, finite(timeline.expect.tracks[i]!.start), `${timeline.name}: track ${i} start`, 1e-4);
-      close(track.duration, finite(timeline.expect.tracks[i]!.duration), `${timeline.name}: track ${i}`, 1e-4);
+      close(track.start, finite(nth(timeline.expect.tracks, i).start), `${timeline.name}: track ${i} start`, 1e-4);
+      close(track.duration, finite(nth(timeline.expect.tracks, i).duration), `${timeline.name}: track ${i}`, 1e-4);
     });
     for (const [name, label] of Object.entries(timeline.expect.labels))
-      close(resolved.labels.get(name)!.start, finite(label.start), `${timeline.name}: label ${name}`, 1e-4);
+      close(
+        present(resolved.labels.get(name), 'labels entry').start,
+        finite(label.start),
+        `${timeline.name}: label ${name}`,
+        1e-4,
+      );
     for (const { time, values: expected } of timeline.expect.samples) {
       const presented = values(timeline.description, time);
       for (const { layer, property, value } of expected) {
-        const actual = presented.get(`${layer}:${property}`)!;
+        const actual = present(presented.get(`${layer}:${property}`), 'presented entry');
         toVector(value).forEach((component, i) =>
-          close(actual[i]!, component, `${timeline.name} at ${time} ms: ${layer} ${property}[${i}]`, 1e-4),
+          close(nth(actual, i), component, `${timeline.name} at ${time} ms: ${layer} ${property}[${i}]`, 1e-4),
         );
       }
     }
@@ -74,7 +73,7 @@ test('a sequence places each step after the previous one, and a spring step ends
   );
   close(resolved.duration, 100 + settles + 50, 'The timeline ends with its last step');
   // Where the spring's step ends, it shows its target exactly, and the next step begins.
-  assert.equal(values(description, 100 + settles).get('2:opacity')![0], 1);
+  assert.equal(present(values(description, 100 + settles).get('2:opacity'), 'values 2:opacity')[0], 1);
   assert.ok(sampleVector(spring, [0], [1], settles - 1, undefined, { thresholds: [0.001] }).settled === false);
 });
 
@@ -181,7 +180,7 @@ test('a reversed spring plays its curve backwards in time', () => {
   );
   for (const elapsed of [10, 90, 200]) {
     store.sample(elapsed);
-    const forward = sampleVector(spring, [0], [1], duration - elapsed).value[0]!;
+    const forward = nth(sampleVector(spring, [0], [1], duration - elapsed).value, 0);
     close(store.presented(1, 'opacity') as number, forward, `${elapsed} ms into the reverse`);
   }
 });
@@ -214,7 +213,7 @@ test('seeks across repeat boundaries on the timeline clock before subtracting th
     at: { offset },
   };
   const boundary = offset + 1000 / 2.7;
-  assert.ok(values(track, boundary - 1e-9).get('1:opacity')![0]! > 0.99);
+  assert.ok(nth(present(values(track, boundary - 1e-9).get('1:opacity'), 'values 1:opacity'), 0) > 0.99);
   assert.deepEqual(values(track, boundary).get('1:opacity'), [0]);
 });
 
@@ -277,7 +276,7 @@ test('fractional placement preserves jumps between and within keyframe segments'
   });
   const edge = offset + 500;
   const between = frame(0.5, 1);
-  assert.ok(values(between, edge - 1e-9).get('1:opacity')![0]! <= 0.25);
+  assert.ok(nth(present(values(between, edge - 1e-9).get('1:opacity'), 'values 1:opacity'), 0) <= 0.25);
   assert.deepEqual(values(between, edge).get('1:opacity'), [0.5]);
   const within = frame(0.25, 0.75);
   assert.deepEqual(values(within, edge - 1e-9).get('1:opacity'), [0.5]);

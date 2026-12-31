@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { traceStartup } from './startup-trace.ts';
+import { present } from '../../src/present.ts';
+
+declare global {
+  interface Window {
+    cancelId: number;
+  }
+}
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (error) => console.error('Browser page error:', error.message));
@@ -17,8 +24,8 @@ async function count(page: import('@playwright/test').Page, n: number) {
 
 test('disabled controls block pointer click-through', async ({ page }) => {
   await scenario(page, 'disabled');
-  const box = await page.locator('canvas').boundingBox();
-  await page.mouse.click(box!.x + 40, box!.y + 30);
+  const box = present(await page.locator('canvas').boundingBox(), 'bounding box');
+  await page.mouse.click(box.x + 40, box.y + 30);
   await count(page, 0);
   await expect(page.locator('#status')).toContainText('"errors":0');
 });
@@ -50,10 +57,10 @@ test('an animated modal focuses controls when its entrance becomes visible', asy
 });
 test('pointer capture and keyboard semantics support a slider', async ({ page }) => {
   await scenario(page, 'pointer');
-  const box = await page.locator('canvas').boundingBox();
-  await page.mouse.move(box!.x + 30, box!.y + 100);
+  const box = present(await page.locator('canvas').boundingBox(), 'bounding box');
+  await page.mouse.move(box.x + 30, box.y + 100);
   await page.mouse.down();
-  await page.mouse.move(box!.x + 90, box!.y + 100);
+  await page.mouse.move(box.x + 90, box.y + 100);
   await page.mouse.up();
   const slider = page.getByRole('slider', { name: 'Volume' });
   await expect(slider).toHaveAttribute('aria-valuenow', '80');
@@ -71,11 +78,11 @@ test('a startup modal returns focus to the canvas when no prior control exists',
 });
 test('scale propagates to child drawing and hit testing', async ({ page }) => {
   await scenario(page, 'scale');
-  const box = await page.locator('canvas').boundingBox();
-  await page.mouse.click(box!.x + 80, box!.y + 80);
+  const box = present(await page.locator('canvas').boundingBox(), 'bounding box');
+  await page.mouse.click(box.x + 80, box.y + 80);
   await count(page, 1);
   const pixel = await page.evaluate(() => {
-    const c = (window as any).contract;
+    const c = window.contract;
     const out = new Uint8Array(4);
     c.gl.readPixels(80, c.canvas.height - 81, 1, 1, c.gl.RGBA, c.gl.UNSIGNED_BYTE, out);
     return [...out];
@@ -85,7 +92,7 @@ test('scale propagates to child drawing and hit testing', async ({ page }) => {
 test('focus reveals offscreen scroll items and percentage padding stays finite', async ({ page }) => {
   await scenario(page, 'scroll');
   await expect(page.getByRole('button', { name: 'Item 11', exact: true })).toBeAttached();
-  expect(await page.evaluate(() => (window as any).contract.root.focus('item-11'))).toBe(true);
+  expect(await page.evaluate(() => window.contract.root.focus('item-11'))).toBe(true);
   await expect(page.getByRole('button', { name: 'Item 11', exact: true })).toBeFocused();
   await expect
     .poll(async () => page.getByRole('button', { name: 'Item 11', exact: true }).boundingBox())
@@ -97,38 +104,34 @@ test('context loss rebuilds GPU resources and preserves React state', async ({ p
   await page.getByRole('button', { name: 'Below', exact: true }).focus();
   await page.keyboard.press('Enter');
   await count(page, 1);
-  await expect
-    .poll(() => page.evaluate(() => JSON.stringify((window as any).contract.root.inspect())))
-    .toContain('Below 1');
+  await expect.poll(() => page.evaluate(() => JSON.stringify(window.contract.root.inspect()))).toContain('Below 1');
   await page.locator('#loss').click();
   await expect(page.locator('#status')).toContainText('"contextLost":true');
   await page.locator('#restore').click();
   await expect(page.locator('#status')).toContainText('"restored":1');
   await expect(page.locator('#status')).toContainText('"contextLost":false');
   await count(page, 1);
-  await expect
-    .poll(() => page.evaluate(() => JSON.stringify((window as any).contract.root.inspect())))
-    .toContain('Below 1');
+  await expect.poll(() => page.evaluate(() => JSON.stringify(window.contract.root.inspect()))).toContain('Below 1');
   await expect(page.locator('#status')).toContainText('"errors":0');
 });
 test('transparent images use premultiplied alpha without inherited flip state', async ({ page }) => {
   await page.evaluate(() => {
-    const gl = (window as any).contract.gl;
+    const gl = window.contract.gl;
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   });
   await scenario(page, 'image');
-  await expect.poll(() => page.evaluate(() => (window as any).contract.root.frame().textureBytes)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.contract.root.frame().textureBytes)).toBeGreaterThan(0);
   const pixels = await page.evaluate(() => {
-    const { gl, canvas } = (window as any).contract;
+    const { gl, canvas } = window.contract;
     return [90, 170].map((y) => {
       const out = new Uint8Array(4);
       gl.readPixels(50, canvas.height - y - 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
       return [...out];
     });
   });
-  expect(pixels[0]![0]).toBeGreaterThanOrEqual(135);
-  expect(pixels[0]![0]).toBeLessThanOrEqual(137);
-  expect(pixels[0]![1]).toBeGreaterThanOrEqual(15);
+  expect(present(pixels[0], 'pixels entry')[0]).toBeGreaterThanOrEqual(135);
+  expect(present(pixels[0], 'pixels entry')[0]).toBeLessThanOrEqual(137);
+  expect(present(pixels[0], 'pixels entry')[1]).toBeGreaterThanOrEqual(15);
   expect(pixels[1]).toEqual([0, 255, 0, 255]);
 });
 test('hidden canvas suspends controls, destroy removes mirrors and permits remount', async ({ page }) => {
@@ -143,8 +146,8 @@ test('hidden canvas suspends controls, destroy removes mirrors and permits remou
 });
 test('large HUD stays within the batch draw-call budget', async ({ page }) => {
   await scenario(page, 'stress');
-  await expect.poll(() => page.evaluate(() => (window as any).contract.root.frame().drawCalls)).toBeGreaterThan(0);
-  expect(await page.evaluate(() => (window as any).contract.root.frame().drawCalls)).toBeLessThan(8);
+  await expect.poll(() => page.evaluate(() => window.contract.root.frame().drawCalls)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.contract.root.frame().drawCalls)).toBeLessThan(8);
   await expect(page.locator('#status')).toContainText('"errors":0');
 });
 
@@ -152,15 +155,15 @@ test('engine-owned backing dimensions keep CSS layout and pointer coordinates', 
   await page.locator('#size').click();
   await expect(page.locator('#status')).toContainText('"height":240');
   await scenario(page, 'scale');
-  const box = await page.locator('canvas').boundingBox();
-  await page.mouse.click(box!.x + 80, box!.y + 80);
+  const box = present(await page.locator('canvas').boundingBox(), 'bounding box');
+  await page.mouse.click(box.x + 80, box.y + 80);
   await count(page, 1);
   await expect(page.locator('#status')).toContainText('"cssHeight":360');
 });
 
 test('UI frames preserve the engine VAO and its element buffer', async ({ page }) => {
   const result = await page.evaluate(() => {
-    const { root, gl } = (window as any).contract;
+    const { root, gl } = window.contract;
     const ext = gl.getExtension('OES_vertex_array_object');
     if (!ext) throw new Error('VAO extension unavailable');
     const vao = ext.createVertexArrayOES(),
@@ -183,8 +186,9 @@ test('UI frames preserve the engine VAO and its element buffer', async ({ page }
 test('separate roots own cancellation, parent styles and duplicate-mount guards', async ({ page }) => {
   await traceStartup(page);
   const result = await page.evaluate(async () => {
-    const api = (window as any).contract,
-      parent = document.querySelector('#stage')! as HTMLElement;
+    const api = window.contract,
+      parent = document.querySelector<HTMLElement>('#stage');
+    if (!parent) throw new Error('Missing #stage');
     let duplicate = false;
     try {
       await api.createUI({ canvas: api.canvas });
@@ -208,18 +212,19 @@ test('separate roots own cancellation, parent styles and duplicate-mount guards'
 
 test('touch input activates a control once', async ({ page }, testInfo) => {
   test.skip(!testInfo.project.use.hasTouch, 'Touch project only');
-  const box = await page.locator('canvas').boundingBox();
-  await page.touchscreen.tap(box!.x + 40, box!.y + 30);
+  const box = present(await page.locator('canvas').boundingBox(), 'bounding box');
+  await page.touchscreen.tap(box.x + 40, box.y + 30);
   await count(page, 1);
 });
 
 test('secondary pointers and cancellation cannot trigger a primary press', async ({ page }) => {
-  const box = await page.locator('canvas').boundingBox();
-  await page.mouse.move(box!.x + 40, box!.y + 30);
+  const box = present(await page.locator('canvas').boundingBox(), 'bounding box');
+  await page.mouse.move(box.x + 40, box.y + 30);
   await page.mouse.down();
   await page.evaluate(() => {
-    const canvas = document.querySelector('canvas')!,
-      box = canvas.getBoundingClientRect();
+    const canvas = document.querySelector('canvas');
+    if (!canvas) throw new Error('Missing canvas');
+    const box = canvas.getBoundingClientRect();
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
       canvas.dispatchEvent(
         new PointerEvent(type, {
@@ -236,20 +241,21 @@ test('secondary pointers and cancellation cannot trigger a primary press', async
   });
   await page.mouse.up();
   await count(page, 1);
-  await page.evaluate(() =>
-    document.querySelector('canvas')!.addEventListener(
+  await page.locator('canvas').evaluate((canvas: HTMLCanvasElement) =>
+    canvas.addEventListener(
       'pointerdown',
       (e) => {
-        (window as any).cancelId = e.pointerId;
+        window.cancelId = e.pointerId;
       },
       { once: true },
     ),
   );
   await page.mouse.down();
   await page.evaluate(() => {
-    const canvas = document.querySelector('canvas')!;
+    const canvas = document.querySelector('canvas');
+    if (!canvas) throw new Error('Missing canvas');
     canvas.dispatchEvent(
-      new PointerEvent('pointercancel', { pointerId: (window as any).cancelId, pointerType: 'mouse', isPrimary: true }),
+      new PointerEvent('pointercancel', { pointerId: window.cancelId, pointerType: 'mouse', isPrimary: true }),
     );
   });
   await page.mouse.up();

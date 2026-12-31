@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import { DRAW_COMMAND_STRIDE as stride, DrawOp, textured, patchCode } from './draw-ops.ts';
 import type { TextureResource } from './contracts.ts';
 
@@ -33,7 +34,7 @@ export class LayerCache {
   }
   // Replay inherits the signature; dropping a layer or rejecting a frame clears it.
   startLoop(id: number, signature: string) {
-    const layer = this.#layers.get(id)!;
+    const layer = present(this.#layers.get(id), 'open layer');
     if (layer.loop === signature) return false;
     layer.loop = signature;
     return true;
@@ -41,7 +42,7 @@ export class LayerCache {
   close(data: Float32Array, resources: readonly TextureResource[], at: number, omitIfEmpty = false) {
     const id = this.#stack.pop();
     if (id === undefined) throw new Error('No layer is open');
-    const layer = this.#layers.get(id)!;
+    const layer = present(this.#layers.get(id), 'open layer');
     if (omitIfEmpty) {
       // Scissors are local to the layer and cannot contribute pixels by
       // themselves. Return the position to rewind, including its header.
@@ -63,17 +64,17 @@ export class LayerCache {
     const delta = last.open - layer.open;
     // The layer's own header is placement, while nested headers are content.
     for (let at = layer.open + stride; at < layer.close; at += stride) {
-      const op = data[at]!;
+      const op = data[at] ?? 0;
       for (let k = 0; k < stride; k++) {
-        const a = data[at + k]!,
-          b = previous.data[at + k + delta]!;
+        const a = data[at + k] ?? 0,
+          b = previous.data[at + k + delta] ?? 0;
         if (k === 13 && textured(op)) {
           if (resources[a] !== previous.resources[b]) return false;
         } else if (a !== b) return false;
       }
       if (op === DrawOp.LayerOpen) {
-        const child = this.#layers.get(data[at + 1]!)!;
-        if (!child.reuse) return false;
+        const child = this.#layers.get(data[at + 1] ?? 0);
+        if (!child?.reuse) return false;
         at = child.close;
       }
     }
@@ -88,7 +89,7 @@ export class LayerCache {
       // Check before copying any records, including earlier complete layers.
       if (!depth && !this.#stack.length && patchCode(data, i)) return false;
       if (data[i] === DrawOp.LayerOpen) {
-        if (moving || this.#layers.has(data[i + 1]!)) return false;
+        if (moving || this.#layers.has(data[i + 1] ?? 0)) return false;
         depth++;
       } else if (data[i] === DrawOp.LayerClose && --depth < 0) return false;
     }
@@ -104,8 +105,8 @@ export class LayerCache {
       removed = 0;
     for (let i = 0; i < data.length; i += stride) {
       if (data[i] !== DrawOp.LayerOpen) continue;
-      const layer = layers.get(data[i + 1]!)!;
-      if (!layer.reuse) continue;
+      const layer = layers.get(data[i + 1] ?? 0);
+      if (!layer?.reuse) continue;
       compact ??= new Float32Array(data.length);
       compact.set(data.subarray(write, i + stride), write - removed);
       compact[i - removed] = DrawOp.LayerReuse;

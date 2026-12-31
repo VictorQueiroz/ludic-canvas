@@ -1,9 +1,10 @@
 import { useLayoutEffect } from 'react';
 import { createUI, View } from '../../../src/index.ts';
-const canvas = document.querySelector('canvas')!;
+import { present } from '../../../src/present.ts';
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const params = new URLSearchParams(location.search);
 const renderer = params.get('backend') as 'webgl1' | 'webgl2' | 'webgpu';
-const context = params.has('shared') ? canvas.getContext('webgl')! : undefined;
+const context = params.has('shared') ? present(canvas.getContext('webgl'), 'webgl context') : undefined;
 const ui = await createUI({
   canvas,
   renderer,
@@ -19,7 +20,7 @@ function Scene({ invert }: { invert: boolean }) {
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
       ui.frame();
-      document.querySelector('output')!.textContent = invert ? 'Updated' : renderer;
+      present(document.querySelector('output'), 'output').textContent = invert ? 'Updated' : renderer;
     });
     return () => cancelAnimationFrame(id);
   }, [invert]);
@@ -69,9 +70,9 @@ function Scene({ invert }: { invert: boolean }) {
   );
 }
 ui.render(<Scene invert={false} />);
-Object.assign(window, {
-  updateScene() {
-    canvas.style.width = '360px';
-    ui.render(<Scene invert />);
-  },
-});
+const updateScene = () => {
+  canvas.style.width = '360px';
+  ui.render(<Scene invert />);
+};
+export type Harness = { updateScene: typeof updateScene };
+Object.assign(window, { updateScene } satisfies Harness);

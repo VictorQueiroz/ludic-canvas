@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { inflateSync } from 'node:zlib';
+import { present } from '../../src/present.ts';
 
 /** Browser screenshots use non-interlaced, 8-bit RGB/RGBA PNGs. Decode in Node
  * so reading pixels does not add another browser/GPU operation to the check. */
@@ -29,13 +30,13 @@ export function decodeScreenshot(png: Buffer) {
   if (raw.length !== (stride + 1) * height) throw new Error('Incomplete screenshot PNG');
   const pixels = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)]!;
+    const filter = present(raw[y * (stride + 1)], 'raw entry');
     if (filter > 4) throw new Error('Unsupported screenshot row filter');
     for (let x = 0; x < stride; x++) {
       const index = y * stride + x;
-      const left = x >= channels ? pixels[index - channels]! : 0;
-      const above = y ? pixels[index - stride]! : 0;
-      const corner = y && x >= channels ? pixels[index - stride - channels]! : 0;
+      const left = x >= channels ? present(pixels[index - channels], 'pixels entry') : 0;
+      const above = y ? present(pixels[index - stride], 'pixels entry') : 0;
+      const corner = y && x >= channels ? present(pixels[index - stride - channels], 'pixels entry') : 0;
       const p = left + above - corner;
       const a = Math.abs(p - left),
         b = Math.abs(p - above),
@@ -54,7 +55,7 @@ export function decodeScreenshot(png: Buffer) {
                     ? above
                     : corner
                 : 0;
-      pixels[index] = (raw[y * (stride + 1) + x + 1]! + prediction) & 255;
+      pixels[index] = (present(raw[y * (stride + 1) + x + 1], 'raw entry') + prediction) & 255;
     }
   }
   return { width, height, channels, pixels };
@@ -102,8 +103,14 @@ export function screenshotColors(
     const start = (row * width + x) * channels;
     for (let i = start; i < start + w * channels; i += channels) {
       for (const [index, color] of colors.entries())
-        if (color.every((value, channel) => Math.abs(value - pixels[i + channel]!) <= 3)) counts[index]!++;
-      if (pixels[i]! > 170 && pixels[i + 1]! > 170 && pixels[i + 2]! > 150) light++;
+        if (color.every((value, channel) => Math.abs(value - present(pixels[i + channel], 'pixels entry')) <= 3))
+          counts[index] = present(counts[index], 'counts entry') + 1;
+      if (
+        present(pixels[i], 'pixels entry') > 170 &&
+        present(pixels[i + 1], 'pixels entry') > 170 &&
+        present(pixels[i + 2], 'pixels entry') > 150
+      )
+        light++;
     }
   }
   return { counts, light, pixels: w * h };

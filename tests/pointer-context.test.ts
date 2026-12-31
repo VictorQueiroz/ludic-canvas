@@ -9,7 +9,7 @@ import { HostNode, type RuntimeContext } from '../src/runtime/nodes.ts';
 import { Painter } from '../src/runtime/paint.ts';
 
 const layout = new Proxy({}, { get: () => () => 0 }) as RuntimeContext['layout'];
-const textures: ImageProvider = { get: () => undefined } as unknown as ImageProvider;
+const textures: ImageProvider = { get: () => undefined };
 
 function view(ctx: RuntimeContext, props: HostNode['props'], box: HostNode['box'], parent?: HostNode) {
   const node = new HostNode('view', props, ctx);

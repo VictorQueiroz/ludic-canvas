@@ -1,5 +1,6 @@
 import { createUI, createScrollHandle, ScrollArea, Text, View } from '../../../src/index.ts';
-const canvas = document.querySelector('canvas')!;
+import { present } from '../../../src/present.ts';
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const scroll = createScrollHandle();
 const events: unknown[] = [];
 const errors: string[] = [];
@@ -15,7 +16,7 @@ root.render(
 );
 const frame = () => {
   root.frame();
-  document.querySelector('output')!.textContent = JSON.stringify(scroll.getSnapshot());
+  present(document.querySelector('output'), 'output').textContent = JSON.stringify(scroll.getSnapshot());
 };
 async function second(shared = false) {
   const surface = document.createElement('canvas');
@@ -30,7 +31,9 @@ async function second(shared = false) {
   );
   return { root: ui, scroll: handle };
 }
-Object.assign(window, { scrolling: { root, scroll, frame, events, errors, second } });
+const scrolling = { root, scroll, frame, events, errors, second };
+export type Harness = { scrolling: typeof scrolling };
+Object.assign(window, { scrolling } satisfies Harness);
 function tick() {
   try {
     frame();

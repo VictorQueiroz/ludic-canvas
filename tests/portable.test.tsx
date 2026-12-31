@@ -34,15 +34,19 @@ import {
   type NodeHandle,
   type TextInputHandle,
   type HostKeyEvent,
+  type UIPointerEvent,
 } from '../src/core.ts';
 import { MotionPreferences } from '../src/runtime/motion-preferences.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
+import { exactly, nth } from './support/narrow.ts';
+import { present } from '../src/present.ts';
+import { defaultMetrics } from './support/json.ts';
 
 async function services() {
   const layout = await YogaLayout.load(
     new Uint8Array(await readFile(new URL('../assets/layout.wasm', import.meta.url))),
   );
-  const metrics = JSON.parse(await readFile(new URL('../assets/default-font.json', import.meta.url), 'utf8'));
+  const metrics = defaultMetrics();
   const fonts = new FontBook();
   fonts.add(
     new Font('default', 0, metrics, {
@@ -232,7 +236,7 @@ describe('retained View placement', () => {
     const host = createHeadlessHost({ width: 400, height: 300, scale: 2 });
     const renderer = new RecordingRenderer({ version: 2 });
     const ui = createPortableUI({ ...owned, renderer, host, retainFrame: true });
-    const down = vi.fn();
+    const down = vi.fn<(event: UIPointerEvent) => void>();
     const paint = async (scaleX: number, opacity: number) => {
       ui.render(
         <View
@@ -264,7 +268,10 @@ describe('retained View placement', () => {
     const first = await paint(2, 0.5);
     expect([...first.slice(2, 13)]).toEqual([200, 20, 60, 40, 0, 0, 0.5, 0, 0, 2, 1]);
     expect(first[13]).toBeCloseTo(Math.PI / 2);
-    const semantic = host.semantics.find((n) => n.label === 'Rotated')!;
+    const semantic = present(
+      host.semantics.find((n) => n.label === 'Rotated'),
+      'semantics match',
+    );
     expect(semantic).toMatchObject({ opacity: 0.25, x: 90, y: 10, height: 80 });
     expect(semantic.width).toBeCloseTo(10);
     expect(ui.isPointerOverUI({ x: 94, y: 80 })).toBe(false);
@@ -399,7 +406,7 @@ describe('retained View placement', () => {
       y: 24,
     });
     ui.frame(1);
-    expect(innerGlow.mock.lastCall![6]).toEqual([7, 12, 5, 0]);
+    expect(present(innerGlow.mock.lastCall, 'lastCall')[6]).toEqual([7, 12, 5, 0]);
   });
 
   it('uses the presented transform for hit testing, pointer and wheel coordinates and ancestor clips', async () => {
@@ -428,10 +435,10 @@ describe('retained View placement', () => {
     ui.frame();
     const ids = [];
     for (let i = 0; i < renderer.frame.commands.length; i += DRAW_COMMAND_STRIDE)
-      if (renderer.frame.commands[i] === DrawOp.LayerOpen) ids.push(renderer.frame.commands[i + 1]!);
+      if (renderer.frame.commands[i] === DrawOp.LayerOpen) ids.push(nth(renderer.frame.commands, i + 1));
     expect(ids).toHaveLength(2);
-    transforms[ids[0]!] = [0, 2, -2, 0, 100, 10];
-    transforms[ids[1]!] = [0, 2, -2, 0, 90, 20];
+    transforms[nth(ids, 0)] = [0, 2, -2, 0, 100, 10];
+    transforms[nth(ids, 1)] = [0, 2, -2, 0, 90, 20];
     const scroll = (x: number, y: number) =>
       host.dispatch({ ...key(''), type: 'wheel', x, y, deltaX: 0, deltaY: 1, deltaZ: 0, deltaMode: 0 });
     expect(ui.frame().drawCalls).toBe(0);
@@ -472,11 +479,11 @@ describe('retained View placement', () => {
     });
     for (const callback of [down, wheel])
       expect(callback).toHaveBeenCalledWith(expect.objectContaining({ localX: 4, localY: 3 }));
-    delete transforms[ids[0]!];
+    delete transforms[nth(ids, 0)];
     ui.frame();
     expect(host.semantics.find((n) => n.label === 'Moving')?.hidden).toBe(true);
     scroll(84, 28);
-    transforms[ids[0]!] = [1, 0, 1, 0, 0, 0];
+    transforms[nth(ids, 0)] = [1, 0, 1, 0, 0, 0];
     scroll(84, 28);
     expect(wheel).toHaveBeenCalledTimes(1);
     ui.destroy();
@@ -509,7 +516,7 @@ describe('retained View placement', () => {
       );
       await settle();
       ui.frame();
-      const id = renderer.frame.commands[1]!;
+      const id = nth(renderer.frame.commands, 1);
       transforms[id] = [0, 2, -2, 0, 200, 10];
       const pointer = { ...key(''), x: 100, y: 30, pointerId: 1, pointerType: 'touch', button: 0, buttons: 1 };
       host.dispatch({ ...pointer, type: 'pointerdown' });
@@ -585,7 +592,7 @@ describe('retained View placement', () => {
     );
     await settle();
     ui.frame();
-    const id = renderer.frame.commands[1]!;
+    const id = nth(renderer.frame.commands, 1);
     const focused = () => host.semantics.find((n) => n.key === host.focused)?.id;
     expect(ui.focus('opener')).toBe(true);
     transforms[id] = [1, 0, 0, 1, 10, 12];
@@ -613,8 +620,14 @@ describe('retained View placement', () => {
     );
     await settle();
     ui.frame();
-    const a = host.semantics.find((n) => n.id === 'a')!.key,
-      b = host.semantics.find((n) => n.id === 'b')!.key;
+    const a = present(
+        host.semantics.find((n) => n.id === 'a'),
+        'semantics match',
+      ).key,
+      b = present(
+        host.semantics.find((n) => n.id === 'b'),
+        'semantics match',
+      ).key;
     transforms[a] = [1, 0, 0, 1, 100, 0];
     transforms[b] = [1, 0, 0, 1, 0, 0];
     expect(ui.frame().drawCalls).toBe(0);
@@ -642,7 +655,10 @@ describe('retained View placement', () => {
     );
     await settle();
     ui.frame();
-    const id = host.semantics.find((n) => n.id === 'moving')!.key;
+    const id = present(
+      host.semantics.find((n) => n.id === 'moving'),
+      'semantics match',
+    ).key;
     transforms[id] = [1, 0, 0, 1, 0, 180];
     ui.frame();
     expect(ui.focus('moving')).toBe(true);
@@ -676,7 +692,7 @@ it('tracks captured touch deltas in the rotated scroll axis of the presented lay
   );
   await settle();
   ui.frame(0);
-  transforms[renderer.frame.commands[1]!] = [0, 2, -2, 0, 200, 10];
+  transforms[nth(renderer.frame.commands, 1)] = [0, 2, -2, 0, 200, 10];
   const pointer = { ...key(''), x: 100, y: 30, pointerId: 1, pointerType: 'touch', button: 0, buttons: 1 };
   host.dispatch({ ...pointer, type: 'pointerdown' });
   host.dispatch({ ...pointer, type: 'pointermove', x: 160 });
@@ -774,8 +790,8 @@ describe('clipped paint', () => {
     const boxes: number[] = [];
     const { commands } = renderer.frame;
     for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE) {
-      if (commands[at] === DrawOp.Glow) centers.push(commands[at + 2]!);
-      if (commands[at] === DrawOp.Rect) boxes.push(commands[at + 2]!);
+      if (commands[at] === DrawOp.Glow) centers.push(nth(commands, at + 2));
+      if (commands[at] === DrawOp.Rect) boxes.push(nth(commands, at + 2));
     }
     expect(centers).toEqual([160, 40]);
     expect(boxes).toEqual([30]);
@@ -828,8 +844,8 @@ it('times command-only retries and reports replayed nodes without enabling a pub
   ui.frame();
   expect(frames).toHaveLength(3);
   expect(frames[1]).toMatchObject({ scrollCommitMs: 6, layoutPasses: 0, regions: [{ offset: 40 }] });
-  expect(frames[2]!.walkedNodes).toBeLessThan(frames[2]!.paintedNodes);
-  expect(frames[2]!.scrollCommitMs).toBe(0);
+  expect(nth(frames, 2).walkedNodes).toBeLessThan(nth(frames, 2).paintedNodes);
+  expect(nth(frames, 2).scrollCommitMs).toBe(0);
 });
 
 it('reports per-root frame regions independently of public profiles and isolates observer failures', async () => {
@@ -859,12 +875,12 @@ it('reports per-root frame regions independently of public profiles and isolates
   handle.scrollTo(25);
   ui.frame();
   expect(frames.map((frame) => frame.update)).toEqual([1, 2]);
-  expect(frames[0]!.regions[0]?.offset).toBe(0);
-  expect(frames[1]!.regions[0]).toMatchObject({ label: 'items', offset: 25, id: frames[0]!.regions[0]?.id });
-  expect(frames[1]!.regions[0]?.handle).toBe(handle);
-  expect(frames[1]!.painterMs).toBeGreaterThanOrEqual(0);
-  expect(frames[1]!.batchEndMs).toBeGreaterThanOrEqual(0);
-  expect(frames[1]!.afterPaintMs).toBeGreaterThanOrEqual(0);
+  expect(nth(frames, 0).regions[0]?.offset).toBe(0);
+  expect(nth(frames, 1).regions[0]).toMatchObject({ label: 'items', offset: 25, id: nth(frames, 0).regions[0]?.id });
+  expect(nth(frames, 1).regions[0]?.handle).toBe(handle);
+  expect(nth(frames, 1).painterMs).toBeGreaterThanOrEqual(0);
+  expect(nth(frames, 1).batchEndMs).toBeGreaterThanOrEqual(0);
+  expect(nth(frames, 1).afterPaintMs).toBeGreaterThanOrEqual(0);
   expect(Array.isArray(ui.inspectReactCaches())).toBe(true);
   ui.destroy();
   expect(frames).toHaveLength(2);
@@ -875,7 +891,15 @@ it('reports the painted offset before automatic focus reveals the next frame', a
   const offsets: number[] = [];
   const ui = createPortableUI({
     ...owned,
-    observer: { frame: ({ regions }) => offsets.push(regions.find((r) => r.label === 'items')!.offset) },
+    observer: {
+      frame: ({ regions }) =>
+        offsets.push(
+          present(
+            regions.find((r) => r.label === 'items'),
+            'regions match',
+          ).offset,
+        ),
+    },
   });
   ui.render(
     <Dialog label="Dialog" open onOpenChange={() => {}}>
@@ -1016,7 +1040,7 @@ describe('portable UI contract', () => {
         handle={handle}
         items={Array.from({ length: 100 }, (_, i) => i)}
         itemHeight={20}
-        getItemKey={(i) => i}
+        getItemKey={(i: number) => i}
         getItemLabel={String}
         renderItem={(i) => <Text>{String(i)}</Text>}
         style={{ height: 100 }}
@@ -1061,9 +1085,12 @@ describe('portable UI contract', () => {
       await settle();
       ui.frame(0);
       const commands = owned.renderer.frame.commands;
-      const at = Array.from({ length: commands.length / DRAW_COMMAND_STRIDE }, (_, i) => i * DRAW_COMMAND_STRIDE).find(
-        (index) => commands[index] === DrawOp.Image,
-      )!;
+      const at = present(
+        Array.from({ length: commands.length / DRAW_COMMAND_STRIDE }, (_, i) => i * DRAW_COMMAND_STRIDE).find(
+          (index) => commands[index] === DrawOp.Image,
+        ),
+        'from match',
+      );
       expect([...commands.slice(at + 1, at + 5)]).toEqual([100, 0, 100, 100]);
       expect([...commands.slice(at + 9, at + 13)]).toEqual([0, 0, 1, 1]);
       expect(ui.frame(16).textureBytes).toBe(384 * 128 * 4);
@@ -1240,7 +1267,10 @@ describe('portable UI contract', () => {
     await settle();
     ui.frame(0);
     const handle = ref.current,
-      id = host.semantics.find((n) => n.id === 'editor')!.key;
+      id = present(
+        host.semantics.find((n) => n.id === 'editor'),
+        'semantics match',
+      ).key;
     host.dispatch({ type: 'edit', key: id, value: 'draft', composing: true });
     replace('reset');
     await settle();
@@ -1457,12 +1487,12 @@ function rects(ui: Awaited<ReturnType<typeof batchFixture>>) {
   for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE) {
     if (commands[at] !== DrawOp.Rect) continue;
     found.push([
-      commands[at + 1]!,
-      commands[at + 2]!,
-      commands[at + 3]!,
-      commands[at + 4]!,
-      Math.round(commands[at + 5]! * 255),
-      commands[at + 8]!,
+      nth(commands, at + 1),
+      nth(commands, at + 2),
+      nth(commands, at + 3),
+      nth(commands, at + 4),
+      Math.round(nth(commands, at + 5) * 255),
+      nth(commands, at + 8),
     ]);
   }
   return found;
@@ -1874,9 +1904,9 @@ function records(ui: Awaited<ReturnType<typeof textFixture>>) {
   const found: { op: string; x: number; y: number; id: number }[] = [];
   for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE) {
     const op = commands[at];
-    if (op === DrawOp.Rect) found.push({ op: 'rect', x: commands[at + 1]!, y: commands[at + 2]!, id: 0 });
+    if (op === DrawOp.Rect) found.push({ op: 'rect', x: nth(commands, at + 1), y: nth(commands, at + 2), id: 0 });
     if (op === DrawOp.TextRun)
-      found.push({ op: 'text', id: commands[at + 1]!, x: commands[at + 2]!, y: commands[at + 3]! });
+      found.push({ op: 'text', id: nth(commands, at + 1), x: nth(commands, at + 2), y: nth(commands, at + 3) });
   }
   return found;
 }
@@ -1894,7 +1924,7 @@ it('a batch draws new content without a render, rectangles first and text center
   const ui = await render(batch);
   assert.deepEqual(records(ui), []);
   batch.set({ rects: [{ x: 1, y: 2, width: 3, height: 4, color: '#00ff00' }], texts: [text('one', 0)] });
-  await ui.frame();
+  ui.frame();
   assert.deepEqual(
     records(ui).map(({ op, x, y }) => [op, x, y]),
     [
@@ -1909,13 +1939,13 @@ it('unchanged texts keep their shaped runs', async () => {
   const batch = new TextBatchHandle();
   const ui = await render(batch);
   batch.set({ rects: [], texts: [text('one', 0), text('two', 20)] });
-  await ui.frame();
-  const [one, two] = records(ui);
+  ui.frame();
+  const [one, two] = exactly(records(ui), 2);
   batch.set({ rects: [], texts: [text('one', 0), text('twos', 20)] });
-  await ui.frame();
-  const [same, other] = records(ui);
-  assert.equal(same!.id, one!.id);
-  assert.notEqual(other!.id, two!.id);
+  ui.frame();
+  const [same, other] = exactly(records(ui), 2);
+  assert.equal(same.id, one.id);
+  assert.notEqual(other.id, two.id);
   ui.destroy();
 });
 
@@ -1923,9 +1953,9 @@ it('atlas caret stops preserve trailing and repeated whitespace', async () => {
   const { ui } = await fixture();
   const spaces = ui.measureText('  ');
   expect(spaces.offsets[1]).toBeGreaterThan(0);
-  expect(spaces.width).toBeCloseTo(2 * spaces.offsets[1]!);
+  expect(spaces.width).toBeCloseTo(2 * nth(spaces.offsets, 1));
   const word = ui.measureText('A B');
-  expect(word.offsets[2]).toBeGreaterThan(word.offsets[1]!);
+  expect(word.offsets[2]).toBeGreaterThan(nth(word.offsets, 1));
   expect(word.offsets.at(-1)).toBe(word.width);
   ui.destroy();
 });
@@ -1988,7 +2018,7 @@ describe('layout invalidation', () => {
         </View>,
       );
       await settle();
-      const profile = ui.frame().profile!;
+      const profile = present(ui.frame().profile, 'profile');
       await settle();
       return profile;
     }
@@ -2333,7 +2363,7 @@ describe('canvas scroll thumb', () => {
       const position = () => {
         const { commands } = renderer.frame;
         for (let i = 0; i < commands.length; i += DRAW_COMMAND_STRIDE)
-          if (commands[i] === DrawOp.Rect && commands[i + 4] === 400) return commands[i + 2]!;
+          if (commands[i] === DrawOp.Rect && commands[i + 4] === 400) return nth(commands, i + 2);
         throw new Error('Missing scroll content');
       };
       const wheel = (timeStamp: number, deltaY = 40 * sign) => {
@@ -2430,7 +2460,7 @@ describe('canvas scroll thumb', () => {
     const alpha = () => {
       const { commands } = renderer.frame;
       for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE)
-        if (commands[at] === DrawOp.Rect && commands[at + 3] === 8) return commands[at + 8]!;
+        if (commands[at] === DrawOp.Rect && commands[at + 3] === 8) return nth(commands, at + 8);
       return 0;
     };
     return {
@@ -2535,7 +2565,7 @@ describe('canvas scroll thumb', () => {
       ui.frame(0);
       expect(scroll.getSnapshot().connected).toBe(true);
     });
-    const id = renderer.frame.commands[1]!;
+    const id = nth(renderer.frame.commands, 1);
     transforms[id] = [0, 1, -1, 0, 170, 0];
     ui.frame(1);
     const drag = (type: 'pointerdown' | 'pointermove', x: number) =>
@@ -2587,10 +2617,10 @@ describe('canvas scroll thumb', () => {
       await draw(200, 0);
       const ids = [];
       for (let i = 0; i < renderer.frame.commands.length; i += DRAW_COMMAND_STRIDE)
-        if (renderer.frame.commands[i] === DrawOp.LayerOpen) ids.push(renderer.frame.commands[i + 1]!);
+        if (renderer.frame.commands[i] === DrawOp.LayerOpen) ids.push(nth(renderer.frame.commands, i + 1));
       expect(ids).toHaveLength(2);
-      const clip = ids[0]!,
-        track = ids[1]!;
+      const clip = nth(ids, 0),
+        track = nth(ids, 1);
       transforms[clip] = [1, 0, 0, 1, 0, 0];
       transforms[track] = [0, 1, -1, 0, 170, 0];
       ui.frame(1);

@@ -1,9 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { it, expect } from 'vitest';
-import { pairedHud, type Run } from '../tools/qualification/paired-hud.ts';
+import { isRuns, pairedHud, type Run } from '../tools/qualification/paired-hud.ts';
+import { present } from '../src/present.ts';
+import { expectShape } from '../tools/lib/json.ts';
+import { nth } from './support/narrow.ts';
 
 it('replays raw HUD samples and distinguishes seeded regression, gain, fallback and noise', () => {
-  const source = JSON.parse(readFileSync('docs/public/performance/hud-680m-chrome-2026-12-30/run-1.json', 'utf8'));
+  const recorded: unknown = JSON.parse(
+    readFileSync('docs/public/performance/hud-680m-chrome-2026-12-30/run-1.json', 'utf8'),
+  );
+  const conditions = { isolation: false, backend: 'webgl1', refreshHz: 60 };
+  const acquired = [{ ...conditions, block: 0, requested: 'ts-main', actual: 'ts-main', report: recorded }];
+  const { report: source } = nth(expectShape(acquired, isRuns, 'HUD acquisition'), 0);
   const target = 'a'.repeat(40);
   const rows: Run[] = [];
   for (let i = 0; i < 5; i++)
@@ -12,24 +20,22 @@ it('replays raw HUD samples and distinguishes seeded regression, gain, fallback 
       if (cell === 'wasm-main') {
         report.revision = target;
         report.path.implementation = 'wasm';
-        for (const result of report.results)
-          result.cpuFrameMs.samples = result.cpuFrameMs.samples.map((n: number) => n * 0.75);
+        for (const result of report.results) result.cpuFrameMs.samples = result.cpuFrameMs.samples.map((n) => n * 0.75);
       }
       rows.push({
         report,
         requested: cell,
         actual: cell,
         block: i,
-        isolation: false,
-        backend: 'webgl1',
-        refreshHz: 60,
+        ...conditions,
       });
     }
-  const run = () => pairedHud(rows, 'ts-main', 'wasm-main', source.revision, target)['static-hud']!;
+  const run = () =>
+    present(pairedHud(rows, 'ts-main', 'wasm-main', source.revision, target)['static-hud'], 'static-hud');
   expect(run()).toMatchObject({ status: 'pass', profile: false });
-  const candidate = rows[1]!.report;
-  const dimensions = candidate.results[0]!.dimensions;
-  const last = dimensions[119]!;
+  const candidate = nth(rows, 1).report;
+  const dimensions = nth(candidate.results, 0).dimensions;
+  const last = nth(dimensions, 119);
   dimensions[119] = { width: 100, height: 100, dpr: 1 };
   expect(run).toThrow('dimensions');
   dimensions[119] = last;
@@ -45,17 +51,17 @@ it('replays raw HUD samples and distinguishes seeded regression, gain, fallback 
     expect(run).toThrow('execution');
     candidate.path = original;
   }
-  rows[1]!.actual = 'ts-main';
+  nth(rows, 1).actual = 'ts-main';
   candidate.path.implementation = 'typescript';
   candidate.path.fallback = 'unsupported';
   expect(run()).toMatchObject({ status: 'inconclusive', profile: false });
-  rows[1]!.actual = 'wasm-main';
+  nth(rows, 1).actual = 'wasm-main';
   candidate.path.implementation = 'wasm';
   candidate.path.fallback = 'none';
-  for (const row of rows) if (row.actual === 'wasm-main') row.report.results[0]!.cpuFrameMs.samples.fill(6);
+  for (const row of rows) if (row.actual === 'wasm-main') nth(row.report.results, 0).cpuFrameMs.samples.fill(6);
   expect(run()).toMatchObject({ status: 'regression', profile: true });
-  rows[0]!.report.results[0]!.cpuFrameMs.samples.fill(7);
+  nth(nth(rows, 0).report.results, 0).cpuFrameMs.samples.fill(7);
   expect(run()).toMatchObject({ status: 'inconclusive', profile: false });
-  rows[3]!.report.configuration.profile = true;
+  nth(rows, 3).report.configuration.profile = true;
   expect(run).toThrow('Ineligible');
 });

@@ -10,12 +10,18 @@ interface Palette {
   amber: string;
 }
 const materials = ['Basalt', 'Amber', 'Silica', 'Ironstone'] as const;
+/** Reads an entry whose index the application already bounds. */
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new RangeError(`No entry ${index}`);
+  return item;
+}
 const records = Object.freeze(
   Array.from({ length: 4000 }, (_, id) =>
     Object.freeze({
       id,
       code: `KS-${String(id + 1).padStart(4, '0')}`,
-      material: materials[id % materials.length]!,
+      material: at(materials, id % materials.length),
       signal: (id * 73) % 100,
       grid: `${String.fromCharCode(65 + (id % 26))}${Math.floor(id / 26) + 1}`,
     }),
@@ -29,7 +35,7 @@ const disabled = (record: (typeof records)[number]) => record.id % 37 === 36;
 export const FieldArchive = memo(function FieldArchive({ compact, colors: c }: { compact: boolean; colors: Palette }) {
   const [handle] = useState(createVirtualListHandle);
   const [selected, setSelected] = useState(0);
-  const record = records[selected]!;
+  const record = at(records, selected);
   const display = { fontFamily: 'display', color: c.paper };
   const mono = { fontFamily: 'telemetry', fontSize: 9, color: c.muted };
   const action = {
@@ -50,7 +56,7 @@ export const FieldArchive = memo(function FieldArchive({ compact, colors: c }: {
         <Button
           label="Focus first archive record"
           onPress={() => {
-            void handle.focusIndex(0);
+            handle.focusIndex(0).catch(console.error);
           }}
           style={action}
         >
@@ -59,7 +65,7 @@ export const FieldArchive = memo(function FieldArchive({ compact, colors: c }: {
         <Button
           label="Focus latest archive record"
           onPress={() => {
-            void handle.focusIndex(records.length - 1);
+            handle.focusIndex(records.length - 1).catch(console.error);
           }}
           style={action}
         >

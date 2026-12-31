@@ -240,8 +240,8 @@ export class NativeScrollManager implements ScrollPresentation {
     if (reason) return reason;
     const at = painted.indexOf(node);
     for (let i = at + 1; i < painted.length; i++) {
-      const other = painted[i]!;
-      if (inside(other, node) || inside(node, other)) continue;
+      const other = painted[i];
+      if (!other || inside(other, node) || inside(node, other)) continue;
       // A clipped pane may still sample pixels just outside its own clip.
       // Expand the source region before intersecting it with the visible mask.
       const blur = other.props.style?.backdropBlur ?? 0;
@@ -819,7 +819,8 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   for (const glow of [node.props.style?.glow, node.props.hoverStyle?.glow, node.props.pressStyle?.glow]) {
     if (!glow) continue;
     const reach = (glow.spread ?? 24) * scale - margin;
-    const y = node.abs.y + (Number.isFinite(glow.offsetY) ? glow.offsetY! * scale : 0);
+    const offset = glow.offsetY ?? 0;
+    const y = node.abs.y + (Number.isFinite(offset) ? offset * scale : 0);
     left = Math.min(left, node.abs.x - reach);
     right = Math.max(right, node.abs.x + node.abs.w + reach);
     top = Math.min(top, y - reach);
@@ -827,11 +828,14 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
   }
   const style = node.props.style;
   if (style?.edges) {
-    const { overhang } = resolveTreatments(style, node.abs.w, node.abs.h, 0, scale)!;
-    left -= overhang.left;
-    right += overhang.right;
-    top -= overhang.top;
-    bottom += overhang.bottom;
+    const treatments = resolveTreatments(style, node.abs.w, node.abs.h, 0, scale);
+    if (treatments) {
+      const { overhang } = treatments;
+      left -= overhang.left;
+      right += overhang.right;
+      top -= overhang.top;
+      bottom += overhang.bottom;
+    }
   }
   // Shaped glyphs may overflow both the line box and a constrained Yoga height.
   if (node.type === 'text') {

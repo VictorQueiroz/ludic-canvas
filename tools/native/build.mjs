@@ -14,19 +14,27 @@ if (!/^[1-9][0-9]?$/.test(jobs)) throw new Error('LUDIC_NATIVE_JOBS must be a po
 if (process.platform !== 'darwin') throw new Error('The first native proof host requires macOS and Xcode');
 await mkdir(cache, { recursive: true });
 await mkdir(output, { recursive: true });
-const exists = async (path) =>
+const exists = async (/** @type {string} */ path) =>
   access(path).then(
     () => true,
     () => false,
   );
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} [cwd]
+ */
 async function run(command, args, cwd = root) {
   console.log(`[native] ${command} ${args.join(' ')}`);
-  await new Promise((resolve, reject) => {
+  /** @type {Promise<void>} */
+  const exited = new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio: 'inherit' });
     child.on('error', reject);
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited ${code}`))));
   });
+  await exited;
 }
+/** @param {keyof typeof dependencies} name */
 async function source(name) {
   const dep = dependencies[name],
     archive = join(cache, `${name}.tar.gz`),

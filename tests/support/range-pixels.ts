@@ -3,12 +3,14 @@ import { RecordingRenderer, type DrawFrame } from '../../src/platform/commands.t
 import { DrawOp, DRAW_COMMAND_STRIDE } from '../../src/platform/draw-ops.ts';
 import { RangeWriter, RangeReader } from '../../src/runtime/engine/ranges.ts';
 import { Draw } from '../../src/runtime/engine/wire.ts';
+import { present } from '../../src/present.ts';
+import { nth } from './narrow.ts';
 
 export function rangePixels() {
   const canvas = document.createElement('canvas');
   canvas.width = 120;
   canvas.height = 40;
-  const gl = canvas.getContext('webgl', { antialias: false })!;
+  const gl = present(canvas.getContext('webgl', { antialias: false }), 'WebGL context');
   gl.disable(gl.DITHER);
   const batch = new UiBatch(gl);
   gl.viewport(0, 0, 120, 40);
@@ -18,9 +20,14 @@ export function rangePixels() {
     batch.begin(120, 40, frame.time);
     const c = frame.commands;
     for (let at = 0; at < c.length; at += DRAW_COMMAND_STRIDE) {
-      if (c[at] === DrawOp.Clip) batch.setClip([c[at + 2]!, c[at + 3]!, c[at + 4]!, c[at + 5]!]);
+      if (c[at] === DrawOp.Clip) batch.setClip([nth(c, at + 2), nth(c, at + 3), nth(c, at + 4), nth(c, at + 5)]);
       else if (c[at] === DrawOp.Rect)
-        batch.rect(c[at + 1]!, c[at + 2]!, c[at + 3]!, c[at + 4]!, [c[at + 5]!, c[at + 6]!, c[at + 7]!, c[at + 8]!]);
+        batch.rect(nth(c, at + 1), nth(c, at + 2), nth(c, at + 3), nth(c, at + 4), [
+          nth(c, at + 5),
+          nth(c, at + 6),
+          nth(c, at + 7),
+          nth(c, at + 8),
+        ]);
       else throw new Error('Unexpected fixture command');
     }
     batch.end();

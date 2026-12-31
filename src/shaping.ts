@@ -1,3 +1,4 @@
+import { present } from './present.ts';
 import type { NativeTextProvider } from './platform/contracts.ts';
 import type { TextStyle } from './gfx/font.ts';
 
@@ -45,13 +46,10 @@ export async function createShaper(bytes: ArrayBuffer) {
       const shaped = buffer.getGlyphInfosAndPositions();
       let x = 0;
       for (let i = 0; i < shaped.length;) {
-        const first = shaped[i]!;
+        const first = present(shaped[i], 'shaped glyph');
         let end = i,
           advance = 0;
-        while (end < shaped.length && shaped[end]!.cluster === first.cluster) {
-          advance += (shaped[end]!.xAdvance ?? 0) * scale;
-          end++;
-        }
+        for (let g = shaped[end]; g?.cluster === first.cluster; g = shaped[++end]) advance += (g.xAdvance ?? 0) * scale;
         const next = shaped[end]?.cluster ?? line.length;
         if (next <= first.cluster || (!i && first.cluster !== 0)) throw new Error('Expected monotone LTR clusters');
         if (x > 0 && x + advance > limit) {
@@ -62,7 +60,7 @@ export async function createShaper(bytes: ArrayBuffer) {
         }
         for (let k = first.cluster; k < next; k++) points[base + k] = { x, y };
         for (; i < end; i++) {
-          const g = shaped[i]!;
+          const g = present(shaped[i], 'shaped glyph');
           glyphs.push({
             id: g.codepoint,
             cluster: base + g.cluster,

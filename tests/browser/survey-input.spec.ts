@@ -1,4 +1,11 @@
 import { test, expect } from '@playwright/test';
+import type { mountSurvey } from '../../examples/kestrel-survey/src/main.tsx';
+
+declare global {
+  interface Window {
+    survey: Awaited<ReturnType<typeof mountSurvey>>;
+  }
+}
 
 test('movement stops when focus leaves the survey before keyup', async ({ page }) => {
   await page.goto('/tests/browser/survey-input.html');
@@ -11,7 +18,8 @@ test('movement stops when focus leaves the survey before keyup', async ({ page }
   await page.keyboard.down('w');
   const speed = () =>
     page.evaluate(() => {
-      const { game } = (window as any).survey;
+      if (!window.survey) throw new Error('Survey stopped while mounting');
+      const { game } = window.survey;
       game.tick(0.05);
       return game.read().speed;
     });

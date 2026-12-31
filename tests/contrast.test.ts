@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { compare, type Observation } from '../tools/qualification/contrast.ts';
+import { nth } from './support/narrow.ts';
 
 // Synthetic values exercise the classifier, not a qualification budget.
 const policy = {
@@ -38,7 +39,7 @@ function fixture() {
 const classify = (rows: Observation[]) => compare(rows, 'ts-main', 'wasm-main', policy);
 it('pairs by block and keeps passing runs unprofiled', () => {
   const rows = fixture();
-  rows[1]!.primary = 11;
+  nth(rows, 1).primary = 11;
   expect(classify(rows.reverse())).toEqual({ status: 'pass', profile: false, medianGain: 0.2 });
 });
 it('requests diagnosis only for consistent breaches of the same limit', () => {
@@ -46,7 +47,7 @@ it('requests diagnosis only for consistent breaches of the same limit', () => {
   for (const row of rows)
     if (row.cell === 'wasm-main' && row.block < 4) row.guards = { intervalP95Ms: 16, cpuMs: 11, bytes: 120 };
   expect(classify(rows)).toEqual({ status: 'regression', profile: true, failures: ['cpuMs'] });
-  rows[1]!.guards = { intervalP95Ms: 16, cpuMs: 9, bytes: 201 };
+  nth(rows, 1).guards = { intervalP95Ms: 16, cpuMs: 9, bytes: 201 };
   expect(classify(rows)).toMatchObject({ status: 'inconclusive', profile: false });
 });
 it.each([
@@ -61,7 +62,7 @@ it.each([
   { guards: { intervalP95Ms: 16, cpuMs: 8 } },
 ])('does not qualify noisy, missing or unmatched observations: %o', (change) => {
   const rows = fixture();
-  Object.assign(rows[0]!, change);
+  Object.assign(nth(rows, 0), change);
   expect(classify(rows)).toMatchObject({ status: 'inconclusive', profile: false });
 });
 it('does not conflate worker effects with runtime effects', () => {
@@ -70,7 +71,7 @@ it('does not conflate worker effects with runtime effects', () => {
 });
 it('rejects a control missing cadence even if the candidate passes', () => {
   const rows = fixture();
-  rows[0]!.guards = { ...rows[0]!.guards, intervalP95Ms: 20 };
+  nth(rows, 0).guards = { ...nth(rows, 0).guards, intervalP95Ms: 20 };
   expect(classify(rows)).toMatchObject({ status: 'inconclusive', profile: false });
 });
 it('includes the exact decimal gain boundary but not a smaller gain', () => {

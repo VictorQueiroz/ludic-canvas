@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { channelProbe } from './channel-probe.ts';
 import { geometryProbe } from './geometry-probe.ts';
 import { Mutations } from '../../src/runtime/engine/mutations.ts';
@@ -8,13 +9,30 @@ import { readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import { isMainThread, Worker, workerData } from 'node:worker_threads';
 import { threadInstance } from './instance.ts';
+import { hasContractExports } from './contract-exports.ts';
+import { hasEngineExports } from '../../src/runtime/engine/exports.ts';
 
-const module = isMainThread ? new WebAssembly.Module(readFileSync(process.argv[2]!)) : workerData;
+function open(module: WebAssembly.Module, version?: number, required?: number) {
+  const engine = openEngine(module, version, required);
+  assert(engine, 'Engine unavailable');
+  return engine;
+}
+function load() {
+  if (!isMainThread) {
+    const received: unknown = workerData;
+    assert(received instanceof WebAssembly.Module);
+    return received;
+  }
+  const [, , file] = process.argv;
+  assert(file, 'Usage: run.ts <engine-contract.wasm>');
+  return new WebAssembly.Module(readFileSync(file));
+}
+const module = load();
 assert.deepEqual(WebAssembly.Module.imports(module), []);
 const instance = threadInstance(module);
-const { lc_open, lc_close, memory, contract } = instance.exports;
-assert(typeof lc_open === 'function' && typeof lc_close === 'function' && typeof contract === 'function');
-assert(memory instanceof WebAssembly.Memory);
+const { exports } = instance;
+assert(hasEngineExports(exports, 'lc_open', 'lc_close') && hasContractExports(exports));
+const { lc_open, lc_close, memory, contract } = exports;
 assert.equal(lc_open(2, 1), 0);
 assert.equal(lc_open(1, 2), 0);
 assert.equal(openEngine(module, 2), undefined);
@@ -22,10 +40,10 @@ assert.equal(openEngine(module, 1, 2), undefined);
 assert.equal(lc_open(1, 1), 1);
 assert.equal(lc_close(1), 0);
 assert.equal(contract(), 0);
-interop(instance.exports);
-const a = openEngine(module)!;
+interop(exports);
+const a = open(module);
 assert.equal(threadInstance(module), instance);
-const b = openEngine(module)!;
+const b = open(module);
 assert.throws(() => a.submit(7, 3));
 assert.throws(() => a.read(() => {}));
 a.submit(0xfedcba98);
@@ -49,7 +67,7 @@ if (isMainThread) {
 b.read((value) => assert.equal(value, 17));
 b.dispose();
 
-const reader = openEngine(module, 1, 12)!;
+const reader = open(module, 1, 12);
 const writer = new Mutations();
 writer.create(1, 'text');
 writer.text(1, 'x'.repeat(5000));

@@ -33,8 +33,8 @@ function cssColor([r, g, b, a]: Color) {
 
 /** Keep geometry and timeline channel indexes resident on the drawing thread. */
 export function presentScene(canvas: HTMLCanvasElement | OffscreenCanvas, scene: MotionScene) {
-  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-  if (!context) throw new Error('Could not acquire a motion canvas context');
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  if (!ctx) throw new Error('Could not acquire a motion canvas context');
   const timeline = resolveTimeline(scene.timeline);
   const sample = createTimelineSampler(timeline);
   const layers = new Map<number, LayerState>();
@@ -43,8 +43,7 @@ export function presentScene(canvas: HTMLCanvasElement | OffscreenCanvas, scene:
   let time = 0,
     last = 0,
     frame: number | undefined;
-  function draw() {
-    const ctx = context!;
+  const draw = () => {
     const scale = Math.min(canvas.width / scene.width, canvas.height / scene.height);
     const ox = (canvas.width - scale * scene.width) / 2;
     const oy = (canvas.height - scale * scene.height) / 2;
@@ -88,7 +87,7 @@ export function presentScene(canvas: HTMLCanvasElement | OffscreenCanvas, scene:
         ctx.fill(layer.path);
       }
     }
-  }
+  };
   let suspended = false,
     resume = false;
   function tick() {
@@ -109,7 +108,7 @@ export function presentScene(canvas: HTMLCanvasElement | OffscreenCanvas, scene:
         if (suspended) return;
         suspended = true;
         resume = frame !== undefined;
-        if (resume) cancelAnimationFrame(frame!);
+        if (frame !== undefined) cancelAnimationFrame(frame);
         frame = undefined;
         return;
       case 'resume':

@@ -16,6 +16,7 @@ import {
 } from '../src/core.ts';
 import { FixedLayout } from './support/fixed-layout.ts';
 import { commands } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
 
 function fixture(hosted = false, retainFrame = false) {
   const host = createHeadlessHost({ width: 200, height: 200, scale: 2 }, { clock: new ManualClock() });
@@ -73,7 +74,7 @@ test('retains only explicit layers needed to place visible overflow', async ({ o
       <View layer ref={empty} style={{ ...row, top: 10 }} />
     </>,
   );
-  expect(f.layers()).toEqual([first.current!.id, empty.current!.id]);
+  expect(f.layers()).toEqual([present(first.current, 'mounted node').id, present(empty.current, 'mounted node').id]);
   expect(f.rects().map((r) => [...r.slice(5, 8)])).toEqual([
     [1, 0, 0],
     [0, 1, 0],
@@ -105,7 +106,7 @@ test('clipped controls remain focusable and their layers return after scroll', a
   expect(f.ui.focus('target')).toBe(true);
   f.paint();
   expect(f.scroll.getSnapshot().offset).toBeGreaterThan(0);
-  expect(f.layers()).toEqual([button.current!.id]);
+  expect(f.layers()).toEqual([present(button.current, 'mounted node').id]);
   expect(f.host.semantics.some((n) => n.label === 'Target' && !n.hidden)).toBe(true);
   expect(f.ui.isPointerOverUI({ x: 5, y: 45 })).toBe(true);
 });
@@ -122,14 +123,18 @@ test('keeps transformed and independently hosted children of a clipped placement
       <View ref={moving} style={{ ...row, background: '#00ff00' }} />
     </View>,
   );
-  expect(f.layers()).toEqual([parent.current!.id, turned.current!.id]);
+  expect(f.layers()).toEqual([present(parent.current, 'mounted node').id, present(turned.current, 'mounted node').id]);
   const motion = createTimeline(
     animate(moving, { translateY: [0, -40] }, { type: 'timing', duration: 100, curve: 'linear' }),
   );
   motion.play();
   f.paint();
   expect(f.frame().timelines?.map((t) => t.type)).toEqual(['create', 'play']);
-  expect(f.layers()).toEqual([parent.current!.id, turned.current!.id, moving.current!.id]);
+  expect(f.layers()).toEqual([
+    present(parent.current, 'mounted node').id,
+    present(turned.current, 'mounted node').id,
+    present(moving.current, 'mounted node').id,
+  ]);
   expect(f.rects()).toHaveLength(2);
 });
 
@@ -147,10 +152,10 @@ test('nested scissors alone never keep an invisible display list alive', async (
       <View layer ref={visible} style={{ ...row, top: 10, background: '#0000ff' }} />
     </>,
   );
-  expect(f.layers()).toEqual([visible.current!.id]);
+  expect(f.layers()).toEqual([present(visible.current, 'mounted node').id]);
   expect(f.rects()).toHaveLength(1);
   f.paint();
-  expect(f.layers()).toEqual([visible.current!.id]);
+  expect(f.layers()).toEqual([present(visible.current, 'mounted node').id]);
   expect(f.rects()).toHaveLength(1);
 });
 
@@ -160,7 +165,7 @@ test('attaching independent host placement invalidates clipped recordings', asyn
   const panel = createRef<NodeHandle>();
   await f.mount(<View layer ref={panel} onPress={() => {}} style={{ ...row, top: 100, background: '#ff0000' }} />);
   expect(f.layers()).toEqual([]);
-  const id = panel.current!.id;
+  const id = present(panel.current, 'mounted node').id;
   f.host.presentedTransforms = () => ({ [id]: [1, 0, 0, 1, 0, 10] });
   f.paint();
   expect(f.layers()).toEqual([id]);
@@ -187,6 +192,6 @@ test('nested placements retain the tighter local clip but rotated groups keep th
       <View layer ref={rotated} style={{ ...row, top: 60, rotate: Math.PI / 2, background: '#00ff00' }} />
     </>,
   );
-  expect(f.layers()).toEqual([mask.current!.id, rotated.current!.id]);
+  expect(f.layers()).toEqual([present(mask.current, 'mounted node').id, present(rotated.current, 'mounted node').id]);
   expect(f.rects()).toHaveLength(1);
 });

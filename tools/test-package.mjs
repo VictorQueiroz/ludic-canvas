@@ -3,15 +3,27 @@ import { access, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { array, expectShape, get, number, object, parseJson, record, string, withDependency } from './lib/json.ts';
+
+const isPackResult = array(object({ filename: string, size: number, files: array(object({ path: string })) }));
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const npmCli = process.env.npm_execpath;
 if (!npmCli) throw new Error('Run through npm run test:package');
 const staging = await mkdtemp(join(tmpdir(), 'ludic-package-consumer-'));
+/**
+ * @param {string[]} args
+ * @param {string} cwd
+ */
 const npm = (args, cwd) =>
   execFileSync(process.execPath, [npmCli, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 try {
-  const packed = JSON.parse(npm(['pack', '--json', '--pack-destination', staging], root))[0];
+  const [packed] = expectShape(
+    parseJson(npm(['pack', '--json', '--pack-destination', staging], root)),
+    isPackResult,
+    'npm pack output',
+  );
+  if (!packed) throw new Error('npm pack reported no package');
   const paths = new Set(packed.files.map((file) => file.path));
   for (const path of [
     'cli/index.mjs',
@@ -34,6 +46,11 @@ try {
     'licenses/FreeType-FTL.txt',
   ])
     if (!paths.has(path)) throw new Error(`Missing packed file: ${path}`);
+  const tarball = join(staging, packed.filename);
+  const useTarball = async (/** @type {string} */ path) => {
+    const manifest = withDependency(parseJson(await readFile(path, 'utf8')), 'ludic-canvas', tarball);
+    await writeFile(path, JSON.stringify(manifest, null, 2) + '\n');
+  };
   const project = join(staging, 'independent project');
   await mkdir(join(project, 'fonts'), { recursive: true });
   await writeFile(
@@ -41,7 +58,7 @@ try {
     JSON.stringify({ name: 'ludic-consumer', version: '1.0.0', private: true, type: 'module' }),
   );
   // Normal install, including npm's normal lifecycle behavior.
-  npm(['install', join(staging, packed.filename), '--no-audit', '--no-fund'], project);
+  npm(['install', tarball, '--no-audit', '--no-fund'], project);
   execFileSync(
     process.execPath,
     [
@@ -64,15 +81,18 @@ try {
     cwd: root,
     stdio: 'inherit',
   });
-  const metadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
-  const bin = join(installed, metadata.bin['ludic-canvas']);
+  const metadata = parseJson(await readFile(join(installed, 'package.json'), 'utf8'));
+  const bin = join(installed, expectShape(get(metadata, 'bin', 'ludic-canvas'), string, 'packed executable path'));
   await access(join(project, 'node_modules/.bin', process.platform === 'win32' ? 'ludic-canvas.cmd' : 'ludic-canvas'));
+  /** @type {unknown} */
   const imported = await import(pathToFileURL(join(installed, 'dist/index.js')).href);
+  /** @type {unknown} */
   const core = await import(pathToFileURL(join(installed, 'dist/core.js')).href);
+  /** @type {unknown} */
   const native = await import(pathToFileURL(join(installed, 'dist/native.js')).href);
-  if (typeof core.createPortableUI !== 'function' || typeof native.createNativeUI !== 'function')
+  if (typeof get(core, 'createPortableUI') !== 'function' || typeof get(native, 'createNativeUI') !== 'function')
     throw new Error('Portable entry points do not resolve');
-  if (typeof imported.createUI !== 'function') throw new Error('Root exports do not resolve');
+  if (typeof get(imported, 'createUI') !== 'function') throw new Error('Root exports do not resolve');
   for (const name of [
     'Button',
     'Switch',
@@ -85,8 +105,9 @@ try {
     'TextArea',
     'useUIRoot',
   ])
-    if (typeof imported[name] !== 'function') throw new Error(`Packed control does not resolve: ${name}`);
-  await Promise.all(Object.values(imported.defaultAssets).map((url) => access(new URL(url))));
+    if (typeof get(imported, name) !== 'function') throw new Error(`Packed control does not resolve: ${name}`);
+  const defaultAssets = expectShape(get(imported, 'defaultAssets'), record(string), 'packed default assets');
+  await Promise.all(Object.values(defaultAssets).map((url) => access(new URL(url))));
   await copyFile(join(root, 'tests/fixtures/fixture.woff2'), join(project, 'fonts/input.woff2'));
   await writeFile(
     join(project, 'ludic-canvas.fonts.json'),
@@ -106,7 +127,11 @@ try {
     });
   if (!run().includes('Generated interface')) throw new Error('Packaged CLI did not generate the atlas');
   if (!run().includes('Cached interface')) throw new Error('Packaged CLI did not reuse cached output');
-  const metrics = JSON.parse(await readFile(join(project, 'public/fonts/interface.json'), 'utf8'));
+  const metrics = expectShape(
+    parseJson(await readFile(join(project, 'public/fonts/interface.json'), 'utf8')),
+    object({ glyphs: array(object({ unicode: number })) }),
+    'generated font metrics',
+  );
   if (!metrics.glyphs.some((glyph) => glyph.unicode === 63)) throw new Error('Generated font has no fallback');
   await writeFile(
     join(project, 'index.html'),
@@ -177,9 +202,7 @@ await mountMapSidebar(stage, 'external', document.createElement('output'));\n`,
     recursive: true,
     filter: (source) => !source.split(/[\\/]/).some((part) => part === 'node_modules' || part === 'dist'),
   });
-  const surveyPackage = JSON.parse(await readFile(join(survey, 'package.json'), 'utf8'));
-  surveyPackage.dependencies['ludic-canvas'] = join(staging, packed.filename);
-  await writeFile(join(survey, 'package.json'), JSON.stringify(surveyPackage, null, 2) + '\n');
+  await useTarball(join(survey, 'package.json'));
   npm(['install', '--no-audit', '--no-fund'], survey);
   npm(['run', 'build'], survey);
   await access(join(survey, 'dist/index.html'));
@@ -192,9 +215,7 @@ await mountMapSidebar(stage, 'external', document.createElement('output'));\n`,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const pkg = JSON.parse(await readFile(join(generated, 'package.json'), 'utf8'));
-    pkg.dependencies['ludic-canvas'] = join(staging, packed.filename);
-    await writeFile(join(generated, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+    await useTarball(join(generated, 'package.json'));
     npm(['install', '--no-audit', '--no-fund'], generated);
     npm(['run', 'build'], generated);
     await access(join(generated, 'dist/index.html'));
@@ -204,7 +225,8 @@ await mountMapSidebar(stage, 'external', document.createElement('output'));\n`,
     `Packed consumer verified: font CLI/cache, existing starters, independent Three.js project and both initialized projects (${packed.size} package bytes)`,
   );
 } catch (error) {
-  if (error.stderr) console.error(error.stderr.toString());
+  const stderr = get(error, 'stderr');
+  if (stderr) console.error(String(stderr));
   throw error;
 } finally {
   await rm(staging, { recursive: true, force: true });

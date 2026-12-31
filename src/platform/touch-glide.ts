@@ -87,7 +87,7 @@ export class TouchGlide {
     const elapsed = Math.min(this.#duration, now - this.#start);
     if (elapsed <= this.#elapsed) return;
     this.#elapsed = elapsed;
-    const travel = sampleVector({ type: 'decay', rate }, [0], [0], elapsed, [this.#speed]).value[0]!;
+    const travel = sampleVector({ type: 'decay', rate }, [0], [0], elapsed, [this.#speed]).value[0] ?? 0;
     let delta = (travel - this.#travel) * this.#ratio;
     this.#travel = travel;
     while (delta) {

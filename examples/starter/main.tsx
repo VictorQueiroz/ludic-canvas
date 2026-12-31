@@ -20,7 +20,8 @@ function Counter() {
 }
 
 async function main() {
-  const stage = document.querySelector<HTMLDivElement>('#root')!;
+  const stage = document.querySelector<HTMLDivElement>('#root');
+  if (!stage) throw new Error('The page needs a #root element');
   document.body.style.margin = '0';
   stage.style.cssText = 'position:relative;width:100%;height:100svh;min-height:320px';
   const canvas = document.createElement('canvas');
@@ -35,7 +36,8 @@ async function main() {
   if (import.meta.hot) import.meta.hot.dispose(() => ui.destroy());
 }
 
-void main().catch((error: unknown) => {
-  document.querySelector('#root')!.textContent = `Unable to start: ${String(error)}`;
+main().catch((error: unknown) => {
+  const stage = document.querySelector('#root');
+  if (stage) stage.textContent = `Unable to start: ${String(error)}`;
   console.error(error);
 });

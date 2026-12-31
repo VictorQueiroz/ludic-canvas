@@ -6,17 +6,24 @@ import { interfaceFont } from './ui/fonts.ts';
 import { telemetryFont } from './missions/fonts.ts';
 import emblem from './ui/emblem.svg?url';
 
+/** Finds a required element of the page, or explains what is missing. */
+function element<T extends Element>(selector: string, type: new () => T): T {
+  const found = document.querySelector(selector);
+  if (!(found instanceof type)) throw new Error(`Missing ${selector}`);
+  return found;
+}
+
 export async function mountGame() {
-  const stage = document.querySelector<HTMLElement>('#game-stage')!;
-  const canvas = document.querySelector<HTMLCanvasElement>('#game-ui')!;
-  const loading = document.querySelector<HTMLElement>('#game-loading')!;
-  const stats = document.querySelector<HTMLElement>('#game-stats')!;
+  const stage = element('#game-stage', HTMLElement);
+  const canvas = element('#game-ui', HTMLCanvasElement);
+  const loading = element('#game-loading', HTMLElement);
+  const stats = element('#game-stats', HTMLElement);
   const events = new AbortController();
   let dispose = () => events.abort();
 
   try {
     const game = createGame();
-    const world = createWorld(document.querySelector<HTMLCanvasElement>('#game-world')!);
+    const world = createWorld(element('#game-world', HTMLCanvasElement));
     const ui = await createUI({
       canvas,
       autoStart: false,
@@ -38,7 +45,7 @@ export async function mountGame() {
     let visible = true;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     let reducedMotion = motion.matches;
-    const reduce = document.querySelector<HTMLInputElement>('#game-motion')!;
+    const reduce = element('#game-motion', HTMLInputElement);
     reduce.checked = reducedMotion;
     reduce.addEventListener(
       'change',
@@ -95,7 +102,7 @@ export async function mountGame() {
       },
       { signal: events.signal },
     );
-    document.querySelector<HTMLButtonElement>('#game-size')!.addEventListener(
+    element('#game-size', HTMLButtonElement).addEventListener(
       'click',
       (event) => {
         const compact = stage.classList.toggle('preview-compact');

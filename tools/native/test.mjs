@@ -4,6 +4,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { deepStrictEqual, strictEqual, match } from 'node:assert';
 import { build } from 'vite';
+import { get, parseJson } from '../lib/json.ts';
+
+/**
+ * @param {unknown} value
+ * @returns {value is { run(bytes: Uint8Array): Promise<unknown> }}
+ */
+const isContract = (value) => typeof get(value, 'run') === 'function';
 
 const root = fileURLToPath(new URL('../..', import.meta.url)),
   output = join(root, 'build/native/contracts');
@@ -44,16 +51,20 @@ const compiler = join(root, '.toolchain/native/hermes-build/bin/hermes');
 execFileSync(compiler, ['-O', '-emit-binary', '-out', join(output, 'contract.hbc'), join(output, 'hermes.js')], {
   stdio: 'inherit',
 });
-const native = JSON.parse(
+const native = parseJson(
   execFileSync(join(root, 'build/native/app/ludic-contract'), [join(output, 'contract.hbc')], {
     encoding: 'utf8',
     timeout: 20000,
   }),
 );
-const { run } = await import(pathToFileURL(join(output, 'wasm.js')));
-const wasm = JSON.parse(JSON.stringify(await run(new Uint8Array(await readFile(join(root, 'assets/layout.wasm'))))));
+/** @type {unknown} */
+const contract = await import(pathToFileURL(join(output, 'wasm.js')).href);
+if (!isContract(contract)) throw new Error('The WASM contract bundle does not export run');
+const wasm = parseJson(
+  JSON.stringify(await contract.run(new Uint8Array(await readFile(join(root, 'assets/layout.wasm'))))),
+);
 deepStrictEqual(native, wasm);
 await writeFile(join(output, 'result.json'), JSON.stringify({ result: 'passed', native, wasm }, null, 2) + '\n');
 console.log(
-  `Native Hermes/Yoga and Node/WASM: ${native.checks} behavioral checks each; both layout trees match exactly; native contexts and nodes released.`,
+  `Native Hermes/Yoga and Node/WASM: ${String(get(native, 'checks'))} behavioral checks each; both layout trees match exactly; native contexts and nodes released.`,
 );

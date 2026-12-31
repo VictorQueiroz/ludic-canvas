@@ -13,6 +13,8 @@ import { captureDrawBridge } from './support/draw-bridge.ts';
 import { FixedLayout } from './support/fixed-layout.ts';
 import { commands } from './support/motion-harness.ts';
 import { expectLayer } from './support/layer-snapshots.ts';
+import { present } from '../src/present.ts';
+import { capable, nth } from './support/narrow.ts';
 
 const pixel = new Uint8Array([255, 0, 0, 255]);
 const placement = {
@@ -37,44 +39,45 @@ test('wire capture owns submitted commands and keeps nested image content after 
 }) => {
   const target = captureDrawBridge(17, 2);
   onTestFinished(target.destroy);
-  const { images, renderer: r, layers } = target;
+  const { images, layers } = target;
+  const r = capable(target.renderer, 'openLayer', 'closeLayer');
   const first = images.create(pixel, 1, 1);
   const second = images.create(pixel, 1, 1);
-  const image = images.get(first, 1, 1)!;
-  const other = images.get(second, 1, 1)!;
+  const image = present(images.get(first, 1, 1), 'image');
+  const other = present(images.get(second, 1, 1), 'image');
   const paint = (time: number) => {
     r.begin(100, 60, time);
     if (time) r.image(other, 0, 0, 4, 4, [0, 0, 1, 1], [1, 1, 1, 1]);
-    r.openLayer!(1, { ...placement, x: time });
-    r.openLayer!(2, placement);
+    r.openLayer(1, { ...placement, x: time });
+    r.openLayer(2, placement);
     r.image(image, 0, 0, 4, 4, [0, 0, 1, 1], [1, 1, 1, 1]);
-    r.closeLayer!();
-    r.closeLayer!();
+    r.closeLayer();
+    r.closeLayer();
     r.end();
   };
   paint(0);
-  const submitted = target.wire!;
+  const submitted = present(target.wire, 'wire');
   paint(1);
   paint(2);
   expect(submitted.commands[0]).toBe(DrawOp.LayerOpen);
   expect(submitted.commands[2]).toBe(0);
-  expect(commands(target.wire!, DrawOp.LayerReuse)).toHaveLength(1);
+  expect(commands(present(target.wire, 'wire'), DrawOp.LayerReuse)).toHaveLength(1);
   expect(target.submissions).toBe(3);
   expectLayer(layers.layer(1), { x: 2, reused: true });
   expectLayer(layers.layer(2), { parent: 1, reused: true });
   images.release(first);
   paint(3);
-  expect(commands(target.wire!, DrawOp.LayerReuse)).toHaveLength(1);
+  expect(commands(present(target.wire, 'wire'), DrawOp.LayerReuse)).toHaveLength(1);
   expectLayer(layers.layer(2), { parent: 1, reused: true });
-  const presented = layers.frame!;
+  const presented = present(layers.frame, 'frame');
   expect(target.pictures.size).toBe(1);
-  const resolved = commands(presented, DrawOp.Image).map((record) => presented.resources[record[13]!]);
+  const resolved = commands(presented, DrawOp.Image).map((record) => presented.resources[nth(record, 13)]);
   expect(resolved[0]).toBe(other);
   expect(resolved[1]).toBe(image);
   expect(layers.frame).toBe(presented);
   r.begin(100, 60, 4);
   r.end();
-  expect(layers.frame!.resources).toHaveLength(0);
+  expect(present(layers.frame, 'frame').resources).toHaveLength(0);
   expect(layers.layer(1)).toBeUndefined();
 });
 
@@ -84,14 +87,14 @@ test('a rejected submission cannot become the next reuse base or poison another 
   onTestFinished(a.destroy);
   onTestFinished(b.destroy);
   const id = a.images.create(pixel, 1, 1);
-  const stale = a.images.get(id, 1, 1)!;
+  const stale = present(a.images.get(id, 1, 1), 'image');
   a.images.release(id);
   function submit(target: typeof a, invalid = false) {
-    const r = target.renderer;
+    const r = capable(target.renderer, 'openLayer', 'closeLayer');
     r.begin(40, 40, 0);
-    r.openLayer!(1, placement);
+    r.openLayer(1, placement);
     r.rect(0, 0, 20, 20, [1, 0, 0, 1]);
-    r.closeLayer!();
+    r.closeLayer();
     if (invalid) r.image(stale, 0, 0, 4, 4, [0, 0, 1, 1], [1, 1, 1, 1]);
     r.end();
   }
@@ -134,7 +137,7 @@ for (const drawVersion of [undefined, 2]) {
     await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 5 });
     ui.frame();
     expect(target.wire).toMatchObject({ version: drawVersion ?? 1, width: 180, height: 120, time: 0 });
-    expect([...commands(target.wire!, DrawOp.Image)[0]!.slice(3, 5)]).toEqual([24, 28]);
+    expect([...nth(commands(present(target.wire, 'wire'), DrawOp.Image), 0).slice(3, 5)]).toEqual([24, 28]);
     const previous = target.layers.frame;
     clock.advance(15);
     ui.frame();
@@ -143,8 +146,8 @@ for (const drawVersion of [undefined, 2]) {
     expect(target.layers.frame).toBe(previous);
     ui.frame();
     expect(target.submissions).toBe(2);
-    expect(target.wire!.time).toBeCloseTo(0.015);
-    expect(commands(target.layers.frame!, DrawOp.Image)).toHaveLength(0);
+    expect(present(target.wire, 'wire').time).toBeCloseTo(0.015);
+    expect(commands(present(target.layers.frame, 'frame'), DrawOp.Image)).toHaveLength(0);
     expect(target.pictures.size).toBe(0);
   });
 }

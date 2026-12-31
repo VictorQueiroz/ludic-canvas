@@ -1,61 +1,72 @@
 import { isDeepStrictEqual } from 'node:util';
+import { array, boolean, number, object, oneOf, string, unknown, type Checked } from '../lib/json.ts';
 import { compare, type Cell, type Observation } from './contrast.ts';
 
 // #104: specific to the measured 60 Hz 680M profile. No extrapolation
 // to emulation or other devices. This gate classifies CPU and cadence only.
 const limits = { 'static-hud': 3.7, telemetry: 2.4, 'inventory-scroll': 10.3, 'responsive-layout': 3.9 };
-interface Hud {
-  schemaVersion: number;
-  path: {
-    implementation: string;
-    thread: string;
-    backend: string;
-    isolated: boolean;
-    device: string;
-    fallback: string;
-  };
-  suite: string;
-  workloadVersion: string;
-  revision: string;
-  distribution: string;
-  environment: {
-    gpu: string;
-    userAgent: string;
-    hardwareLabel: string;
-    devicePixelRatio: number;
-    viewport: { width: number; height: number };
-  };
-  configuration: {
-    profile: boolean;
-    order: string;
-    warmupFrames: number;
-    sampleFrames: number;
-    lifecycleCycles: number;
-  };
-  acquisition: { tracing: boolean };
-  errors: unknown[];
-  diagnostics: unknown[];
-  lifecycle: { remainingMirrors: number }[];
-  results: {
-    dimensions: { width: number; height: number; dpr: number }[];
-    workload: string;
-    cpuFrameMs: { samples: number[] };
-    frameIntervalMs: { samples: number[] };
-  }[];
-}
-export interface Run {
-  block: number;
-  requested: Cell;
-  actual: Cell;
-  isolation: boolean;
-  backend: string;
-  refreshHz: number;
-  report: Hud;
-}
+const cells = ['ts-main', 'ts-worker', 'wasm-main', 'wasm-worker'] as const;
+const samples = object({ samples: array(number) });
+const isHud = object({
+  schemaVersion: number,
+  path: object({
+    implementation: string,
+    thread: string,
+    backend: string,
+    isolated: boolean,
+    device: string,
+    fallback: string,
+  }),
+  suite: string,
+  workloadVersion: string,
+  revision: string,
+  distribution: string,
+  environment: object({
+    gpu: string,
+    userAgent: string,
+    hardwareLabel: string,
+    devicePixelRatio: number,
+    viewport: object({ width: number, height: number }),
+  }),
+  configuration: object({
+    profile: boolean,
+    order: string,
+    warmupFrames: number,
+    sampleFrames: number,
+    lifecycleCycles: number,
+  }),
+  acquisition: object({ tracing: boolean }),
+  errors: array(unknown),
+  diagnostics: array(unknown),
+  lifecycle: array(object({ remainingMirrors: number })),
+  results: array(
+    object({
+      dimensions: array(object({ width: number, height: number, dpr: number })),
+      workload: string,
+      cpuFrameMs: samples,
+      frameIntervalMs: samples,
+    }),
+  ),
+});
+type Hud = Checked<typeof isHud>;
+const isRun = object({
+  block: number,
+  requested: oneOf(cells),
+  actual: oneOf(cells),
+  isolation: boolean,
+  backend: string,
+  refreshHz: number,
+  report: isHud,
+});
+export type Run = Checked<typeof isRun>;
+/** Checks acquired files; `pairedHud` then decides whether each run is eligible. */
+export const isRuns = array(isRun);
 function p95(values: number[], length: number) {
   if (values.length !== length || !values.every((v) => Number.isFinite(v) && v >= 0))
     throw new Error('Invalid raw samples');
-  return values.toSorted((a, b) => a - b)[Math.ceil(length * 0.95) - 1]!;
+  const value = [...values].sort((a, b) => a - b)[Math.ceil(length * 0.95) - 1];
+  if (value === undefined) throw new Error('Invalid raw samples');
+  return value;
 }
 export function pairedHud(runs: Run[], control: Cell, candidate: Cell, reference: string, revision: string) {
   const match = runs.filter((r) => r.requested === control || r.requested === candidate);
@@ -63,7 +74,7 @@ export function pairedHud(runs: Run[], control: Cell, candidate: Cell, reference
     throw new Error('Missing pinned comparison');
   let settings: unknown;
   const dimensions = new Map<string, Hud['results'][number]['dimensions']>();
-  const rows = new Map(Object.keys(limits).map((k) => [k, [] as Observation[]]));
+  const rows = new Map<string, Observation[]>(Object.keys(limits).map((k) => [k, []]));
   for (const run of match) {
     const r = run.report;
     const { order, ...config } = r.configuration;
@@ -143,7 +154,7 @@ export function pairedHud(runs: Run[], control: Cell, candidate: Cell, reference
   return Object.fromEntries(
     Object.entries(limits).map(([key, cpu]) => [
       key,
-      compare(rows.get(key)!, control, candidate, {
+      compare(rows.get(key) ?? [], control, candidate, {
         blocks: 5,
         required: 4,
         gain: 0.1,

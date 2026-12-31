@@ -19,6 +19,8 @@ import {
 } from '../../src/core.ts';
 import { FixedLayout } from '../support/fixed-layout.ts';
 import { LayerSnapshots, expectLayer } from '../support/layer-snapshots.ts';
+import { present } from '../../src/present.ts';
+import { last, nth } from '../support/narrow.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
 const style = { width: 40, height: 20, background: '#ff0000' };
@@ -107,15 +109,15 @@ async function fixture(
     frame(time: number) {
       clock.set(time);
       ui.frame();
-      return frames.at(-1)!;
+      return last(frames);
     },
     present(time: number) {
       clock.set(time);
-      layers.read(player.sample(time)!);
+      layers.read(present(player.sample(time), 'sampled frame'));
       return layers.layer(card);
     },
     report() {
-      for (const event of player.takeAnimationEvents()) ui.animationEvent!(event);
+      for (const event of player.takeAnimationEvents()) present(ui.animationEvent, 'animationEvent')(event);
     },
   };
 }
@@ -123,7 +125,7 @@ async function fixture(
 test('one transaction records only changed model properties and leaves painting idle', async ({ onTestFinished }) => {
   const f = await fixture({ transition: linear });
   onTestFinished(f.ui.destroy);
-  expect(f.frames[0]!.animations).toBeUndefined();
+  expect(nth(f.frames, 0).animations).toBeUndefined();
   const next = { transition: linear, style: { opacity: 0.25, translateX: 30 } };
   f.change(next);
   const frame = f.frame(0);
@@ -147,12 +149,15 @@ test('retains a fading layer until its own terminal event and ignores unrelated/
   onTestFinished(f.ui.destroy);
   f.change({ transition: linear, style: { opacity: 0 } });
   const start = f.frame(0);
-  const change = start.animations![0]!;
+  const change = nth(present(start.animations, 'animations'), 0);
   expectLayer(f.present(50), { opacity: 0.5 });
   f.report();
-  f.ui.animationEvent!({
+  present(
+    f.ui.animationEvent,
+    'animationEvent',
+  )({
     layer: change.layer,
-    id: change.id! + 1,
+    id: present(change.id, 'id') + 1,
     property: 'opacity',
     phase: 'completed',
     value: 0,
@@ -174,7 +179,7 @@ test('uses explicit per-property precedence and preserves an uncommitted transac
   f.reject(true);
   expect(() => f.frame(0)).toThrow('Rejected frame');
   f.reject(false);
-  const changes = f.frame(20).animations!;
+  const changes = present(f.frame(20).animations, 'animations');
   expect(changes.find((c) => c.property === 'opacity')?.spec).toBeUndefined();
   expect(changes.find((c) => c.property === 'translateX')).toMatchObject({
     from: 0,
@@ -206,7 +211,7 @@ test('preserves the background model and disappearing fill for host-side patches
     'fill',
   ]);
   expectLayer(f.present(50), { color: [0.5, 0, 0.5, 1] });
-  const commands = f.player.sample(50)!.commands;
+  const commands = present(f.player.sample(50), 'sampled frame').commands;
   expect(commands[24 + 9]).toBe(8);
   expect(commands[48 + 3]).toBe(40);
   expect(commands[72 + 5]).toBe(0.5);
@@ -229,10 +234,10 @@ test('entry effects remain with the presence clock even on a capable host', asyn
   const enter = { translateY: 8, opacity: 0, duration: 100 };
   const f = await fixture({ enter });
   onTestFinished(f.ui.destroy);
-  expect(f.frames[0]!.animations).toBeUndefined();
+  expect(nth(f.frames, 0).animations).toBeUndefined();
   f.change({ enter, label: 'new label' });
   expect(f.frame(40).animations).toBeUndefined();
-  const mid = f.present(40)!.opacity;
+  const mid = present(f.present(40), 'present()').opacity;
   expect(mid).toBeGreaterThan(0);
   expect(mid).toBeLessThan(1);
   f.frame(100);
@@ -290,7 +295,7 @@ test('a transaction releasing to an ordinary retained model never pins a stale e
   f.report();
   await f.render({ layer: true, style: { translateX: 15 } });
   f.frame(110);
-  const layer = f.present(110)!;
+  const layer = present(f.present(110), 'present()');
   expect(layer.x + layer.translateX).toBe(30);
 });
 

@@ -83,7 +83,9 @@ export function nativeEdge(view: HTMLElement, plane: HTMLElement, enabled: () =>
   view.addEventListener(
     'touchstart',
     (e) => {
+      const touch = e.touches[0];
       if (
+        !touch ||
         e.touches.length !== 1 ||
         !enabled() ||
         !document.getSelection()?.isCollapsed ||
@@ -92,7 +94,7 @@ export function nativeEdge(view: HTMLElement, plane: HTMLElement, enabled: () =>
         reset();
         return;
       }
-      finger = { y: e.touches[0]!.clientY, claimed: false };
+      finger = { y: touch.clientY, claimed: false };
       hold();
     },
     passive,
@@ -101,11 +103,12 @@ export function nativeEdge(view: HTMLElement, plane: HTMLElement, enabled: () =>
     'touchmove',
     (e) => {
       if (finger === undefined) return;
-      if (e.touches.length !== 1 || !document.getSelection()?.isCollapsed) {
+      const touch = e.touches[0];
+      if (!touch || e.touches.length !== 1 || !document.getSelection()?.isCollapsed) {
         reset();
         return;
       }
-      const next = e.touches[0]!.clientY;
+      const next = touch.clientY;
       const delta = finger.y - next;
       finger.y = next;
       // Canceling the first move gives up the browser pan for this whole

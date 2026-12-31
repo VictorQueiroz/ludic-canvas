@@ -1,5 +1,5 @@
 import type { MotionDefaults } from '../motion/spec.ts';
-import { AnimatedNode, AnimatedValue, DerivedValue } from '../runtime/motion/animated-value.ts';
+import { AnimatedNode, AnimatedValue, AnimationInterrupted, DerivedValue } from '../runtime/motion/animated-value.ts';
 import {
   AnimatedValueSystem,
   type AnimatedValueBinding,
@@ -29,7 +29,8 @@ export class LayerValuePlayer {
   #report(handle: number, phase: AnimatedValueEvent['phase']) {
     const id = this.#active.get(handle);
     if (id === undefined) return;
-    const node = this.#nodes.get(handle)!;
+    const node = this.#nodes.get(handle);
+    if (!node) return;
     // A later command in the same batch can replace a run before the next
     // clock tick. Sample only that handle, including zero-duration endpoints.
     if (phase === 'interrupted' && node instanceof AnimatedValue && !node.tick(this.#now)) phase = 'completed';
@@ -82,7 +83,10 @@ export class LayerValuePlayer {
         )
           throw new Error('Invalid animation command');
         this.#report(handle, 'interrupted');
-        void node.animateTo(command.target, command.spec, command.velocity);
+        // Interruptions reach the owner as events. Anything else is a defect and must surface.
+        node.animateTo(command.target, command.spec, command.velocity).catch((error: unknown) => {
+          if (!(error instanceof AnimationInterrupted)) throw error;
+        });
         this.#active.set(handle, command.id);
         this.#report(handle, 'started');
       } else if (command.op === 'snap') {
@@ -111,7 +115,7 @@ export class LayerValuePlayer {
       } else {
         checkId(binding.layer);
         let layer = next.get(binding.layer);
-        if (!layer) next.set(binding.layer, (layer = new Map()));
+        if (!layer) next.set(binding.layer, (layer = new Map<string, Channel>()));
         if (!channels.has(binding.channel) || layer.has(binding.channel) || !Number.isFinite(binding.factor))
           throw new Error('Invalid layer binding');
         layer.set(binding.channel, { node, factor: binding.factor });

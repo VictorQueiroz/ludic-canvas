@@ -37,11 +37,14 @@ export function evaluateExpression(steps: readonly ExpressionStep[], input: numb
       value = Math.min(step.max, Math.max(step.min, value));
     } else {
       const { input: stops, output } = step;
+      // Validation requires at least two stops and one output for each.
       let segment = 0;
-      while (segment + 2 < stops.length && value >= stops[segment + 1]!) segment++;
-      const span = stops[segment + 1]! - stops[segment]!;
-      const rate = span > 0 ? (output[segment + 1]! - output[segment]!) / span : 0;
-      value = output[segment]! + (value - stops[segment]!) * rate;
+      while (segment + 2 < stops.length && value >= (stops[segment + 1] ?? NaN)) segment++;
+      const start = stops[segment] ?? NaN,
+        base = output[segment] ?? NaN;
+      const span = (stops[segment + 1] ?? NaN) - start;
+      const rate = span > 0 ? ((output[segment + 1] ?? NaN) - base) / span : 0;
+      value = base + (value - start) * rate;
       slope *= rate;
     }
   }
@@ -61,7 +64,7 @@ export function validateExpression(steps: readonly ExpressionStep[]): void {
       step.input.length <= 64 &&
       step.input.length === step.output.length &&
       finite(...step.input, ...step.output) &&
-      step.input.every((stop, index) => index === 0 || stop >= step.input[index - 1]!)
+      step.input.every((stop, index) => index === 0 || stop >= (step.input[index - 1] ?? NaN))
     )
       continue;
     throw new Error(`Invalid expression step: ${JSON.stringify(step)}`);

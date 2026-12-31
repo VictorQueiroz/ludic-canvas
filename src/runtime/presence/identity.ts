@@ -33,6 +33,6 @@ export function sameIdentity(a: Identity | undefined, b: Identity | undefined): 
     a !== undefined &&
     b !== undefined &&
     a.length === b.length &&
-    a.every((entry, i) => entry[0] === b[i]![0] && entry[1] === b[i]![1])
+    a.every((entry, i) => entry[0] === b[i]?.[0] && entry[1] === b[i]?.[1])
   );
 }

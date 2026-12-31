@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { CommandRenderer, DrawOp, LayerTimelinePlayer, LayerValuePlayer, RecordingRenderer } from '../src/core.ts';
 import { AnimatedValueSystem, AnimatedValue } from '../src/motion/index.ts';
-import { nativeCommands } from '../src/platform/native-commands.ts';
+import { nativeCommands, type DrawBridge } from '../src/platform/native-commands.ts';
+import { present } from '../src/present.ts';
+import { capable, nth } from './support/narrow.ts';
 
 const box = {
   x: 0,
@@ -21,11 +23,12 @@ const box = {
 };
 const timing = { type: 'timing', duration: 100, curve: 'linear' } as const;
 const binding = { handle: 1, layer: 2, channel: 'translateX', factor: 2 } as const;
-function draw(writer: CommandRenderer, time = 0) {
+function draw(renderer: CommandRenderer, time = 0) {
+  const writer = capable(renderer, 'openLayer', 'closeLayer');
   writer.begin(120, 80, time);
-  writer.openLayer!(2, box);
+  writer.openLayer(2, box);
   writer.rect(0, 0, 40, 20, [1, 0, 0, 1]);
-  writer.closeLayer!();
+  writer.closeLayer();
 }
 
 it('negotiates immediate value commands separately from per-frame value and timeline slots', () => {
@@ -35,7 +38,7 @@ it('negotiates immediate value commands separately from per-frame value and time
     [2, 2],
     [2, 1],
   ]) {
-    const submit = vi.fn(),
+    const submit = vi.fn<DrawBridge['submit']>(),
       animatedValues = vi.fn();
     const writer = nativeCommands({ drawVersion, motionVersion, timelineVersion: 1, submit, animatedValues }, 9);
     if (drawVersion !== 2 || motionVersion !== 1) {
@@ -44,26 +47,26 @@ it('negotiates immediate value commands separately from per-frame value and time
       continue;
     }
     const create = { op: 'create', handle: 1, value: 0 } as const;
-    writer.animatedValues!([create]);
+    present(writer.animatedValues, 'animatedValues')([create]);
     expect(animatedValues).toHaveBeenCalledWith(9, [create]);
     expect(submit).not.toHaveBeenCalled();
-    expect(() => writer.bind!(binding)).toThrow(/outside/);
+    expect(() => present(writer.bind, 'bind')(binding)).toThrow(/outside/);
     draw(writer);
-    writer.bind!(binding);
+    present(writer.bind, 'bind')(binding);
     writer.end();
-    expect(submit.mock.calls[0]!.slice(6)).toEqual([2, null, [binding]]);
+    expect(nth(submit.mock.calls, 0).slice(6)).toEqual([2, null, [binding]]);
     draw(writer);
-    writer.bind!(binding);
+    present(writer.bind, 'bind')(binding);
     const play = { type: 'play', timeline: 3, sequence: 2 } as const;
-    writer.timeline!(play);
+    present(writer.timeline, 'timeline')(play);
     writer.end();
-    expect(submit.mock.calls[1]![1][0]).toBe(DrawOp.LayerReuse);
-    expect(submit.mock.calls[1]!.slice(6)).toEqual([2, null, [binding], [play]]);
+    expect(nth(submit.mock.calls, 1)[1][0]).toBe(DrawOp.LayerReuse);
+    expect(nth(submit.mock.calls, 1).slice(6)).toEqual([2, null, [binding], [play]]);
     draw(writer);
     writer.end();
     expect(submit.mock.calls[2]).toHaveLength(7);
     writer.dispose();
-    expect(() => writer.animatedValues!([create])).toThrow(/destroyed/);
+    expect(() => present(writer.animatedValues, 'animatedValues')([create])).toThrow(/destroyed/);
   }
   expect(nativeCommands({ drawVersion: 2, motionVersion: 1, submit: vi.fn() }, 1).bind).toBeUndefined();
 });
@@ -72,14 +75,17 @@ it('runs mirrored scalar animations and interruptions without another render or 
   let now = 0;
   const values = new LayerValuePlayer();
   const host = new LayerTimelinePlayer(values);
-  const sender = new CommandRenderer((frame) => host.submit(frame), {
-    version: 2,
-    values: (batch) => values.apply(batch, now),
-  });
+  const sender = capable(
+    new CommandRenderer((frame) => host.submit(frame), {
+      version: 2,
+      values: (batch) => values.apply(batch, now),
+    }),
+    'bind',
+  );
   const model = new AnimatedValueSystem(() => now, sender.animatedValues);
   const x = new AnimatedValue(model, 0);
   draw(sender);
-  sender.bind!(binding);
+  sender.bind(binding);
   sender.end();
   const pending = x.animateTo(100, timing);
   expect(host.running()).toBe(true);
@@ -100,10 +106,13 @@ it('runs mirrored scalar animations and interruptions without another render or 
 it('updates nested expressions from native scrolls in the same sample and forgets bindings omitted on reuse', () => {
   const values = new LayerValuePlayer();
   const host = new LayerTimelinePlayer(values);
-  const sender = new CommandRenderer((frame) => host.submit(frame), {
-    version: 2,
-    values: (batch) => values.apply(batch, 0),
-  });
+  const sender = capable(
+    new CommandRenderer((frame) => host.submit(frame), {
+      version: 2,
+      values: (batch) => values.apply(batch, 0),
+    }),
+    'bind',
+  );
   const system = new AnimatedValueSystem(() => 0, sender.animatedValues);
   const y = new AnimatedValue(system, 0);
   const stops = [1, 0];
@@ -111,9 +120,9 @@ it('updates nested expressions from native scrolls in the same sample and forget
   stops[1] = 1;
   draw(sender);
   const link = { layer: 2, channel: 'opacity' as const, handle: alpha.handle, factor: 0.5 };
-  sender.bind!(link);
+  sender.bind(link);
   link.factor = 1;
-  sender.bind!({ scrollRegion: 8, handle: y.handle, offset: 20 });
+  sender.bind({ scrollRegion: 8, handle: y.handle, offset: 20 });
   sender.end();
   expect(host.sample(0)?.commands[8]).toBeCloseTo(0.4);
   expect(host.sample(1, new Map([[8, 50]]))?.commands[8]).toBe(0.25);
@@ -125,16 +134,20 @@ it('updates nested expressions from native scrolls in the same sample and forget
 it('forgets destroyed handles without letting a later value inherit the previous frame', () => {
   const values = new LayerValuePlayer();
   const host = new LayerTimelinePlayer(values);
-  const sender = new CommandRenderer((frame) => host.submit(frame), {
-    version: 2,
-    values: (batch) => values.apply(batch, 0),
-  });
-  sender.animatedValues!([{ op: 'create', handle: 1, value: 10 }]);
+  const sender = capable(
+    new CommandRenderer((frame) => host.submit(frame), {
+      version: 2,
+      values: (batch) => values.apply(batch, 0),
+    }),
+    'animatedValues',
+    'bind',
+  );
+  sender.animatedValues([{ op: 'create', handle: 1, value: 10 }]);
   draw(sender);
-  sender.bind!(binding);
+  sender.bind(binding);
   sender.end();
   expect(host.sample(0)?.commands[9]).toBe(20);
-  sender.animatedValues!([
+  sender.animatedValues([
     { op: 'destroy', handle: 1 },
     { op: 'create', handle: 1, value: 50 },
   ]);
@@ -146,19 +159,23 @@ it('preserves the last displayed frame after rejected bindings and requires a fu
   const values = new LayerValuePlayer();
   const host = new LayerTimelinePlayer(values);
   const frames: number[] = [];
-  const sender = new CommandRenderer(
-    (frame) => {
-      frames.push(frame.commands[0]!);
-      host.submit(frame);
-    },
-    { version: 2, values: (batch) => values.apply(batch, 0) },
+  const sender = capable(
+    new CommandRenderer(
+      (frame) => {
+        frames.push(nth(frame.commands, 0));
+        host.submit(frame);
+      },
+      { version: 2, values: (batch) => values.apply(batch, 0) },
+    ),
+    'animatedValues',
+    'bind',
   );
-  sender.animatedValues!([{ op: 'create', handle: 1, value: 10 }]);
+  sender.animatedValues([{ op: 'create', handle: 1, value: 10 }]);
   draw(sender);
-  sender.bind!(binding);
+  sender.bind(binding);
   sender.end();
   draw(sender);
-  sender.bind!({ ...binding, handle: 99 });
+  sender.bind({ ...binding, handle: 99 });
   expect(() => sender.end()).toThrow(/Unknown value binding/);
   expect(host.sample(0)?.commands[9]).toBe(20);
   draw(sender);
@@ -203,39 +220,44 @@ it('reports terminal events without a frame, including stops, snaps and surface 
 it('lets a timeline override just its own channels and restores the live binding on cancellation', () => {
   const values = new LayerValuePlayer();
   const host = new LayerTimelinePlayer(values);
-  const sender = new CommandRenderer((frame) => host.submit(frame), {
-    version: 2,
-    timelines: true,
-    values: (batch) => values.apply(batch, 0),
-  });
-  sender.animatedValues!([{ op: 'create', handle: 1, value: 10 }]);
+  const sender = capable(
+    new CommandRenderer((frame) => host.submit(frame), {
+      version: 2,
+      timelines: true,
+      values: (batch) => values.apply(batch, 0),
+    }),
+    'animatedValues',
+    'bind',
+    'timeline',
+  );
+  sender.animatedValues([{ op: 'create', handle: 1, value: 10 }]);
   draw(sender);
-  sender.bind!(binding);
-  sender.bind!({ ...binding, channel: 'translateY' });
-  sender.timeline!({
+  sender.bind(binding);
+  sender.bind({ ...binding, channel: 'translateY' });
+  sender.timeline({
     type: 'create',
     timeline: 1,
     sequence: 1,
     description: { type: 'step', tracks: [{ layer: 2, property: 'translateX', from: 0, to: 100, spec: timing }] },
   });
-  sender.timeline!({ type: 'play', timeline: 1, sequence: 2 });
+  sender.timeline({ type: 'play', timeline: 1, sequence: 2 });
   sender.end();
-  expect([...host.sample(50)!.commands.slice(9, 11)]).toEqual([50, 20]);
+  expect([...present(host.sample(50), 'sampled frame').commands.slice(9, 11)]).toEqual([50, 20]);
   values.apply([{ op: 'snap', handle: 1, value: 12 }], 50);
   draw(sender, 0.05);
-  sender.bind!(binding);
-  sender.timeline!({ type: 'cancel', timeline: 1, sequence: 3 });
+  sender.bind(binding);
+  sender.timeline({ type: 'cancel', timeline: 1, sequence: 3 });
   sender.end();
-  expect([...host.sample(50)!.commands.slice(9, 11)]).toEqual([24, 0]);
+  expect([...present(host.sample(50), 'sampled frame').commands.slice(9, 11)]).toEqual([24, 0]);
 });
 
 it('records value commands only by explicit opt-in and drops both logs and bindings on disposal', () => {
   expect(new RecordingRenderer({ version: 2 }).animatedValues).toBeUndefined();
-  const writer = new RecordingRenderer({ version: 2, recordValues: true });
+  const writer = capable(new RecordingRenderer({ version: 2, recordValues: true }), 'animatedValues', 'bind');
   const create = { op: 'create', handle: 1, value: 20 } as const;
-  writer.animatedValues!([create]);
+  writer.animatedValues([create]);
   draw(writer);
-  writer.bind!(binding);
+  writer.bind(binding);
   writer.end();
   expect(writer.valueCommands).toEqual([create]);
   expect(writer.frame.bindings).toEqual([binding]);

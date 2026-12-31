@@ -50,7 +50,7 @@ export function nativeCommands(bridge: DrawBridge, surface: number) {
       timelines: motion && bridge.timelineVersion === 1,
       arcs: version === 2 && bridge.arcVersion === 1,
       ...(motion && typeof bridge.animatedValues === 'function'
-        ? { values: (commands) => bridge.animatedValues!(surface, commands) }
+        ? { values: (commands) => bridge.animatedValues?.(surface, commands) }
         : {}),
     },
   );

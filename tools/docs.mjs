@@ -13,16 +13,19 @@ import { playPage } from './docs-play.mjs';
 import { componentsPage } from './docs-components.mjs';
 import { productionGuide, controlRecipes } from './docs-production.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import packageJson from '../package.json' with { type: 'json' };
 
 import { createCodeRenderer } from './docs-code.mjs';
 import { gettingStarted, projectInit, troubleshooting } from './docs-guide.mjs';
 
 const { code, apiCode, dispose } = await createCodeRenderer();
-const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const { version } = packageJson;
 mkdirSync('docs/public', { recursive: true });
 writeFileSync('docs/public/font-atlas.schema.json', readFileSync('font-atlas.schema.json'));
-const nav = (active) =>
+const nav = (/** @type {string} */ active) =>
   `<a class="brand" href="/"><span class="mark">lc</span> Ludic Canvas<span class="version">${version}</span></a><nav aria-label="Main navigation"><a ${active === 'home' ? 'aria-current="page"' : ''} href="/">Overview</a><a ${active === 'guide' ? 'aria-current="page"' : ''} href="/guide/">Guide</a><a ${active === 'components' ? 'aria-current="page"' : ''} href="/components/">Components</a><a ${active === 'api' ? 'aria-current="page"' : ''} href="/api/">API reference</a><a ${active === 'play' ? 'aria-current="page"' : ''} href="/play/">Play</a><a ${active === 'performance' ? 'aria-current="page"' : ''} href="/performance/">Performance</a><a href="https://github.com/VictorQueiroz/ludic-canvas">GitHub <span aria-hidden="true">↗</span></a></nav>`;
+/** @typedef {{ path: string; main?: string; script?: string; styles?: string[]; nav?: string; game?: boolean }} Route */
+/** @satisfies {Record<string, Route>} */
 const routes = {
   home: { path: '', main: 'home', script: '/main.tsx' },
   guide: { path: 'guide/' },
@@ -66,7 +69,13 @@ const routes = {
     nav: 'play',
   },
 };
+/**
+ * @param {string} title
+ * @param {keyof typeof routes} active
+ * @param {string} content
+ */
 const layout = (title, active, content, aside = '') => {
+  /** @type {Route} */
   const route = routes[active];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Ludic Canvas</title><meta name="description" content="Build React interfaces for browser games with Yoga WebAssembly layout and WebGL rendering. Guides, interactive examples and a generated TypeScript API reference."><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="canonical" href="https://libraries.ludic-canvas.victorqueiroz.dev/${route.path}"><link rel="stylesheet" href="/style.css">${(route.styles ?? []).map((href) => `<link rel="stylesheet" href="${href}">`).join('')}</head><body class="${route.game ? 'game-page' : ''}"><a class="skip" href="#main">Skip to content</a><header>${nav(route.nav ?? active)}</header>${aside ? `<div class="document-layout"><aside aria-label="On this page"><details class="page-toc" open><summary>On this page</summary><div>${aside}</div></details></aside>` : ''}<main id="main" class="${route.main ?? 'document'}">${content}</main>${aside ? '</div>' : ''}<footer><span>Made by <a href="https://github.com/VictorQueiroz">Victor Queiroz</a></span><span>MIT licensed · React 19 · WebGL 1 · Yoga WASM</span></footer><script type="module" src="/enhance.ts"></script>${route.script ? `<script type="module" src="${route.script}"></script>` : ''}</body></html>`;
 };

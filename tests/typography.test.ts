@@ -4,6 +4,8 @@ import { HostNode } from '../src/runtime/nodes.ts';
 import { measureText } from '../src/runtime/text-metrics.ts';
 import { describe, expect, it } from 'vitest';
 import { Font, FontBook, validateFontMetrics, type AtlasJson, type FontDiagnostic } from '../src/gfx/font.ts';
+import { present } from '../src/present.ts';
+import { last, nth } from './support/narrow.ts';
 
 function face(codes = [32, 63, 65, 86, 46], em = 1): AtlasJson {
   return {
@@ -30,7 +32,10 @@ function fixture(onDiagnostic?: (diagnostic: FontDiagnostic) => void) {
   ui.kerning = [{ unicode1: 65, unicode2: 86, advance: -0.1 }];
   register(book, 'ui', 0, ui);
   const symbols = face([32, 63, 0x3a9, 0x2026], 2);
-  symbols.glyphs.find((glyph) => glyph.unicode === 0x3a9)!.advance = 1.6;
+  present(
+    symbols.glyphs.find((glyph) => glyph.unicode === 0x3a9),
+    'glyphs match',
+  ).advance = 1.6;
   register(book, 'symbols', 1, symbols);
   return book;
 }
@@ -40,7 +45,7 @@ describe('kerning and explicit fallback', () => {
     const book = fixture();
     const shaped = book.shape('AV', { font: 'ui', size: 20 });
     expect(shaped.width).toBe(22);
-    expect(shaped.glyphs[1]!.x0).toBeCloseTo(10);
+    expect(nth(shaped.glyphs, 1).x0).toBeCloseTo(10);
     expect(book.shape('A**V**', { font: 'ui', size: 20, rich: true }).width).toBe(22);
     expect(book.shape('AV', { font: 'ui', size: 20, tracking: 0.1 }).width).toBe(26);
     expect(book.shape('AV', { font: 'ui', size: 20, kerning: false }).width).toBe(24);
@@ -51,8 +56,8 @@ describe('kerning and explicit fallback', () => {
     const narrow = book.shape('AV', { font: 'ui', size: 20 }, 21);
     expect(narrow.lines).toBe(2);
     expect(narrow.width).toBe(12);
-    expect(narrow.glyphs[1]!.x0).toBe(0);
-    expect(book.shape('AV', { font: 'ui', size: 20, align: 'right' }, 40).glyphs[0]!.x0).toBeCloseTo(18);
+    expect(nth(narrow.glyphs, 1).x0).toBe(0);
+    expect(nth(book.shape('AV', { font: 'ui', size: 20, align: 'right' }, 40).glyphs, 0).x0).toBeCloseTo(18);
   });
   it('includes spacing-boundary pairs in both greedy wrapping and glyph placement', () => {
     const book = new FontBook();
@@ -65,7 +70,7 @@ describe('kerning and explicit fallback', () => {
     const shaped = book.shape('A V', { font: 'ui', size: 20 }, 28);
     expect(shaped.lines).toBe(1);
     expect(shaped.width).toBe(28);
-    expect(shaped.glyphs[1]!.x0).toBeCloseTo(15.6);
+    expect(nth(shaped.glyphs, 1).x0).toBeCloseTo(15.6);
     expect(book.shape('A V', { font: 'ui', size: 20 }, 27).lines).toBe(2);
   });
   it('uses ordered fallbacks for glyph metrics and atlas identity without cross-face kerning', () => {
@@ -73,9 +78,9 @@ describe('kerning and explicit fallback', () => {
     const shaped = book.shape('AΩV', { font: ['ui', 'symbols'], size: 20 });
     expect(shaped.width).toBe(40);
     expect(shaped.glyphs.map((glyph) => glyph.font)).toEqual(['ui', 'symbols', 'ui']);
-    expect(shaped.glyphs[2]!.x0).toBeCloseTo(28);
+    expect(nth(shaped.glyphs, 2).x0).toBeCloseTo(28);
     expect(book.shape('AΩV', { font: ['ui', 'symbols'], size: 20 }, 30).lines).toBe(2);
-    expect(book.shape('Ω', { font: ['symbols', 'ui'], size: 20 }).glyphs[0]!.font).toBe('symbols');
+    expect(nth(book.shape('Ω', { font: ['symbols', 'ui'], size: 20 }).glyphs, 0).font).toBe('symbols');
   });
   it('reserves enough line height for fallback ascenders and descenders on a shared baseline', () => {
     const book = fixture();
@@ -84,14 +89,14 @@ describe('kerning and explicit fallback', () => {
     book.replace(new Font('symbols', 1, tall, { handle: {} as WebGLTexture, width: 16, height: 16, bytes: 1024 }));
     const shaped = book.shape('AΩ', { font: ['ui', 'symbols'], size: 20 });
     expect(shaped.height).toBe(40);
-    expect(shaped.glyphs[0]!.y0).toBeCloseTo(shaped.glyphs[1]!.y0);
+    expect(nth(shaped.glyphs, 0).y0).toBeCloseTo(nth(shaped.glyphs, 1).y0);
   });
   it('finds an ellipsis in the fallback chain and fits the truncated result', () => {
     const book = fixture();
     const shaped = book.shape('AV AV AV', { font: ['ui', 'symbols'], size: 20, maxLines: 1, ellipsis: true }, 40);
     expect(shaped.lines).toBe(1);
     expect(shaped.width).toBeLessThanOrEqual(40);
-    expect(shaped.glyphs.at(-1)!.font).toBe('symbols');
+    expect(last(shaped.glyphs).font).toBe('symbols');
     expect(book.shape('AV AV', { font: 'ui', size: 20, maxLines: 1, ellipsis: true }, 1).width).toBe(0);
   });
   it('keeps cache keys distinct for font order and clears layouts when fonts are replaced', () => {
@@ -99,7 +104,10 @@ describe('kerning and explicit fallback', () => {
     const first = book.shape('A', { font: ['ui', 'symbols'], size: 20 });
     expect(book.shape('A', { font: ['symbols', 'ui'], size: 20 })).not.toBe(first);
     const wide = face();
-    wide.glyphs.find((glyph) => glyph.unicode === 65)!.advance = 0.9;
+    present(
+      wide.glyphs.find((glyph) => glyph.unicode === 65),
+      'glyphs match',
+    ).advance = 0.9;
     book.replace(new Font('ui', 0, wide, { handle: {} as WebGLTexture, width: 16, height: 16, bytes: 1024 }));
     expect(book.shape('A', { font: ['ui', 'symbols'], size: 20 }).width).toBe(18);
   });
@@ -123,8 +131,8 @@ describe('kerning and explicit fallback', () => {
       fonts: ['ui', 'symbols'],
       replacement: '?',
     });
-    expect(diagnostics[0]!.message).toContain('U+1F6F8');
-    expect(diagnostics[0]!.message).toContain('charset');
+    expect(nth(diagnostics, 0).message).toContain('U+1F6F8');
+    expect(nth(diagnostics, 0).message).toContain('charset');
     expect(missing.glyphs.map((glyph) => glyph.font)).toEqual(['ui', 'ui']);
     book.shape('🛸', { font: ['symbols', 'ui'], size: 20 });
     expect(diagnostics).toHaveLength(2);
@@ -182,7 +190,9 @@ describe('opt-in atlas wrapping', () => {
     expect(rows(shape())).toEqual(['A-AAA']);
     input.wrap = undefined;
     expect(shape()).toBe(legacy);
-    expect(() => book.shape('A', { ...style, wrap: 'invalid' as never })).toThrow(/wrap/i);
+    expect(() => {
+      Reflect.apply(book.shape, book, ['A', { ...style, wrap: 'invalid' }]);
+    }).toThrow(/wrap/i);
   });
   it('uses source characters, not replacement glyphs, for East Asian punctuation and break opportunities', () => {
     const reports: number[] = [];

@@ -16,9 +16,10 @@ import {
   Image,
   Line,
 } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
 const timelineLine = createRef<NodeHandle>();
-const canvas = document.querySelector('canvas')!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const scroll = createScrollHandle();
 const virtual = createVirtualListHandle();
 const errors: string[] = [];
@@ -33,7 +34,7 @@ const root = await createUI({
   reducedMotion: params.has('follow-motion') ? undefined : params.has('reduced'),
   ...(params.has('budget') ? { nativeScrollBudgetBytes: Number(params.get('budget')) } : {}),
   onError: (error) => errors.push(String(error)),
-  ...(params.has('shared') ? { context: canvas.getContext('webgl')! } : {}),
+  ...(params.has('shared') ? { context: present(canvas.getContext('webgl'), 'webgl context') } : {}),
 });
 let change = (_kind: string) => {};
 let bump = () => {};
@@ -41,9 +42,9 @@ let bump = () => {};
 const liveCanvas = document.createElement('canvas');
 liveCanvas.width = liveCanvas.height = 32;
 let liveColor = 0;
-const live = root.createLiveImage!(liveCanvas);
+const live = present(root.createLiveImage, 'createLiveImage')(liveCanvas);
 const draw = () => {
-  const c = liveCanvas.getContext('2d')!;
+  const c = present(liveCanvas.getContext('2d'), '2d context');
   c.fillStyle = `hsl(${(liveColor += 40) % 360} 80% 50%)`;
   c.fillRect(0, 0, 32, 32);
 };
@@ -460,7 +461,7 @@ function App() {
 root.render(<App />);
 const frame = () => {
   const result = root.frame();
-  document.querySelector('output')!.textContent = JSON.stringify({
+  present(document.querySelector('output'), 'output').textContent = JSON.stringify({
     committed,
     scroll: scroll.getSnapshot(),
     virtual: virtual.scroll.getSnapshot(),
@@ -474,69 +475,72 @@ const destroy = () => {
   cancelAnimationFrame(raf);
   root.destroy();
 };
-Object.assign(window, {
-  nativeScrolling: {
-    root,
-    get committed() {
-      return committed;
-    },
-    scroll,
-    virtual,
-    errors,
-    hoverEvents,
-    snap: () => snap(),
-    sampleOffset: () => sampleOffset(),
-    frame,
-    lineMotion: () =>
-      createTimeline(
-        animate(
-          timelineLine,
-          { translateY: [0, 600] },
-          { type: 'timing', duration: 100, curve: 'linear', reducedMotion: 'keep' },
-        ),
-      ),
-    pause: () => cancelAnimationFrame(raf),
-    contextLoss: canvas.getContext('webgl')!.getExtension('WEBGL_lose_context'),
-    destroy,
-    regionFocus,
-    change: (kind: string) => change(kind),
-    bump: () => bump(),
-    redraw,
-    invalidateLive() {
-      draw();
-      root.invalidateImages([live.id]);
-    },
-    second: async () => {
-      const surface = document.createElement('canvas');
-      surface.style.cssText = 'display:block;width:240px;height:160px';
-      document.body.append(surface);
-      const handle = createScrollHandle();
-      const ui = await createUI({ canvas: surface, autoStart: false, maxDpr: 1 });
-      let ready = () => {};
-      const committed = new Promise<void>((resolve) => {
-        ready = resolve;
-      });
-      function Second() {
-        useLayoutEffect(ready, []);
-        return (
-          <ScrollArea label="Second rows" scrollHandle={handle} style={{ flex: 1 }}>
-            <View style={{ height: 4000, flexShrink: 0, background: '#405060' }} />
-          </ScrollArea>
-        );
-      }
-      ui.render(<Second />);
-      await committed;
-      ui.frame();
-      return { root: ui, scroll: handle };
-    },
+const nativeScrolling = {
+  root,
+  get committed() {
+    return committed;
   },
-});
+  scroll,
+  virtual,
+  errors,
+  hoverEvents,
+  snap: () => snap(),
+  sampleOffset: () => sampleOffset(),
+  frame,
+  lineMotion: () =>
+    createTimeline(
+      animate(
+        timelineLine,
+        { translateY: [0, 600] },
+        { type: 'timing', duration: 100, curve: 'linear', reducedMotion: 'keep' },
+      ),
+    ),
+  pause: () => cancelAnimationFrame(raf),
+  contextLoss: present(
+    present(canvas.getContext('webgl'), 'webgl context').getExtension('WEBGL_lose_context'),
+    'WEBGL_lose_context',
+  ),
+  destroy,
+  regionFocus,
+  change: (kind: string) => change(kind),
+  bump: () => bump(),
+  redraw,
+  invalidateLive() {
+    draw();
+    root.invalidateImages([live.id]);
+  },
+  second: async () => {
+    const surface = document.createElement('canvas');
+    surface.style.cssText = 'display:block;width:240px;height:160px';
+    document.body.append(surface);
+    const handle = createScrollHandle();
+    const ui = await createUI({ canvas: surface, autoStart: false, maxDpr: 1 });
+    let ready = () => {};
+    const committed = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    function Second() {
+      useLayoutEffect(ready, []);
+      return (
+        <ScrollArea label="Second rows" scrollHandle={handle} style={{ flex: 1 }}>
+          <View style={{ height: 4000, flexShrink: 0, background: '#405060' }} />
+        </ScrollArea>
+      );
+    }
+    ui.render(<Second />);
+    await committed;
+    ui.frame();
+    return { root: ui, scroll: handle };
+  },
+};
+export type Harness = { nativeScrolling: typeof nativeScrolling };
+Object.assign(window, { nativeScrolling } satisfies Harness);
 raf = requestAnimationFrame(function tick() {
   try {
     frame();
     raf = requestAnimationFrame(tick);
   } catch (error) {
     errors.push(String(error));
-    document.querySelector('output')!.textContent = JSON.stringify({ errors });
+    present(document.querySelector('output'), 'output').textContent = JSON.stringify({ errors });
   }
 });

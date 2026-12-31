@@ -27,13 +27,13 @@ export function geometryProbe(module: WebAssembly.Module) {
   const model = new Mutations();
   const rows = new Map<number, Row>();
   const results: { sent: number; received: number; changed: number; passes: number }[] = [];
-  function compare() {
+  const compare = () => {
     const bytes = model.finish();
     if (bytes.length > Batch.size) {
-      delta!.commit(bytes);
-      full!.commit(bytes);
+      delta.commit(bytes);
+      full.commit(bytes);
     }
-    const changes = delta!.geometry(400, 300, 2);
+    const changes = delta.geometry(400, 300, 2);
     results.push({
       sent: bytes.length > Batch.size ? bytes.length : 0,
       received: changes.byteLength,
@@ -42,7 +42,7 @@ export function geometryProbe(module: WebAssembly.Module) {
     });
     apply(rows, changes);
     const reference = new Map<number, Row>();
-    apply(reference, full!.geometry(400, 300, 2, true));
+    apply(reference, full.geometry(400, 300, 2, true));
     if (rows.size !== reference.size) throw new Error('Missing rows');
     for (const [id, box] of reference) {
       const row = rows.get(id);
@@ -50,7 +50,7 @@ export function geometryProbe(module: WebAssembly.Module) {
         throw new Error('Geometry mismatch ' + id);
     }
     model.reset();
-  }
+  };
   try {
     for (let i = 1; i <= 512; i++) {
       model.create(i, 'view');
@@ -66,7 +66,7 @@ export function geometryProbe(module: WebAssembly.Module) {
     compare();
     model.update(2, Style.width, 80);
     compare();
-    const original = rows.get(2)!.generation;
+    const original = rows.get(2)?.generation;
     model.insert(2, 1);
     compare();
     model.remove(2);

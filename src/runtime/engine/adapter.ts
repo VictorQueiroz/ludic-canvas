@@ -1,35 +1,23 @@
 import { Channel, Lifecycle, Batch, Box, Geometry, Request, version as wireVersion } from './wire.ts';
+import { hasEngineExports } from './exports.ts';
 import { withThreadInstance } from './instance.ts';
 
-type Bridge = {
-  memory: WebAssembly.Memory;
-  lc_motion(root: number, count: number, clock: number): number;
-  lc_open(version: number, required: number): number;
-  lc_reserve(root: number, capacity: number): number;
-  lc_commit(root: number, length: number): number;
-  lc_submit(root: number, length: number): number;
-  lc_read(root: number, count: number): number;
-  lc_result(root: number): number;
-  lc_geometry(root: number, width: number, height: number, scale: number, force: number): number;
-  lc_layout(root: number, width: number, height: number, scale: number): number;
-  lc_close(root: number): number;
-};
 const word = (n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 
 export function openEngine(module: WebAssembly.Module, version = 1, required = 1) {
   if (version !== 1 || !word(required) || required & ~125) return;
   const open = ({ exports }: WebAssembly.Instance) => {
-    for (const name of ['lc_open', 'lc_reserve', 'lc_submit', 'lc_result', 'lc_close'])
-      if (typeof exports[name] !== 'function') return;
-    if (required & 4 && typeof exports.lc_commit !== 'function') return;
-    if (required & 8 && typeof exports.lc_read !== 'function') return;
-    if (required & 16 && typeof exports.lc_layout !== 'function') return;
-    if (required & 32 && typeof exports.lc_geometry !== 'function') return;
-    if (required & 64 && typeof exports.lc_motion !== 'function') return;
-    const api = exports as unknown as Bridge;
-    const root = api.lc_open(version, required) >>> 0;
+    if (!hasEngineExports(exports, 'lc_open', 'lc_reserve', 'lc_submit', 'lc_result', 'lc_close')) return;
+    const commit = required & 4 ? hasEngineExports(exports, 'lc_commit') && exports.lc_commit : undefined;
+    const read = required & 8 ? hasEngineExports(exports, 'lc_read') && exports.lc_read : undefined;
+    const layout = required & 16 ? hasEngineExports(exports, 'lc_layout') && exports.lc_layout : undefined;
+    const geometry = required & 32 ? hasEngineExports(exports, 'lc_geometry') && exports.lc_geometry : undefined;
+    const motion = required & 64 ? hasEngineExports(exports, 'lc_motion') && exports.lc_motion : undefined;
+    // An export is undefined when not requested and false when requested but missing.
+    if (commit === false || read === false || layout === false || geometry === false || motion === false) return;
+    const root = exports.lc_open(version, required) >>> 0;
     if (!root) return;
-    return { api, root };
+    return { api: exports, root, commit, read, layout, geometry, motion };
   };
   let result;
   try {
@@ -38,7 +26,8 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
     return;
   }
   if (!result) return;
-  const { api } = result;
+  // The engine negotiated each optional operation when it opened this root.
+  const { api, commit, read, layout, geometry, motion } = result;
   let { root } = result;
   let ready = false;
   let offset = 0,
@@ -56,7 +45,7 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
   }
   return {
     motion(clock: number, commands?: Uint8Array) {
-      if (!root || !(required & 64) || !Number.isFinite(clock)) throw new Error('Motion unavailable');
+      if (!root || !motion || !Number.isFinite(clock)) throw new Error('Motion unavailable');
       const size = commands?.length ?? 0;
       if (size % Channel.size) throw new Error('Invalid channels');
       if (commands && size) {
@@ -65,7 +54,7 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
       }
       ready = false;
       reserved = 0;
-      const result = api.lc_motion(root, size / Channel.size, clock) >>> 0;
+      const result = motion(root, size / Channel.size, clock) >>> 0;
       if (!result) throw new Error('Motion rejected');
       if (result === 1) return;
       const header = new DataView(api.memory.buffer, result, Batch.size);
@@ -75,8 +64,8 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
       return new DataView(new Uint8Array(api.memory.buffer, result, bytes).slice().buffer);
     },
     geometry(width: number, height: number, scale: number, force = false) {
-      if (!root || !(required & 32)) throw new Error('Geometry unavailable');
-      const start = api.lc_geometry(root, width, height, scale, Number(force)) >>> 0;
+      if (!root || !geometry) throw new Error('Geometry unavailable');
+      const start = geometry(root, width, height, scale, Number(force)) >>> 0;
       if (!start) throw new Error('Geometry failed');
       const header = new DataView(api.memory.buffer, start, Geometry.size);
       const bytes = Geometry.bytes(header, 0);
@@ -85,20 +74,20 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
       return new DataView(new Uint8Array(api.memory.buffer, start, bytes).slice().buffer);
     },
     layout(width: number, height: number, scale: number) {
-      if (!root || !(required & 16)) throw new Error('Layout unavailable');
-      const nodes = api.lc_layout(root, width, height, scale);
+      if (!root || !layout) throw new Error('Layout unavailable');
+      const nodes = layout(root, width, height, scale);
       if (!nodes) throw new Error('Unsupported layout or missing measurement');
       return nodes;
     },
     fields(requests: readonly { id: number; key: number }[]) {
-      if (!root || !(required & 8) || !requests.length) throw new Error('Invalid read');
+      if (!root || !read || !requests.length) throw new Error('Invalid read');
       prepare(requests.length * Request.size);
       const input = new DataView(api.memory.buffer, offset, requests.length * Request.size);
       for (const [i, { id, key }] of requests.entries()) {
         if (!id || !word(id) || !word(key)) throw new RangeError('Invalid field');
         Request.write(input, i * Request.size, id, key);
       }
-      const result = api.lc_read(root, requests.length) >>> 0;
+      const result = read(root, requests.length) >>> 0;
       // A read can grow this root's scratch as well as linear memory.
       offset = result - requests.length * Request.size;
       if (!result) {
@@ -112,10 +101,10 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
       return new Uint8Array(api.memory.buffer, result, size).slice();
     },
     commit(bytes: Uint8Array) {
-      if (!root || !(required & 4) || !word(bytes.length) || !bytes.length) throw new Error('Invalid commit');
+      if (!root || !commit || !word(bytes.length) || !bytes.length) throw new Error('Invalid commit');
       prepare(bytes.length);
       new Uint8Array(api.memory.buffer, offset, bytes.length).set(bytes);
-      const status = api.lc_commit(root, bytes.length);
+      const status = commit(root, bytes.length);
       if (status) throw new Error('Engine commit rejected: ' + status);
     },
     submit(value: number, capacity = 4) {

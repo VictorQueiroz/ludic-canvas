@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createRef } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { View, type NodeHandle } from '../src/core.ts';
+import { validateFontMetrics, View, type NodeHandle } from '../src/core.ts';
 import { createNativeUI } from '../src/platform/native.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -86,7 +86,7 @@ test('requires all shaping hooks for textVersion 1 but not a caret placement hoo
 test('an atlas host need not implement shaping or advertise any text version', async () => {
   const bridge = install();
   const metrics = await readFile(new URL('../assets/default-font.json', import.meta.url), 'utf8');
-  const { atlas } = JSON.parse(metrics);
+  const { atlas } = validateFontMetrics(JSON.parse(metrics));
   Object.assign(bridge, {
     shapeText: undefined,
     readAsset: () => metrics,

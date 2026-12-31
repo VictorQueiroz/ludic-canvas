@@ -1,23 +1,30 @@
 import { useLayoutEffect } from 'react';
 import { createUI, Text, TextInput, TextArea, View } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
-const canvas = document.querySelector('canvas')!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const query = new URLSearchParams(location.search);
 const renderer = query.get('backend') as 'webgl1' | 'webgl2' | 'webgpu';
 const ui = await createUI({ canvas, renderer, autoStart: false, scrollMode: 'canvas', clearColor: '#000000' });
 const editors = query.has('editors');
 const selectable = query.has('selectable');
 let canvasMoves = 0;
-Object.assign(window, {
+const harness = {
   paintLight: () => ui.frame(),
   canvasMoves: () => canvasMoves,
   selected: () => ui.selection?.text(),
-});
+};
+export type Harness = {
+  paintLight: typeof harness.paintLight;
+  canvasMoves: typeof harness.canvasMoves;
+  selected: typeof harness.selected;
+};
+Object.assign(window, harness satisfies Harness);
 function Scene() {
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
       ui.frame();
-      document.querySelector('output')!.textContent = renderer;
+      present(document.querySelector('output'), 'output').textContent = renderer;
     });
     return () => cancelAnimationFrame(id);
   }, []);

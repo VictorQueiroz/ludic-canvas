@@ -3,8 +3,8 @@ import type { GL } from '../gfx/gl.ts';
 /** Negotiate once per device (and again after a WebGL restore), not per frame. */
 export function backingLimit(requested: number, textureLimit: number, gl?: GL) {
   if (!gl) return Math.min(requested, textureLimit);
-  const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
-  return Math.min(requested, textureLimit, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), viewport[0]!, viewport[1]!);
+  const [width = 0, height = 0] = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+  return Math.min(requested, textureLimit, Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)), width, height);
 }
 
 const pixels = (length: number, scale: number) => Math.max(1, Math.round(length * scale));

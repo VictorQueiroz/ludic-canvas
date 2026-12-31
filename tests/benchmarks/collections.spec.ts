@@ -2,7 +2,8 @@ import { expect, test, type CDPSession } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import type { BenchmarkReport } from '../../docs/performance/runner.ts';
+import type { BenchmarkOptions } from '../../docs/performance/runner.ts';
+import '../browser/harness.generated.ts';
 
 async function save(path: string, data: string | Buffer) {
   await writeFile(path, data);
@@ -45,22 +46,20 @@ test('acquire repeated hardware workloads and an optional diagnostic trace', asy
   const directory = join('build/benchmarks', new Date().toISOString().replaceAll(':', '-'));
   await mkdir(directory, { recursive: true });
   await page.goto('http://127.0.0.1:6176/performance/');
-  await page.waitForFunction(() => !!(window as any).ludicPerformance);
+  await page.waitForFunction(() => !!window.ludicPerformance);
   const run = async (index: number, profile: boolean) => {
-    const report: BenchmarkReport = await page.evaluate(
-      async (options) => (window as any).ludicPerformance.run(options),
-      {
-        suite,
-        hardwareLabel,
-        execution: 'automated-browser',
-        sampleFrames,
-        warmupFrames: 20,
-        lifecycleCycles: 5,
-        profile,
-        order: index % 2 ? 'reverse' : 'forward',
-        budgets: limit === undefined ? {} : { cpuFrameP95Ms: Number(limit) },
-      },
-    );
+    const options: Omit<BenchmarkOptions, 'signal'> = {
+      suite,
+      hardwareLabel,
+      execution: 'automated-browser',
+      sampleFrames,
+      warmupFrames: 20,
+      lifecycleCycles: 5,
+      profile,
+      order: index % 2 ? 'reverse' : 'forward',
+      budgets: limit === undefined ? {} : { cpuFrameP95Ms: Number(limit) },
+    };
+    const report = await page.evaluate(async (options) => window.ludicPerformance.run(options), options);
     const name = profile ? 'diagnostic' : `run-${index + 1}`;
     const acquired = {
       ...report,

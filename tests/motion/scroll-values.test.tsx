@@ -2,6 +2,8 @@ import { NativeScrollPresentation } from '../../src/platform/native-scroll.ts';
 import { expect, test } from 'vitest';
 import { createScrollHandle, DrawOp, ScrollArea, useAnimatedValue, View } from '../../src/core.ts';
 import { commands, createMotionHarness } from '../support/motion-harness.ts';
+import { present } from '../../src/present.ts';
+import { nth } from '../support/narrow.ts';
 
 const viewport = { width: 100, height: 100 };
 const content = <View style={{ width: 100, height: 400 }} />;
@@ -33,7 +35,7 @@ test('scrollValue follows settled and clamped offset before an earlier sibling d
     if (scroll.getSnapshot().offset === 40) scroll.scrollBy(10);
   });
   scroll.scrollTo(40);
-  expect(commands(ui.frame(), DrawOp.Rect)[0]![2]).toBe(-25);
+  expect(nth(commands(ui.frame(), DrawOp.Rect), 0)[2]).toBe(-25);
   expect(value.value).toBe(50);
   expect(ui.root.frame().drawCalls).toBe(0);
   scroll.scrollTo(1000);
@@ -43,7 +45,7 @@ test('scrollValue follows settled and clamped offset before an earlier sibling d
   unsubscribe();
   await ui.render(<Panel attached={false} />);
   value.snapTo(16);
-  expect(commands(ui.frame(), DrawOp.Rect)[0]![2]).toBe(-8);
+  expect(nth(commands(ui.frame(), DrawOp.Rect), 0)[2]).toBe(-8);
   ui.destroy();
 });
 
@@ -69,10 +71,10 @@ test('a scroll subscription cannot replace the offset or start an animation befo
     else run = offset.animateTo(100, { type: 'timing', duration: 100, curve: 'linear' });
   });
   scroll.scrollTo(40);
-  expect(commands(ui.frame(), DrawOp.Rect)[0]![1]).toBe(40);
+  expect(nth(commands(ui.frame(), DrawOp.Rect), 0)[1]).toBe(40);
   expect(ui.root.frame().drawCalls).toBe(0);
   scroll.scrollTo(50);
-  expect(commands(ui.frame(), DrawOp.Rect)[0]![1]).toBe(50);
+  expect(nth(commands(ui.frame(), DrawOp.Rect), 0)[1]).toBe(50);
   expect(offset.isRunning).toBe(false);
   await expect(run).rejects.toMatchObject({ value: 50 });
   expect(ui.root.frame().drawCalls).toBe(0);
@@ -98,15 +100,17 @@ test('reconciling a subscriber write leaves unrelated animations active', async 
     );
   }
   await ui.render(<Panel />);
+  let moving: ReturnType<typeof sibling.animateTo> | undefined;
   const unsubscribe = scroll.subscribe(() => {
     offset.snapTo(17);
-    void sibling.animateTo(100, { type: 'timing', duration: 100, curve: 'linear' });
+    moving = sibling.animateTo(100, { type: 'timing', duration: 100, curve: 'linear' });
   });
   scroll.scrollTo(40);
   ui.frame();
   expect(offset.value).toBe(40);
-  expect(commands(ui.advance(50), DrawOp.Rect)[0]![1]).toBe(50);
-  expect(commands(ui.advance(50), DrawOp.Rect)[0]![1]).toBe(100);
+  expect(nth(commands(ui.advance(50), DrawOp.Rect), 0)[1]).toBe(50);
+  expect(nth(commands(ui.advance(50), DrawOp.Rect), 0)[1]).toBe(100);
+  await expect(present(moving, 'sibling animation')).resolves.toEqual({ value: 100, velocity: 0 });
   unsubscribe();
   ui.destroy();
 });
@@ -185,7 +189,7 @@ test('a host offset wakes scroll-linked transforms and excludes elastic overscro
   await ui.render(<Panel />);
   ui.advance(1);
   y = 32;
-  expect(commands(ui.advance(1), DrawOp.Rect)[0]![1]).toBe(32);
+  expect(nth(commands(ui.advance(1), DrawOp.Rect), 0)[1]).toBe(32);
   expect(ui.root.frame().drawCalls).toBe(0);
   y = -16;
   ui.advance(1);

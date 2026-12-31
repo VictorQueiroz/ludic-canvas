@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
 
+/** @import { CodeRenderer } from './docs-code.mjs' */
+/**
+ * @param {CodeRenderer['code']} code
+ * @param {string} version
+ */
 export function projectInit(code, version) {
   const pending = Number(version.split('.')[1]) < 4;
   return `${pending ? '<p><strong>New in 0.4.0:</strong> publication is pending. Until then, build a package tarball from main to try the initializer.</p>' : ''}<p>Node 24+ and npm are enough. The initializer creates a new Vite + TypeScript project with a world canvas, a transparent Ludic Canvas HUD, controlled buttons and a slider, a licensed font and a configured font pipeline.</p>${code(
@@ -15,6 +20,10 @@ npm run dev`,
 <p>Open Vite's local address. A moving world appears behind the HUD. Pause, resume and reset it, and change simulation speed using pointer or keyboard. <code>npm run build</code> generates fonts, checks TypeScript and creates <code>dist/</code>. The production base is relative, and the atlas/metrics use imported asset URLs for deployments under a URL prefix.</p><p>Replace the font with your own licensed TTF/OTF/WOFF/WOFF2 file and edit the configuration. <code>predev</code> and <code>prebuild</code> regenerate only when inputs change. See the <a href="#font-cli">font CLI reference</a> and <a href="/components/">component catalogue</a>. Already have a game? Use the manual canvas setup below.</p>`;
 }
 
+/**
+ * @param {CodeRenderer['code']} code
+ * @param {string} version
+ */
 export function gettingStarted(code, version) {
   return `<p>Start with Node 24+, npm, and a browser with WebGL and WebAssembly enabled. The package includes its layout module and a default font; your first interface needs no font generation or native toolchain.</p>
 <p><a class="button secondary" href="https://stackblitz.com/fork/github/VictorQueiroz/ludic-canvas/tree/main/examples/first-interface?file=src/main.tsx" target="_blank" rel="noopener">Open the minimal counter in StackBlitz ↗</a> Edit one component and try pointer or keyboard input. The standalone project pins a WebContainer-compatible Vite version and preserves the package's WASM/font URLs.</p>

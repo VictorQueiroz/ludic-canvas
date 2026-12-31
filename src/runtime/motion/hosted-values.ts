@@ -138,7 +138,15 @@ export class HostedValues extends AnimatedValueSystem {
   // Division cannot express an independent axis against a collapsed
   // uniform scale. Tween that axis in layer units until it reaches zero.
   readonly uniformOrigins = new WeakSet<Tween>();
+  /** Whether an axis continues from a uniform scale it no longer shares. */
+  uniformOrigin(tween: Tween | undefined) {
+    return tween !== undefined && this.uniformOrigins.has(tween);
+  }
   readonly absoluteAxes = new WeakSet<Tween>();
+  /** Whether an axis tweens in layer units against a collapsed uniform. */
+  absoluteAxis(tween: Tween | undefined) {
+    return tween !== undefined && this.absoluteAxes.has(tween);
+  }
   handoff(node: HostNode, style: ViewStyle, now: number) {
     const accepted = this.#accepted.get(node.id);
     if (!accepted || !node.shown || !accepted.links.some(({ key }) => !(style[key] instanceof AnimatedNode))) return;
@@ -251,7 +259,7 @@ export class HostedValues extends AnimatedValueSystem {
       if (controlled?.has(property)) return;
       const link = { layer, channel: key, handle: source.handle, factor };
       links.push({ link, key: property, factorClock, independent: style.scale instanceof AnimatedNode });
-      batch.bind!(link);
+      batch.bind?.(link);
     };
     // A timeline may still run locally (unsupported track or capability).
     // Do not let a live host binding overwrite that channel's sampled header.
@@ -285,7 +293,7 @@ export class HostedValues extends AnimatedValueSystem {
           }
         }
         channel(axis, key, Math.max(0, factor), key, clock);
-      } else if (timeline?.scale === undefined && !this.absoluteAxes.has(node.tweens.get(key)!))
+      } else if (timeline?.scale === undefined && !this.absoluteAxis(node.tweens.get(key)))
         channel(style.scale, key, Math.max(0, axes[key]), 'scale');
     }
   }

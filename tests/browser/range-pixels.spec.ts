@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 test('one changed panel replays both siblings with matching WebGL pixels', async ({ page }) => {
   await page.goto('/tests/browser/');
@@ -21,7 +22,7 @@ test('fractional nested clips retain full pixels and hit order on a long list', 
     return cullingPixels();
   });
   console.log('culled vs full quads and draw calls', counts);
-  for (const [culled, full] of counts) expect(culled).toBeLessThan(full!);
+  for (const [culled, full] of counts) expect(culled).toBeLessThan(present(full, 'full'));
 });
 
 test('retained resources respect budgets, invalidation and sibling lifetimes', async ({ page }) => {
@@ -39,7 +40,8 @@ test('stalled consumer retains order with at most three live recordings', async 
   await page.goto('/tests/browser/');
   const result = await page.evaluate(async () => {
     const path = '/tests/support/mailbox-probe.ts';
-    return (await import(path)).mailboxProbe(88);
+    const { mailboxProbe } = (await import(path)) as typeof import('../support/mailbox-probe.ts');
+    return mailboxProbe(88);
   });
   console.log('stalled consumer', result);
   expect(result.delivered).toBe(1024);
@@ -63,7 +65,7 @@ for (const [api, optional] of [
       [api, optional] as const,
     );
     expect(frames).toHaveLength(6);
-    expect(frames[1]!.bytes).toBeLessThan(frames[0]!.bytes);
+    expect(present(frames[1], 'frames entry').bytes).toBeLessThan(present(frames[0], 'frames entry').bytes);
     console.log(api, optional, frames);
   });
 }
