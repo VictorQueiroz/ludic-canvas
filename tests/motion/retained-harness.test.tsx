@@ -4,6 +4,8 @@ import { RetainedLayerDecoder, RecordingRenderer, View, useAnimatedValue, type N
 import { createRetainedHarness } from '../support/retained-harness.ts';
 import { createMotionHarness, recordTransitions } from '../support/motion-harness.ts';
 import { expectClose } from '../support/motion-samples.ts';
+import { present } from '../../src/present.ts';
+import { nth } from '../support/narrow.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
 async function replay() {
@@ -22,8 +24,8 @@ async function replay() {
     );
   }
   const sample = (time: number) => {
-    const layer = h.present(target, time)!;
-    return { time, model: h.layer(target)!.opacity, opacity: layer.opacity, x: layer.translateX };
+    const layer = present(h.present(target, time), 'present()');
+    return { time, model: present(h.layer(target), 'layer()').opacity, opacity: layer.opacity, x: layer.translateX };
   };
   try {
     await h.render(<Card opacity={1} />);
@@ -57,10 +59,10 @@ test('replays bindings, rejected replacement and reversal with independent model
   const compare = (frames: typeof a.frames) =>
     frames.forEach((frame, i) => {
       for (const key of ['model', 'opacity', 'x'] as const)
-        expectClose(frame[key], a.frames[i]![key], 0, `frame ${i}.${key}`);
+        expectClose(frame[key], nth(a.frames, i)[key], 0, `frame ${i}.${key}`);
     });
   const altered = a.frames.map((f) => ({ ...f }));
-  altered[2]!.opacity = 1;
+  nth(altered, 2).opacity = 1;
   expect(() => compare(altered)).toThrow(/frame 2.opacity/);
 });
 
@@ -72,7 +74,7 @@ test('destroying one retained root leaves an independent root sampling', async (
   const style = { width: 30, height: 30, background: '#fff' };
   await a.render(<View layer ref={left} style={style} />);
   await b.render(<View layer ref={right} style={style} />);
-  const id = left.current!.id;
+  const id = present(left.current, 'mounted node').id;
   expect(a.renderer.frame.commands.length).toBeGreaterThan(0);
   a.destroy();
   expect(a.renderer.destroyed).toBe(true);

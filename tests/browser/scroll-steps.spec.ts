@@ -1,4 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { present } from '../../src/present.ts';
+
+const selectedText = (page: Page) => page.evaluate(() => window.nativeScrolling.root.selection?.text());
 
 for (const mode of ['native', 'canvas']) {
   test(`smooth steps keep ${mode} keyboard and wheel ownership`, async ({ page }) => {
@@ -7,13 +10,14 @@ for (const mode of ['native', 'canvas']) {
     await expect(region).toHaveAttribute('tabindex', '0');
     await region.focus();
     const result = await region.evaluate((el) => {
-      const { pause, root, scroll, errors } = (window as any).nativeScrolling;
+      const { pause, root, scroll, errors } = window.nativeScrolling;
       pause();
       const frame = (now: number) => {
         root.frame(now);
         return scroll.getSnapshot().offset;
       };
-      const target = document.querySelector('[data-ludic-scroll]') ?? document.querySelector('canvas')!;
+      const target = document.querySelector('[data-ludic-scroll]') ?? document.querySelector('canvas');
+      if (!target) throw new Error('Missing scroll surface');
       const now = performance.now();
       const pressed = !el.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
@@ -65,7 +69,7 @@ for (const action of [
     await expect(region).toHaveAttribute('tabindex', '0');
     expect(
       await page.evaluate(() => {
-        const { pause, scroll } = (window as any).nativeScrolling;
+        const { pause, scroll } = window.nativeScrolling;
         pause();
         return scroll.getSnapshot().mode;
       }),
@@ -124,12 +128,12 @@ for (const action of [
         await page.mouse.down();
         await page.mouse.move(96, 10);
         await page.mouse.up();
-        expect(await page.evaluate(() => (window as any).nativeScrolling.root.selection.text())).not.toBe('');
+        expect(await selectedText(page)).not.toBe('');
       }
     }
     expect(
       await page.evaluate(() => {
-        const { root, scroll } = (window as any).nativeScrolling;
+        const { root, scroll } = window.nativeScrolling;
         root.frame(performance.now() + 1000);
         return scroll.getSnapshot().offset;
       }),
@@ -142,7 +146,7 @@ for (const endpoint of ['anchor', 'focus', 'menu', 'long press']) {
     test.skip(browserName !== 'chromium' || !isMobile, 'Trusted touch input requires the mobile Chromium project.');
     await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=canvas&step-selection');
     await expect(page.getByRole('region', { name: 'Native rows' })).toHaveAttribute('tabindex', '0');
-    await page.evaluate(() => (window as any).nativeScrolling.pause());
+    await page.evaluate(() => window.nativeScrolling.pause());
     const session = await page.context().newCDPSession(page);
     const press = (x: number, y: number, id: number) =>
       session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id }] });
@@ -171,7 +175,7 @@ for (const endpoint of ['anchor', 'focus', 'menu', 'long press']) {
       if (endpoint === 'long press') await queueStep();
       await press(120, 10, 1);
       await expect(page.locator('[data-ludic-selection-handle="focus"]')).toBeVisible();
-      const selected = await page.evaluate(() => (window as any).nativeScrolling.root.selection.text());
+      const selected = await selectedText(page);
       expect(selected).not.toBe('');
       if (endpoint !== 'long press') {
         await release();
@@ -181,7 +185,7 @@ for (const endpoint of ['anchor', 'focus', 'menu', 'long press']) {
             ? page.getByRole('menuitem', { name: 'Select all' })
             : page.locator(`[data-ludic-selection-handle="${endpoint}"]`);
         await expect(grip).toBeVisible();
-        const box = (await grip.boundingBox())!;
+        const box = present(await grip.boundingBox(), 'bounding box');
         await grip.evaluate((element) =>
           element.addEventListener(
             'pointerdown',
@@ -200,9 +204,9 @@ for (const endpoint of ['anchor', 'focus', 'menu', 'long press']) {
       await expect(canvas).toHaveAttribute('data-handled', 'true');
       expect(
         await page.evaluate(() => {
-          const { root, scroll, errors } = (window as any).nativeScrolling;
+          const { root, scroll, errors } = window.nativeScrolling;
           root.frame(performance.now() + 1000);
-          return { offset: scroll.getSnapshot().offset, selected: root.selection.text(), errors };
+          return { offset: scroll.getSnapshot().offset, selected: root.selection?.text(), errors };
         }),
       ).toEqual({ offset: 0, selected, errors: [] });
       await release();
@@ -218,9 +222,10 @@ test('a native textarea wheel stops the surrounding seek without consuming the g
   await expect(notes).toBeVisible();
   await expect(notes).not.toBeFocused();
   const result = await notes.evaluate((el) => {
-    const { pause, root, scroll } = (window as any).nativeScrolling;
+    const { pause, root, scroll } = window.nativeScrolling;
     pause();
-    const canvas = document.querySelector('canvas')!;
+    const canvas = document.querySelector('canvas');
+    if (!canvas) throw new Error('Missing canvas');
     const box = el.getBoundingClientRect();
     const wheel = (node: Element, mode: number) =>
       node.dispatchEvent(

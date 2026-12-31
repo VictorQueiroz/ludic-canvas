@@ -4,10 +4,11 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { errorMessage, get } from '../lib/json.ts';
 
 const npmCli = process.env.npm_execpath;
 if (!npmCli) throw new Error('Run this script through npm run release:bootstrap');
-const npm = (args) => execFileSync(process.execPath, [npmCli, ...args], { stdio: 'inherit' });
+const npm = (/** @type {string[]} */ args) => execFileSync(process.execPath, [npmCli, ...args], { stdio: 'inherit' });
 try {
   npm(['whoami', '--registry=https://registry.npmjs.org']);
   const response = await fetch('https://registry.npmjs.org/ludic-canvas', { cache: 'no-store' });
@@ -30,8 +31,8 @@ try {
     }
   } else if (!response.ok) throw new Error(`npm registry returned ${response.status}`);
   else {
-    const metadata = await response.json();
-    const repository = metadata.repository?.url?.replace(/^git\+/, '').replace(/\.git$/, '');
+    const url = get(await response.json(), 'repository', 'url');
+    const repository = typeof url === 'string' && url.replace(/^git\+/, '').replace(/\.git$/, '');
     if (repository !== 'https://github.com/VictorQueiroz/ludic-canvas')
       throw new Error(
         'The existing npm package points to a different repository; inspect ownership before continuing.',
@@ -51,7 +52,7 @@ try {
     'npm trusted publishing is configured. Review and merge the Changesets version PR to publish the CLI release.',
   );
 } catch (error) {
-  console.error(`npm setup is incomplete: ${error.message}`);
+  console.error(`npm setup is incomplete: ${errorMessage(error)}`);
   console.error('Complete npm login and any npm browser 2FA requests, then run npm run release:bootstrap again.');
   process.exitCode = 1;
 }

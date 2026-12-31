@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import { noTooltips } from './tooltip.ts';
 import { measureText } from '../runtime/text-metrics.ts';
 import type { PlatformMotion } from '../runtime/types.ts';
@@ -139,7 +140,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
         faces: ReturnType<FontBook['all']>;
       }
     | undefined;
-  if (sendValues) runtime.ctx.presentedValues = () => host.presentedValues!();
+  if (sendValues) runtime.ctx.presentedValues = () => present(host.presentedValues?.(), 'presented values');
   runtime.ctx.scrollPlaced = input.scrollPlaced;
   if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
   if (renderer.animate && renderer.blend && !options.presentation) runtime.blends = new HostedBlends();
@@ -171,7 +172,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
     ...(sendValues
       ? {
           animatedValueEvent(event: import('../runtime/motion/values.ts').AnimatedValueEvent) {
-            if (!destroyed) runtime.ctx.animatedValues!.event(event);
+            if (!destroyed) runtime.ctx.animatedValues?.event(event);
           },
         }
       : {}),
@@ -383,7 +384,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
     releaseImage(id) {
       if (!uploads.delete(id)) return;
       invalidateImageFrames();
-      images.release!(id);
+      images.release?.(id);
     },
     preloadImages(ids) {
       alive();

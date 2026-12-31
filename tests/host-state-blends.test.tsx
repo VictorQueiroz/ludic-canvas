@@ -14,6 +14,8 @@ import {
 import { DRAW_COMMAND_STRIDE as stride } from '../src/platform/draw-ops.ts';
 import { nativeCommands } from '../src/platform/native-commands.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { capable, nth } from './support/narrow.ts';
 
 function setup(beforeSubmit?: (frame: DrawFrame) => void) {
   const player = new LayerTimelinePlayer();
@@ -59,7 +61,7 @@ function setup(beforeSubmit?: (frame: DrawFrame) => void) {
       stopPropagation() {},
     });
   const sample = (ms: number, op: (typeof DrawOp)[keyof typeof DrawOp] = DrawOp.Rect) =>
-    commands(player.sample(ms)!, op);
+    commands(present(player.sample(ms), 'sampled frame'), op);
   return { ui, frames, player, pointer, sample };
 }
 const tile = (
@@ -81,29 +83,29 @@ it('animates hover and press colors without another submission and retargets fro
   pointer('pointermove', 10);
   ui.at(10);
   expect(player.running()).toBe(true);
-  expect(sample(10)[0]![5]).toBe(0);
-  const middle = sample(60)[0]![5]!;
+  expect(nth(sample(10), 0)[5]).toBe(0);
+  const middle = nth(nth(sample(60), 0), 5);
   expect(middle).toBeGreaterThan(0.4);
   expect(middle).toBeLessThan(0.6);
-  expect(sample(60, DrawOp.Glow)[0]![8]).toBeCloseTo(middle);
+  expect(nth(sample(60, DrawOp.Glow), 0)[8]).toBeCloseTo(middle);
   const count = frames.length;
   ui.at(60);
   expect(frames).toHaveLength(count);
   pointer('pointerdown', 10);
   ui.at(60);
-  expect(sample(90, DrawOp.Ring)[0]![5]).toBeGreaterThan(0.4);
+  expect(nth(sample(90, DrawOp.Ring), 0)[5]).toBeGreaterThan(0.4);
   pointer('pointerup', 10);
   pointer('pointermove', 100);
   ui.at(90);
-  const before = sample(90)[0]![5]!;
+  const before = nth(nth(sample(90), 0), 5);
   expect(before).toBeGreaterThan(middle);
   const stale = player.takeAnimationEvents();
-  for (const event of stale) ui.root.animationEvent!(event);
+  for (const event of stale) present(ui.root.animationEvent, 'animationEvent')(event);
   ui.at(91);
-  expect(sample(110)[0]![5]).toBeLessThan(before);
+  expect(nth(sample(110), 0)[5]).toBeLessThan(before);
   expect(sample(110, DrawOp.Glow)).toHaveLength(1);
   player.sample(600);
-  for (const event of player.takeAnimationEvents()) ui.root.animationEvent!(event);
+  for (const event of player.takeAnimationEvents()) present(ui.root.animationEvent, 'animationEvent')(event);
   ui.at(600);
   expect(sample(600, DrawOp.Glow)).toHaveLength(0);
   expect(player.running()).toBe(false);
@@ -126,18 +128,18 @@ it('hands focus to another node and snaps outstanding states on reduction', asyn
   );
   expect(ui.root.focus('first')).toBe(true);
   ui.at(10);
-  expect(sample(60, DrawOp.Ring)[0]![8]).toBeCloseTo(0.5, 1);
+  expect(nth(sample(60, DrawOp.Ring), 0)[8]).toBeCloseTo(0.5, 1);
   expect(ui.root.focus('second')).toBe(true);
   ui.at(60);
   const rings = sample(110, DrawOp.Ring);
   expect(rings).toHaveLength(2);
-  expect(rings[0]![8]).toBeCloseTo(0.25, 1);
-  expect(rings[1]![8]).toBeCloseTo(0.5, 1);
+  expect(nth(rings, 0)[8]).toBeCloseTo(0.25, 1);
+  expect(nth(rings, 1)[8]).toBeCloseTo(0.5, 1);
   ui.root.setReducedMotion(true);
   ui.at(110);
   const resting = sample(110, DrawOp.Ring);
   expect(resting).toHaveLength(1);
-  expect(resting[0]![8]).toBe(1);
+  expect(nth(resting, 0)[8]).toBe(1);
   expect(player.running()).toBe(false);
 });
 it.for(['overlap', 'geometry'])('keeps state %s on the local clock', async (reason, { onTestFinished }) => {
@@ -155,16 +157,23 @@ it.for(['overlap', 'geometry'])('keeps state %s on the local clock', async (reas
   ui.at(10);
   expect(player.running()).toBe(false);
   ui.at(60);
-  expect(sample(60)[0]![5]).toBeCloseTo(0.5, 1);
-  expect(sample(60)[0]![1]).toBe(0);
-  if (reason === 'geometry') expect(sample(60, DrawOp.LayerOpen)[0]![2]).toBeCloseTo(5, 0);
+  expect(nth(sample(60), 0)[5]).toBeCloseTo(0.5, 1);
+  expect(nth(sample(60), 0)[1]).toBe(0);
+  if (reason === 'geometry') expect(nth(sample(60, DrawOp.LayerOpen), 0)[2]).toBeCloseTo(5, 0);
 });
 it('mixes against the presented rather than target background under a radius patch', () => {
-  const writer = new RecordingRenderer({ version: 2, motion: true, blends: true, decorations: true });
+  const writer = capable(
+    new RecordingRenderer({ version: 2, motion: true, blends: true, decorations: true }),
+    'openLayer',
+    'animate',
+    'patch',
+    'blend',
+    'closeLayer',
+  );
   const player = new LayerTimelinePlayer();
   const spec = { type: 'timing', duration: 100, curve: 'linear' } as const;
   writer.begin(120, 80, 0);
-  writer.openLayer!(1, {
+  writer.openLayer(1, {
     x: 0,
     y: 0,
     w: 60,
@@ -180,17 +189,21 @@ it('mixes against the presented rather than target background under a radius pat
     cornerRadius: 8,
     clip: false,
   });
-  writer.animate!({ layer: 1, property: 'background', from: [1, 0, 0, 1], target: [0, 0, 1, 1], spec });
-  writer.animate!({ layer: 1, property: 'cornerRadius', from: 0, target: 8, spec });
-  writer.animate!({ layer: 2, property: 'hover', from: 0, target: 1, spec });
-  writer.patch!('background');
-  writer.blend!({ node: 2, property: 'hover', model: 1, other: [0, 0, 1, 1] });
+  writer.animate({ layer: 1, property: 'background', from: [1, 0, 0, 1], target: [0, 0, 1, 1], spec });
+  writer.animate({ layer: 1, property: 'cornerRadius', from: 0, target: 8, spec });
+  writer.animate({ layer: 2, property: 'hover', from: 0, target: 1, spec });
+  writer.patch('background');
+  writer.blend({ node: 2, property: 'hover', model: 1, other: [0, 0, 1, 1] });
   writer.rect(0, 0, 60, 20, [0, 1, 0, 1], 8);
-  writer.closeLayer!();
+  writer.closeLayer();
   writer.end();
   player.submit(writer.frame);
-  expect(Array.from(commands(player.sample(50)!, DrawOp.Rect)[0]!.slice(5, 10))).toEqual([0.25, 0.5, 0.25, 1, 4]);
-  expect(Array.from(commands(player.sample(100)!, DrawOp.Rect)[0]!.slice(5, 10))).toEqual([0, 1, 0, 1, 8]);
+  expect(Array.from(nth(commands(present(player.sample(50), 'sampled frame'), DrawOp.Rect), 0).slice(5, 10))).toEqual([
+    0.25, 0.5, 0.25, 1, 4,
+  ]);
+  expect(Array.from(nth(commands(present(player.sample(100), 'sampled frame'), DrawOp.Rect), 0).slice(5, 10))).toEqual([
+    0, 1, 0, 1, 8,
+  ]);
 });
 it('retries a rejected handoff from the previously accepted model', async ({ onTestFinished }) => {
   let fail = true;
@@ -206,17 +219,21 @@ it('retries a rejected handoff from the previously accepted model', async ({ onT
   expect(() => ui.at(10)).toThrow('rejected');
   ui.at(11);
   expect(player.running()).toBe(true);
-  expect(sample(11)[0]![5]).toBe(0);
-  expect(sample(61)[0]![5]).toBeCloseTo(0.5, 1);
+  expect(nth(sample(11), 0)[5]).toBe(0);
+  expect(nth(sample(61), 0)[5]).toBeCloseTo(0.5, 1);
 });
 it('rejects dangling or corrupt tags and animation owners missing from the model', () => {
-  const writer = new RecordingRenderer({ version: 2, motion: true, blends: true, decorations: true });
+  const writer = capable(
+    new RecordingRenderer({ version: 2, motion: true, blends: true, decorations: true }),
+    'blend',
+    'animate',
+  );
   const player = new LayerTimelinePlayer();
   writer.begin(120, 80, 0);
-  writer.blend!({ node: 1, property: 'focus', model: 1, other: [0, 0, 0, 0] });
+  writer.blend({ node: 1, property: 'focus', model: 1, other: [0, 0, 0, 0] });
   expect(() => writer.end()).toThrow('Dangling state blend');
   writer.begin(120, 80, 0);
-  writer.animate!({
+  writer.animate({
     layer: 1,
     property: 'focus',
     from: 0,
@@ -249,20 +266,20 @@ it('shares a clock across primitives and combines state with an independently la
       .map((a) => a.property)
       .sort(),
   ).toEqual(['glowPulse', 'hover']);
-  const mix = sample(60)[0]![5]!;
-  const glow = sample(60, DrawOp.Glow)[0]!;
-  expect(glow[8]).toBeCloseTo(mix * (1 + 0.7 * Math.sin(2.2 * 0.06 + glow[11]!)), 4);
+  const mix = nth(nth(sample(60), 0), 5);
+  const glow = nth(sample(60, DrawOp.Glow), 0);
+  expect(glow[8]).toBeCloseTo(mix * (1 + 0.7 * Math.sin(2.2 * 0.06 + nth(glow, 11))), 4);
   await ui.render(<View />);
   expect(player.running()).toBe(false);
-  for (const event of player.takeAnimationEvents()) ui.root.animationEvent!(event);
+  for (const event of player.takeAnimationEvents()) present(ui.root.animationEvent, 'animationEvent')(event);
   expect(sample(65, DrawOp.Glow)).toHaveLength(0);
 });
 it('preserves standalone and combined blend record fields', () => {
-  const writer = new RecordingRenderer({ version: 2, motion: true, blends: true });
+  const writer = capable(new RecordingRenderer({ version: 2, motion: true, blends: true }), 'patch', 'blend');
   writer.begin(120, 80, 0);
   for (const patched of [false, true]) {
-    if (patched) writer.patch!('background', 0.25);
-    writer.blend!({ node: 9, property: 'hover', model: 1, other: [1, 0, 0, 1] });
+    if (patched) writer.patch('background', 0.25);
+    writer.blend({ node: 9, property: 'hover', model: 1, other: [1, 0, 0, 1] });
     writer.rect(0, 0, 60, 20, [0, 1, 0, 1]);
   }
   writer.end();
@@ -314,11 +331,11 @@ it('freezes a reversing hover on a retiring descendant instead of continuing its
   pointer('pointermove', 110);
   ui.at(60);
   ui.at(90);
-  const frozen = sample(90)[0]![5]!;
+  const frozen = nth(nth(sample(90), 0), 5);
   expect(frozen).toBeGreaterThan(0.2);
   await ui.render(null);
   ui.at(250);
-  expect(sample(250)[0]![5]!).toBeCloseTo(frozen * 0.84, 4);
+  expect(nth(nth(sample(250), 0), 5)).toBeCloseTo(frozen * 0.84, 4);
   expect(player.running()).toBe(false);
 });
 
@@ -339,20 +356,20 @@ it('does not attach a retired hover clock to the replacement owner of a revived 
   await ui.render(card);
   pointer('pointermove', 10);
   ui.at(10);
-  expect(sample(60)[0]![5]).toBeCloseTo(0.5, 1);
+  expect(nth(sample(60), 0)[5]).toBeCloseTo(0.5, 1);
   ui.at(60);
   await ui.render(null);
   pointer('pointermove', 120);
   ui.at(65);
-  const frozen = sample(65)[0]![5]!;
+  const frozen = nth(nth(sample(65), 0), 5);
   expect(frozen).toBeCloseTo(0.475, 1);
-  expect(sample(65, DrawOp.Glow)[0]![8]).toBeCloseTo(frozen);
+  expect(nth(sample(65, DrawOp.Glow), 0)[8]).toBeCloseTo(frozen);
   await ui.render(card);
   expect(player.running()).toBe(false);
-  expect(sample(65)[0]![5]).toBeCloseTo(frozen);
-  expect(sample(65, DrawOp.Glow)[0]![8]).toBeCloseTo(frozen);
+  expect(nth(sample(65), 0)[5]).toBeCloseTo(frozen);
+  expect(nth(sample(65, DrawOp.Glow), 0)[8]).toBeCloseTo(frozen);
   ui.at(165);
-  expect(sample(165)[0]![5]).toBe(0);
+  expect(nth(sample(165), 0)[5]).toBe(0);
   expect(sample(165, DrawOp.Glow)).toHaveLength(0);
 });
 
@@ -365,7 +382,7 @@ it('does not restart the accepted clock after a rejected reversal is withdrawn',
   await ui.render(tile);
   pointer('pointermove', 10);
   ui.at(10);
-  const expected = sample(105)[0]![5]!;
+  const expected = nth(nth(sample(105), 0), 5);
   pointer('pointermove', 110);
   fail = true;
   expect(() => ui.at(60)).toThrow('rejected');
@@ -373,7 +390,7 @@ it('does not restart the accepted clock after a rejected reversal is withdrawn',
   pointer('pointermove', 10);
   ui.at(70);
   expect(frames.at(-1)?.animations).toBeUndefined();
-  expect(sample(105)[0]![5]).toBeCloseTo(expected, 4);
+  expect(nth(sample(105), 0)[5]).toBeCloseTo(expected, 4);
 });
 
 it('hands a running hover back to local sampling without jumping to its endpoint', async ({ onTestFinished }) => {
@@ -390,12 +407,12 @@ it('hands a running hover back to local sampling without jumping to its endpoint
   pointer('pointermove', 10);
   ui.at(10);
   ui.at(60);
-  const presented = sample(60)[0]![5]!;
+  const presented = nth(nth(sample(60), 0), 5);
   await ui.render(card(true));
-  expect(sample(60)[0]![5]).toBeCloseTo(presented, 4);
+  expect(nth(sample(60), 0)[5]).toBeCloseTo(presented, 4);
   ui.at(100);
-  expect(sample(100)[0]![5]).toBeGreaterThan(presented);
-  expect(sample(100)[0]![5]).toBeLessThan(1);
+  expect(nth(sample(100), 0)[5]).toBeGreaterThan(presented);
+  expect(nth(sample(100), 0)[5]).toBeLessThan(1);
 });
 
 it('retries a rejected exit after the original hover has completed', async ({ onTestFinished }) => {
@@ -418,10 +435,10 @@ it('retries a rejected exit after the original hover has completed', async ({ on
   fail = true;
   await expect(ui.render(null)).rejects.toThrow('rejected');
   fail = false;
-  expect(sample(500)[0]![5]).toBe(1);
-  for (const e of player.takeAnimationEvents()) ui.root.animationEvent!(e);
+  expect(nth(sample(500), 0)[5]).toBe(1);
+  for (const e of player.takeAnimationEvents()) present(ui.root.animationEvent, 'animationEvent')(e);
   ui.at(500);
-  expect(sample(500)[0]![5]).toBe(1);
+  expect(nth(sample(500), 0)[5]).toBe(1);
   expect(sample(500, DrawOp.Glow)[0]?.[8]).toBe(1);
 });
 
@@ -448,9 +465,9 @@ it('revives from an interrupted presentation before an exit frame is accepted', 
   await expect(ui.render(null)).rejects.toThrow('rejected');
   fail = false;
   pointer('pointermove', 120);
-  const color = sample(60)[0]![5]!;
+  const color = nth(nth(sample(60), 0), 5);
   await ui.render(card);
-  expect(sample(60)[0]![5]).toBeCloseTo(color, 4);
+  expect(nth(sample(60), 0)[5]).toBeCloseTo(color, 4);
   expect(sample(60, DrawOp.Glow)[0]?.[8]).toBeCloseTo(color, 4);
 });
 
@@ -471,17 +488,17 @@ it('does not write a failed hover freeze into accepted local press colors', asyn
   pointer('pointerdown', 10);
   ui.at(20);
   ui.at(40);
-  expect(sample(40, DrawOp.Ring)[0]![5]).toBeGreaterThan(0);
+  expect(nth(sample(40, DrawOp.Ring), 0)[5]).toBeGreaterThan(0);
   ui.clock.set(60);
   vi.spyOn(ui.renderer, 'submit').mockImplementationOnce(() => {
     throw Error('rejected');
   });
   await expect(ui.render(null)).rejects.toThrow('rejected');
 
-  const presented = sample(90)[0]![5]!;
+  const presented = nth(nth(sample(90), 0), 5);
   expect(presented).toBeGreaterThan(0.6);
   ui.at(90);
-  expect(sample(90)[0]![5]).toBeCloseTo(presented, 4);
+  expect(nth(sample(90), 0)[5]).toBeCloseTo(presented, 4);
 });
 
 it.for(['hover', 'press'] as const)(
@@ -504,12 +521,19 @@ it.for(['hover', 'press'] as const)(
     const actions = frames.flatMap((f) => f.animations ?? []).filter((a) => a.property === 'opacity');
     expect(actions).toHaveLength(1);
     expect(actions[0]).toMatchObject({ from: 1, target: 0.5 });
-    const alpha = (ms: number) => sample(ms, DrawOp.LayerOpen).find((row) => row[1] === actions[0]!.layer)![8]!;
+    const alpha = (ms: number) =>
+      nth(
+        present(
+          sample(ms, DrawOp.LayerOpen).find((row) => row[1] === nth(actions, 0).layer),
+          'sample match',
+        ),
+        8,
+      );
     expect(alpha(10)).toBe(1);
     const between = alpha(50);
     expect(between).toBeGreaterThan(0.5);
     expect(between).toBeLessThan(1);
-    expect(sample(50)[0]![8]).toBe(1);
+    expect(nth(sample(50), 0)[8]).toBe(1);
     expect(sample(50, DrawOp.LayerOpen).map((row) => row[8])).toEqual([1, between]);
     const count = frames.length;
     ui.at(50);
@@ -520,10 +544,10 @@ it.for(['hover', 'press'] as const)(
     expect(alpha(50)).toBeCloseTo(between);
     expect(alpha(100)).toBeGreaterThan(between);
     player.sample(600);
-    for (const event of player.takeAnimationEvents()) ui.root.animationEvent!(event);
+    for (const event of player.takeAnimationEvents()) present(ui.root.animationEvent, 'animationEvent')(event);
     ui.at(600);
-    expect(sample(600, DrawOp.LayerOpen).some((row) => row[1] === actions[0]!.layer)).toBe(false);
-    expect(sample(600)[0]![8]).toBe(1);
+    expect(sample(600, DrawOp.LayerOpen).some((row) => row[1] === nth(actions, 0).layer)).toBe(false);
+    expect(nth(sample(600), 0)[8]).toBe(1);
   },
 );
 it('keeps subtree alpha on the local group and never outsources a fade across the hit threshold', async ({
@@ -542,13 +566,13 @@ it('keeps subtree alpha on the local group and never outsources a fade across th
   ui.at(60);
   expect(player.running()).toBe(false);
   expect(sample(60).map((row) => row[8])).toEqual([1, 1]);
-  expect(sample(60, DrawOp.LayerOpen)[0]![8]).toBeCloseTo(0.75, 1);
+  expect(nth(sample(60, DrawOp.LayerOpen), 0)[8]).toBeCloseTo(0.75, 1);
   await ui.render(<View key="zero" onPress={() => {}} style={style} hoverStyle={{ opacity: 0 }} />);
   pointer('pointermove', 10);
   ui.at(80);
   ui.at(130);
   expect(player.running()).toBe(false);
-  expect(sample(130, DrawOp.LayerOpen)[0]![8]).toBeCloseTo(0.5, 1);
+  expect(nth(sample(130, DrawOp.LayerOpen), 0)[8]).toBeCloseTo(0.5, 1);
 });
 it('drops a retained fade on reduction, returning opacity to the promoted group', async ({ onTestFinished }) => {
   const { ui, player, pointer, sample } = setup();
@@ -564,13 +588,13 @@ it('drops a retained fade on reduction, returning opacity to the promoted group'
   pointer('pointermove', 10);
   ui.at(10);
   expect(sample(10, DrawOp.LayerOpen)).toHaveLength(2);
-  expect(sample(10, DrawOp.LayerOpen)[1]![8]).toBeCloseTo(0.8);
-  expect(sample(60, DrawOp.LayerOpen)[1]![8]).toBeCloseTo(0.55, 1);
+  expect(nth(sample(10, DrawOp.LayerOpen), 1)[8]).toBeCloseTo(0.8);
+  expect(nth(sample(60, DrawOp.LayerOpen), 1)[8]).toBeCloseTo(0.55, 1);
   ui.root.setReducedMotion(true);
   ui.at(60);
   expect(player.running()).toBe(false);
   expect(sample(60, DrawOp.LayerOpen)).toHaveLength(1);
-  expect(sample(60, DrawOp.LayerOpen)[0]![8]).toBeCloseTo(0.3);
+  expect(nth(sample(60, DrawOp.LayerOpen), 0)[8]).toBeCloseTo(0.3);
 });
 it('releases the old layer when a new style replaces a running fade', async ({ onTestFinished }) => {
   const { ui, player, pointer, sample } = setup();
@@ -584,13 +608,13 @@ it('releases the old layer when a new style replaces a running fade', async ({ o
   expect(player.running()).toBe(true);
   // The local painter inherits the running clock, not its future endpoint.
   ui.at(60);
-  const progress = (1 - sample(60, DrawOp.LayerOpen)[1]![8]!) / 0.4;
+  const progress = (1 - nth(nth(sample(60, DrawOp.LayerOpen), 1), 8)) / 0.4;
   await ui.render(tile(0.2));
   expect(sample(60, DrawOp.LayerOpen)).toHaveLength(1);
-  expect(sample(60, DrawOp.LayerOpen)[0]![8]).toBeCloseTo(1 - 0.8 * progress, 4);
+  expect(nth(sample(60, DrawOp.LayerOpen), 0)[8]).toBeCloseTo(1 - 0.8 * progress, 4);
   expect(player.running()).toBe(false);
   ui.at(500);
-  expect(sample(500, DrawOp.LayerOpen)[0]![8]).toBeCloseTo(0.2);
+  expect(nth(sample(500, DrawOp.LayerOpen), 0)[8]).toBeCloseTo(0.2);
 });
 it('respects inherited translucency even when a parent groups its content', async ({ onTestFinished }) => {
   const { ui, player, pointer, sample } = setup();
@@ -622,10 +646,10 @@ it('starts an exit from the painted hover fade, not its model target', async ({ 
   ui.at(10);
   ui.at(60);
   await ui.render(null);
-  expect(sample(60, DrawOp.LayerOpen)[0]![8]).toBeCloseTo(0.75, 1);
+  expect(nth(sample(60, DrawOp.LayerOpen), 0)[8]).toBeCloseTo(0.75, 1);
   expect(player.running()).toBe(false);
   ui.at(110);
-  expect(sample(110, DrawOp.LayerOpen)[0]![8]).toBeCloseTo(0.375, 1);
+  expect(nth(sample(110, DrawOp.LayerOpen), 0)[8]).toBeCloseTo(0.375, 1);
 });
 
 it('keeps focus and its release under the same hover opacity as the fill', async ({ onTestFinished }) => {
@@ -641,7 +665,7 @@ it('keeps focus and its release under the same hover opacity as the fill', async
       hoverStyle={{ opacity: 1 }}
     />,
   );
-  const alpha = (ms: number) => sample(ms, DrawOp.LayerOpen).reduce((v, r) => v * r[8]!, 1);
+  const alpha = (ms: number) => sample(ms, DrawOp.LayerOpen).reduce((v, r) => v * nth(r, 8), 1);
   pointer('pointermove', 10);
   ui.at(0);
   ui.at(40);
@@ -652,14 +676,14 @@ it('keeps focus and its release under the same hover opacity as the fill', async
   ui.at(40);
   expect(alpha(40)).toBeCloseTo(before);
   player.sample(700);
-  for (const e of player.takeAnimationEvents()) ui.root.animationEvent!(e);
+  for (const e of player.takeAnimationEvents()) present(ui.root.animationEvent, 'animationEvent')(e);
   ui.at(700);
   ui.host.focus(undefined);
   ui.at(700);
   ui.at(710);
   pointer('pointermove', 110);
   ui.at(710);
-  const frame = player.sample(750)!;
+  const frame = present(player.sample(750), 'sampled frame');
   // The extra fade layer must enclose both primitives, even during a focus release.
   const ops = Array.from({ length: frame.commands.length / stride }, (_, i) => frame.commands[i * stride]);
   expect(ops).toEqual([
@@ -684,7 +708,8 @@ it('freezes and resumes a child fade from its host sample when a keyed ancestor 
       <View onPress={() => {}} style={{ width: 80, height: 40, background: '#fff' }} hoverStyle={{ opacity: 0.5 }} />
     </View>
   );
-  const alpha = (ms: number) => sample(ms, DrawOp.LayerOpen).reduce((v, r) => v * r[8]!, sample(ms)[0]![8]!);
+  const alpha = (ms: number) =>
+    sample(ms, DrawOp.LayerOpen).reduce((v, r) => v * nth(r, 8), nth(nth(sample(ms), 0), 8));
   await ui.render(card);
   pointer('pointermove', 10);
   ui.at(10);
@@ -711,7 +736,8 @@ it('recovers a keyed child fade even before the first exit frame was accepted', 
       <View onPress={() => {}} style={{ width: 80, height: 40, background: '#fff' }} hoverStyle={{ opacity: 0.5 }} />
     </View>
   );
-  const alpha = (time: number) => sample(time, DrawOp.LayerOpen).reduce((a, row) => a * row[8]!, sample(time)[0]![8]!);
+  const alpha = (time: number) =>
+    sample(time, DrawOp.LayerOpen).reduce((a, row) => a * nth(row, 8), nth(nth(sample(time), 0), 8));
   await ui.render(card);
   pointer('pointermove', 10);
   ui.at(10);
@@ -755,7 +781,7 @@ it('ignores a rejected exit sample after the handed-off fade reaches its endpoin
   player.sample(500);
   for (const e of player.takeAnimationEvents()) ui.root.animationEvent?.(e);
   ui.at(500);
-  expect(sample(500, DrawOp.LayerOpen)[0]![8]).toBeCloseTo(0.5);
+  expect(nth(sample(500, DrawOp.LayerOpen), 0)[8]).toBeCloseTo(0.5);
 });
 
 it('does not substitute the model opacity when a transaction settled away from its target', async ({
@@ -775,7 +801,8 @@ it('does not substitute the model opacity when a transaction settled away from i
       />
     );
   }
-  const alpha = (time: number) => sample(time, DrawOp.LayerOpen).reduce((a, row) => a * row[8]!, sample(time)[0]![8]!);
+  const alpha = (time: number) =>
+    sample(time, DrawOp.LayerOpen).reduce((a, row) => a * nth(row, 8), nth(nth(sample(time), 0), 8));
   await ui.render(<Tile />);
   withAnimation({ duration: 100, curve: 'linear', repeat: 1, autoreverse: true }, () => change(1));
   ui.at(10);
@@ -804,7 +831,7 @@ it('keeps directly styled platform editors synchronized with their fill', async 
   pointer('pointermove', 10);
   ui.at(10);
   ui.at(60);
-  const alpha = sample(60, DrawOp.LayerOpen).reduce((a, row) => a * row[8]!, sample(60)[0]![8]!);
+  const alpha = sample(60, DrawOp.LayerOpen).reduce((a, row) => a * nth(row, 8), nth(nth(sample(60), 0), 8));
   expect(alpha).toBeCloseTo(0.75, 1);
   expect(ui.host.semantics.find((n) => n.editor)?.opacity).toBeCloseTo(alpha, 4);
 });
@@ -842,8 +869,8 @@ it('keeps an accepted fade clock and breathing ancestor through a rejected rever
   ui.at(10);
   const layers = sample(60, DrawOp.LayerOpen);
   expect(layers).toHaveLength(4);
-  const fade = layers[3]![1];
-  const before = layers[3]![8]!;
+  const fade = nth(layers, 3)[1];
+  const before = nth(nth(layers, 3), 8);
   expect(before).toBeCloseTo(0.75, 1);
   pointer('pointermove', 120);
   vi.spyOn(ui.renderer, 'submit').mockImplementationOnce(() => {
@@ -854,6 +881,6 @@ it('keeps an accepted fade clock and breathing ancestor through a rejected rever
   ui.at(75);
   expect(frames.at(-1)?.animations?.some((change) => change.layer === fade) ?? false).toBe(false);
   const after = sample(80, DrawOp.LayerOpen);
-  expect(after[3]![8]).toBeLessThan(before);
-  expect(after[1]![8]).not.toBe(layers[1]![8]);
+  expect(nth(after, 3)[8]).toBeLessThan(before);
+  expect(nth(after, 1)[8]).not.toBe(nth(layers, 1)[8]);
 });

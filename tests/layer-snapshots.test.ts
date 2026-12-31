@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { DrawOp, RecordingRenderer, type LayerProperties } from '../src/core.ts';
 import { Timelines } from '../src/motion/timeline.ts';
 import { LayerSnapshots, expectLayer } from './support/layer-snapshots.ts';
+import { capable } from './support/narrow.ts';
 
 const transform = { translateX: 0, translateY: 4, scaleX: 2, scaleY: 0.5, rotation: Math.PI / 3 };
 const box: LayerProperties = {
@@ -20,18 +21,18 @@ const red = [0.5, 0, 0, 0.5] as const;
 const blue = [0, 0, 1, 1] as const;
 
 test('nested layers keep their own colors and transforms across parent and child reuse', () => {
-  const r = new RecordingRenderer({ version: 2 });
+  const r = capable(new RecordingRenderer({ version: 2 }), 'openLayer', 'closeLayer');
   const snapshots = new LayerSnapshots();
   const ref = { current: { id: 2 } };
   function send(x: number, childX: number, colored = true) {
     r.begin(100, 100, 0);
-    r.openLayer!(1, { ...box, x });
-    r.openLayer!(2, { ...box, x: childX });
+    r.openLayer(1, { ...box, x });
+    r.openLayer(2, { ...box, x: childX });
     if (colored) r.rect(0, 0, 20, 20, blue);
-    r.closeLayer!();
+    r.closeLayer();
     r.rect(0, 0, 30, 10, red);
     r.rect(0, 10, 30, 10, blue);
-    r.closeLayer!();
+    r.closeLayer();
     r.end();
     return snapshots.read(r.frame);
   }
@@ -56,12 +57,12 @@ test('nested layers keep their own colors and transforms across parent and child
 });
 
 test('rejecting a delta, clearing, or switching back to v1 removes stale snapshots', () => {
-  const r = new RecordingRenderer({ version: 2 });
+  const r = capable(new RecordingRenderer({ version: 2 }), 'openLayer', 'closeLayer');
   const snapshots = new LayerSnapshots();
   function send() {
     r.begin(100, 100, 0);
-    r.openLayer!(1, box);
-    r.closeLayer!();
+    r.openLayer(1, box);
+    r.closeLayer();
     r.end();
     return r.frame;
   }
@@ -81,7 +82,7 @@ test('rejecting a delta, clearing, or switching back to v1 removes stale snapsho
 });
 
 test('timeline sampling keeps device units and stable content through a seek and reverse', () => {
-  const r = new RecordingRenderer({ version: 2 });
+  const r = capable(new RecordingRenderer({ version: 2 }), 'openLayer', 'closeLayer');
   const snapshots = new LayerSnapshots();
   const clock = new Timelines();
   clock.apply(
@@ -113,9 +114,9 @@ test('timeline sampling keeps device units and stable content through a seek and
     const translateX = clock.presented(1, 'translateX');
     if (typeof translateX !== 'number') throw new Error('Missing timeline sample');
     r.begin(100, 100, time / 1000);
-    r.openLayer!(1, { ...box, translateX });
+    r.openLayer(1, { ...box, translateX });
     r.rect(0, 0, 30, 10, red);
-    r.closeLayer!();
+    r.closeLayer();
     r.end();
     return snapshots.read(r.frame).get(1);
   }

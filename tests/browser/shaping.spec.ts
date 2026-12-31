@@ -17,13 +17,19 @@ test('only an explicit shaping request loads extra code and a font', async ({ pa
     const yoga = await YogaLayout.load(await (await fetch('/assets/layout.wasm')).arrayBuffer());
     const bytes = await (await fetch('/cli/templates/shared/fonts/Interface.ttf')).arrayBuffer();
     const memories: WebAssembly.Memory[] = [];
+    // Instantiating bytes resolves to a pair; instantiating a module resolves to the instance.
+    const instanceOf = (value: unknown) =>
+      typeof value === 'object' && value && 'instance' in value && value.instance instanceof WebAssembly.Instance
+        ? value.instance
+        : undefined;
     for (const method of ['instantiate', 'instantiateStreaming'] as const) {
       Object.defineProperty(WebAssembly, method, {
         value: new Proxy(WebAssembly[method], {
           async apply(target, self, args) {
-            const result = await Reflect.apply(target, self, args);
-            const memory = (result.instance ?? result).exports.memory;
-            if (memory) memories.push(memory);
+            const result: unknown = await Reflect.apply(target, self, args);
+            const instance = result instanceof WebAssembly.Instance ? result : instanceOf(result);
+            const memory = instance?.exports.memory;
+            if (memory instanceof WebAssembly.Memory) memories.push(memory);
             return result;
           },
         }),
@@ -68,11 +74,12 @@ test('only an explicit shaping request loads extra code and a font', async ({ pa
     const cold = trace(),
       warm = Array.from({ length: 20 }, trace).sort((a, b) => a - b)[9];
     const wrap = provider.shape('AB', style, 1, 0);
-    const first = provider.range(wrap.id, 0, 1)[0]!;
-    const second = provider.range(wrap.id, 1, 2)[0]!;
-    const caret = provider.range(wrap.id, 1, 1)[0]!;
+    const first = provider.range(wrap.id, 0, 1)[0];
+    const second = provider.range(wrap.id, 1, 2)[0];
+    const caret = provider.range(wrap.id, 1, 1)[0];
+    if (!first || !second || !caret) throw new Error('Missing glyph range');
     if (
-      first[2] !== provider.glyphs(wrap.id)[0]!.advance ||
+      first[2] !== provider.glyphs(wrap.id)[0]?.advance ||
       first[1] !== 0 ||
       second[1] !== first[3] ||
       caret[1] !== second[1] ||

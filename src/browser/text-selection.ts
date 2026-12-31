@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import { hitLine } from './text-hit.ts';
 import type { LightingPointers } from '../runtime/lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
@@ -133,7 +134,13 @@ export class TextSelectionManager {
           // leaves secondary-click focus on the page or a control mirror.
           canvas.focus({ preventScroll: true });
           this.#showMenu(x, y);
-          if (point) this.#context = { x, y, node: point.node, text: this.#hits.get(point.node)!.layout.text };
+          if (point)
+            this.#context = {
+              x,
+              y,
+              node: point.node,
+              text: present(this.#hits.get(point.node), 'hit text run').layout.text,
+            };
         },
         options,
       );
@@ -244,17 +251,19 @@ export class TextSelectionManager {
     if (touch?.node && !runs.some((run) => run.node === touch.node && run.layout.text === touch.text)) this.cancel();
     // Only the selected interval must stay identical. Unrelated log or counter
     // updates must not cancel a drag or discard a copied paragraph.
-    if (this.#anchor && this.#focus) {
-      const a = this.#runs.findIndex((run) => run.node === this.#anchor!.node);
-      const b = this.#runs.findIndex((run) => run.node === this.#focus!.node);
+    const anchored = this.#anchor?.node,
+      focused = this.#focus?.node;
+    if (anchored && focused) {
+      const a = this.#runs.findIndex((run) => run.node === anchored);
+      const b = this.#runs.findIndex((run) => run.node === focused);
       const first = Math.min(a, b);
       const start = runs.findIndex((run) => run.node === this.#runs[first]?.node);
       if (first < 0 || start < 0) this.clear();
       else
         for (let i = first; i <= Math.max(a, b); i++) {
-          const old = this.#runs[i]!;
+          const old = this.#runs[i];
           const next = runs[start + i - first];
-          if (next?.node !== old.node || next.layout.text !== old.layout.text) {
+          if (!old || next?.node !== old.node || next.layout.text !== old.layout.text) {
             this.clear();
             break;
           }
@@ -268,24 +277,25 @@ export class TextSelectionManager {
       if (this.#text || this.#hits.get(node)?.layout.text !== text || this.#at(x, y)?.node !== node) this.#hideMenu();
     }
     const now = performance.now();
-    if (this.#drag) {
+    const drag = this.#drag;
+    if (drag) {
       const elapsed = Math.min(50, now - (this.#lastFrame || now));
-      const origin = this.#runs.find((run) => run.node === this.#drag!.seed[0].node)?.node;
+      const origin = this.#runs.find((run) => run.node === drag.seed[0].node)?.node;
       for (let node = origin?.parent; node; node = node.parent) {
         if (node.props.style?.overflow !== 'scroll') continue;
         const box = node.abs,
           edge = Math.min(24, box.h / 4);
         const delta =
-          this.#drag.y < box.y + edge
-            ? this.#drag.y - box.y - edge
-            : this.#drag.y > box.y + box.h - edge
-              ? this.#drag.y - box.y - box.h + edge
+          drag.y < box.y + edge
+            ? drag.y - box.y - edge
+            : drag.y > box.y + box.h - edge
+              ? drag.y - box.y - box.h + edge
               : 0;
         const before = node.scrollY;
         if (delta) setScrollPosition(node, before + (Math.max(-24, Math.min(24, delta * 0.2)) * elapsed) / 16);
         if (node.scrollY !== before) break;
       }
-      this.#extend(this.#drag.x, this.#drag.y);
+      this.#extend(drag.x, drag.y);
     }
     this.#lastFrame = now;
     this.#paint();
@@ -298,7 +308,8 @@ export class TextSelectionManager {
     const visible = this.painter.visible;
     for (let i = visible.length - 1; i >= 0; i--) {
       if (distance === 0) break;
-      const run = this.#hits.get(visible[i]!);
+      const candidate = visible[i];
+      const run = candidate && this.#hits.get(candidate);
       if (!run || run.node.unmounted) continue;
       const { node, layout, scale } = run;
       const clip = node.clip;
@@ -338,7 +349,10 @@ export class TextSelectionManager {
       : this.#runs.findIndex((run) => run.node === a.node) - this.#runs.findIndex((run) => run.node === b.node);
   }
   #bounds(position: Position, unit: Unit, touch = false): readonly [Position, Position] {
-    const run = this.#runs.find((run) => run.node === position.node)!;
+    const run = present(
+      this.#runs.find((run) => run.node === position.node),
+      'selected text run',
+    );
     const text = run.layout.text;
     let start = position.offset,
       end = start;
@@ -351,9 +365,11 @@ export class TextSelectionManager {
         }
       }
       const members = this.#runs.filter((run) => !run.node.unmounted && inside(run.node, scope));
+      const first = present(members[0], 'selectable text run'),
+        last = present(members.at(-1), 'selectable text run');
       return [
-        { node: members[0]!.node, offset: 0 },
-        { node: members.at(-1)!.node, offset: members.at(-1)!.layout.text.length },
+        { node: first.node, offset: 0 },
+        { node: last.node, offset: last.layout.text.length },
       ];
     } else if (unit === 'word') {
       start = position.hit ?? start;
@@ -415,7 +431,7 @@ export class TextSelectionManager {
         menuOpen: !!this.#menu,
         onSelection,
         node: point.node,
-        text: this.#hits.get(point.node)!.layout.text,
+        text: present(this.#hits.get(point.node), 'hit text run').layout.text,
       };
       this.#longPress = setTimeout(() => {
         this.#longPress = undefined;
@@ -801,13 +817,13 @@ export class TextSelectionManager {
         (trailing ? cells.findLast((c) => c.end <= position.offset) : cells.find((c) => c.start >= position.offset)) ??
         cells.find((c) => c.end >= position.offset) ??
         cells.at(-1);
-      const line = run.layout.lines[cell?.line ?? 0]!;
+      const line = present(run.layout.lines[cell?.line ?? 0], 'selected line');
       const x = run.node.abs.x + (cell ? (position.offset <= cell.start ? cell.x0 : cell.x1) : line.x) * run.scale;
       const y = run.node.abs.y + (line.y + line.height) * run.scale;
       const clip = run.node.clip;
       // Native scroll can advance between application frames. Parent each endpoint
       // with its own tiles, but settle and position the menu in surface coordinates.
-      const endpoint = this.#handles[i]!;
+      const endpoint = present(this.#handles[i], 'selection handle');
       const { handle } = endpoint;
       const region = this.#native?.ancestor(run.node);
       const content = region && this.#native?.content(region);
@@ -840,9 +856,10 @@ export class TextSelectionManager {
         endpoint.left = Math.max(clip.x + gripSize / 2, Math.min(x, clip.x + clip.w - gripSize / 2));
         endpoint.top = Math.max(clip.y, Math.min(y, clip.y + clip.h - gripSize));
         // Clamping can put both ends of a short word at the same point.
-        const anchor = this.#handles[0]!;
+        const anchor = this.#handles[0];
         if (
           i === 1 &&
+          anchor &&
           visible &&
           anchor.handle.parentElement === content &&
           anchor.handle.style.visibility === 'visible' &&
@@ -875,14 +892,14 @@ export class TextSelectionManager {
     this.#menu = undefined;
     clearTimeout(this.#settle);
     this.#settle = setTimeout(() => {
+      const [start] = this.#handles;
       if (
         !this.#followSelection ||
         !this.#text ||
-        !this.#handles.length ||
+        !start ||
         this.#handles.some(({ handle }) => handle.style.visibility !== 'visible')
       )
         return;
-      const start = this.#handles[0]!;
       this.#showTouchMenu(start.x, start.y - 12);
     }, settleMs);
   }
@@ -927,7 +944,7 @@ export class TextSelectionManager {
     button(
       'Copy',
       () => {
-        void this.controls.copy().catch(() => {});
+        this.controls.copy().catch((error: unknown) => console.error('[ludic-canvas] copy failed', error));
         this.#hideMenu();
         this.canvas.focus({ preventScroll: true });
       },

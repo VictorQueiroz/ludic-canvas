@@ -13,7 +13,8 @@ test('motion study has deterministic poses and an explicit playback control', as
       const target = document.createElement('canvas');
       target.width = 160;
       target.height = 120;
-      const ctx = target.getContext('2d')!;
+      const ctx = target.getContext('2d');
+      if (!ctx) throw new Error('Missing 2d context');
       ctx.drawImage(canvas, 0, 0, 160, 120);
       return ctx.getImageData(0, 0, 160, 120).data.filter((a, i) => i % 4 === 3 && a > 50).length;
     });

@@ -14,12 +14,17 @@ import {
 } from '../src/core.ts';
 import { resolveTreatments } from '../src/runtime/treatments.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 const flare = (radius: number): EdgeEnd => ({ shape: 'flare', radius });
 
 test('edge ends follow increasing layout coordinates, and a zero flare leaves the corner intact', () => {
   const resolve = (edges: ViewStyle['edges']) =>
-    resolveTreatments({ edges, corners: { topLeft: { shape: 'scoop', radius: 4 } } }, 8, 20, 3, 1)!;
+    present(
+      resolveTreatments({ edges, corners: { topLeft: { shape: 'scoop', radius: 4 } } }, 8, 20, 3, 1),
+      'resolveTreatments()',
+    );
   assert.deepEqual(resolve({ top: { start: flare(99), end: flare(8) } }).overhang, {
     left: 10,
     right: 8,
@@ -47,16 +52,19 @@ test('edge ends follow increasing layout coordinates, and a zero flare leaves th
 });
 
 test('invalid flares do not replace a real corner and radii stay in their quadrant', () => {
-  const shape = resolveTreatments(
-    {
-      corners: { topLeft: { shape: 'scoop', radius: 40 }, topRight: { shape: 'round', radius: -1 } },
-      edges: { top: { start: flare(Infinity) }, left: { end: flare(20) } },
-    },
-    8,
-    10,
-    2,
-    2,
-  )!;
+  const shape = present(
+    resolveTreatments(
+      {
+        corners: { topLeft: { shape: 'scoop', radius: 40 }, topRight: { shape: 'round', radius: -1 } },
+        edges: { top: { start: flare(Infinity) }, left: { end: flare(20) } },
+      },
+      8,
+      10,
+      2,
+      2,
+    ),
+    'resolveTreatments()',
+  );
   expect(shape.radii).toEqual([4, 0, 4, 2]);
   expect(shape.flags & 3).toBe(1);
 });
@@ -92,17 +100,17 @@ test.each([1, 1.25, 2])('fills, gradients and borders share one scaled surface a
     await ui.render(scene);
     const calls = surface.mock.calls;
     expect(calls.map((c) => c[7])).toEqual([0, scale, 0, scale]);
-    expect(calls[0]![6]).toBe(calls[1]![6]);
-    expect(calls[2]![6]).toBe(calls[3]![6]);
-    expect(calls[0]![6]).toMatchObject({
+    expect(nth(calls, 0)[6]).toBe(nth(calls, 1)[6]);
+    expect(nth(calls, 2)[6]).toBe(nth(calls, 3)[6]);
+    expect(nth(calls, 0)[6]).toMatchObject({
       flags: (1 << 12) | (1 << 10) | (2 << 4) | (2 << 6),
       radii: [12 * scale, 12 * scale, 16 * scale, 24 * scale],
     });
-    expect(calls[2]![6]).toMatchObject({
+    expect(nth(calls, 2)[6]).toMatchObject({
       flags: (1 << 12) | (1 << 9) | (3 << 2) | (3 << 6),
       radii: [16 * scale, 20 * scale, 16 * scale, 12 * scale],
     });
-    expect(calls[2]![4]).not.toEqual(calls[2]![5]);
+    expect(nth(calls, 2)[4]).not.toEqual(nth(calls, 2)[5]);
   } finally {
     ui.destroy();
   }
@@ -139,7 +147,10 @@ test('treated surfaces use the timeline background rather than the static paint 
   ui.at(10);
   surface.mockClear();
   ui.at(110);
-  const fill = surface.mock.calls.find((c) => c[7] === 0)!;
+  const fill = present(
+    surface.mock.calls.find((c) => c[7] === 0),
+    'calls match',
+  );
   expect(fill[4]).toEqual([0, 1, 0, 1]);
   expect(fill[5]).toEqual(fill[4]);
 });

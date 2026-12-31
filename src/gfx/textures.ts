@@ -1,4 +1,5 @@
 // Root-owned asynchronous image loading, bounded fetches and a soft GPU LRU.
+import { present } from '../present.ts';
 import type { AssetResolver } from '../assets.ts';
 import { defaultResourceLimits, fetchBytes, LoadQueue, throwIfAborted, type ResourceLimits } from '../resources.ts';
 import { createTexture, type GL } from './gl.ts';
@@ -140,7 +141,9 @@ export class TextureStore {
           if (!this.#disposed && !abort.signal.aborted) this.onError(error);
           throw error;
         });
-      void target.ready.catch(() => {});
+      // Preloads await `ready`. A frame that only asked for the image has nothing
+      // to await, and the handler above has already reported the failure.
+      target.ready.catch(() => {});
     }
     this.#touch(slot);
     return slot;
@@ -325,7 +328,7 @@ export class TextureStore {
   #remove(slot: Slot) {
     slot.abort.abort();
     if (slot.texture) {
-      const asset = this.#resident.get(slot.id)!;
+      const asset = present(this.#resident.get(slot.id), 'resident asset');
       if (--asset.count === 0) this.#resident.delete(slot.id);
       else asset.version = ++this.#generation;
       this.#uploader.release(slot.texture.handle);

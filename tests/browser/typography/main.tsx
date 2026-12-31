@@ -1,9 +1,10 @@
 import { useLayoutEffect } from 'react';
 import { createUI, View, Text, type AtlasJson, type FontDiagnostic } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
-const canvas = document.querySelector('canvas')!;
-const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true })!;
-const contextLoss = gl.getExtension('WEBGL_lose_context')!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
+const gl = present(canvas.getContext('webgl', { preserveDrawingBuffer: true }), 'webgl context');
+const contextLoss = present(gl.getExtension('WEBGL_lose_context'), 'WEBGL_lose_context');
 function metrics(codes: number[], fallback = false): AtlasJson {
   return {
     atlas: { type: 'mtsdf', yOrigin: 'top', width: 16, height: 16, size: 32, distanceRange: fallback ? 8 : 4 },
@@ -24,7 +25,7 @@ function metrics(codes: number[], fallback = false): AtlasJson {
 function atlas(fallback: boolean) {
   const image = document.createElement('canvas');
   image.width = image.height = 16;
-  const ctx = image.getContext('2d')!;
+  const ctx = present(image.getContext('2d'), '2d context');
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, 16, 16);
   ctx.fillStyle = '#fff';
@@ -85,7 +86,7 @@ function render(fallback = true, kerning = true) {
 let raf = 0;
 function tick(now: number) {
   const frame = root.frame(now);
-  document.querySelector('#status')!.textContent = JSON.stringify({
+  present(document.querySelector('#status'), '#status').textContent = JSON.stringify({
     committed,
     textWidth: width,
     restored,
@@ -105,15 +106,15 @@ addEventListener(
   },
   { once: true },
 );
-Object.assign(window, {
-  typography: {
-    root,
-    canvas,
-    gl,
-    contextLoss,
-    render,
-    failDiagnosticCallback: () => {
-      failDiagnostic = true;
-    },
+const typography = {
+  root,
+  canvas,
+  gl,
+  contextLoss,
+  render,
+  failDiagnosticCallback: () => {
+    failDiagnostic = true;
   },
-});
+};
+export type Harness = { typography: typeof typography };
+Object.assign(window, { typography } satisfies Harness);

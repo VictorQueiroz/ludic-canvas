@@ -58,7 +58,7 @@ export function nativeImages(surface: number, bridge: ImageBridge, options: Nati
         const height = Math.round(pixelHeight ?? 0);
         if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return;
         return vectors.get(`${id}:${width}:${height}`, () => {
-          const tile = bridge.loadVector!(surface, vector.path, width, height, vector.mask);
+          const tile = bridge.loadVector?.(surface, vector.path, width, height, vector.mask);
           if (tile) vectorBytes = tile.cachedBytes;
           return tile && vector.mask ? { ...tile, mask: true } : tile;
         });

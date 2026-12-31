@@ -160,7 +160,7 @@ export function canLoop(batch: RenderContext, node: HostNode, nativeScrolling?: 
 /** Each effect gets its own channel, separate from the node's animated style.
  * Keep the id stable across reflows and allocate only on negotiated surfaces. */
 export function effectLayer(node: HostNode, name: string) {
-  const ids = (node.loopLayers ??= new Map());
+  const ids = (node.loopLayers ??= new Map<string, number>());
   let id = ids.get(name);
   if (id === undefined) {
     id = node.ctx.nextNodeId = (node.ctx.nextNodeId ?? 0) + 1;
@@ -178,5 +178,5 @@ export function openEffect(
   box?: Box,
 ) {
   const id = effectLayer(node, name);
-  batch.beginLoop!(id, box ? { ...effectBase, ...box } : effectBase, signature, () => ({ layer: id, ...create() }));
+  batch.beginLoop?.(id, box ? { ...effectBase, ...box } : effectBase, signature, () => ({ layer: id, ...create() }));
 }

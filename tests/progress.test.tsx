@@ -4,21 +4,29 @@ import { drawProgressRing } from '../src/runtime/progress.ts';
 import { expect, it } from 'vitest';
 import { withAnimation, View, DrawOp, defaultPlatformMotion, type DrawFrame } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 // Bars fill the whole box; portable arcs are disjoint one-pixel-high spans.
-const rect = (frame: DrawFrame) => commands(frame, DrawOp.Rect).find((row) => row[4]! > 1)!;
+const rect = (frame: DrawFrame) =>
+  present(
+    commands(frame, DrawOp.Rect).find((row) => nth(row, 4) > 1),
+    'commands match',
+  );
 function coverage(frame: DrawFrame, x: number, y: number) {
   return commands(frame, DrawOp.Rect)
-    .filter((r) => r[4] === 1 && r[1]! <= x && x < r[1]! + r[3]! && r[2] === y)
+    .filter((r) => r[4] === 1 && nth(r, 1) <= x && x < nth(r, 1) + nth(r, 3) && r[2] === y)
     .map((r) => r[8]);
 }
 function quadrants(frame: DrawFrame) {
-  return [
-    [62, 7],
-    [62, 32],
-    [37, 32],
-    [37, 7],
-  ].map(([x, y]) => coverage(frame, x!, y!)[0] ?? 0);
+  return (
+    [
+      [62, 7],
+      [62, 32],
+      [37, 32],
+      [37, 7],
+    ] as const
+  ).map(([x, y]) => coverage(frame, x, y)[0] ?? 0);
 }
 const bar = <View style={{ width: 100, height: 8 }} progressBar={{ color: '#ff0000' }} />;
 
@@ -29,7 +37,7 @@ it('sweeps a two-percent bit, stretches it at midpoint and wraps on the root clo
   expect([...rect(first).slice(1, 5)]).toEqual([0, 0, 2.5, 10]);
   expect([...rect(ui.at(2000)).slice(1, 5)]).toEqual([60, 0, 7.5, 10]);
   const near = rect(ui.at(3999));
-  expect(near[1]! + near[3]!).toBeLessThanOrEqual(125);
+  expect(nth(near, 1) + nth(near, 3)).toBeLessThanOrEqual(125);
   expect(ui.at(4000).commands).toEqual(first.commands);
 });
 
@@ -149,7 +157,7 @@ it('keeps track opacity premultiplied and limits the stroke after scaling', asyn
   );
   const track = commands(frame, DrawOp.Ring);
   expect(track).toHaveLength(1);
-  expect([...track[0]!.slice(5, 11)]).toEqual([0.125, 0, 0, 0.125, 20, 20]);
+  expect([...nth(track, 0).slice(5, 11)]).toEqual([0.125, 0, 0, 0.125, 20, 20]);
 });
 
 it('commits each indicator independently before paint and honors a live zero scale', async ({ onTestFinished }) => {
@@ -195,8 +203,8 @@ it('emits disjoint portable spans at partial opacity, including both round caps'
   for (const span of commands(frame, DrawOp.Rect)) {
     expect(span[8]).toBeLessThanOrEqual(0.5);
     expect(span[5]).toBe(span[8]);
-    for (let x = span[1]!; x < span[1]! + span[3]!; x++) {
-      const key = span[2]! * 32 + x;
+    for (let x = nth(span, 1); x < nth(span, 1) + nth(span, 3); x++) {
+      const key = nth(span, 2) * 32 + x;
       expect(seen.has(key)).toBe(false);
       seen.add(key);
     }

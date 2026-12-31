@@ -1,5 +1,6 @@
 import { Font, FontBook, type AtlasJson } from '../../src/gfx/font.ts';
 import { hitLine } from '../../src/browser/text-hit.ts';
+import { nth } from './narrow.ts';
 
 export const corpus = ['AV', 'office', 'A\0B', 'a\u0301b', 'A😀B', 'A   B', '👩‍🚀', 'a\n\nb', 'long words wrap'];
 export function atlasProbe(metrics: AtlasJson) {
@@ -21,8 +22,11 @@ export function atlasProbe(metrics: AtlasJson) {
     if (selection.text !== text || (carets && carets.length !== text.length + 1))
       throw new Error('Lost source offsets');
     for (const cell of selection.cells) {
-      const line = selection.lines[cell.line]!;
-      if (carets && (Math.abs(carets[cell.start]! - cell.x0) > 1e-6 || Math.abs(carets[cell.end]! - cell.x1) > 1e-6))
+      const line = nth(selection.lines, cell.line);
+      if (
+        carets &&
+        (Math.abs(nth(carets, cell.start) - cell.x0) > 1e-6 || Math.abs(nth(carets, cell.end) - cell.x1) > 1e-6)
+      )
         throw new Error('Caret drift: ' + text);
       if (carets && cell.end - cell.start === 2 && carets[cell.start] !== carets[cell.start + 1])
         throw new Error('Surrogate split');

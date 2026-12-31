@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 for (const mode of ['native', 'canvas']) {
   test(`focused ${mode} regions consume keys once and preserve button activation`, async ({ page }) => {
@@ -7,7 +8,7 @@ for (const mode of ['native', 'canvas']) {
     await expect(region).toHaveAttribute('tabindex', '0');
     const snapshot = () =>
       page.evaluate(() => {
-        const { root, scroll } = (window as any).nativeScrolling;
+        const { root, scroll } = window.nativeScrolling;
         root.frame();
         return scroll.getSnapshot();
       });
@@ -51,8 +52,8 @@ test('a pressable region keeps activation and relinquishes focus when the opt-in
   await region.focus();
   await page.keyboard.press('Space');
   await expect(region.getByRole('button', { name: 'Row 0 selected' })).toBeAttached();
-  expect(await page.evaluate(() => (window as any).nativeScrolling.scroll.getSnapshot().offset)).toBe(0);
-  await page.evaluate(() => (window as any).nativeScrolling.change('key-off'));
+  expect(await page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().offset)).toBe(0);
+  await page.evaluate(() => window.nativeScrolling.change('key-off'));
   await expect(page.locator('[data-ludic-scroll]')).toBeAttached();
   await expect(region).not.toHaveAttribute('tabindex');
   await expect(region).not.toBeFocused();
@@ -78,19 +79,19 @@ for (const closeTo of ['auto', 'key-off']) {
     await expect(region.locator('[data-ludic-scroll]')).toBeAttached();
     await region.focus();
     await expect(region).toBeFocused();
-    const original = await region.elementHandle();
-    await page.evaluate(() => (window as any).nativeScrolling.change('key-modal'));
+    const original = present(await region.elementHandle(), 'original element');
+    await page.evaluate(() => window.nativeScrolling.change('key-modal'));
     await expect(page.getByRole('button', { name: 'Close dialog' })).toBeFocused();
     await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
-    expect(await original!.evaluate((el) => el.isConnected)).toBe(false);
-    await page.evaluate((kind) => (window as any).nativeScrolling.change(kind), closeTo);
+    expect(await original.evaluate((el) => el.isConnected)).toBe(false);
+    await page.evaluate((kind) => window.nativeScrolling.change(kind), closeTo);
     await expect(region.locator('[data-ludic-scroll]')).toBeAttached();
     const target = closeTo === 'auto' ? region : page.locator('canvas').first();
     await expect(target).toBeFocused();
-    const log = () => page.evaluate(() => (window as any).nativeScrolling.regionFocus);
+    const log = () => page.evaluate(() => window.nativeScrolling.regionFocus);
     const events = closeTo === 'auto' ? ['focus', 'blur', 'focus'] : ['focus', 'blur'];
     expect(await log()).toEqual(events);
-    await original!.evaluate((el) => {
+    await original.evaluate((el) => {
       el.dispatchEvent(new FocusEvent('focus'));
       el.dispatchEvent(new FocusEvent('blur'));
     });

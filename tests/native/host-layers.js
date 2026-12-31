@@ -1,3 +1,4 @@
+/** @import {} from './host-bridge.d.ts' */
 const bridge = globalThis.__ludicNative;
 if (bridge.version !== 1 || bridge.drawVersion !== 2 || bridge.surfaceVersion !== 1)
   throw new Error('Unexpected native drawing ABI');
@@ -11,6 +12,7 @@ frame.set([4097, 6, 4, 4, 4, 0, 0], 24 + 11);
 const reuse = frame.slice(0, 24);
 reuse[0] = 10;
 reuse[2] = 20;
+/** @param {Float32Array} commands */
 function reject(commands) {
   try {
     bridge.submit(surface, commands, [], 0, 0, 0, 2);

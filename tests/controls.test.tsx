@@ -16,6 +16,8 @@ import { FontBook } from '../src/gfx/font.ts';
 import { HostNode } from '../src/runtime/nodes.ts';
 import { createUiRoot } from '../src/runtime/reconciler.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
+import { present } from '../src/present.ts';
+import { nth, fake } from './support/narrow.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
@@ -24,7 +26,7 @@ async function setup() {
   const onError = vi.fn();
   const tree = createUiRoot({ layout, fonts: new FontBook(), textScale: 1, invalidate() {}, onError });
   const focus = vi.fn(() => true);
-  const owner = { focus } as unknown as UIRoot;
+  const owner = fake<UIRoot>('root', { focus });
   cleanups.push(() => {
     tree.destroy();
     layout.dispose();
@@ -83,17 +85,17 @@ describe('controlled canvas controls', () => {
       </Slider>,
     );
     await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
-    const slider = nodes('slider')[0]!;
-    slider.props.onKeyDown!(key('ArrowRight'));
+    const slider = nth(nodes('slider'), 0);
+    present(slider.props.onKeyDown, 'onKeyDown')(key('ArrowRight'));
     expect(change).toHaveBeenLastCalledWith(0.3);
     expect(commit).toHaveBeenLastCalledWith(0.3);
     expect(slider.props.valueNow).toBe(0.1);
-    slider.props.onKeyDown!(key('End'));
+    present(slider.props.onKeyDown, 'onKeyDown')(key('End'));
     expect(change).toHaveBeenLastCalledWith(0.9);
-    slider.props.onKeyDown!(key('Home'));
+    present(slider.props.onKeyDown, 'onKeyDown')(key('Home'));
     expect(change).toHaveBeenCalledTimes(2);
     expect(commit).toHaveBeenLastCalledWith(0.1);
-    slider.props.onKeyDown!(key('PageUp'));
+    present(slider.props.onKeyDown, 'onKeyDown')(key('PageUp'));
     expect(change).toHaveBeenLastCalledWith(0.9);
   });
 
@@ -107,18 +109,18 @@ describe('controlled canvas controls', () => {
       </Slider>,
     );
     await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
-    const slider = nodes('slider')[0]!;
-    slider.props.onLayout!({ x: 0, y: 0, width: 200, height: 40 });
-    slider.props.onPointerMove!(pointer(100));
+    const slider = nth(nodes('slider'), 0);
+    present(slider.props.onLayout, 'onLayout')({ x: 0, y: 0, width: 200, height: 40 });
+    present(slider.props.onPointerMove, 'onPointerMove')(pointer(100));
     expect(change).not.toHaveBeenCalled();
-    slider.props.onPointerDown!(pointer(100));
+    present(slider.props.onPointerDown, 'onPointerDown')(pointer(100));
     expect(change).toHaveBeenLastCalledWith(0.5);
-    slider.props.onPointerMove!(pointer(170, 2));
+    present(slider.props.onPointerMove, 'onPointerMove')(pointer(170, 2));
     expect(change).toHaveBeenCalledTimes(1);
-    slider.props.onPointerMove!(pointer(250));
+    present(slider.props.onPointerMove, 'onPointerMove')(pointer(250));
     expect(change).toHaveBeenLastCalledWith(1);
-    slider.props.onPointerCancel!(pointer(250));
-    slider.props.onPointerUp!(pointer(250));
+    present(slider.props.onPointerCancel, 'onPointerCancel')(pointer(250));
+    present(slider.props.onPointerUp, 'onPointerUp')(pointer(250));
     expect(commit).not.toHaveBeenCalled();
   });
 
@@ -132,7 +134,7 @@ describe('controlled canvas controls', () => {
         </Slider>,
       );
       await vi.waitFor(() => expect(onError).toHaveBeenCalled());
-      expect(String(onError.mock.calls[0]![0])).toContain('Slider requires');
+      expect(String(nth(onError.mock.calls, 0)[0])).toContain('Slider requires');
     },
   );
 
@@ -145,16 +147,16 @@ describe('controlled canvas controls', () => {
       </Switch>,
     );
     await vi.waitFor(() => expect(nodes('switch')).toHaveLength(1));
-    nodes('switch')[0]!.props.onPress!();
+    present(nth(nodes('switch'), 0).props.onPress, 'onPress')();
     expect(change).toHaveBeenCalledWith(true);
-    expect(nodes('switch')[0]!.props.checked).toBe(false);
+    expect(nth(nodes('switch'), 0).props.checked).toBe(false);
     render(
       <Switch label="Motion" checked onCheckedChange={change}>
         <View />
       </Switch>,
     );
-    await vi.waitFor(() => expect(nodes('switch')[0]!.props.checked).toBe(true));
-    nodes('switch')[0]!.props.onPress!();
+    await vi.waitFor(() => expect(nth(nodes('switch'), 0).props.checked).toBe(true));
+    present(nth(nodes('switch'), 0).props.onPress, 'onPress')();
     expect(change).toHaveBeenLastCalledWith(false);
   });
 
@@ -176,12 +178,12 @@ describe('controlled canvas controls', () => {
     right.render(element);
     await vi.waitFor(() => expect(left.nodes('tab')).toHaveLength(3));
     await vi.waitFor(() => expect(right.nodes('tab')).toHaveLength(3));
-    left.nodes('tab')[0]!.props.onKeyDown!(key('ArrowRight'));
+    present(nth(left.nodes('tab'), 0).props.onKeyDown, 'onKeyDown')(key('ArrowRight'));
     expect(change).toHaveBeenLastCalledWith('c');
-    expect(left.focus).toHaveBeenLastCalledWith(left.nodes('tab')[2]!.props.id);
+    expect(left.focus).toHaveBeenLastCalledWith(nth(left.nodes('tab'), 2).props.id);
     expect(right.focus).not.toHaveBeenCalled();
-    right.nodes('tab')[0]!.props.onKeyDown!(key('End'));
-    expect(right.focus).toHaveBeenLastCalledWith(right.nodes('tab')[2]!.props.id);
+    present(nth(right.nodes('tab'), 0).props.onKeyDown, 'onKeyDown')(key('End'));
+    expect(right.focus).toHaveBeenLastCalledWith(nth(right.nodes('tab'), 2).props.id);
     expect(left.nodes('tab').map((tab) => tab.props.tabIndex)).toEqual([0, -1, -1]);
   });
 
@@ -195,7 +197,7 @@ describe('controlled canvas controls', () => {
     );
     await vi.waitFor(() => expect(nodes('dialog')).toHaveLength(1));
     const event = key('Escape');
-    nodes('dialog')[0]!.props.onKeyDown!(event);
+    present(nth(nodes('dialog'), 0).props.onKeyDown, 'onKeyDown')(event);
     expect(close).toHaveBeenCalledWith(false);
     expect(event.preventDefault).toHaveBeenCalled();
     expect(nodes('dialog')).toHaveLength(1);
@@ -218,26 +220,35 @@ for (const trailing of [false, true]) {
     );
     render(pane());
     await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
-    nodes('region')[0]!.props.onLayout!({ x: 0, y: 0, width: 600, height: 300 });
-    const handle = nodes('slider')[0]!;
+    present(nth(nodes('region'), 0).props.onLayout, 'onLayout')({ x: 0, y: 0, width: 600, height: 300 });
+    const handle = nth(nodes('slider'), 0);
     await vi.waitFor(() => expect(handle.props.valueMax).toBe(330));
-    handle.props.onPointerDown!({ ...pointer(200), localX: 2, scaleX: 2 });
-    handle.props.onPointerMove!({ ...pointer(trailing ? 100 : 300), localX: trailing ? -48 : 52 });
+    present(handle.props.onPointerDown, 'onPointerDown')({ ...pointer(200), localX: 2, scaleX: 2 });
+    present(
+      handle.props.onPointerMove,
+      'onPointerMove',
+    )({ ...pointer(trailing ? 100 : 300), localX: trailing ? -48 : 52 });
     await vi.waitFor(() => expect(handle.props.valueNow).toBe(230));
-    handle.props.onPointerMove!({ ...pointer(trailing ? 80 : 320), localX: trailing ? -8 : 12 });
+    present(
+      handle.props.onPointerMove,
+      'onPointerMove',
+    )({ ...pointer(trailing ? 80 : 320), localX: trailing ? -8 : 12 });
     await vi.waitFor(() => expect(handle.props.valueNow).toBe(240));
     // A commit without an intervening paint leaves the same divider origin.
-    handle.props.onPointerMove!({ ...pointer(trailing ? 60 : 340), localX: trailing ? -18 : 22 });
+    present(
+      handle.props.onPointerMove,
+      'onPointerMove',
+    )({ ...pointer(trailing ? 60 : 340), localX: trailing ? -18 : 22 });
     await vi.waitFor(() => expect(handle.props.valueNow).toBe(250));
-    handle.props.onPointerCancel!(pointer(200));
-    handle.props.onPointerMove!(pointer(300));
-    handle.props.onKeyDown!(key('End'));
+    present(handle.props.onPointerCancel, 'onPointerCancel')(pointer(200));
+    present(handle.props.onPointerMove, 'onPointerMove')(pointer(300));
+    present(handle.props.onKeyDown, 'onKeyDown')(key('End'));
     await vi.waitFor(() => expect(handle.props.valueNow).toBe(330));
-    handle.props.onKeyDown!(key('Home'));
+    present(handle.props.onKeyDown, 'onKeyDown')(key('Home'));
     await vi.waitFor(() => expect(handle.props.valueNow).toBe(130));
     render(pane(80));
     await vi.waitFor(() => expect(nodes('slider')).toHaveLength(0));
-    expect(nodes('region')[0]!.props.style?.flexDirection).toBe('column');
+    expect(nth(nodes('region'), 0).props.style?.flexDirection).toBe('column');
   });
 }
 
@@ -250,10 +261,10 @@ for (const trailing of [false, true]) {
       </NavigationSplitView>,
     );
     await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
-    const region = nodes('region')[0]!;
+    const region = nth(nodes('region'), 0);
     const sidebar = region.children[trailing ? 1 : 0] as HostNode;
     for (const width of [600, 0, 600]) {
-      region.props.onLayout!({ x: 0, y: 0, width, height: 60 });
+      present(region.props.onLayout, 'onLayout')({ x: 0, y: 0, width, height: 60 });
       await vi.waitFor(() => expect(measure(sidebar, width, 60)[2]).toBe(width ? 180 : 0));
       expect(nodes('slider')).toHaveLength(width ? 1 : 0);
     }
@@ -266,7 +277,7 @@ for (const trailing of [false, true]) {
       </NavigationSplitView>,
     );
     await vi.waitFor(() => expect(nodes('region')).toHaveLength(1));
-    const region = nodes('region')[0]!;
+    const region = nth(nodes('region'), 0);
     const sidebar = region.children[trailing ? 1 : 0] as HostNode;
     expect(measure(sidebar, 320, 60)[3]).toBe(59);
     expect(measure(sidebar, 320, 300)[3]).toBe(80);
@@ -282,15 +293,17 @@ for (const trailing of [false, true]) {
       </NavigationSplitView>,
     );
     await vi.waitFor(() => expect(nodes('slider')).toHaveLength(1));
-    const region = nodes('region')[0]!;
-    region.props.onLayout!({ x: 0, y: 0, width: 600, height: 300 });
-    await vi.waitFor(() => expect(nodes('slider')[0]!.props.valueMax).toBe(330));
-    const slider = nodes('slider')[0]!;
-    let [left, , width] = measure(slider, 600, 300);
-    if (slider.parent !== region) left = left! + measure(slider.parent!, 600, 300)[0]!;
+    const region = nth(nodes('region'), 0);
+    present(region.props.onLayout, 'onLayout')({ x: 0, y: 0, width: 600, height: 300 });
+    await vi.waitFor(() => expect(nth(nodes('slider'), 0).props.valueMax).toBe(330));
+    const slider = nth(nodes('slider'), 0);
+    const box = measure(slider, 600, 300);
+    const width = nth(box, 2);
+    let left = nth(box, 0);
+    if (slider.parent !== region) left += nth(measure(present(slider.parent, 'parent'), 600, 300), 0);
     const divider = trailing ? 419.5 : 180.5;
     expect(left).toBeLessThan(divider);
-    expect(left! + width!).toBeGreaterThan(divider);
+    expect(left + width).toBeGreaterThan(divider);
     expect(slider.parent === region).toBe(true);
   });
 }

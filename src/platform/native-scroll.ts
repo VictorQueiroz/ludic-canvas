@@ -60,8 +60,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
     const modal = this.painter.visible.findLast((n) => Boolean(n.props.modal));
     const geometry: number[] = [];
     const next = new Set<HostNode>();
-    for (let index = 0; index < candidates.length; ++index) {
-      const node = candidates[index]!;
+    for (const [index, node] of candidates.entries()) {
       if (
         (modal && node !== modal && !descends(node, modal)) ||
         node.props.style?.overflow !== 'scroll' ||

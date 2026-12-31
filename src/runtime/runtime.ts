@@ -63,8 +63,10 @@ export class UiRuntime {
 
   #destroyed = false;
   #observer: FrameObserver | undefined;
+  readonly #scheduler: RuntimeDependencies['scheduler'];
   constructor(options: RuntimeDependencies) {
     this.#observer = options.observer;
+    this.#scheduler = options.scheduler;
     this.#profilesReact = options.observer?.react ?? false;
     this.#layout = options.layout;
     this.#presentation = options.presentation;
@@ -269,7 +271,7 @@ export class UiRuntime {
   ): FrameProfile | undefined {
     const observer = this.#observer;
     const timed = profile || !!observer;
-    const startedAt = timed ? this.ctx.scheduler!.now() : 0;
+    const startedAt = timed ? this.#scheduler.now() : 0;
     const { width, height, dpr } = size;
     const hosted = this.#values instanceof HostedValues ? this.#values : undefined;
     if (this.#values.animating) this.#values.tick(now);
@@ -323,9 +325,9 @@ export class UiRuntime {
         if (layoutPasses === settlementLimit)
           throw new Error('Scroll subscriptions did not settle within the layout budget');
         layoutPasses++;
-        const layoutAt = timed ? this.ctx.scheduler!.now() : 0;
+        const layoutAt = timed ? this.#scheduler.now() : 0;
         this.#layout.calculate(root.yoga, cssW, cssH);
-        const readAt = timed ? this.ctx.scheduler!.now() : 0;
+        const readAt = timed ? this.#scheduler.now() : 0;
         if (this.#treeDirty) this.#collect(root);
         // Each nested virtual window mounts only after its parent publishes.
         // Keep the ordinary feedback budget and bound recursive list creation.
@@ -336,11 +338,11 @@ export class UiRuntime {
         this.#layoutDirty = false;
         if (timed) {
           layoutMs += readAt - layoutAt;
-          readLayoutMs += this.ctx.scheduler!.now() - readAt;
+          readLayoutMs += this.#scheduler.now() - readAt;
         }
       }
       // Scroll offsets and hit geometry change independently of relative layout boxes.
-      const commitAt = timed ? this.ctx.scheduler!.now() : 0;
+      const commitAt = timed ? this.#scheduler.now() : 0;
       const notifications: (() => void)[] = [];
       let followers: Map<AnimatedValue, HostNode> | undefined;
       for (const n of this.#scrollNodes) {
@@ -396,7 +398,7 @@ export class UiRuntime {
           for (const notify of notifications) notify();
         });
       if (this.#destroyed) return;
-      if (timed) scrollCommitMs += this.ctx.scheduler!.now() - commitAt;
+      if (timed) scrollCommitMs += this.#scheduler.now() - commitAt;
       commandsOnly = revision === this.#revision;
       if (!commandsOnly) continue;
       if (!notifications.length) break;
@@ -413,7 +415,7 @@ export class UiRuntime {
         break;
     }
     if (changed.size) {
-      this.ctx.scheduler!.microtask(() => {
+      this.#scheduler.microtask(() => {
         for (const n of changed)
           if (!n.destroyed && !n.retained) {
             try {
@@ -426,7 +428,7 @@ export class UiRuntime {
       });
     }
 
-    const readAt = timed ? this.ctx.scheduler!.now() : 0;
+    const readAt = timed ? this.#scheduler.now() : 0;
     // Stretched canvas regions spring back (the rubber band, scroll.ts).
     for (const n of this.#scrollNodes) {
       if (paintFrame.reducedMotion) {
@@ -441,7 +443,7 @@ export class UiRuntime {
     batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
     this.blends?.begin();
     this.transitions?.begin(paintFrame);
-    const paintStart = observer ? this.ctx.scheduler!.now() : 0;
+    const paintStart = observer ? this.#scheduler.now() : 0;
     let accepted: (() => void) | undefined;
     try {
       try {
@@ -449,7 +451,7 @@ export class UiRuntime {
           hosted.begin();
           for (const node of this.#scrollNodes) {
             const value = node.props.scrollValue;
-            if (value) batch.bind!({ scrollRegion: node.id, handle: value.handle, offset: node.scrollY });
+            if (value) batch.bind?.({ scrollRegion: node.id, handle: value.handle, offset: node.scrollY });
           }
         }
         this.#painter.paint(
@@ -460,7 +462,7 @@ export class UiRuntime {
         this.transitions?.submit(batch);
         accepted = this.ctx.timelines?.stage(batch, now);
       } finally {
-        if (observer) paintEnd = this.ctx.scheduler!.now();
+        if (observer) paintEnd = this.#scheduler.now();
         batch.end();
       }
     } catch (error) {
@@ -481,7 +483,7 @@ export class UiRuntime {
     // Take a snapshot: input callbacks can start other exits during this pass.
     let completed: HostNode[] | undefined;
     if (this.ctx.exits) for (const node of this.ctx.exits) if (!node.inMotion) (completed ??= []).push(node);
-    const paintedAt = timed ? this.ctx.scheduler!.now() : 0;
+    const paintedAt = timed ? this.#scheduler.now() : 0;
     // Focusing a control after paint can reveal it for the next frame.
     const regions = observer
       ? this.#scrollNodes.map(({ id, props, scrollY }) => ({
@@ -495,14 +497,14 @@ export class UiRuntime {
     if (this.#destroyed) return;
     if (completed) for (const node of completed) node.parent?.remove(node, 'completed');
     this.#presentation?.afterPaint();
-    const afterPaintMs = observer ? this.ctx.scheduler!.now() - paintedAt : 0;
+    const afterPaintMs = observer ? this.#scheduler.now() - paintedAt : 0;
     for (const node of this.#scrollNodes) finishScrollFrame(node);
 
     // Live region: the newest announced text.
     for (let i = this.#painter.visible.length - 1; i >= 0; i--) {
-      const n = this.#painter.visible[i]!;
+      const n = this.#painter.visible[i];
       if (
-        n.type === 'text' &&
+        n?.type === 'text' &&
         n.props.announce &&
         (!n.clip || (n.abs.y < n.clip.y + n.clip.h && n.abs.y + n.abs.h > n.clip.y))
       ) {
@@ -511,7 +513,7 @@ export class UiRuntime {
       }
     }
     if (timed) {
-      const endedAt = this.ctx.scheduler!.now();
+      const endedAt = this.#scheduler.now();
       const measurements = {
         layoutMs,
         readLayoutMs,

@@ -49,7 +49,7 @@ export function drawProgressBar(
       );
       batch.rect(0, 0, bit, h, color);
     }
-    batch.closeLayer!();
+    batch.closeLayer?.();
     return false;
   } else if (reduced) {
     const pulse = time === undefined ? 0.5 : 0.5 - 0.25 * Math.cos(cycle(time, 2000) * turn);
@@ -114,7 +114,7 @@ export function drawProgressRing(
     cx = box.w / 2;
     cy = box.h / 2;
     arc(top, 0.75, color);
-    batch.closeLayer!();
+    batch.closeLayer?.();
   } else if (value === undefined) {
     arc(top + turn * cycle(time ?? 0, 900), 0.75, color);
     return time !== undefined;

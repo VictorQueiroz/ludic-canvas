@@ -31,7 +31,8 @@ function poses(t: number) {
     scaleX: 0.8 + 0.55 * sin(3 * a),
     scaleY: 0.8,
   };
-  return [orbit, wave, knot, { ...orbit }];
+  const home = { ...orbit };
+  return [orbit, wave, knot, home] as const;
 }
 
 export function sculpture() {
@@ -64,18 +65,24 @@ export function sculpture() {
     return {
       layer: id,
       property: 'transform' as const,
-      from: states[0]!,
-      to: states[3]!,
+      from: states[0],
+      to: states[3],
       spec: { type: 'keyframes' as const, duration: period, frames: holds },
     };
   });
   return { width: 768, height: 672, layers, timeline: { type: 'step', tracks }, loop: true } satisfies MotionScene;
 }
 
+// The packed-consumer test copies this module, so it imports only the package.
+function required<T>(found: T | null, name: string): T {
+  if (found === null) throw new Error(`Missing ${name}`);
+  return found;
+}
+
 export function mountStudy() {
-  const root = document.querySelector<HTMLElement>('.motion-study')!;
-  let canvas = root.querySelector('canvas')!;
-  const toggle = root.querySelector<HTMLButtonElement>('[data-play]')!;
+  const root = required(document.querySelector<HTMLElement>('.motion-study'), '.motion-study');
+  let canvas = required(root.querySelector('canvas'), 'canvas');
+  const toggle = required(root.querySelector<HTMLButtonElement>('[data-play]'), '[data-play]');
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
   let playing = !preference.matches;
   let visible = false;

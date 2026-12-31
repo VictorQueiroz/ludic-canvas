@@ -25,6 +25,11 @@ export const sites = [
     description: 'A quiet outcrop carrying an unusually clear resonance.',
   },
 ] as const;
+export function siteAt(index: number) {
+  const site = sites[index];
+  if (!site) throw new RangeError(`No survey site ${index}`);
+  return site;
+}
 export type Dialog = 'none' | 'pause' | 'settings' | 'help' | 'sites' | 'samples' | 'archive';
 export interface Marker {
   index: number;
@@ -90,7 +95,7 @@ export function createSurvey() {
     snapshot = { ...state, samples: [...state.samples] };
     for (const listener of subscribers) listener();
   };
-  const selectedSite = () => sites[state.selected]!;
+  const selectedSite = () => siteAt(state.selected);
   const range = () => Math.hypot(state.x - selectedSite().x, state.z - selectedSite().z);
   const api = {
     read: () => state as Readonly<SurveyState>,

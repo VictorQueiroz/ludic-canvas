@@ -54,6 +54,27 @@ function dimension(value: number) {
   return Math.max(1, Math.round(value));
 }
 
+// The worker answers with its drawing capability, then echoes each drawn extent or reports a lost canvas.
+function isDrawnExtent(data: unknown): data is Extract<SceneCommand, { type: 'resize' }> {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'type' in data &&
+    data.type === 'resize' &&
+    'width' in data &&
+    typeof data.width === 'number' &&
+    'height' in data &&
+    typeof data.height === 'number' &&
+    'scale' in data &&
+    typeof data.scale === 'number' &&
+    'revision' in data &&
+    typeof data.revision === 'number'
+  );
+}
+function isLoss(data: unknown) {
+  return typeof data === 'object' && data !== null && 'type' in data && data.type === 'lost';
+}
+
 /**
  * Present a scene on a dedicated canvas, independently of React and any UI root.
  * Pass a container to let the library create, recover and remove its own canvas.
@@ -108,17 +129,17 @@ export function createMotionCompositor(
   }
   function dispatch(command: SceneCommand) {
     if (local) drawLocal(command);
-    else if (threaded) {
+    else if (worker && threaded) {
       try {
-        worker!.postMessage(command);
+        worker.postMessage(command);
       } catch (error) {
         recover(error as Error);
       }
     } else if (worker) pending.push(command);
   }
   function drawLocal(command: SceneCommand) {
-    if (command.type === 'resize' && !surface.apply(command)) return;
-    local!(command);
+    if (!local || (command.type === 'resize' && !surface.apply(command))) return;
+    local(command);
     if (command.type === 'resize') surface.commit(command);
   }
   function initialize(dispatch: (command: SceneCommand) => void) {
@@ -164,7 +185,8 @@ export function createMotionCompositor(
           canvas.replaceWith(fresh);
           canvas = fresh;
         } else {
-          const replacement = options.recoverCanvas!(canvas, reason!);
+          if (!options.recoverCanvas || !reason) throw new Error('Expected a fresh motion canvas');
+          const replacement = options.recoverCanvas(canvas, reason);
           if (disposed) return;
           if (!replacement || replacement === canvas) throw new Error('Expected a fresh motion canvas');
           canvas = replacement;
@@ -196,19 +218,21 @@ export function createMotionCompositor(
     }
   }
   if (worker) {
-    worker.onmessage = ({ data }) => {
-      if (!worker || disposed) return;
+    worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+      const connected = worker;
+      if (!connected || disposed) return;
       if (threaded) {
-        if (data?.type === 'resize' && surface.apply(data)) surface.commit(data);
-        else if (data?.type === 'lost') recover(new Error('Worker canvas lost'));
+        if (isDrawnExtent(data)) {
+          if (surface.apply(data)) surface.commit(data);
+        } else if (isLoss(data)) recover(new Error('Worker canvas lost'));
         return;
       }
       if (data !== true) return recover();
       try {
         const surface = canvas.transferControlToOffscreen();
         threaded = true;
-        worker.postMessage({ type: 'start', scene: snapshot, canvas: surface } satisfies StartScene, [surface]);
-        initialize((command) => worker!.postMessage(command));
+        connected.postMessage({ type: 'start', scene: snapshot, canvas: surface } satisfies StartScene, [surface]);
+        initialize((command) => connected.postMessage(command));
       } catch (error) {
         recover(error as Error);
       }

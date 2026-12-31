@@ -53,7 +53,7 @@ export function useLiveImage(
       context.restore();
     }
     image.update();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller's deps describe `draw`
+    // The caller's deps describe `draw`.
   }, [live, width, height, scale, ...deps]);
   return live?.image.id;
 }

@@ -1,16 +1,18 @@
-import { Font, FontBook, type AtlasJson } from '../../src/gfx/font.ts';
+import { Font, FontBook, validateFontMetrics } from '../../src/gfx/font.ts';
 import { UiBatch } from '../../src/gfx/batch.ts';
 import { createTexture } from '../../src/gfx/gl.ts';
+import { present } from '../../src/present.ts';
+import { nth } from './narrow.ts';
 
 export async function atlasPixels() {
-  const metrics: AtlasJson = await (await fetch('/assets/default-font.json')).json();
+  const metrics = validateFontMetrics(await (await fetch('/assets/default-font.json')).json());
   const image = new Image();
   image.src = '/assets/default-font.png';
   await image.decode();
   const canvas = document.createElement('canvas');
   canvas.width = 240;
   canvas.height = 80;
-  const gl = canvas.getContext('webgl', { antialias: false })!;
+  const gl = present(canvas.getContext('webgl', { antialias: false }), 'WebGL context');
   const book = new FontBook();
   const style = { font: 'ui', size: 24 };
   let uploads = 0;
@@ -65,10 +67,10 @@ export async function atlasPixels() {
       for (let x = 0; x < 48; x++) {
         const i = ((79 - y) * 240 + x) * 4;
         if (y === 20 && x >= 8) {
-          if (ink[i + 3]! > 128) overInk = true;
+          if (nth(ink, i + 3) > 128) overInk = true;
           if (cold.rgba[i] !== 0 || cold.rgba[i + 1] !== 255 || cold.rgba[i + 2] !== 0 || cold.rgba[i + 3] !== 255)
             throw new Error('Decoration under ink');
-        } else if (x < 20 && ink[i + 3]! > 128) {
+        } else if (x < 20 && nth(ink, i + 3) > 128) {
           overSelection = true;
           if (cold.rgba[i + 2] !== ink[i + 2] || cold.rgba[i + 3] !== 255) throw new Error('Selection over ink');
         }

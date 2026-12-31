@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expectShape, object, optional, parseJson, string } from '../lib/json.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 execFileSync(
@@ -20,7 +21,11 @@ execFileSync(
 execFileSync('cmake', ['--build', resolve(root, 'build/fontgen-wasm'), '-j', '4'], { stdio: 'inherit' });
 const bytes = readFileSync(resolve(root, 'assets/fontgen.wasm'));
 chmodSync(resolve(root, 'assets/fontgen.wasm'), 0o644);
-const toolchain = JSON.parse(readFileSync(resolve(root, '.toolchain/toolchain.json'), 'utf8'));
+const toolchain = expectShape(
+  parseJson(readFileSync(resolve(root, '.toolchain/toolchain.json'), 'utf8')),
+  object({ clangVersion: optional(string), wasiSdk: string }),
+  'toolchain description; run npm run toolchain',
+);
 writeFileSync(
   resolve(root, 'assets/fontgen-provenance.json'),
   JSON.stringify(

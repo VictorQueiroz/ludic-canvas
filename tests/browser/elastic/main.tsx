@@ -1,8 +1,10 @@
 import { createScrollHandle, createUI, ScrollArea, Text, View } from '../../../src/index.ts';
+import { HostNode } from '../../../src/runtime/nodes.ts';
+import { present } from '../../../src/present.ts';
 
 // A canvas-scrolled region (scrollMode="canvas") with the rubber band forced on, as on macOS, and a natively
 // scrolled one beside it (the browser's own rubber band).
-const canvas = document.querySelector('canvas')!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const edge = location.search.includes('edge');
 const scroll = createScrollHandle();
 let presses = 0;
@@ -12,9 +14,9 @@ const root = await createUI({
   elasticScroll: true,
   nativeElasticScroll: edge,
 });
-const nodes: Record<string, any> = {};
+const nodes: Record<string, HostNode> = {};
 const keep = (name: string) => (node: unknown) => {
-  if (node) nodes[name] = node;
+  if (node instanceof HostNode) nodes[name] = node;
 };
 const rows = (n: number) =>
   Array.from({ length: n }, (_, i) => (
@@ -50,38 +52,38 @@ const render = (nested = false) =>
     </View>,
   );
 render();
-Object.assign(window, {
-  elastic: {
-    root,
-    render,
-    scroll,
-    presses: () => presses,
-    state(name: string) {
-      const n = nodes[name];
-      return {
-        painted: n.paintedScrollY,
-        scrollY: n.scrollY,
-        overscrollY: n.overscrollY,
-        height: n.box.h,
-        max: n.contentHeight - n.box.h,
-      };
-    },
-    /** A trackpad-like wheel over a list (pixel deltas, no notches); returns whether the page's default was taken. */
-    wheel(name: string, deltaY: number, ctrlKey = false) {
-      const n = nodes[name];
-      const r = canvas.getBoundingClientRect();
-      const event = new WheelEvent('wheel', {
-        deltaY,
-        deltaMode: 0,
-        ctrlKey,
-        clientX: r.left + n.abs.x + n.abs.w / 2,
-        clientY: r.top + n.abs.y + n.abs.h / 2,
-        bubbles: true,
-        cancelable: true,
-      });
-      canvas.dispatchEvent(event);
-      return event.defaultPrevented;
-    },
+const elastic = {
+  root,
+  render,
+  scroll,
+  presses: () => presses,
+  state(name: string) {
+    const n = present(nodes[name], name);
+    return {
+      painted: n.paintedScrollY,
+      scrollY: n.scrollY,
+      overscrollY: n.overscrollY,
+      height: n.box.h,
+      max: n.contentHeight - n.box.h,
+    };
   },
-});
-document.querySelector('output')!.textContent = 'ready';
+  /** A trackpad-like wheel over a list (pixel deltas, no notches); returns whether the page's default was taken. */
+  wheel(name: string, deltaY: number, ctrlKey = false) {
+    const n = present(nodes[name], name);
+    const r = canvas.getBoundingClientRect();
+    const event = new WheelEvent('wheel', {
+      deltaY,
+      deltaMode: 0,
+      ctrlKey,
+      clientX: r.left + n.abs.x + n.abs.w / 2,
+      clientY: r.top + n.abs.y + n.abs.h / 2,
+      bubbles: true,
+      cancelable: true,
+    });
+    canvas.dispatchEvent(event);
+    return event.defaultPrevented;
+  },
+};
+export type Harness = { elastic: typeof elastic };
+Object.assign(window, { elastic } satisfies Harness);
+present(document.querySelector('output'), 'output').textContent = 'ready';

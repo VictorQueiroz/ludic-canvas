@@ -16,10 +16,10 @@ export async function webglReplay(name: 'webgl' | 'webgl2', extensions: boolean)
   const get = gl.getExtension.bind(gl);
   if (!extensions)
     gl.getExtension = new Proxy(get, {
-      apply(target, self, args) {
-        return ['ANGLE_instanced_arrays', 'OES_vertex_array_object'].includes(args[0])
-          ? null
-          : Reflect.apply(target, self, args);
+      apply(target, self, args: [name: string]) {
+        if (['ANGLE_instanced_arrays', 'OES_vertex_array_object'].includes(args[0])) return null;
+        const extension: unknown = Reflect.apply(target, self, args);
+        return extension;
       },
     });
   const writer = new RangeWriter(1),

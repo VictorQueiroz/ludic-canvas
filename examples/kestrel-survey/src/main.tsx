@@ -5,12 +5,19 @@ import { SurveyHud } from './ui/Hud.tsx';
 import { displayFont } from './ui/fonts.ts';
 import { telemetryFont } from './telemetry/fonts.ts';
 
+/** Finds a required element of the page, or explains what is missing. */
+function element<T extends Element>(selector: string, type: new () => T): T {
+  const found = document.querySelector(selector);
+  if (!(found instanceof type)) throw new Error(`Missing ${selector}`);
+  return found;
+}
+
 /** A standard engine-owned loop: simulation -> Three.js world -> Ludic Canvas UI. */
 export async function mountSurvey() {
-  const stage = document.querySelector<HTMLElement>('#survey-stage')!;
-  const canvas = document.querySelector<HTMLCanvasElement>('#survey-ui')!;
-  const worldCanvas = document.querySelector<HTMLCanvasElement>('#survey-world')!;
-  const loading = document.querySelector<HTMLElement>('#survey-loading')!;
+  const stage = element('#survey-stage', HTMLElement);
+  const canvas = element('#survey-ui', HTMLCanvasElement);
+  const worldCanvas = element('#survey-world', HTMLCanvasElement);
+  const loading = element('#survey-loading', HTMLElement);
   const status = document.querySelector<HTMLElement>('#survey-stats');
   const events = new AbortController(),
     game = createSurvey();
@@ -51,8 +58,8 @@ export async function mountSurvey() {
     console.error(error);
   };
   try {
-    world = createSurveyWorld(worldCanvas);
-    ui = await createUI({
+    const scene = (world = createSurveyWorld(worldCanvas));
+    const hud = (ui = await createUI({
       canvas,
       autoStart: false,
       fonts: [displayFont, telemetryFont],
@@ -63,22 +70,22 @@ export async function mountSurvey() {
         releaseKeys();
         game.dialog('pause');
       },
-    });
+    }));
     if (destroyed) return dispose();
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     game.motion(motion.matches);
-    ui.setReducedMotion(motion.matches);
+    hud.setReducedMotion(motion.matches);
     const resize = () => {
       const rect = stage.getBoundingClientRect();
       width = rect.width;
       height = rect.height;
-      ui!.render(
+      hud.render(
         <SurveyHud
           game={game}
           width={width}
           height={height}
           onGround={(x, y) => {
-            const hit = world!.pick(x, y);
+            const hit = scene.pick(x, y);
             if (hit) game.driveTo(hit.x, hit.z);
           }}
         />,
@@ -169,7 +176,7 @@ export async function mountSurvey() {
       'change',
       () => {
         game.motion(motion.matches);
-        ui!.setReducedMotion(motion.matches);
+        hud.setReducedMotion(motion.matches);
       },
       { signal: events.signal },
     );
@@ -179,26 +186,26 @@ export async function mountSurvey() {
       try {
         if (!document.hidden && visible && width > 0 && height > 0) {
           const dt = last ? Math.min(0.25, (now - last) / 1000) : 1 / 60;
-          if (!world!.contextLost) advanceSurvey(game, dt);
+          if (!scene.contextLost) advanceSurvey(game, dt);
           const state = game.read();
           if (state.dialog !== 'none' || state.complete) releaseKeys();
           if (reduced !== state.reducedMotion) {
             reduced = state.reducedMotion;
-            ui!.setReducedMotion(reduced);
+            hud.setReducedMotion(reduced);
           }
-          world!.draw(state, width, height, dt);
+          scene.draw(state, width, height, dt);
           if (now >= nextPublish) {
-            game.publish(world!.project());
+            game.publish(scene.project());
             nextPublish = now + 70;
           }
-          const info = ui!.frame(now);
+          const info = hud.frame(now);
           stage.dataset.phase = state.complete ? 'complete' : state.dialog === 'none' ? 'playing' : state.dialog;
           stage.dataset.samples = String(state.samples.filter(Boolean).length);
           stage.dataset.selected = String(state.selected);
           stage.dataset.camera = state.overview ? 'overview' : 'follow';
           if (now >= nextStatus) {
             if (status)
-              status.textContent = `Three.js WebGL 2: ${world!.drawCalls} draws / Ludic Canvas WebGL 1: ${info.drawCalls} draws / 2 font families`;
+              status.textContent = `Three.js WebGL 2: ${scene.drawCalls} draws / Ludic Canvas WebGL 1: ${info.drawCalls} draws / 2 font families`;
             nextStatus = now + 500;
           }
         }

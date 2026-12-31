@@ -1,13 +1,14 @@
 import { mountStudy } from './study.ts';
 import { useState } from 'react';
 import { createUI, View, Text, Image, Line, type ViewStyle } from 'ludic-canvas';
+import { present } from '../src/present.ts';
 
 mountStudy();
 
 type Example = 'hud' | 'menu' | 'inventory';
-const canvas = document.querySelector<HTMLCanvasElement>('#demo')!;
-const status = document.querySelector<HTMLElement>('#demo-status')!;
-const stats = document.querySelector<HTMLElement>('#frame-stats')!;
+const canvas = present(document.querySelector<HTMLCanvasElement>('#demo'), '#demo');
+const status = present(document.querySelector<HTMLElement>('#demo-status'), '#demo-status');
+const stats = present(document.querySelector<HTMLElement>('#frame-stats'), '#frame-stats');
 const feedback = (message: string) => {
   status.textContent = message;
 };
@@ -215,7 +216,7 @@ try {
       feedback('Click the canvas or Tab into its controls.');
     });
   }
-  const motion = document.querySelector<HTMLInputElement>('#motion')!;
+  const motion = present(document.querySelector<HTMLInputElement>('#motion'), '#motion');
   motion.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;
   motion.addEventListener('change', () => ui.setReducedMotion(motion.checked));
   if (import.meta.hot)

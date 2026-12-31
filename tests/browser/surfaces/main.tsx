@@ -1,7 +1,8 @@
 import { useLayoutEffect } from 'react';
 import { createUI, View, type ViewStyle, type EdgeEnd } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
-const canvas = document.querySelector('canvas')!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
 const renderer = new URLSearchParams(location.search).get('backend') as 'webgl1' | 'webgl2' | 'webgpu';
 const ui = await createUI({ canvas, renderer, autoStart: false, scrollMode: 'canvas', clearColor: '#000000' });
 const flare = (radius: number): EdgeEnd => ({ shape: 'flare', radius });
@@ -21,7 +22,7 @@ function Scene({ trimmed = false }: { trimmed?: boolean }) {
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
       ui.frame();
-      document.querySelector('output')!.textContent = trimmed ? 'Updated' : renderer;
+      present(document.querySelector('output'), 'output').textContent = trimmed ? 'Updated' : renderer;
     });
     return () => cancelAnimationFrame(id);
   }, [trimmed]);
@@ -65,4 +66,4 @@ function Scene({ trimmed = false }: { trimmed?: boolean }) {
   );
 }
 ui.render(<Scene />);
-document.querySelector('button')!.onclick = () => ui.render(<Scene trimmed />);
+present(document.querySelector('button'), 'button').onclick = () => ui.render(<Scene trimmed />);

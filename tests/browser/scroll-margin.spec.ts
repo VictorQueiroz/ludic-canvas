@@ -5,7 +5,7 @@ for (const mode of ['native', 'canvas']) {
     await page.goto('/tests/browser/native-scrolling/?margin&kind=' + (mode === 'native' ? 'required' : 'canvas'));
     await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
     const observed = await page.evaluate(() => {
-      const { root, scroll, errors } = (window as any).nativeScrolling;
+      const { root, scroll, errors } = window.nativeScrolling;
       scroll.scrollTo(10000);
       root.frame();
       const viewport = document.querySelector<HTMLElement>('[data-ludic-scroll]');

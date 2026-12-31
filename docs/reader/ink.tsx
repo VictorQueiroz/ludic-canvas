@@ -4,6 +4,7 @@ import display from '../../examples/kestrel-survey/src/ui/fonts/generated/displa
 import displayAtlas from '../../examples/kestrel-survey/src/ui/fonts/generated/display.png';
 import mono from '../../examples/kestrel-survey/src/telemetry/fonts/generated/telemetry.json';
 import monoAtlas from '../../examples/kestrel-survey/src/telemetry/fonts/generated/telemetry.png';
+import { present } from '../../src/present.ts';
 
 const fonts = [
   { name: 'display', metrics: display as AtlasJson, atlas: displayAtlas },
@@ -25,17 +26,17 @@ function paragraph(element: HTMLElement, top: number) {
   const range = document.createRange();
   const words: ReactNode[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const parent = node.parentElement!;
+    const parent = present(node.parentElement, 'parentElement');
     const css = getComputedStyle(parent);
     const face = css.fontFamily.startsWith('ReaderMono') ? 1 : 0;
     if (!css.fontFamily.startsWith('Reader')) return;
-    const font = fonts[face]!;
+    const font = present(fonts[face], 'reader font');
     const size = parseFloat(css.fontSize);
     for (const match of (node.textContent ?? '').matchAll(/\S+/gu)) {
       const word = css.textTransform === 'uppercase' ? match[0].toUpperCase() : match[0];
       let advance = 0;
       for (const char of word) {
-        const step = advances[face]!.get(char.codePointAt(0)!);
+        const step = present(advances[face], 'reader advances').get(present(char.codePointAt(0), 'code point'));
         if (step === undefined) return;
         advance += step;
       }
@@ -43,7 +44,7 @@ function paragraph(element: HTMLElement, top: number) {
       range.setEnd(node, match.index + match[0].length);
       const rects = range.getClientRects();
       if (rects.length !== 1) return;
-      const rect = rects[0]!;
+      const rect = present(rects[0], 'word rect');
       if (!rect.width) continue;
       const x = rect.left - box.left - element.clientLeft;
       const y = rect.top - box.top - element.clientTop;

@@ -64,7 +64,10 @@ test('validates input before calling a paired pixel provider and handles unsuppo
     [Infinity, 1],
   ] as const)
     expect(() => paired.root.createImage(pixels, width, height)).toThrow(/RGBA/);
-  expect(() => paired.root.createImage(new Uint8ClampedArray(pixels) as unknown as Uint8Array, 2, 1)).toThrow(/RGBA/);
+  // An untyped caller can still pass canvas pixels directly.
+  expect(() => {
+    Reflect.apply(paired.root.createImage, paired.root, [new Uint8ClampedArray(pixels), 2, 1]);
+  }).toThrow(/RGBA/);
   expect(create).not.toHaveBeenCalled();
 });
 

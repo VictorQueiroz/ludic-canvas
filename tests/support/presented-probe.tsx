@@ -12,6 +12,7 @@ import {
 import { YogaLayout } from '../../src/wasm/layout.ts';
 import { RangeReader, RangeWriter } from '../../src/runtime/engine/ranges.ts';
 import { presentedLayers } from '../../src/runtime/engine/presented.ts';
+import { capable, nth } from './narrow.ts';
 
 export async function presentedProbe(yoga: Uint8Array, candidate: boolean) {
   const layout = await YogaLayout.load(yoga);
@@ -52,11 +53,11 @@ export async function presentedProbe(yoga: Uint8Array, candidate: boolean) {
     const ids: number[] = [];
     const commands = renderer.frame.commands;
     for (let i = 0; i < commands.length; i += DRAW_COMMAND_STRIDE)
-      if (commands[i] === DrawOp.LayerOpen) ids.push(commands[i + 1]!);
+      if (commands[i] === DrawOp.LayerOpen) ids.push(nth(commands, i + 1));
     if (ids.length !== 2) throw new Error('Expected parent and child layer');
     const writer = new RangeWriter(1),
       reader = new RangeReader(1);
-    const scene = new RecordingRenderer({ version: 2 });
+    const scene = capable(new RecordingRenderer({ version: 2 }), 'openLayer', 'closeLayer');
     function place(x: number, axis = 1) {
       const layer = {
         x,
@@ -75,14 +76,14 @@ export async function presentedProbe(yoga: Uint8Array, candidate: boolean) {
         clip: true,
       };
       scene.begin(200, 150, 0);
-      scene.openLayer!(ids[0]!, layer);
-      scene.openLayer!(ids[1]!, { ...layer, x: 5, y: 5, w: 40, h: 40, scaleX: axis, scaleY: 1 });
+      scene.openLayer(nth(ids, 0), layer);
+      scene.openLayer(nth(ids, 1), { ...layer, x: 5, y: 5, w: 40, h: 40, scaleX: axis, scaleY: 1 });
       scene.rect(0, 0, 40, 40, [1, 0, 0, 1]);
-      scene.closeLayer!();
-      scene.closeLayer!();
+      scene.closeLayer();
+      scene.closeLayer();
       scene.end();
       if (!candidate) {
-        visible = { [ids[0]!]: [2, 0, 0, 2, x, 10], [ids[1]!]: [2 * axis, 0, 0, 2, x + 10, 20] };
+        visible = { [nth(ids, 0)]: [2, 0, 0, 2, x, 10], [nth(ids, 1)]: [2 * axis, 0, 0, 2, x + 10, 20] };
         return;
       }
       const bytes = writer.stage(scene.frame, 1, new Map());

@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import { View, Text, Image, Line, Dialog, Tabs, ScrollArea } from 'ludic-canvas';
-import { STOPS, WORLD, type Game, type Snapshot } from '../game.ts';
+import { STOPS, stopAt, WORLD, type Game, type Snapshot } from '../game.ts';
 import { gameLayout } from '../layout.ts';
 import { Manifest, Mono } from '../missions/Manifest.tsx';
 import { Button, buttonStyle } from './Button.tsx';
@@ -288,7 +288,7 @@ export function Hud({ game, width, height }: { game: Game; width: number; height
           <Mono style={{ fontSize: 8, marginTop: 8 }}>
             {snapshot.target === null
               ? 'SELECT A BEACON TO CHART YOUR COURSE'
-              : `AUTOPILOT > ${STOPS[snapshot.target]!.name.toUpperCase()}`}
+              : `AUTOPILOT > ${stopAt(snapshot.target).name.toUpperCase()}`}
           </Mono>
         </View>
       </View>

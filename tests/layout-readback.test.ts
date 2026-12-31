@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
-import type { HostNode } from '../src/runtime/nodes.ts';
+import { HostNode } from '../src/runtime/nodes.ts';
 import { LayoutReadback } from '../src/runtime/layout-readback.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
+import { FontBook } from '../src/gfx/font.ts';
+import { FixedLayout } from './support/fixed-layout.ts';
 
 function node(yoga: number) {
-  return {
-    yoga,
-    repaint: vi.fn(),
-    box: { x: 0, y: 0, w: 0, h: 0 },
-    props: { onLayout: vi.fn() },
-  } as unknown as HostNode;
+  const layout = new FixedLayout();
+  vi.spyOn(layout, 'create').mockReturnValue(yoga);
+  vi.spyOn(layout, 'setEnum').mockReturnValue();
+  return new HostNode('view', { onLayout: vi.fn() }, { layout, fonts: new FontBook(), textScale: 1, invalidate() {} });
 }
 
 it('skips unchanged boxes but initializes replacements even with the same handle', async () => {

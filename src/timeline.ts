@@ -1,3 +1,4 @@
+import { present } from './present.ts';
 import { useInsertionEffect, useLayoutEffect, useMemo, useRef, type DependencyList } from 'react';
 import { parseColor } from './platform/color.ts';
 import { HostNode } from './runtime/nodes.ts';
@@ -154,7 +155,7 @@ function resolveStarts(description: TimelineDescription, implicit: Map<TimelineT
     const next = resolveTimeline(description);
     if (
       next.tracks.every(
-        (track, i) => track.start === resolved.tracks[i]!.start && track.duration === resolved.tracks[i]!.duration,
+        (track, i) => track.start === resolved.tracks[i]?.start && track.duration === resolved.tracks[i]?.duration,
       )
     )
       return next.labels;
@@ -229,7 +230,7 @@ function compile(item: TimelineItem): {
   const implicit = new Map<TimelineTrack, TimelineTrack['from']>();
   const walk = (item: TimelineItem): TimelineDescription => {
     const placed = {
-      ...(item.at !== undefined ? { at: position(item.at)! } : {}),
+      ...(item.at !== undefined ? { at: position(item.at) } : {}),
       ...(item.label !== undefined ? { label: item.label } : {}),
     };
     if (item.kind !== 'step') {
@@ -376,7 +377,7 @@ class TimelineController implements TimelineHandle {
   // Strict effect replay and hidden subtrees detach layout effects without disposing the handle.
   detach() {
     if (this.#id === undefined) return;
-    this.#registry!.command(this.#id, { type: 'cancel' });
+    present(this.#registry, 'attached timeline registry').command(this.#id, { type: 'cancel' });
     this.#cancelled = false;
   }
 
@@ -400,7 +401,7 @@ class TimelineController implements TimelineHandle {
     if (control.type !== 'pause' && control.type !== 'speed' && control.type !== 'cancel' && this.#settled)
       this.#finished = this.#promise();
     if (control.type === 'reverse') this.#direction = this.#direction > 0 ? -1 : 1;
-    this.#registry!.command(this.#id, control);
+    present(this.#registry, 'attached timeline registry').command(this.#id, control);
   }
 
   play() {

@@ -21,6 +21,8 @@ import type { HostNode } from '../src/runtime/nodes.ts';
 import { FixedLayout } from './support/fixed-layout.ts';
 import { FixedText } from './support/fixed-text.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 const timing = { type: 'timing', curve: 'linear', duration: 100 } as const;
 const exit = { opacity: 0, animation: timing };
@@ -40,7 +42,7 @@ test('destroy drops retained branches and their parent links without waiting for
     </View>,
   );
   const node = ref.current as HostNode;
-  const root = node.parent!;
+  const root = present(node.parent, 'parent');
   await ui.render(null);
   ui.at(30);
   ui.destroy();
@@ -61,7 +63,7 @@ test('a rejected surface does not replace a running transition or settle its col
   );
   await ui.render(tile(0));
   await ui.render(tile(100));
-  const shown = commands(ui.at(25), DrawOp.Rect)[0]!;
+  const shown = nth(commands(ui.at(25), DrawOp.Rect), 0);
   expect(shown[1]).toBe(25);
   expect([...shown.slice(5, 9)]).toEqual([0.75, 0, 0.25, 1]);
   rejectNext(ui.renderer);
@@ -79,8 +81,8 @@ test('a rejected first sample does not create an exit, nor start an unseen exit 
   await ui.render(scene);
   rejectNext(ui.renderer);
   await expect(ui.render(null)).rejects.toThrow('rejected');
-  expect(commands(ui.at(50), DrawOp.Rect)[0]![8]).toBe(1);
-  expect(commands(ui.at(100), DrawOp.Rect)[0]![8]).toBe(0.5);
+  expect(nth(commands(ui.at(50), DrawOp.Rect), 0)[8]).toBe(1);
+  expect(nth(commands(ui.at(100), DrawOp.Rect), 0)[8]).toBe(0.5);
 });
 
 test('rejected changes to borrowed rects, line endpoints and text batch rows retain the accepted buffers', async ({
@@ -140,7 +142,7 @@ test('a keyed return removed before paint keeps its last accepted size, color, a
   );
   await ui.render(panel(50));
   await ui.render(null);
-  const accepted = commands(ui.at(50), DrawOp.Rect)[0]!;
+  const accepted = nth(commands(ui.at(50), DrawOp.Rect), 0);
   expect(accepted[8]).toBe(0.5);
   ui.root.render(panel(80));
   await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
@@ -177,7 +179,7 @@ test.for([false, true])(
     root.render(null);
     await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
     root.frame();
-    expect([...commands(renderer.frame, DrawOp.Rect)[0]!.slice(1, 3)]).toEqual(newerFirst ? [50, 25] : [25, 50]);
+    expect([...nth(commands(renderer.frame, DrawOp.Rect), 0).slice(1, 3)]).toEqual(newerFirst ? [50, 25] : [25, 50]);
   },
 );
 

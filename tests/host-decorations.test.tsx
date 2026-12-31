@@ -24,6 +24,8 @@ import { nativeCommands } from '../src/platform/native-commands.ts';
 import { NativeScrollPresentation } from '../src/platform/native-scroll.ts';
 import type { HostNode } from '../src/runtime/nodes.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 const motion = (animationScale: number) => ({ ...defaultPlatformMotion, animationScale });
 const scene = (speed = -15) => (
@@ -67,15 +69,18 @@ it('retains decorations without painter ticks and samples each absolute phase on
   ui.at(1500);
   expect(frames).toHaveLength(count);
   for (const ms of [1234, 1500, 4000, 14893]) {
-    const frame = player.sample(ms)!;
+    const frame = present(player.sample(ms), 'sampled frame');
     const layer = (name: string) =>
-      commands(frame, DrawOp.LayerOpen).find((row) => row[1] === changes.find((c) => c.property === name)?.layer)!;
-    const glow = commands(frame, DrawOp.Glow)[0]!;
+      present(
+        commands(frame, DrawOp.LayerOpen).find((row) => row[1] === changes.find((c) => c.property === name)?.layer),
+        'commands match',
+      );
+    const glow = nth(commands(frame, DrawOp.Glow), 0);
     const seconds = ms / 2000;
-    expect(layer('opacity')[8]).toBeCloseTo(1 - 0.25 * (1 + Math.sin(1.3 * seconds + glow[11]!)), 2);
+    expect(layer('opacity')[8]).toBeCloseTo(1 - 0.25 * (1 + Math.sin(1.3 * seconds + nth(glow, 11))), 2);
     expect(glow[10]).toBe(0);
-    expect(glow[8]).toBeCloseTo(1 + 0.7 * Math.sin(2.2 * seconds + glow[11]!), 4);
-    expect(commands(frame, DrawOp.Line)[0]![11]! * frame.time).toBeCloseTo((-15 * seconds) % 12, 4);
+    expect(glow[8]).toBeCloseTo(1 + 0.7 * Math.sin(2.2 * seconds + nth(glow, 11)), 4);
+    expect(nth(nth(commands(frame, DrawOp.Line), 0), 11) * frame.time).toBeCloseTo((-15 * seconds) % 12, 4);
     expect(layer('rotation')[13]).toBeCloseTo((((ms / 2) % 900) / 900) * Math.PI * 2, 4);
     if (ms === 4000) expect([...layer('transform').slice(9, 13)]).toEqual([50, 0, 3, 1]);
   }
@@ -87,14 +92,15 @@ it('retargets changed loops only, drops absent layers and restarts on the scaled
   frames.length = 0;
   await ui.render(scene(25));
   expect(frames.flatMap((f) => f.animations ?? []).map((c) => c.property)).toEqual(['dashOffset']);
-  const dash = (ms: number) => (commands(player.sample(ms)!, DrawOp.Line)[0]![11]! * ms) / 1000;
+  const dash = (ms: number) =>
+    (nth(nth(commands(present(player.sample(ms), 'sampled frame'), DrawOp.Line), 0), 11) * ms) / 1000;
   expect(dash(1333)).toBeCloseTo(((25 * 1.333) / 2) % 12, 4);
   ui.root.setMotion(motion(1));
   ui.at(1500);
   expect(dash(1500)).toBeCloseTo((25 * 1.5) % 12, 4);
   ui.root.setReducedMotion(true);
   ui.at(1600);
-  const reduced = player.sample(2000)!;
+  const reduced = present(player.sample(2000), 'sampled frame');
   // The ordinary promoted view survives; only the bar pulse and ring rotation repeat.
   expect(commands(reduced, DrawOp.LayerOpen).map((row) => row[8])).toEqual([1, 0.25, 1]);
   expect(dash(2000)).toBe(0);
@@ -116,7 +122,7 @@ it('requires explicit decoration support on a motion-capable surface', async ({ 
   const layers = commands(fallback, DrawOp.LayerOpen);
   expect(layers).toHaveLength(1);
   expect(fallback.animations).toBeUndefined();
-  expect(layers[0]![8]).toBeCloseTo(1 - 0.25 * (1 + Math.sin((1.3 * 1.234) / 2 + layers[0]![1]!)), 5);
+  expect(nth(layers, 0)[8]).toBeCloseTo(1 - 0.25 * (1 + Math.sin((1.3 * 1.234) / 2 + nth(nth(layers, 0), 1))), 5);
   expect(player.running()).toBe(false);
   const bridge = { submit() {}, drawVersion: 2, motionVersion: 1, effectsVersion: 1 };
   expect(nativeCommands(bridge, 1).beginLoop).toBeTypeOf('function');
@@ -134,13 +140,13 @@ it('keeps breathing separate from explicit placement and stops when the layer is
     <View layer style={{ left: 27, top: 13, width: 40, height: 20, background: '#ff0000', breathe: 0.5, opacity }} />
   );
   await ui.render(card(1));
-  const active = commands(player.sample(1500)!, DrawOp.LayerOpen);
+  const active = commands(present(player.sample(1500), 'sampled frame'), DrawOp.LayerOpen);
   expect(active).toHaveLength(2);
   expect(active.filter((row) => row[2] === 27 && row[3] === 13)).toHaveLength(1);
-  expect(active.filter((row) => row[8]! < 1)).toHaveLength(1);
+  expect(active.filter((row) => nth(row, 8) < 1)).toHaveLength(1);
   await ui.render(card(0));
   expect(player.running()).toBe(false);
-  expect(commands(player.sample(1600)!, DrawOp.LayerOpen)).toHaveLength(0);
+  expect(commands(present(player.sample(1600), 'sampled frame'), DrawOp.LayerOpen)).toHaveLength(0);
   await ui.render(card(1));
   expect(player.running()).toBe(true);
 });
@@ -168,17 +174,17 @@ it('keeps displacement and transformed placement out of the independent pulse cl
     <View style={{ width: 40, height: 20, rotate, scaleX: 2, glow: { color: '#fff', pulse: 0.5, offsetY } }} />
   );
   await ui.render(panel(0.25, 7));
-  const first = player.sample(1234)!;
-  const placement = commands(first, DrawOp.LayerOpen)[0]!;
+  const first = present(player.sample(1234), 'sampled frame');
+  const placement = nth(commands(first, DrawOp.LayerOpen), 0);
   expect([...placement.slice(11, 14)]).toEqual([2, 1, 0.25]);
-  expect(commands(first, DrawOp.Glow)[0]![2]).toBe(17);
+  expect(nth(commands(first, DrawOp.Glow), 0)[2]).toBe(17);
   frames.length = 0;
   await ui.render(panel(0.5, -4));
-  const changed = player.sample(1600)!;
-  expect(commands(changed, DrawOp.LayerOpen)[0]![13]).toBe(0.5);
-  const glow = commands(changed, DrawOp.Glow)[0]!;
+  const changed = present(player.sample(1600), 'sampled frame');
+  expect(nth(commands(changed, DrawOp.LayerOpen), 0)[13]).toBe(0.5);
+  const glow = nth(commands(changed, DrawOp.Glow), 0);
   expect(glow[2]).toBe(6);
-  expect(glow[8]).toBeCloseTo(1 + 0.5 * Math.sin(2.2 * 0.8 + glow[11]!), 4);
+  expect(glow[8]).toBeCloseTo(1 + 0.5 * Math.sin(2.2 * 0.8 + nth(glow, 11)), 4);
   expect(frames.flatMap((f) => f.animations ?? [])).toEqual([]);
 });
 
@@ -197,12 +203,12 @@ it('composes breathing with an exit and drops the decorative clock with the reta
   await ui.render(null);
   ui.at(1334);
   expect(ui.root.isPointerOverUI({ x: 10, y: 10 })).toBe(false);
-  const layers = commands(player.sample(1334)!, DrawOp.LayerOpen);
+  const layers = commands(present(player.sample(1334), 'sampled frame'), DrawOp.LayerOpen);
   expect(layers).toHaveLength(2);
-  expect(layers[0]![8]).toBeCloseTo(0.5);
-  expect(layers[1]![8]).toBeLessThan(1);
+  expect(nth(layers, 0)[8]).toBeCloseTo(0.5);
+  expect(nth(layers, 1)[8]).toBeLessThan(1);
   ui.at(1434);
-  expect(commands(player.sample(1434)!, DrawOp.LayerOpen)).toHaveLength(0);
+  expect(commands(present(player.sample(1434), 'sampled frame'), DrawOp.LayerOpen)).toHaveLength(0);
   expect(player.running()).toBe(false);
 });
 
@@ -214,7 +220,7 @@ it.each([1, 0.5])('rebuilds hit regions through the invisible part of a breath (
       <View style={{ width: 80, height: 40, opacity: breathe === 1 ? 1 : 0.005 }} onPress={() => {}} />
     </View>,
   );
-  const phase = commands(player.sample(1234)!, DrawOp.LayerOpen)[0]![1]!;
+  const phase = nth(nth(commands(present(player.sample(1234), 'sampled frame'), DrawOp.LayerOpen), 0), 1);
   const trough = ((Math.PI / 2 - phase + 2 * Math.PI) * 2000) / 1.3;
   const hit = () => ui.root.isPointerOverUI({ x: 10, y: 10 });
   ui.at(trough);
@@ -246,8 +252,8 @@ it('targets a background timeline past a nested glow pulse', async ({ onTestFini
   );
   timeline.play();
   ui.frame(0);
-  expect(commands(player.sample(50)!, DrawOp.Rect)[0]![5]).toBeCloseTo(0.5);
-  expect(commands(player.sample(100)!, DrawOp.Rect)[0]![5]).toBeCloseTo(1);
+  expect(nth(commands(present(player.sample(50), 'sampled frame'), DrawOp.Rect), 0)[5]).toBeCloseTo(0.5);
+  expect(nth(commands(present(player.sample(100), 'sampled frame'), DrawOp.Rect), 0)[5]).toBeCloseTo(1);
 });
 
 it('checks timeline opacity before delegating a breath across the hit threshold', async ({ onTestFinished }) => {
@@ -255,7 +261,7 @@ it('checks timeline opacity before delegating a breath across the hit threshold'
   onTestFinished(ui.destroy);
   const ref = createRef<NodeHandle>();
   await ui.render(<View ref={ref} style={{ width: 80, height: 40, breathe: 0.5 }} onPress={() => {}} />);
-  const id = commands(player.sample(1234)!, DrawOp.LayerOpen)[0]![1]!;
+  const id = nth(nth(commands(present(player.sample(1234), 'sampled frame'), DrawOp.LayerOpen), 0), 1);
   const action = createTimeline(
     animate(ref, { opacity: [0.005, 0.005] }, { type: 'timing', duration: 30000, curve: 'linear' }),
   );
@@ -291,13 +297,13 @@ it('keeps the last accepted dash and glow parameters on a rejected replacement a
   await expect(ui.render(tile('#0000ff', 25))).rejects.toThrow('rejected');
   await ui.render(null);
   ui.at(1334);
-  const frame = player.sample(1334)!;
-  const glow = commands(frame, DrawOp.Glow)[0]!;
+  const frame = present(player.sample(1334), 'sampled frame');
+  const glow = nth(commands(frame, DrawOp.Glow), 0);
   expect(glow[7]).toBe(0);
-  expect(glow[5]).toBeCloseTo(1 + 0.5 * Math.sin(2.2 * 0.667 + glow[11]!), 4);
-  expect(commands(frame, DrawOp.Line)[0]![11]! * frame.time).toBeCloseTo(-15 * 0.667, 4);
-  expect(commands(frame, DrawOp.LayerOpen)[0]![13]).toBe(0.25);
-  expect(commands(frame, DrawOp.LayerOpen)[0]![8]).toBe(0.5);
+  expect(glow[5]).toBeCloseTo(1 + 0.5 * Math.sin(2.2 * 0.667 + nth(glow, 11)), 4);
+  expect(nth(nth(commands(frame, DrawOp.Line), 0), 11) * frame.time).toBeCloseTo(-15 * 0.667, 4);
+  expect(nth(commands(frame, DrawOp.LayerOpen), 0)[13]).toBe(0.25);
+  expect(nth(commands(frame, DrawOp.LayerOpen), 0)[8]).toBe(0.5);
   ui.at(1434);
   expect(player.running()).toBe(false);
 });
@@ -316,7 +322,7 @@ it('keeps a keyed return below the hit threshold through the trough of its first
     />
   );
   await ui.render(card(0.005));
-  const id = commands(player.sample(1234)!, DrawOp.LayerOpen)[0]![1]!;
+  const id = nth(nth(commands(present(player.sample(1234), 'sampled frame'), DrawOp.LayerOpen), 0), 1);
   const trough = ((Math.PI / 2 - id + 2 * Math.PI) * 2000) / 1.3;
   ui.clock.set(trough);
   await ui.render(null);
@@ -345,9 +351,10 @@ it.each(['input', 'area'])('keeps a breathing %s in phase with its platform edit
   await ui.render(fields(true));
   for (const time of [1234, 2000]) {
     ui.at(time);
-    const layers = commands(player.sample(time)!, DrawOp.LayerOpen);
+    const layers = commands(present(player.sample(time), 'sampled frame'), DrawOp.LayerOpen);
     const factor = (amplitude: number, id: number) => 1 - amplitude * 0.5 * (1 + Math.sin((1.3 * time) / 2000 + id));
-    const expected = factor(0.5, layers[0]![1]!) * 0.8 * (kind === 'area' ? factor(0.25, layers[1]![1]!) : 1);
+    const expected =
+      factor(0.5, nth(nth(layers, 0), 1)) * 0.8 * (kind === 'area' ? factor(0.25, nth(nth(layers, 1), 1)) : 1);
     const editor = ui.host.semantics.find((node) => node.editor);
     expect(editor?.opacity).toBeCloseTo(expected, 5);
     expect(player.running()).toBe(false);
@@ -378,7 +385,7 @@ it('keeps separately presented scroll contents on the same breathing clock as th
   const node = ref.current as HostNode;
   // An active scroll presentation paints the children outside the retained list.
   presentation.active.add(node);
-  const id = node.parent!.id;
+  const id = present(node.parent, 'parent').id;
   for (const time of [1000, 1400]) {
     ui.at(time);
     expect(node.paintedOpacity).toBeCloseTo(1 - 0.25 * (1 + Math.sin((1.3 * time) / 1000 + id)), 5);
@@ -406,15 +413,15 @@ it('resubmits a locally sampled breath after the last descendant tween settles d
   ui.at(1250);
   expect(player.running()).toBe(false);
   ui.at(1450);
-  expect(commands(player.sample(1450)!, DrawOp.Rect)[0]![8]).toBeCloseTo(0.5);
+  expect(nth(commands(present(player.sample(1450), 'sampled frame'), DrawOp.Rect), 0)[8]).toBeCloseTo(0.5);
   const count = frames.length;
   ui.at(1460);
   expect(frames.length).toBeGreaterThan(count);
   expect(player.running()).toBe(true);
   ui.at(1500);
   expect(frames).toHaveLength(count + 1);
-  const layers = commands(player.sample(1600)!, DrawOp.LayerOpen);
-  expect(layers[1]![8]).toBeCloseTo(1 - 0.25 * (1 + Math.sin(1.3 * 0.8 + layers[0]![1]!)), 2);
+  const layers = commands(present(player.sample(1600), 'sampled frame'), DrawOp.LayerOpen);
+  expect(nth(layers, 1)[8]).toBeCloseTo(1 - 0.25 * (1 + Math.sin(1.3 * 0.8 + nth(nth(layers, 0), 1))), 2);
 });
 
 it.each(['dash', 'glow'])('keeps local %s active on a retaining surface without hosted clocks', async (effect) => {

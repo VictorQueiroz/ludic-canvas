@@ -164,3 +164,49 @@ export const semantics = [
   ['editor.textStyle', 86, 'Number', 'padding'],
   ['editor.foreground', 100, 'Number', '0 1 2 3'],
 ] as const;
+
+interface ModuleBinding {
+  /** Name of the generated TypeScript type. */
+  type: string;
+  /** C or C++ files declaring the exports. */
+  sources: readonly string[];
+  /** Matches one declaration into the groups `result`, `name` and `list`. */
+  pattern: RegExp;
+  /** Exports added after the ABI version was fixed. An older module can lack them. */
+  optional: readonly string[];
+  /** Whether callers negotiate exports by name instead of requiring all of them. */
+  selective: boolean;
+  /** Import path of the shared export check, from `file`. */
+  helper: string;
+  file: string;
+}
+export const modules: readonly ModuleBinding[] = [
+  {
+    type: 'EngineExports',
+    sources: ['native/engine/abi.h'],
+    pattern: /^(?<result>(?:const )?\w+[ *]+)(?<name>lc_\w+)\((?<list>[^)]*)\);/gm,
+    optional: [],
+    selective: true,
+    helper: '../../wasm/exports.ts',
+    file: 'src/runtime/engine/exports.ts',
+  },
+  {
+    // Test-only exports of the engine contract build.
+    type: 'ContractExports',
+    sources: ['native/engine/contract.cpp', 'native/engine/mutation-contract.cpp'],
+    pattern: /export_name\("(?<name>\w+)"\)\)\)\s*(?<result>[\w:]+[ *]+)\w+\((?<list>[^)]*)\)/g,
+    optional: [],
+    selective: false,
+    helper: '../../src/wasm/exports.ts',
+    file: 'native/engine/contract-exports.ts',
+  },
+  {
+    type: 'LayoutExports',
+    sources: ['native/layout/yoga_bridge.cpp'],
+    pattern: /LC_EXPORT\((?<name>\w+)\)\s*(?<result>[\w:]+[ *]+)\k<name>\((?<list>[^)]*)\)/g,
+    optional: ['lcl_margin_bottom'],
+    selective: false,
+    helper: './exports.ts',
+    file: 'src/wasm/layout-exports.ts',
+  },
+];

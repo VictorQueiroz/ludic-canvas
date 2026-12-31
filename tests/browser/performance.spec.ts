@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { present } from '../../src/present.ts';
+
+const execution = process.env.CI ? ('ci-software-rendering' as const) : ('automated-browser' as const);
 
 test('fixed workloads export raw measurements and tear down every scene', async ({ page }, testInfo) => {
   await page.goto('http://127.0.0.1:6174/performance/');
-  await page.waitForFunction(() => !!(window as any).ludicPerformance);
+  await page.waitForFunction(() => !!window.ludicPerformance);
   const report = await page.evaluate(
     async ({ hardwareLabel, execution }) =>
-      (window as any).ludicPerformance.run({
+      window.ludicPerformance.run({
         suite: 'hud-v1',
         sampleFrames: 8,
         warmupFrames: 2,
@@ -15,7 +18,7 @@ test('fixed workloads export raw measurements and tear down every scene', async 
       }),
     {
       hardwareLabel: `automated:${testInfo.project.name}`,
-      execution: process.env.CI ? 'ci-software-rendering' : 'automated-browser',
+      execution,
     },
   );
   expect(report.schemaVersion).toBe(2);
@@ -30,10 +33,10 @@ test('fixed workloads export raw measurements and tear down every scene', async 
   });
   expect(report.configuration.profile).toBe(false);
   expect(report.feedback).toMatchObject({ gpuCompletion: 'unavailable', presentation: 'unavailable' });
-  expect(report.results.flatMap((r: any) => r.frames.map((f: any) => f.id))).toEqual([...Array(32).keys()]);
+  expect(report.results.flatMap((r) => r.frames.map((f) => f.id))).toEqual([...Array(32).keys()]);
   expect(report.qualification).toBe('microbenchmark-only');
   expect(report.revision).not.toBe('unrecorded');
-  expect(report.results.map((result: any) => result.workload)).toEqual([
+  expect(report.results.map((result) => result.workload)).toEqual([
     'static-hud',
     'telemetry',
     'inventory-scroll',
@@ -50,7 +53,7 @@ test('fixed workloads export raw measurements and tear down every scene', async 
       expect(frame.drawCalls).toBeGreaterThan(0);
     }
     expect(result.commits).toHaveLength(result.renderToCommitMs.samples.length);
-    if (result.workload === 'inventory-scroll') expect(result.inputs.map((i: any) => i.beforeFrame)).toEqual([17, 23]);
+    if (result.workload === 'inventory-scroll') expect(result.inputs.map((i) => i.beforeFrame)).toEqual([17, 23]);
     expect(result.nodes).toBeGreaterThan(result.items);
     expect(result.cpuFrameMs.samples).toHaveLength(8);
     expect(result.cpuFrameMs.summary.count).toBe(8);
@@ -60,12 +63,10 @@ test('fixed workloads export raw measurements and tear down every scene', async 
     expect(result.maxDrawCalls).toBeGreaterThan(0);
     expect(result.maxDrawCalls).toBeLessThan(32);
     expect(result.budget.status).toBe('not-set');
-    expect(result.dimensions.every((size: any) => size.width > 0 && size.height === 540 && size.dpr <= 2.01)).toBe(
-      true,
-    );
+    expect(result.dimensions.every((size) => size.width > 0 && size.height === 540 && size.dpr <= 2.01)).toBe(true);
   }
   expect(report.lifecycle).toHaveLength(2);
-  expect(report.lifecycle.every((cycle: any) => cycle.remainingMirrors === 0)).toBe(true);
+  expect(report.lifecycle.every((cycle) => cycle.remainingMirrors === 0)).toBe(true);
   expect(report.errors).toEqual([]);
   expect(report.diagnostics).toEqual([]);
   await expect(page.locator('[data-ludic-canvas]')).toHaveCount(0);
@@ -95,10 +96,10 @@ test('stopping a run disposes the root and leaves no completed report', async ({
 test('matched collections retain raw stage profiles and bounded virtual windows', async ({ page }, testInfo) => {
   test.setTimeout(90000);
   await page.goto('http://127.0.0.1:6174/performance/');
-  await page.waitForFunction(() => !!(window as any).ludicPerformance);
+  await page.waitForFunction(() => !!window.ludicPerformance);
   const report = await page.evaluate(
     async (execution) =>
-      (window as any).ludicPerformance.run({
+      window.ludicPerformance.run({
         suite: 'collections-v1',
         profile: true,
         sampleFrames: 8,
@@ -106,10 +107,10 @@ test('matched collections retain raw stage profiles and bounded virtual windows'
         lifecycleCycles: 2,
         execution,
       }),
-    process.env.CI ? 'ci-software-rendering' : 'automated-browser',
+    execution,
   );
   expect(report.workloadVersion).toBe('collections-1');
-  expect(report.results.map((result: any) => result.workload)).toEqual([
+  expect(report.results.map((result) => result.workload)).toEqual([
     'retained-400',
     'virtual-400',
     'retained-4000',
@@ -118,13 +119,17 @@ test('matched collections retain raw stage profiles and bounded virtual windows'
   ]);
   for (const result of report.results) {
     expect(result.offsets).toHaveLength(8);
-    expect(result.offsets.every((offset: any) => Math.abs(offset.requested - offset.actual) < 0.1)).toBe(true);
+    expect(present(result.offsets, 'offsets').every((offset) => Math.abs(offset.requested - offset.actual) < 0.1)).toBe(
+      true,
+    );
     expect(result.stages).toBe('collected');
     expect(result.profiles).toHaveLength(8);
-    expect(result.profiles.every((frame: any) => frame.layoutPasses <= 3 && frame.scrollCommitMs >= 0)).toBe(true);
+    expect(
+      present(result.profiles, 'profiles').every((frame) => frame.layoutPasses <= 3 && frame.scrollCommitMs >= 0),
+    ).toBe(true);
     if (result.mode === 'virtual') {
       expect(result.nodes).toBeLessThan(80);
-      expect(result.profiles.every((frame: any) => frame.mountedNodes < 80)).toBe(true);
+      expect(present(result.profiles, 'profiles').every((frame) => frame.mountedNodes < 80)).toBe(true);
     } else expect(result.nodes).toBe(result.items * 3 + 2);
   }
   expect(report.errors).toEqual([]);
@@ -137,9 +142,9 @@ test('matched collections retain raw stage profiles and bounded virtual windows'
 
 test('a hidden interval invalidates a run even if visibility returns before the next frame', async ({ page }) => {
   await page.goto('http://127.0.0.1:6174/performance/');
-  await page.waitForFunction(() => !!(window as any).ludicPerformance);
+  await page.waitForFunction(() => !!window.ludicPerformance);
   const reason = await page.evaluate(async () => {
-    const run = (window as any).ludicPerformance.run({ sampleFrames: 8 });
+    const run = window.ludicPerformance.run({ sampleFrames: 8 });
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
     Reflect.deleteProperty(document, 'visibilityState');

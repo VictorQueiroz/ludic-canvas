@@ -1,4 +1,4 @@
-import { debrisAt, STOPS, WORLD, type Game } from './game.ts';
+import { debrisAt, STOPS, stopAt, WORLD, type Game } from './game.ts';
 import { gameLayout } from './layout.ts';
 
 /** The host game's world renderer. Ludic Canvas remains an independent overlay. */
@@ -83,7 +83,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
       ctx.lineWidth = 2;
       ctx.stroke();
       if (snapshot.target !== null) {
-        const stop = STOPS[snapshot.target]!,
+        const stop = stopAt(snapshot.target),
           [x, y] = point(flight.x, flight.y),
           [tx, ty] = point(stop.x, stop.y);
         ctx.strokeStyle = '#f4c77e7a';

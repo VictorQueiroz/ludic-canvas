@@ -20,6 +20,27 @@ Run `npm run format` to format all supported files across the repository, or
 respect `.gitignore` and `.prettierignore`. Generated font assets, generated
 documentation and original performance acquisitions remain excluded.
 
+### Checked types and awaited promises
+
+`npm run build && npm run lint` runs type-aware oxlint over the repository with
+no warnings allowed. It rejects:
+
+- non-null assertions (`value!`), assertions that erase a type (`as any`,
+  `as unknown`) and any use of a value typed `any`;
+- promises that are not awaited, returned or handled, including `void promise`.
+
+Narrow with a runtime check instead: `present(value, what)` states an invariant,
+and `tests/support/narrow.ts` has `exactly` and `nth` for test data. Do not add
+suppression comments. The rules are in `.oxlintrc.json` and `tools/lint/`, with
+regressions in `tests/lint-rules.test.mjs`. Lint the whole repository; a subset
+lacks the types of the files left out and reports false errors.
+
+Where a boundary has no types of its own, they are generated from its contract.
+Run `npm run types:generate` after changing the font schema, the native host
+interface or the browser test harness. `npm run types:check` fails when a
+generated file is stale. `npm run check` runs all of these, and the Verify jobs
+run it on every platform, so a violation blocks the pull request.
+
 Keep unrelated changes intact. An isolated worktree is useful when another task
 is active in the checkout. Use only servers, temporary directories and processes
 created for your task when cleaning up.
@@ -218,12 +239,13 @@ regressions. It drives a portable root, React, input routing and the painter wit
 a manual clock. For example, in a Vitest TSX test:
 
 ```tsx
+// import { exactly, nth } from './support/narrow.ts';
 const ui = createMotionHarness({ start: 100 });
 onTestFinished(ui.destroy);
 await ui.render(<View enter={{ translateX: 80, duration: 200 }} style={{ background: '#fff' }} />);
-const [middle, end] = ui.sample([200, 300]);
-expect(commands(middle!, DrawOp.Rect)[0]![1]).toBeCloseTo(10);
-expect(commands(end!, DrawOp.Rect)[0]![1]).toBe(0);
+const [middle, end] = exactly(ui.sample([200, 300]), 2);
+expect(nth(commands(middle, DrawOp.Rect), 0)[1]).toBeCloseTo(10);
+expect(nth(commands(end, DrawOp.Rect), 0)[1]).toBe(0);
 ```
 
 Await each render or `ui.flush(() => ui.host.activate('toggle'))` before the

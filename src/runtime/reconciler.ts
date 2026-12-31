@@ -20,6 +20,10 @@ interface Container {
 
 let currentPriority: number = NoEventPriority;
 
+function isSink(method: unknown): method is (...data: unknown[]) => void {
+  return typeof method === 'function';
+}
+
 const hostConfig = {
   supportsMutation: true,
   supportsPersistence: false,
@@ -157,13 +161,12 @@ const hostConfig = {
   waitForCommitToBeReady: () => null,
   getSuspendedCommitReason: () => null,
   bindToConsole(methodName: string, args: unknown[]) {
-    const method = (console as unknown as Record<string, (...a: unknown[]) => void>)[methodName]!;
-    return method.bind(console, ...args);
+    const method: unknown = Reflect.get(console, methodName);
+    return (isSink(method) ? method : console.log).bind(console, ...args);
   },
 };
 
-// The typings model every host-config generic; ours are concrete, so cast once here.
-const reconciler = Reconciler(hostConfig as unknown as Parameters<typeof Reconciler>[0]);
+const reconciler = Reconciler(hostConfig);
 
 export interface UiRoot {
   readonly root: HostNode;
@@ -176,7 +179,7 @@ export interface UiRoot {
 export function createUiRoot(ctx: RuntimeContext): UiRoot {
   const root = new HostNode('view', { style: { width: '100%', height: '100%' } }, ctx);
   const container: Container = { root, ctx };
-  const fiberRoot = reconciler.createContainer(
+  const fiberRoot: unknown = reconciler.createContainer(
     container,
     ConcurrentRoot,
     null,

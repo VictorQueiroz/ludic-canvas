@@ -5,10 +5,15 @@ import { Hud } from './Hud.tsx';
 import { createWorld } from './world.ts';
 import './style.css';
 
-const stage = document.querySelector<HTMLElement>('#stage')!;
-const overlay = document.querySelector<HTMLCanvasElement>('#ui')!;
-const worldCanvas = document.querySelector<HTMLCanvasElement>('#world')!;
-const loading = document.querySelector<HTMLElement>('#loading')!;
+function element<T extends Element>(selector: string): T {
+  const found = document.querySelector<T>(selector);
+  if (!found) throw new Error(`Missing ${selector} in index.html`);
+  return found;
+}
+const stage = element<HTMLElement>('#stage');
+const overlay = element<HTMLCanvasElement>('#ui');
+const worldCanvas = element<HTMLCanvasElement>('#world');
+const loading = element<HTMLElement>('#loading');
 const lifetime = new AbortController();
 const game = createGame();
 let ui: UIRoot | undefined;
@@ -53,8 +58,8 @@ try {
     const delta = previous ? Math.min(0.1, Math.max(0, (now - previous) / 1000)) : 0;
     previous = now;
     const elapsed = game.advance(now, delta);
-    world!.draw(elapsed, width, height);
-    ui!.frame(now);
+    world?.draw(elapsed, width, height);
+    ui?.frame(now);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);

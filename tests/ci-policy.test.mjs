@@ -4,8 +4,17 @@ import { join, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { planChecks, evaluateChecks } from '../tools/ci/policy.mjs';
+import { get, parseJson } from '../tools/lib/json.ts';
+import { nth } from './support/narrow.ts';
+
+/** @import { CheckPlan } from '../tools/ci/policy.mjs' */
+/** @typedef {Record<string, { result: string | undefined; outputs?: { plan: string } }>} Needs */
 
 const script = resolve('tools/ci/run.mjs');
+/**
+ * @param {CheckPlan} plan
+ * @returns {Needs}
+ */
 const results = (plan) => ({
   plan: { result: 'success', outputs: { plan: JSON.stringify(plan) } },
   ...Object.fromEntries(
@@ -99,11 +108,20 @@ describe('required CI summaries', () => {
   });
 });
 
+/**
+ * @typedef {{
+ *   directory: string;
+ *   eventPath: string;
+ *   run(command: string, env?: Record<string, string>): { status: number | null; stdout: string; output: string; summary: string };
+ * }} Fixture
+ */
+/** @param {(fixture: Fixture) => void} callback */
 function fixture(callback) {
   const directory = mkdtempSync(join(tmpdir(), 'ludic-ci-'));
   const output = join(directory, 'outputs');
   const summary = join(directory, 'summary');
   const eventPath = join(directory, 'event.json');
+  /** @type {Fixture['run']} */
   const run = (command, env = {}) => {
     writeFileSync(output, '');
     writeFileSync(summary, '');
@@ -137,7 +155,7 @@ it('reports planned skips successfully but exits nonzero without a success outpu
     expect(passed.status).toBe(0);
     expect(passed.output).toBe('passed=true\n');
     expect(passed.summary).toContain('| native-macos | false | skipped |');
-    needs.verify.result = 'skipped';
+    needs.verify = { result: 'skipped' };
     const failed = run('report', { CI_NEEDS: JSON.stringify(needs) });
     expect(failed.status).toBe(1);
     expect(failed.output).toBe('');
@@ -148,9 +166,19 @@ it('reports planned skips successfully but exits nonzero without a success outpu
 
 // Batch the same five commits instead of starting Git 25 times for setup.
 // The planner still runs real three-dot diffs against the returned commit IDs.
+/** @param {string} directory */
 function history(directory) {
   execFileSync('git', ['init', '-q'], { cwd: directory });
+  /**
+   * @param {string} path
+   * @param {string} text
+   */
   const file = (path, text) => `M 100644 inline ${path}\ndata <<END\n${text}\nEND`;
+  /**
+   * @param {number} id
+   * @param {number | null} parent
+   * @param {string[]} changes
+   */
   const commit = (id, parent, ...changes) =>
     [
       `commit refs/heads/fixture-${id}`,
@@ -183,24 +211,24 @@ function history(directory) {
 it('detects the whole PR diff, including source renamed into a prose path and deleted source', () => {
   fixture(({ directory, eventPath, run }) => {
     const [base, proseHead, renamed, laterProse, deleted] = history(directory);
-    const getPlan = (head, env) => {
+    /**
+     * @param {string | undefined} head
+     * @param {Record<string, string>} [env]
+     */
+    const plannedScope = (head, env) => {
       writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: base }, head: { sha: head } } }));
       const result = run('plan', env);
       expect(result.status).toBe(0);
       expect(result.stdout).not.toContain('Change detection unavailable');
-      return JSON.parse(
-        result.output
-          .split('\n')
-          .find((line) => line.startsWith('plan='))
-          .slice(5),
-      );
+      const plan = nth(/^plan=(.*)$/m.exec(result.output) ?? [], 1);
+      return get(parseJson(plan), 'scope');
     };
-    expect(getPlan(proseHead).scope).toBe('documentation');
-    expect(getPlan(proseHead, { GITHUB_EVENT_NAME: 'push' }).scope).toBe('full');
-    expect(getPlan(proseHead, { CI_FULL: 'true' }).scope).toBe('full');
-    expect(getPlan(renamed).scope).toBe('full');
-    expect(getPlan(laterProse).scope).toBe('full');
-    expect(getPlan(deleted).scope).toBe('full');
+    expect(plannedScope(proseHead)).toBe('documentation');
+    expect(plannedScope(proseHead, { GITHUB_EVENT_NAME: 'push' })).toBe('full');
+    expect(plannedScope(proseHead, { CI_FULL: 'true' })).toBe('full');
+    expect(plannedScope(renamed)).toBe('full');
+    expect(plannedScope(laterProse)).toBe('full');
+    expect(plannedScope(deleted)).toBe('full');
   });
 });
 

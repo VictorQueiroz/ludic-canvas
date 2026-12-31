@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Font, FontBook, validateFontMetrics, type AtlasJson } from '../src/gfx/font.ts';
+import { present } from '../src/present.ts';
 const metrics = JSON.parse(readFileSync(new URL('../assets/default-font.json', import.meta.url), 'utf8')) as AtlasJson;
 function book() {
   const fonts = new FontBook();
@@ -22,7 +23,10 @@ describe('production text measurement', () => {
     style.font[0] = 'ui';
     const before = fonts.shape('AA', style, 200);
     const changed = structuredClone(metrics);
-    changed.glyphs.find((glyph) => glyph.unicode === 65)!.advance *= 1.5;
+    present(
+      changed.glyphs.find((glyph) => glyph.unicode === 65),
+      'glyphs match',
+    ).advance *= 1.5;
     fonts.replace(new Font('ui', 0, changed, { handle: {} as WebGLTexture, width: 512, height: 512, bytes: 0 }));
     expect(fonts.shape('AA', style, 200).width).toBeGreaterThan(before.width);
   });

@@ -35,13 +35,13 @@ export function contentIndex(commands: Float32Array) {
   const blends: Blend[] = [];
   const states = new Set<string>();
   for (let at = 0; at < commands.length; at += stride) {
-    const op = commands[at]!;
+    const op = commands[at] ?? 0;
     const tag = patchCode(commands, at);
-    const code = commands[at + 22]! % 8;
+    const code = (commands[at + 22] ?? 0) % 8;
     if (code) {
       const property = kinds.get(code % 4),
-        node = commands[at + 21]!;
-      const model = tag ? Math.floor(code / 4) : commands[at + 23]!;
+        node = commands[at + 21] ?? 0;
+      const model = tag ? Math.floor(code / 4) : (commands[at + 23] ?? 0);
       if ((!tag && code >= 4) || (model !== 0 && model !== 1)) throw new Error('Invalid state blend');
       if (!property || !blendable(op) || ((op === DrawOp.Rect || op === DrawOp.Ring) && commands[at + 11]))
         throw new Error('Invalid state blend');
@@ -56,7 +56,7 @@ export function contentIndex(commands: Float32Array) {
       patches.push({ layer, at, kind });
     }
     if (op === DrawOp.LayerOpen) {
-      const layer = commands[at + 1]!;
+      const layer = commands[at + 1] ?? 0;
       stack.push(layer);
       layers.add(layer);
       offsets.push(at);
@@ -67,8 +67,8 @@ export function contentIndex(commands: Float32Array) {
 
 function multiply(commands: Float32Array, at: number, a: number) {
   for (let i = 0; i < 4; i++) {
-    commands[at + 5 + i] = commands[at + 5 + i]! * a;
-    if (commands[at + 22]! % 8) commands[at + 17 + i] = commands[at + 17 + i]! * a;
+    commands[at + 5 + i] = (commands[at + 5 + i] ?? 0) * a;
+    if ((commands[at + 22] ?? 0) % 8) commands[at + 17 + i] = (commands[at + 17 + i] ?? 0) * a;
   }
 }
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
@@ -80,8 +80,8 @@ export function applyPatches(
   now: number,
 ) {
   for (const { layer, at, kind } of patches) {
-    const op = commands[at]!;
-    const model = commands[at + 23]!;
+    const op = commands[at] ?? 0;
+    const model = commands[at + 23] ?? 0;
     const radius = presented(layer, 'cornerRadius');
     if (radius !== undefined) {
       if (op === DrawOp.Rect || op === DrawOp.Ring) commands[at + 9] = radius + (kind === 'focusRing' ? model : 0);
@@ -90,12 +90,12 @@ export function applyPatches(
     }
     if (kind === 'fill' || kind === 'progressBar' || kind === 'progressRing') {
       const fraction = clamp(Number(animations.presented(layer, kind) ?? model));
-      if (kind !== 'progressRing') commands[at + 3] = commands[at + 3]! * fraction;
+      if (kind !== 'progressRing') commands[at + 3] = (commands[at + 3] ?? 0) * fraction;
       else {
-        const cx = commands[at + 1]!,
-          cy = commands[at + 2]!,
-          r = commands[at + 3]!,
-          step = commands[at + 4]!;
+        const cx = commands[at + 1] ?? 0,
+          cy = commands[at + 2] ?? 0,
+          r = commands[at + 3] ?? 0,
+          step = commands[at + 4] ?? 0;
         const count = Math.max(2, Math.ceil(fraction * 40));
         const arc = (2 * Math.PI * fraction) / count;
         for (let n = 0; n < 2; n++) {
@@ -117,7 +117,7 @@ export function applyPatches(
       const color = animations.presented(layer, kind === 'mix' ? 'tint' : kind) as Color | undefined;
       // Update the off endpoint before applying the state blend, even
       // when the submitted primitive is already showing its on color.
-      if (color) commands.set(color, at + (commands[at + 22]! % 8 >= 4 ? 17 : 5));
+      if (color) commands.set(color, at + ((commands[at + 22] ?? 0) % 8 >= 4 ? 17 : 5));
       if (kind === 'mix') {
         const mix = clamp(Number(animations.presented(layer, 'mix') ?? model));
         multiply(commands, at, mix);
@@ -132,8 +132,8 @@ export function applyBlends(commands: Float32Array, blends: readonly Blend[], an
     if (typeof sample !== 'number') continue;
     const mix = clamp(on ? 1 - sample : sample);
     for (let i = 0; i < 4; i++) {
-      const base = commands[at + 5 + i]!;
-      commands[at + 5 + i] = base + (commands[at + 17 + i]! - base) * mix;
+      const base = commands[at + 5 + i] ?? 0;
+      commands[at + 5 + i] = base + ((commands[at + 17 + i] ?? 0) - base) * mix;
     }
   }
 }

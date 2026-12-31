@@ -2,12 +2,15 @@ import { test, expect, vi } from 'vitest';
 import { View, DrawOp, RecordingRenderer, defaultPlatformMotion, type ViewProps } from '../src/core.ts';
 import { Painter } from '../src/runtime/paint.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
 const box = (top: number, props: ViewProps = {}) => (
   <View style={{ width: 40, height: 20, top, background: '#ff8800' }} focusable label="Marker" {...props} />
 );
-const y = (frame: ReturnType<ReturnType<typeof createMotionHarness>['frame']>) => commands(frame, DrawOp.Rect)[0]![2]!;
+const y = (frame: ReturnType<ReturnType<typeof createMotionHarness>['frame']>) =>
+  nth(nth(commands(frame, DrawOp.Rect), 0), 2);
 
 test('a move added at the layout commit starts at the previous location and controls input', async ({
   onTestFinished,
@@ -36,7 +39,7 @@ test('an active move survives removing the prop and composes with a departing fa
   await ui.render(null);
   const frame = ui.at(70);
   expect(y(frame)).toBe(70);
-  expect(commands(frame, DrawOp.Rect)[0]![8]).toBeCloseTo(0.7);
+  expect(nth(commands(frame, DrawOp.Rect), 0)[8]).toBeCloseTo(0.7);
   expect(commands(ui.at(140), DrawOp.Rect)).toHaveLength(0);
 });
 
@@ -100,12 +103,12 @@ test('an interaction blend samples once while layout moves through a scaled pare
   await ui.render(scene(100));
   const at = ui.at(50);
   expect(y(at)).toBe(75);
-  const opacity = commands(at, DrawOp.Rect)[0]![8]!;
+  const opacity = nth(nth(commands(at, DrawOp.Rect), 0), 8);
   expect(opacity).toBeLessThan(1);
   expect(opacity).toBeGreaterThan(0.25);
   const repeated = ui.at(50);
   expect(y(repeated)).toBe(75);
-  expect(commands(repeated, DrawOp.Rect)[0]![8]).toBe(opacity);
+  expect(nth(commands(repeated, DrawOp.Rect), 0)[8]).toBe(opacity);
   expect(y(ui.at(100))).toBe(100);
 });
 
@@ -203,7 +206,10 @@ test('measurements and tile passes preview the same displacement without consumi
         if (!viewport) return false;
         for (let pass = 0; pass < 2; pass++) {
           const visible = painter.measure(root, frame);
-          measured = visible.find((n) => n.props.label === 'Marker')!.abs.y;
+          measured = present(
+            visible.find((n) => n.props.label === 'Marker'),
+            'visible match',
+          ).abs.y;
           batch.begin(160, 200, frame.time);
           raster.paintScrollContent(viewport, { ...frame, batch }, 10, 200);
           batch.end();
@@ -248,7 +254,7 @@ test('retargeting one coordinate does not restart the other coordinate', async (
   const panel = (left: number, top: number) => (
     <View move={linear} style={{ width: 20, height: 20, left, top, background: '#fff' }} />
   );
-  const position = (at: number) => [...commands(ui.at(at), DrawOp.Rect)[0]!.slice(1, 3)];
+  const position = (at: number) => [...nth(commands(ui.at(at), DrawOp.Rect), 0).slice(1, 3)];
   await ui.render(panel(0, 0));
   await ui.render(panel(100, 120));
   expect(position(50)).toEqual([50, 60]);

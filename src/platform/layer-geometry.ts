@@ -66,9 +66,9 @@ type Point = { x: number; y: number };
 
 // Clip one convex polygon edge at a time. Boundary contact alone has no area.
 function clipEdge(points: Point[], distance: (p: Point) => number) {
-  if (!points.length) return points;
+  let a = points.at(-1);
+  if (!a) return points;
   const out: Point[] = [];
-  let a = points[points.length - 1]!;
   for (const b of points) {
     const start = distance(a),
       end = distance(b);
@@ -104,8 +104,7 @@ export function overlapsPresentedClips(node: HostNode, box: Box, transforms: Pre
     if (!target || !clip || clip.w <= 0 || clip.h <= 0) return false;
     if (space !== target) {
       const [a, b, c, d, tx, ty] = space;
-      for (let i = 0; i < points.length; i++) {
-        const p = points[i]!;
+      for (const [i, p] of points.entries()) {
         const local = unproject(target, a * p.x + c * p.y + tx, b * p.x + d * p.y + ty);
         if (!local) return false;
         points[i] = local;

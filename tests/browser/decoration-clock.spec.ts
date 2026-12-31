@@ -4,14 +4,18 @@ test('native tile effects share the scaled phase and stop repainting under reduc
   await page.goto('/tests/browser/native-scrolling/?kind=loop-clock');
   await expect(page.locator('[data-ludic-scroll-tile="0"]')).toBeAttached();
   const samples = await page.evaluate(() => {
-    const c = (window as any).nativeScrolling;
+    const c = window.nativeScrolling;
     c.pause();
     const sample = (time: number) => {
-      const copied = c.root.frame(time).nativeScroll.copiedTiles;
-      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile="0"]')!;
+      const copied = c.root.frame(time).nativeScroll?.copiedTiles;
+      if (copied === undefined) throw new Error('Missing native scroll info');
+      const tile = document.querySelector<HTMLCanvasElement>('[data-ludic-scroll-tile="0"]');
+      if (!tile) throw new Error('Missing [data-ludic-scroll-tile="0"]');
       const dpr = tile.width / 320;
-      const row = tile.getContext('2d')!.getImageData(0, Math.floor(18 * dpr), tile.width, 1).data;
-      const channel = (x: number, i: number) => row[Math.floor(x * dpr) * 4 + i]!;
+      const context = tile.getContext('2d');
+      if (!context) throw new Error('Missing 2d context');
+      const row = context.getImageData(0, Math.floor(18 * dpr), tile.width, 1).data;
+      const channel = (x: number, i: number) => row[Math.floor(x * dpr) * 4 + i] ?? NaN;
       return {
         copied,
         red: channel(20, 0),

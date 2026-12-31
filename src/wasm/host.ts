@@ -3,7 +3,9 @@
 // stdio). Nothing here touches a real filesystem; stdout/stderr go to the
 // console and everything else reports "not supported".
 
+import { present } from '../present.ts';
 import { fetchBytes, throwIfAborted } from '../resources.ts';
+import { isReactor } from './exports.ts';
 
 const ERRNO_SUCCESS = 0;
 const ERRNO_BADF = 8;
@@ -28,13 +30,14 @@ export function readCString(memory: WebAssembly.Memory, ptr: number, length?: nu
 
 export function hostImports(name: string, mem: ModuleMemory, extraEnv: Record<string, WebAssembly.ImportValue> = {}) {
   const levels = ['debug', 'info', 'warn', 'error'] as const;
-  const view = () => new DataView(mem.memory!.buffer);
+  const memory = () => present(mem.memory, 'instantiated module memory');
+  const view = () => new DataView(memory().buffer);
   let stdout = '';
 
   return {
     env: {
       lc_log(level: number, ptr: number, length: number) {
-        const message = readCString(mem.memory!, ptr, length);
+        const message = readCString(memory(), ptr, length);
         console[levels[level] ?? 'log'](`[${name}] ${message}`);
       },
       ...extraEnv,
@@ -47,7 +50,7 @@ export function hostImports(name: string, mem: ModuleMemory, extraEnv: Record<st
         for (let i = 0; i < iovsLen; i++) {
           const ptr = dv.getUint32(iovs + i * 8, true);
           const len = dv.getUint32(iovs + i * 8 + 4, true);
-          stdout += readCString(mem.memory!, ptr, len);
+          stdout += readCString(memory(), ptr, len);
           written += len;
         }
         const lines = stdout.split('\n');
@@ -83,8 +86,12 @@ export async function instantiate(
   throwIfAborted(options.signal);
   const { instance } = await WebAssembly.instantiate(bytes as BufferSource, imports(mem));
   throwIfAborted(options.signal);
-  mem.memory = instance.exports.memory as WebAssembly.Memory;
+  const { exports } = instance;
+  if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error('The module does not export its memory');
+  const { memory } = exports;
+  mem.memory = memory;
   // Reactor modules run their static constructors from _initialize.
-  (instance.exports._initialize as (() => void) | undefined)?.();
-  return { instance, memory: mem.memory };
+  if (isReactor(exports)) exports._initialize();
+  else if ('_initialize' in exports) throw new Error('Unsupported module initializer');
+  return { instance, memory };
 }

@@ -1,13 +1,14 @@
 import { test, expect, type Locator } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 // Gallery contracts test scene switching; animated entrance has dedicated runtime coverage.
 test.use({ reducedMotion: 'reduce' });
 
 async function expectPlayerVisible(player: Locator) {
-  const box = await player.boundingBox();
+  const box = present(await player.boundingBox(), 'bounding box');
   expect(box).not.toBeNull();
   // WebKit can round a half-visible frame just below 0.5; permit one CSS pixel.
-  await expect(player).toBeInViewport({ ratio: Math.max(0, 0.5 - 1 / box!.height) });
+  await expect(player).toBeInViewport({ ratio: Math.max(0, 0.5 - 1 / box.height) });
 }
 
 test('the Play gallery switches one game viewport and its integration notes', async ({ page }, testInfo) => {
@@ -38,9 +39,10 @@ test('the Play gallery switches one game viewport and its integration notes', as
     await expect
       .poll(() =>
         page.evaluate(() => {
-          const top = document.querySelector('.example-viewer')!.getBoundingClientRect().top;
-          const bottom = document.querySelector('header')!.getBoundingClientRect().bottom;
-          return Math.abs(top - bottom - 12);
+          const viewer = document.querySelector('.example-viewer');
+          const header = document.querySelector('header');
+          if (!viewer || !header) throw new Error('Missing gallery layout');
+          return Math.abs(viewer.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 12);
         }),
       )
       .toBeLessThanOrEqual(1);

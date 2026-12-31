@@ -2,6 +2,7 @@ import { createUI, createScrollHandle, ScrollArea, Text, View, type UIRoot } fro
 import { memo, useLayoutEffect } from 'react';
 import { planTiles, RASTER_BUDGET, TILE_HEIGHT } from './tiles.ts';
 import { version } from '../../package.json';
+import { present } from '../../src/present.ts';
 
 declare const __LUDIC_REVISION__: string;
 const ROW_COUNT = 100;
@@ -251,7 +252,7 @@ export async function createNativeScrollExperiment(scope: HTMLElement & { [owner
       rowBoxes = list.c.map((row) => row.box);
       content.style.height = `${contentHeight}px`;
       for (const [index, button] of nativeButtons.entries()) {
-        const box = rowBoxes[index]!;
+        const box = present(rowBoxes[index], 'row box');
         button.style.top = `${box[1]}px`;
         button.style.height = `${box[3]}px`;
       }
@@ -312,18 +313,16 @@ export async function createNativeScrollExperiment(scope: HTMLElement & { [owner
     if (destroyed || paused) return;
     requested = true;
     if (raf || painting) return;
-    raf = requestAnimationFrame(async () => {
+    raf = requestAnimationFrame(() => {
       raf = 0;
       requested = false;
       painting = true;
-      try {
-        await paintWindow();
-      } catch (error) {
-        report(error);
-      } finally {
-        painting = false;
-        if (requested) schedule();
-      }
+      paintWindow()
+        .catch(report)
+        .finally(() => {
+          painting = false;
+          if (requested) schedule();
+        });
     });
   }
   function setPaused(value: boolean) {

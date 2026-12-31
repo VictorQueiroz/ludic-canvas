@@ -1,43 +1,73 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UiBatch } from '../src/gfx/batch.ts';
 import { TextureStore } from '../src/gfx/textures.ts';
+import { present } from '../src/present.ts';
+import { nth, fake } from './support/narrow.ts';
+import { glConstants } from './support/webgl-constants.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** Bytes of a `bufferData` or `bufferSubData` argument; this batch never uploads a bare size. */
+function bytes(data: AllowSharedBufferSource | number | null) {
+  if (data === null || typeof data === 'number') throw new Error('Expected uploaded contents');
+  return ArrayBuffer.isView(data)
+    ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    : new Uint8Array(data);
+}
+
 function graphics() {
+  const created: object[] = [];
   const buffers = new Map<object, Uint8Array>();
   const bindings = new Map<number, object>();
   const draws: number[][] = [];
-  let constant = 100;
-  let gl: WebGLRenderingContext;
-  const attributes = ['a_pos', 'a_uv', 'a_color', 'a_params', 'a_shape', 'a_local'];
+  // Each program reports the attributes its own shaders declare.
+  const sources = new Map<object, string>();
+  const programs = new Map<object, string[]>();
+  const attributes = (program: object) => present(programs.get(program), 'program attributes');
+  const bound = (target: number) => present(bindings.get(target), 'bound buffer');
   const mock = {
+    ...glConstants,
     createShader: () => ({}),
-    shaderSource() {},
+    shaderSource: (shader: object, source: string) => sources.set(shader, source),
     compileShader() {},
     getShaderParameter: () => true,
     deleteShader() {},
-    createProgram: () => ({}),
-    attachShader() {},
+    createProgram: () => {
+      const program = {};
+      programs.set(program, []);
+      return program;
+    },
+    attachShader(program: object, shader: object) {
+      for (const [, names] of present(sources.get(shader), 'shader source').matchAll(/^\s*attribute \w+ ([^;]+);/gm))
+        attributes(program).push(...present(names, 'attribute names').split(/,\s*/));
+    },
     linkProgram() {},
     deleteProgram() {},
-    getProgramParameter: (_p: unknown, key: number) =>
-      key === gl.LINK_STATUS ? true : key === gl.ACTIVE_ATTRIBUTES ? attributes.length : 0,
-    getActiveAttrib: (_p: unknown, index: number) => ({ name: attributes[index] }),
-    getAttribLocation: (_p: unknown, name: string) => attributes.indexOf(name),
-    getShaderPrecisionFormat: () => ({ precision: 23 }),
+    getProgramParameter: (program: object, key: number) =>
+      key === glConstants.LINK_STATUS ? true : key === glConstants.ACTIVE_ATTRIBUTES ? attributes(program).length : 0,
+    getActiveAttrib: (program: object, index: number) => ({ name: nth(attributes(program), index), size: 1, type: 0 }),
+    getAttribLocation: (program: object, name: string) => attributes(program).indexOf(name),
+    getShaderPrecisionFormat: () => ({ precision: 23, rangeMin: 127, rangeMax: 127 }),
     getExtension: () => null,
     getParameter: () => 0,
-    createBuffer: vi.fn(() => ({})),
+    createBuffer: vi.fn(() => {
+      const buffer = {};
+      created.push(buffer);
+      return buffer;
+    }),
     deleteBuffer: vi.fn((buffer: object) => buffers.delete(buffer)),
     bindBuffer: (target: number, buffer: object) => bindings.set(target, buffer),
-    bufferData: vi.fn((target: number, data: ArrayBufferView) =>
-      buffers.set(bindings.get(target)!, new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()),
+    bufferData: vi.fn((target: number, data: AllowSharedBufferSource | number | null) =>
+      buffers.set(bound(target), bytes(data).slice()),
     ),
-    bufferSubData: vi.fn((target: number, offset: number, data: ArrayBufferView) =>
-      buffers.get(bindings.get(target)!)!.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), offset),
+    bufferSubData: vi.fn((target: number, offset: number, data: AllowSharedBufferSource) =>
+      present(buffers.get(bound(target)), 'buffer contents').set(bytes(data), offset),
     ),
-    drawElements: vi.fn(() => draws.push([...new Float32Array(buffers.get(bindings.get(gl.ARRAY_BUFFER)!)!.buffer)])),
+    drawElements: vi.fn(() =>
+      draws.push([
+        ...new Float32Array(present(buffers.get(bound(glConstants.ARRAY_BUFFER)), 'buffer contents').buffer),
+      ]),
+    ),
     useProgram() {},
     uniform2f() {},
     uniform1f() {},
@@ -53,15 +83,8 @@ function graphics() {
     disableVertexAttribArray() {},
     vertexAttribPointer() {},
   };
-  gl = new Proxy(mock, {
-    get(target, key) {
-      if (key in target) return Reflect.get(target, key);
-      if (typeof key === 'string' && /^[A-Z_0-9]+$/.test(key))
-        return Reflect.set(target, key, constant++) && Reflect.get(target, key);
-      throw new Error(`Unexpected WebGL method ${String(key)}`);
-    },
-  }) as unknown as WebGLRenderingContext;
-  return { gl, mock, buffers, draws };
+  const gl = fake<WebGLRenderingContext>('WebGL', mock);
+  return { gl, mock, created, buffers, draws };
 }
 
 describe('retained UI vertices', () => {
@@ -115,7 +138,7 @@ describe('retained UI vertices', () => {
     expect(mock.bufferSubData).not.toHaveBeenCalled();
     frame(0.8);
     expect(mock.bufferSubData).toHaveBeenCalledOnce();
-    expect(mock.bufferSubData.mock.calls[0]![2].byteLength).toBeLessThan(4 * 18 * 4);
+    expect(bytes(nth(mock.bufferSubData.mock.calls, 0)[2]).byteLength).toBeLessThan(4 * 18 * 4);
     expect(draws[4]).toEqual(first[0]);
     expect(draws[5]).not.toEqual(first[1]);
     const deleted = mock.deleteBuffer.mock.calls.length;
@@ -151,15 +174,15 @@ describe('retained UI vertices', () => {
   });
 
   it('shares one budget across viewport sizes and retains the most recent viewport', () => {
-    const { gl, mock, buffers } = graphics();
+    const { gl, mock, created, buffers } = graphics();
     const batch = new UiBatch(gl);
     const frame = (width: number) => {
       batch.begin(width, 100, 0);
       for (let i = 0; i < 2000; i++) batch.rect(i, 0, 1, 1, [1, 1, 1, 1]);
       batch.end();
     };
-    const streaming = mock.createBuffer.mock.results[0]!.value;
-    const indices = mock.createBuffer.mock.results[1]!.value;
+    const streaming = nth(created, 0);
+    const indices = nth(created, 1);
     for (let width = 200; width < 212; width++) {
       frame(width);
       expect(
@@ -222,10 +245,10 @@ describe('retained UI vertices', () => {
   });
 
   it('keeps retained allocations bounded while oversized frames still render every quad', () => {
-    const { gl, mock, buffers } = graphics();
+    const { gl, mock, created, buffers } = graphics();
     const batch = new UiBatch(gl);
-    const streaming = mock.createBuffer.mock.results[0]!.value;
-    const indices = mock.createBuffer.mock.results[1]!.value;
+    const streaming = nth(created, 0);
+    const indices = nth(created, 1);
     for (let frame = 0; frame < 2; frame++) {
       mock.bufferData.mockClear();
       mock.bufferSubData.mockClear();
@@ -239,7 +262,7 @@ describe('retained UI vertices', () => {
         expect(mock.createBuffer).not.toHaveBeenCalled();
         expect(mock.deleteBuffer).not.toHaveBeenCalled();
         expect(mock.bufferData).toHaveBeenCalledOnce();
-        expect(mock.bufferData.mock.calls[0]![1].byteLength).toBe(8192 * 4 * 18 * 4);
+        expect(bytes(nth(mock.bufferData.mock.calls, 0)[1]).byteLength).toBe(8192 * 4 * 18 * 4);
         expect(mock.bufferSubData).not.toHaveBeenCalled();
       }
       expect(
@@ -258,9 +281,12 @@ it('caches vector limits across lookups and refreshes them after full/context in
   vi.stubGlobal(
     'fetch',
     (_url: unknown, { signal }: RequestInit) =>
-      new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason))),
+      new Promise((_resolve, reject) => {
+        const aborted = present(signal, 'signal');
+        aborted.addEventListener('abort', () => reject(aborted.reason));
+      }),
   );
-  const cache = new TextureStore({ MAX_TEXTURE_SIZE: 1, getParameter } as unknown as WebGLRenderingContext, () => ({
+  const cache = new TextureStore(fake<WebGLRenderingContext>('WebGL', { ...glConstants, getParameter }), () => ({
     url: '/icon.svg',
     kind: 'vector',
   }));
@@ -297,7 +323,7 @@ describe('rectangle instance uploads', () => {
 
   function capable() {
     const { gl, mock } = graphics();
-    const draw = vi.fn();
+    const draw = vi.fn<(mode: number, first: number, count: number, instances: number) => void>();
     const release = vi.fn();
     Object.assign(mock, {
       getExtension: (name: string) =>
@@ -347,8 +373,8 @@ describe('rectangle instance uploads', () => {
     expect(draw.mock.calls.map((args) => args[3])).toEqual([8192, 105]);
     expect(batch.submittedQuads).toBe(8297);
     expect(batch.drawCalls).toBe(2);
-    const bytes = mock.bufferData.mock.calls.reduce((total, [, data]) => total + data.byteLength, 0);
-    expect(bytes).toBeLessThan(8297 * 48);
+    const uploaded = mock.bufferData.mock.calls.reduce((total, [, data]) => total + bytes(data).byteLength, 0);
+    expect(uploaded).toBeLessThan(8297 * 48);
     mock.bufferData.mockClear();
     paint();
     expect(mock.bufferData).not.toHaveBeenCalled();
@@ -356,7 +382,7 @@ describe('rectangle instance uploads', () => {
     run.y[7] = 1;
     paint();
     expect(mock.bufferSubData).toHaveBeenCalledTimes(1);
-    expect(mock.bufferSubData.mock.calls[0]![2].byteLength).toBeLessThan(48);
+    expect(bytes(nth(mock.bufferSubData.mock.calls, 0)[2]).byteLength).toBeLessThan(48);
     batch.dispose();
     expect(mock.deleteBuffer).toHaveBeenCalledTimes(mock.createBuffer.mock.calls.length);
     expect(release).toHaveBeenCalledTimes(2);

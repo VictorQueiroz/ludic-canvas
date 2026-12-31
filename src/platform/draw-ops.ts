@@ -18,7 +18,7 @@ export const DrawOp = {
 export const textured = (op: number) => op === DrawOp.Image || op === DrawOp.Glyph;
 
 export function patchCode(commands: Float32Array, at: number) {
-  return Math.floor(commands[at + 22]! / 8);
+  return Math.floor((commands[at + 22] ?? 0) / 8);
 }
 
 export function checkTextRun(id: number, scale: number) {

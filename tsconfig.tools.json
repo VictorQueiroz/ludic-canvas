@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "moduleDetection": "force",
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["cli/*.mjs", "tools/**/*.mjs", "tools/**/*.ts", "tests/*.mjs", "tests/native/*.js"],
+  "exclude": ["tools/native/host-globals.d.ts"]
+}

@@ -3,12 +3,22 @@ import { nativeSemantics } from './native-semantics.ts';
 import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { nativeCommands, type DrawBridge } from './native-commands.ts';
-import { hostEvent, type PlatformEvent, type PlatformHost } from './host.ts';
+import { hostEvent, type PlatformHost, type RawPlatformEvent } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
-import type { NativeTextProvider } from './contracts.ts';
+import type { LayerAnimationEvent, NativeTextProvider } from './contracts.ts';
+import type { TimelineEvent } from '../motion/timeline.ts';
+import type { AnimatedValueEvent } from '../runtime/motion/values.ts';
 import { createPortableUI, type PortableUIOptions } from './root.ts';
 import { nativeImages, type ImageBridge, type NativeAssets } from './native-images.ts';
 import type { PortableUIRoot } from './root-types.ts';
+
+type NativeEvent =
+  | RawPlatformEvent
+  | { type: 'close' }
+  | { type: 'motion' }
+  | ({ type: 'timeline' } & TimelineEvent)
+  | ({ type: 'animation' } & LayerAnimationEvent)
+  | ({ type: 'animatedValue' } & AnimatedValueEvent);
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   textVersion?: number;
@@ -30,16 +40,7 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   size(surface: number): { width: number; height: number; scale: number };
   presentedValues?(surface: number): ReadonlyMap<number, number>;
   presentedTransforms?(surface: number): import('./layer-geometry.ts').PresentedTransforms | undefined;
-  listen(
-    surface: number,
-    callback:
-      | ((
-          event: Record<string, unknown> & {
-            type: PlatformEvent['type'] | 'close' | 'motion' | 'timeline' | 'animation' | 'animatedValue';
-          },
-        ) => boolean)
-      | null,
-  ): void;
+  listen(surface: number, callback: ((event: NativeEvent) => boolean) | null): void;
   semantics(surface: number, packet: ArrayBuffer): void;
   focus(surface: number, key: number): boolean;
   selectEditor(surface: number, key: number): boolean;
@@ -87,6 +88,13 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   let root: PortableUIRoot | undefined;
   let updateMotion: (() => void) | undefined;
   const syncSemantics = nativeSemantics((packet) => bridge.semantics(surface, packet));
+  // Optional capabilities are negotiated once per surface.
+  const presentedValues = bridge.presentedValues?.bind(bridge),
+    presentedTransforms = bridge.presentedTransforms?.bind(bridge),
+    textCaret = bridge.textCaret?.bind(bridge),
+    scrollRegions = bridge.scrollRegions?.bind(bridge),
+    scrollOffset = bridge.scrollOffset?.bind(bridge),
+    setScrollOffset = bridge.setScrollOffset?.bind(bridge);
   const host: PlatformHost = {
     scheduler: {
       now: () => performance.now(),
@@ -95,20 +103,20 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       microtask: (callback) => queueMicrotask(callback),
     },
     size: () => bridge.size(surface),
-    ...(bridge.presentedValues ? { presentedValues: () => bridge.presentedValues!(surface) } : {}),
-    ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
+    ...(presentedValues ? { presentedValues: () => presentedValues(surface) } : {}),
+    ...(presentedTransforms ? { presentedTransforms: () => presentedTransforms(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
         if (raw.type === 'animatedValue') {
-          root?.animatedValueEvent?.(raw as unknown as import('../runtime/motion/values.ts').AnimatedValueEvent);
+          root?.animatedValueEvent?.(raw);
           return true;
         }
         if (raw.type === 'timeline') {
-          root?.timelineEvent?.(raw as unknown as import('../motion/timeline.ts').TimelineEvent);
+          root?.timelineEvent?.(raw);
           return true;
         }
         if (raw.type === 'animation') {
-          root?.animationEvent?.(raw as unknown as import('./contracts.ts').LayerAnimationEvent);
+          root?.animationEvent?.(raw);
           return true;
         }
         if (raw.type === 'close') {
@@ -138,9 +146,9 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       };
     },
     syncSemantics,
-    ...(bridge.textCaret && {
+    ...(textCaret && {
       syncTextCaret: (caret) =>
-        caret ? bridge.textCaret!(surface, caret.x, caret.y, caret.width, caret.height) : bridge.textCaret!(surface),
+        caret ? textCaret(surface, caret.x, caret.y, caret.width, caret.height) : textCaret(surface),
     }),
     focus: (key) => bridge.focus(surface, key ?? 0),
     focusSurface: () => {
@@ -193,11 +201,11 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
     const layout = new NativeYogaLayout(bridge);
     const renderer = nativeCommands(bridge, surface);
     const presentation =
-      bridge.scrollRegions && bridge.scrollOffset && bridge.setScrollOffset
+      scrollRegions && scrollOffset && setScrollOffset
         ? new NativeScrollPresentation(
-            (geometry) => bridge.scrollRegions!(surface, geometry),
-            (id) => bridge.scrollOffset!(surface, id),
-            (id, offset, contentHeight) => bridge.setScrollOffset!(surface, id, offset, contentHeight),
+            (geometry) => scrollRegions(surface, geometry),
+            (id) => scrollOffset(surface, id),
+            (id, offset, contentHeight) => setScrollOffset(surface, id, offset, contentHeight),
           )
         : undefined;
     root = createPortableUI({

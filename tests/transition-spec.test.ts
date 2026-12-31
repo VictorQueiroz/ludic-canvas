@@ -57,6 +57,7 @@ test('the animation scale lengthens every spec, and Reduce Motion stops movement
 });
 
 import { retarget, settledTween, sampleTween } from '../src/runtime/motion/channel.ts';
+import { nth } from './support/narrow.ts';
 test('shared scalar keyframes cannot change the dimension of a color channel', () => {
   const color = [0, 0, 0, 1];
   const tween = retarget(
@@ -82,7 +83,7 @@ test('a fractional speed restarts the channel on its absolute repeat boundary', 
   const spec = timing(1000, 'linear', { speed: 2.7, repeat: 1 });
   const tween = retarget(settledTween([0], 0), [100], spec, start, defaultMotion);
   const boundary = start + 1000 / 2.7;
-  assert.ok(sampleTween(tween, boundary - 0.001, defaultMotion).value[0]! > 99);
+  assert.ok(nth(sampleTween(tween, boundary - 0.001, defaultMotion).value, 0) > 99);
   assert.deepEqual(sampleTween(tween, boundary, defaultMotion).value, [0]);
   assert.equal(sampleTween(tween, start + 2000 / 2.7, defaultMotion).running, false);
 });

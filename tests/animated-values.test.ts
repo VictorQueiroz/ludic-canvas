@@ -105,11 +105,12 @@ it('keeps the sampled endpoint on completion and between frames', async () => {
     const value = new AnimatedValue(system, 0);
     const first = value.animateTo(100, timing(100, 'linear', { repeat: 1, autoreverse: true }));
     now = 200;
-    if (retarget) value.animateTo(5, timing(50));
-    else system.tick(now);
+    const second = retarget ? value.animateTo(5, timing(50)) : undefined;
+    if (!second) system.tick(now);
     expect(value.value).toBe(0);
     await expect(first).resolves.toEqual({ value: 0, velocity: 0 });
     value.destroy();
+    if (second) await expect(second).rejects.toBeInstanceOf(AnimationInterrupted);
   }
 });
 it('freezes derived position and velocity when disposed', () => {

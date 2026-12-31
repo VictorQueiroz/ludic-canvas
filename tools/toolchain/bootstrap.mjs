@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, cpSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorMessage } from '../lib/json.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT = join(ROOT, '.toolchain');
@@ -40,8 +41,9 @@ function findLlvmRoot() {
     '/usr/lib/llvm-23',
     '/usr/lib/llvm-22',
     '/usr/lib/llvm-21',
-  ].filter(Boolean);
+  ];
   for (const root of candidates) {
+    if (!root) continue;
     const clang = join(root, 'bin', 'clang');
     if (!existsSync(clang)) continue;
     const targets = tryExec(join(root, 'bin', 'llc'), ['--version']) ?? '';
@@ -51,19 +53,25 @@ function findLlvmRoot() {
   throw new Error('No LLVM with the wasm32 backend found. Install `brew install llvm lld` or pass --llvm <root>.');
 }
 
+/** @param {string} llvmRoot */
 function findWasmLd(llvmRoot) {
+  const lld = tryExec('brew', ['--prefix', 'lld']);
   const candidates = [
     join(llvmRoot, 'bin', 'wasm-ld'),
-    tryExec('brew', ['--prefix', 'lld']) && join(tryExec('brew', ['--prefix', 'lld']), 'bin', 'wasm-ld'),
+    lld ? join(lld, 'bin', 'wasm-ld') : undefined,
     '/opt/homebrew/bin/wasm-ld',
     '/usr/local/bin/wasm-ld',
     '/usr/bin/wasm-ld',
-  ].filter(Boolean);
-  const found = candidates.find((p) => existsSync(p));
+  ];
+  const found = candidates.find((p) => p !== undefined && existsSync(p));
   if (!found) throw new Error('wasm-ld not found. Install lld (`brew install lld`).');
   return found;
 }
 
+/**
+ * @param {string} cmd
+ * @param {string[]} args
+ */
 function tryExec(cmd, args) {
   try {
     return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -72,6 +80,10 @@ function tryExec(cmd, args) {
   }
 }
 
+/**
+ * @param {string} file
+ * @param {string} sha256
+ */
 async function download(file, sha256) {
   const cache = join(OUT, 'downloads');
   mkdirSync(cache, { recursive: true });
@@ -97,6 +109,7 @@ async function main() {
   const wasmLd = findWasmLd(llvmRoot);
   const clang = join(llvmRoot, 'bin', 'clang');
   const hostResourceDir = tryExec(clang, ['-print-resource-dir']);
+  if (!hostResourceDir) throw new Error(`Could not read the resource directory of ${clang}`);
   const clangVersion = tryExec(clang, ['--version'])?.split('\n')[0];
 
   const sysrootTar = await download(WASI_SDK.sysroot.file, WASI_SDK.sysroot.sha256);
@@ -135,7 +148,7 @@ async function main() {
   console.log(`  wasm-ld:      ${wasmLd}`);
 }
 
-main().catch((err) => {
-  console.error(`✗ ${err.message}`);
+main().catch((/** @type {unknown} */ err) => {
+  console.error(`✗ ${errorMessage(err)}`);
   process.exit(1);
 });

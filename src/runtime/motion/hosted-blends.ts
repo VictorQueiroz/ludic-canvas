@@ -1,3 +1,4 @@
+import { present } from '../../present.ts';
 import type { LayerAnimationEvent, RenderContext, Rgba } from '../../platform/contracts.ts';
 import { sampleOnClock } from '../../motion/sample.ts';
 import { defaultMotion } from '../../motion/spec.ts';
@@ -102,7 +103,7 @@ function sample(run: Run, now: number) {
     run.from,
     run.target,
     now,
-    run.start!,
+    run.start ?? now,
     undefined,
     defaultMotion,
   ).value;
@@ -218,7 +219,7 @@ export class HostedBlends {
             node.tweens.set('blend:' + property, {
               from: [previous.from],
               to: [previous.target],
-              start: previous.start!,
+              start: present(previous.start, 'held blend clock'),
               spec: blendSpec(property, previous.scale),
             });
         }
@@ -238,10 +239,10 @@ export class HostedBlends {
   }
   openFade(batch: RenderContext, run: Run) {
     const { property, scale, id, target } = run;
-    const { layer, on, off } = run.fade!;
+    const { layer, on, off } = present(run.fade, 'opacity fade');
     const opacity = target ? on : off;
     if (!run.emitted) {
-      batch.animate!({
+      batch.animate?.({
         layer,
         property: 'opacity',
         from: target ? off : on,
@@ -251,15 +252,15 @@ export class HostedBlends {
       });
       run.emitted = true;
     }
-    batch.openLayer!(layer, { ...effectBase, opacity });
+    batch.openLayer?.(layer, { ...effectBase, opacity });
   }
   tag(batch: RenderContext, run: Run, off: Rgba, on: Rgba) {
     const { node, property, from, target, scale, id } = run;
     if (!run.emitted) {
-      batch.animate!({ layer: node.id, property, from, target, id, spec: blendSpec(property, scale) });
+      batch.animate?.({ layer: node.id, property, from, target, id, spec: blendSpec(property, scale) });
       run.emitted = true;
     }
-    batch.blend!({ node: node.id, property, model: target, other: target ? off : on });
+    batch.blend?.({ node: node.id, property, model: target, other: target ? off : on });
     return target ? on : off;
   }
   // Mirror only the endpoints on submission. A retarget inherits the host's
@@ -277,7 +278,15 @@ export class HostedBlends {
     const result = { ...initial };
     for (const key of ['background', 'borderColor', 'color', 'tint'] as const) {
       const pair = run.colors?.[key];
-      if (pair) result[key] = pair.off.map((v, i) => v + (pair.on[i]! - v) * strength) as unknown as Rgba;
+      if (!pair) continue;
+      const [r, g, b, a] = pair.off,
+        [r1, g1, b1, a1] = pair.on;
+      result[key] = [
+        r + (r1 - r) * strength,
+        g + (g1 - g) * strength,
+        b + (b1 - b) * strength,
+        a + (a1 - a) * strength,
+      ];
     }
     return result;
   }

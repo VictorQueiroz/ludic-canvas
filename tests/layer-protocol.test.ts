@@ -10,6 +10,8 @@ import {
   type LayerProperties,
 } from '../src/core.ts';
 import { nativeCommands } from '../src/platform/native-commands.ts';
+import { present } from '../src/present.ts';
+import { capable, nth } from './support/narrow.ts';
 
 const uv = [0, 0, 1, 1] as const,
   white = [1, 1, 1, 1] as const;
@@ -33,13 +35,14 @@ const box: LayerProperties = {
   clip: true,
 };
 const ops = (frame: DrawFrame) => [...frame.commands.filter((_, i) => i % stride === 0)];
-function scene(r: CommandRenderer, outer = box, inner = box, image = a) {
-  r.openLayer!(1, outer);
-  r.openLayer!(2, inner);
+function scene(renderer: CommandRenderer, outer = box, inner = box, image = a) {
+  const r = capable(renderer, 'openLayer', 'closeLayer');
+  r.openLayer(1, outer);
+  r.openLayer(2, inner);
   r.image(image, 0, 0, 5, 6, uv, white);
-  r.closeLayer!();
+  r.closeLayer();
   r.rect(1, 2, 3, 4, white);
-  return r.closeLayer!();
+  return r.closeLayer();
 }
 
 it('negotiates only explicit v2 hosts and preserves v1 calls and defaults', () => {
@@ -53,7 +56,7 @@ it('negotiates only explicit v2 hosts and preserves v1 calls and defaults', () =
     else expect(r.openLayer).toBeUndefined();
     r.end();
     expect(submit.mock.calls[0]).toHaveLength(drawVersion === 2 ? 7 : 6);
-    expect(submit.mock.calls[0]![6]).toBe(drawVersion === 2 ? 2 : undefined);
+    expect(nth(submit.mock.calls, 0)[6]).toBe(drawVersion === 2 ? 2 : undefined);
     r.dispose();
   }
 });
@@ -79,7 +82,7 @@ it('retains nested content independently of placement and compares texture ident
   const next = decoder.decode(r.frame);
   expect(ops(next)).toEqual([9, 9, 3, 11, 0, 11]);
   expect(next.commands[2]).toBe(10);
-  expect(next.resources[next.commands[2 * stride + 13]!]).toBe(a);
+  expect(next.resources[nth(next.commands, 2 * stride + 13)]).toBe(a);
   r.begin(40, 50, 2);
   expect(scene(r, box, { ...box, y: 4 })).toBe(false);
   r.end();
@@ -155,13 +158,16 @@ it('evicts missing children and rejects reuse after a gap, reset, or protocol ch
 it('restores full output after refused submissions and unclosed layers', () => {
   const decoder = new RetainedLayerDecoder();
   const seen: number[][] = [];
-  const r = new CommandRenderer(
-    (frame) => {
-      seen.push(ops(frame));
-      if (frame.time === 1) throw new Error('no surface');
-      decoder.decode(frame);
-    },
-    { version: 2 },
+  const r = capable(
+    new CommandRenderer(
+      (frame) => {
+        seen.push(ops(frame));
+        if (frame.time === 1) throw new Error('no surface');
+        decoder.decode(frame);
+      },
+      { version: 2 },
+    ),
+    'openLayer',
   );
   r.begin(10, 10, 0);
   scene(r);
@@ -176,28 +182,28 @@ it('restores full output after refused submissions and unclosed layers', () => {
   scene(r);
   r.end();
   r.begin(10, 10, 3);
-  r.openLayer!(1, box);
+  r.openLayer(1, box);
   expect(() => r.end()).toThrow(/left open/);
   r.begin(10, 10, 4);
   scene(r);
   r.end();
   expect(seen).toEqual([[9, 9, 3, 11, 0, 11], [10], [9, 9, 3, 11, 0, 11], [9, 9, 3, 11, 0, 11]]);
   r.dispose();
-  expect(() => r.openLayer!(1, box)).toThrow(/outside/);
+  expect(() => r.openLayer(1, box)).toThrow(/outside/);
 });
 
 it('checks identifiers, balance, finite placement and empty omissions without poisoning the next layer', () => {
-  const r = new RecordingRenderer({ version: 2 });
+  const r = capable(new RecordingRenderer({ version: 2 }), 'closeLayer', 'openLayer');
   r.begin(10, 10, 0);
-  expect(() => r.closeLayer!()).toThrow(/No layer/);
-  for (const id of [0, -1, 2.3, 2 ** 24]) expect(() => r.openLayer!(id, box)).toThrow(/id/);
-  expect(() => r.openLayer!(1, { ...box, rotation: 1e80 })).toThrow(/finite/);
-  r.openLayer!(1, box);
-  r.closeLayer!(true);
+  expect(() => r.closeLayer()).toThrow(/No layer/);
+  for (const id of [0, -1, 2.3, 2 ** 24]) expect(() => r.openLayer(id, box)).toThrow(/id/);
+  expect(() => r.openLayer(1, { ...box, rotation: 1e80 })).toThrow(/finite/);
+  r.openLayer(1, box);
+  r.closeLayer(true);
   expect(r.recording.position).toBe(0);
-  r.openLayer!(1, box);
-  expect(() => r.openLayer!(1, box)).toThrow(/Duplicate/);
-  r.closeLayer!();
+  r.openLayer(1, box);
+  expect(() => r.openLayer(1, box)).toThrow(/Duplicate/);
+  r.closeLayer();
   r.end();
   expect(ops(r.frame)).toEqual([9, 11]);
   expect(r.submittedQuads).toBe(0);
@@ -243,14 +249,14 @@ it('rejects invalid streams atomically, including duplicate implicit descendants
 
 it('keeps local clips and independent references around changed content', () => {
   const decoder = new RetainedLayerDecoder(),
-    r = new RecordingRenderer({ version: 2 });
+    r = capable(new RecordingRenderer({ version: 2 }), 'openLayer', 'closeLayer');
   for (let n = 0; n < 3; n++) {
     r.begin(10, 10, n);
     for (const id of [1, 2, 3]) {
-      r.openLayer!(id, box);
+      r.openLayer(id, box);
       r.setClip([1, 2, 3, 4]);
       r.rect(id === 2 ? n : 0, 2, 3, 4, white);
-      r.closeLayer!();
+      r.closeLayer();
     }
     r.end();
     if (n) expect(ops(r.frame)).toEqual([10, 9, 7, 0, 11, 10]);
@@ -261,14 +267,14 @@ it('keeps local clips and independent references around changed content', () => 
 });
 
 it('handles deep nesting iteratively and detects changes at the innermost level', () => {
-  const r = new RecordingRenderer({ version: 2 }),
+  const r = capable(new RecordingRenderer({ version: 2 }), 'openLayer', 'closeLayer'),
     decoder = new RetainedLayerDecoder();
   const depth = 6000;
   for (const time of [0, 1, 2]) {
     r.begin(10, 10, time);
-    for (let id = 1; id <= depth; id++) r.openLayer!(id, box);
+    for (let id = 1; id <= depth; id++) r.openLayer(id, box);
     r.rect(time === 2 ? 1 : 0, 1, 2, 3, white);
-    for (let id = depth; id > 0; id--) r.closeLayer!();
+    for (let id = depth; id > 0; id--) r.closeLayer();
     r.end();
     const size = (2 * depth + 1) * stride;
     expect(r.frame.commands.length).toBe(time === 1 ? stride : size);
@@ -277,13 +283,13 @@ it('handles deep nesting iteratively and detects changes at the innermost level'
 });
 
 it('keeps native text IDs distinct from texture indices when decoding reused layers', () => {
-  const r = new RecordingRenderer({ version: 2 });
+  const r = capable(new RecordingRenderer({ version: 2 }), 'openLayer', 'closeLayer');
   const decoder = new RetainedLayerDecoder();
   for (const time of [0, 1]) {
     r.begin(80, 80, time);
-    r.openLayer!(1, { ...box, x: time });
+    r.openLayer(1, { ...box, x: time });
     r.textRun(37, 4, 9, 2, white, white);
-    r.closeLayer!();
+    r.closeLayer();
     r.end();
     if (time) expect(ops(r.frame)).toEqual([DrawOp.LayerReuse]);
     const frame = decoder.decode(r.frame);
@@ -294,13 +300,17 @@ it('keeps native text IDs distinct from texture indices when decoding reused lay
 
 it('retains loop signatures through replay, but not through rejected or absent layers', () => {
   const submit = vi.fn();
-  const r = new CommandRenderer(submit, { version: 2, motion: true, decorations: true });
+  const r = capable(
+    new CommandRenderer(submit, { version: 2, motion: true, decorations: true }),
+    'beginLoop',
+    'closeLayer',
+  );
   const start = vi.fn(() => ({ layer: 1, property: 'opacity' as const, target: 1 }));
   function frame(time: number) {
     r.begin(30, 40, time);
-    r.beginLoop!(1, box, 'fixed', start);
+    r.beginLoop(1, box, 'fixed', start);
     r.rect(1, 2, 3, 4, white);
-    r.closeLayer!();
+    r.closeLayer();
     r.end();
   }
   frame(0);

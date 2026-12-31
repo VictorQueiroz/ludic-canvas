@@ -1,3 +1,9 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/**
+ * @param {CodeRenderer['code']} code
+ * @param {string} version
+ */
 export function editingGuide(code, version) {
   const pending = Number(version.split('.')[0]) === 0 && Number(version.split('.')[1]) < 7;
   return `${pending ? '<p><strong>Unreleased:</strong> native fields are available in this source checkout and its local tarball, not npm 0.6.0.</p>' : ''}

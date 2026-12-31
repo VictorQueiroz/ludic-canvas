@@ -1,3 +1,4 @@
+/** @import {} from './host-bridge.d.ts' */
 const bridge = globalThis.__ludicNative;
 const surface = bridge.createSurface('Ludic teardown regression', 200, 100);
 let received = false;

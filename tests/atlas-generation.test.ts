@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { Font, FontBook, shapeKey, cachedShape } from '../src/gfx/font.ts';
+import { present } from '../src/present.ts';
+import { defaultMetrics } from './support/json.ts';
 it('expires retained run identities on replacement, independently for each root', () => {
-  const metrics = JSON.parse(readFileSync('assets/default-font.json', 'utf8'));
+  const metrics = defaultMetrics();
   const font = () => new Font('ui', 0, metrics, { ...metrics.atlas, handle: {}, bytes: 0 });
   const a = new FontBook(),
     b = new FontBook(),
@@ -15,9 +16,9 @@ it('expires retained run identities on replacement, independently for each root'
   a.replace(font());
   const next = a.shape('AV', style);
   expect(next).not.toBe(first);
-  expect(cachedShape(a, shapeKey(first)!)).toBeUndefined();
+  expect(cachedShape(a, present(shapeKey(first), 'shape key'))).toBeUndefined();
   expect(b.shape('AV', style)).toBe(other);
   for (let i = 0; i < 2000; i++) a.shape(String(i), style);
-  expect(cachedShape(a, shapeKey(next)!)).toBeUndefined();
+  expect(cachedShape(a, present(shapeKey(next), 'shape key'))).toBeUndefined();
   expect(a.shape('AV', style)).toEqual(first);
 });

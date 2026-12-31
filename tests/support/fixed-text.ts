@@ -1,4 +1,5 @@
 import type { NativeTextProvider } from '../../src/core.ts';
+import { present } from '../../src/present.ts';
 
 // Deterministic UTF-16 advances for ownership and geometry tests, not font shaping.
 export class FixedText implements NativeTextProvider {
@@ -20,11 +21,11 @@ export class FixedText implements NativeTextProvider {
     if (!this.runs.delete(id)) throw new Error('Released unknown text run');
   }
   range(id: number, start: number, end: number) {
-    const { advance, height } = this.runs.get(id)!;
+    const { advance, height } = present(this.runs.get(id), 'runs entry');
     return [[start * advance, 0, (end - start) * advance, height]] as const;
   }
   carets(id: number) {
-    const { text, advance } = this.runs.get(id)!;
+    const { text, advance } = present(this.runs.get(id), 'runs entry');
     return Array.from({ length: text.length + 1 }, (_, index) => index * advance);
   }
 }

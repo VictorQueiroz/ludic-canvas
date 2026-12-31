@@ -1,3 +1,6 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/** @param {CodeRenderer['code']} code */
 export function surveyPage(code) {
   return `<div class="game-heading"><div><p class="eyebrow"><span class="status-dot"></span> THREE.JS + LUDIC CANVAS / PLAYABLE 3D EXAMPLE</p><h1>Kestrel Survey</h1><p>Read an unfamiliar world. Pilot a small rover across a procedural desert, visit three mineral sites, and complete your field collection.</p></div><a class="text-link" href="https://github.com/VictorQueiroz/ludic-canvas/tree/main/examples/kestrel-survey">Get the example project ↗</a></div>
 <section class="survey-frame" aria-label="Kestrel Survey 3D game"><div id="survey-stage"><canvas id="survey-world" aria-hidden="true"></canvas><canvas id="survey-ui" aria-label="Kestrel Survey interface. Navigate to three survey sites and collect their samples. Use W A S D to drive, Shift to boost, E to sample, and Escape to pause."></canvas><p id="survey-loading" role="status">Preparing the desert and two MSDF font families...</p></div><div class="survey-status"><span>3D WORLD + A FULLY CUSTOM CANVAS UI</span><span id="survey-stats">Initializing two independent renderers</span></div></section>

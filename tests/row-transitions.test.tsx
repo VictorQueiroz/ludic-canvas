@@ -3,6 +3,8 @@ import { useLayoutEffect, useState } from 'react';
 import { test, expect, vi } from 'vitest';
 import { VirtualList, View, DrawOp, createVirtualListHandle, createScrollHandle } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
 const rows = (
   items: string[],
@@ -33,12 +35,12 @@ test('keyed rows leave semantics at once, move independently and revive once', a
   expect(labels()).toEqual(['B']);
   const mid = commands(ui.at(50), DrawOp.Rect);
   expect(mid).toHaveLength(2);
-  expect(mid[0]![8]).toBeCloseTo(0.5);
-  expect(mid[1]![2]).toBeCloseTo(10);
+  expect(nth(mid, 0)[8]).toBeCloseTo(0.5);
+  expect(nth(mid, 1)[2]).toBeCloseTo(10);
   const revived = commands(await ui.render(rows(['A', 'B'])), DrawOp.Rect);
   expect(labels()).toEqual(['A', 'B']);
   expect(revived).toHaveLength(2);
-  expect(revived[0]![8]).toBeCloseTo(0.5);
+  expect(nth(revived, 0)[8]).toBeCloseTo(0.5);
   expect(commands(ui.at(150), DrawOp.Rect).map((r) => r[2])).toEqual([0, 20]);
 });
 
@@ -82,8 +84,8 @@ test('motion props cannot replace the identity or input policy of a focused row'
   );
   const option = (label: string) => ui.host.semantics.find((n) => n.role === 'option' && n.label === label);
   await ui.render(list([1, '1']));
-  const text = option('string')!;
-  await ui.flush(() => ui.host.activate(text.id!));
+  const text = present(option('string'), 'option()');
+  await ui.flush(() => ui.host.activate(present(text.id, 'id')));
   expect(press).toHaveBeenCalledWith('1', 1);
   expect(ui.host.focused).toBe(text.key);
   await ui.render(list(['1']));
@@ -170,7 +172,7 @@ function fixture(
 type Harness = ReturnType<typeof createMotionHarness>;
 const red = (frame: ReturnType<Harness['frame']>) =>
   commands(frame, DrawOp.Rect)
-    .filter((c) => c[5]! > 0 && c[6] === 0 && c[7] === 0)
+    .filter((c) => nth(c, 5) > 0 && c[6] === 0 && c[7] === 0)
     .map((c) => [c[2], c[8]]);
 const position = (ui: Harness, key: string) => ui.host.semantics.find((n) => n.role === 'option' && n.label === key)?.y;
 const reject = (ui: Harness) =>
@@ -270,7 +272,10 @@ test('evicting and reusing a key does not revive a previous data removal off win
   onTestFinished(ui.destroy);
   const h = createVirtualListHandle();
   await ui.render(fixture(h, alphabet));
-  const key = ui.host.semantics.find((n) => n.label === 'D')!.key;
+  const key = present(
+    ui.host.semantics.find((n) => n.label === 'D'),
+    'semantics match',
+  ).key;
   await ui.render(
     fixture(
       h,
@@ -428,7 +433,7 @@ test('recycling a long lazy list releases every evicted layout by the next accep
   await ui.render(
     <VirtualList
       items={Array.from({ length: 500 }, (_, i) => i)}
-      getItemKey={(n) => n}
+      getItemKey={(n: number) => n}
       getItemLabel={String}
       getItemTransition={() => ({ exit: fade, move: linear })}
       renderItem={() => null}

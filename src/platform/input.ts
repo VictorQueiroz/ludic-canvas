@@ -255,10 +255,11 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   }
   navigate(direction: 'up' | 'down' | 'left' | 'right') {
     const candidates = this.#controls();
-    if (!candidates.length) return false;
+    const [first] = candidates;
+    if (!first) return false;
     const current = this.#eligible(this.#focused) ? this.#focused : undefined;
     for (let n = current; n && inside(n, this.modal); n = n.parent) if (n.props.onNavigate?.(direction)) return true;
-    if (!current) return this.#host.focus(candidates[0]!.semanticKey);
+    if (!current) return this.#host.focus(first.semanticKey);
     const from = this.#projected?.get(current)?.abs ?? current.abs;
     let best: HostNode | undefined,
       score = Infinity;
@@ -305,10 +306,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   #key(e: HostKeyEvent) {
     const focused = this.#eligible(this.#focused) ? this.#focused : undefined,
       editor = focused?.props.editor;
-    if (editor) {
+    if (focused && editor) {
       if (editorTakesScroll(e)) interruptScrollPath(focused);
       e.stopPropagation();
-      if (e.isComposing || this.#composing.has(focused!.semanticKey)) return;
+      if (e.isComposing || this.#composing.has(focused.semanticKey)) return;
       if (e.key !== 'Tab' && e.key !== 'Escape') {
         if (
           e.key === 'Enter' &&
@@ -328,8 +329,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     }
     let stopped = false;
     for (let n = focused; n && inside(n, this.modal); n = n.parent) {
+      const node = n;
       this.call(() =>
-        n!.props.onKeyDown?.({
+        node.props.onKeyDown?.({
           ...e,
           stopPropagation() {
             stopped = true;
@@ -343,7 +345,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     if (e.defaultPrevented || stopped) return;
     if (e.key === 'Tab') {
       const candidates = this.#controls().filter((n) => (n.props.tabIndex ?? 0) >= 0);
-      const index = candidates.indexOf(focused!);
+      const index = focused ? candidates.indexOf(focused) : -1;
       const next =
         candidates[
           index < 0
@@ -455,7 +457,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     let next: TextCaretRect | undefined;
     if (node && caret && this.#eligible(node)) {
       const projected = this.#projected?.get(node);
-      const box = projected ? node.layerBox! : node.abs;
+      const box = (projected && node.layerBox) ?? node.abs;
       const scaleX = box.w / node.box.w || 1,
         scaleY = box.h / node.box.h || 1;
       const local = { x: box.x + caret.x * scaleX, y: box.y + caret.y * scaleY, w: scaleX, h: caret.height * scaleY };

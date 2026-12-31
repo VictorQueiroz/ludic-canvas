@@ -1,32 +1,25 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import vectors from '../fixtures/motion/vectors.json' with { type: 'json' };
 import { activeDuration, sample, sampleVector, type VectorSpec } from '../../src/motion/sample.ts';
 import { steps } from '../../src/motion/curves.ts';
 import { oscillator, springParameters } from '../../src/motion/spring.ts';
 import { defaultMotion, type AnimationSpec, type MotionValue } from '../../src/motion/spec.ts';
 import { toVector } from '../../src/motion/values.ts';
+import { nth } from '../support/narrow.ts';
+import { motionVectors } from '../support/motion-fixtures.ts';
 
 const close = (actual: readonly number[], expected: readonly number[], tolerance: number, message: string) => {
   assert.equal(actual.length, expected.length, message);
   actual.forEach((value, i) =>
     assert.ok(
-      Math.abs(value - expected[i]!) <= tolerance,
+      Math.abs(value - nth(expected, i)) <= tolerance,
       `${message}: component ${i} is ${value}, not ${expected[i]}`,
     ),
   );
 };
 
 test('the evaluator reproduces the shared vectors', () => {
-  for (const vector of vectors as unknown as {
-    name: string;
-    spec: AnimationSpec;
-    from: MotionValue;
-    to: MotionValue;
-    elapsed: number;
-    initialVelocity?: MotionValue;
-    expect: { value: MotionValue; velocity: MotionValue; settled: boolean };
-  }[]) {
+  for (const vector of motionVectors) {
     const result = sample(vector.spec, vector.from, vector.to, vector.elapsed, vector.initialVelocity);
     const label = `${vector.name} at ${vector.elapsed} ms`;
     close(toVector(result.value), toVector(vector.expect.value), 1e-4, `${label}: value`);
@@ -49,10 +42,10 @@ test('velocity is the derivative of the value', () => {
   for (const [name, spec, from, to, velocity] of specs) {
     for (const t of [20, 90, 170, 260]) {
       const h = 1e-3;
-      const before = sampleVector(spec, from, to, t - h, velocity).value[0]!;
-      const after = sampleVector(spec, from, to, t + h, velocity).value[0]!;
+      const before = nth(sampleVector(spec, from, to, t - h, velocity).value, 0);
+      const after = nth(sampleVector(spec, from, to, t + h, velocity).value, 0);
       const derivative = ((after - before) / (2 * h)) * 1000;
-      const reported = sampleVector(spec, from, to, t, velocity).velocity[0]!;
+      const reported = nth(sampleVector(spec, from, to, t, velocity).velocity, 0);
       assert.ok(Math.abs(derivative - reported) <= 1e-3 * Math.max(1, Math.abs(reported)), `${name} at ${t} ms`);
     }
   }
@@ -82,8 +75,8 @@ test('a spring retargeted mid-flight keeps its velocity, so the curve has no cor
   close(start.value, flight.value, 1e-9, 'value at the switch');
   close(start.velocity, flight.velocity, 1e-9, 'velocity at the switch');
   const h = 0.01;
-  const left = ((flight.value[0]! - sampleVector(spec, [0], [100], switchAt - h).value[0]!) / h) * 1000;
-  const right = ((retarget(switchAt + h).value[0]! - flight.value[0]!) / h) * 1000;
+  const left = ((nth(flight.value, 0) - nth(sampleVector(spec, [0], [100], switchAt - h).value, 0)) / h) * 1000;
+  const right = ((nth(retarget(switchAt + h).value, 0) - nth(flight.value, 0)) / h) * 1000;
   assert.ok(Math.abs(left - right) < 0.01 * Math.abs(left), `slopes ${left} and ${right} meet`);
 });
 
@@ -104,7 +97,7 @@ test("the painter's tweens are timing specs", () => {
     [1],
     125,
   );
-  assert.ok(Math.abs(platform.value[0]! - 0.8024033877) < 1e-6);
+  assert.ok(Math.abs(nth(platform.value, 0) - 0.8024033877) < 1e-6);
   // enter: the offset value at mount, the target after delay + duration.
   const enter = { type: 'timing', duration: 420, delay: 80 } as const;
   assert.equal(sampleVector(enter, [0.4], [1], 50).value[0], 0.4);

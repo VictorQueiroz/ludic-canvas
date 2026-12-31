@@ -1,3 +1,9 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/**
+ * @param {CodeRenderer['code']} code
+ * @param {string} version
+ */
 export function inputGuide(code, version) {
   const pending = Number(version.split('.')[0]) === 0 && Number(version.split('.')[1]) < 8;
   return `${pending ? '<p><strong>Unreleased:</strong> these APIs are available in the source checkout and its local tarball; npm 0.7.0 does not include them.</p>' : ''}

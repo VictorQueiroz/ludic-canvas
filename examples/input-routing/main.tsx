@@ -1,5 +1,11 @@
 import { Button, ScrollArea, Text, View, createUI, type UIWheelEvent } from 'ludic-canvas';
 
+function context2d(canvas: HTMLCanvasElement) {
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('The map needs a Canvas 2D context');
+  return context;
+}
+
 /** A Canvas 2D map and a WebGL sidebar. The application owns the camera and frame loop. */
 export async function mountMapSidebar(stage: HTMLElement, mode: 'ui' | 'external', status: HTMLOutputElement) {
   const world = document.createElement('canvas');
@@ -9,7 +15,7 @@ export async function mountMapSidebar(stage: HTMLElement, mode: 'ui' | 'external
     stage.append(surface);
   }
   canvas.setAttribute('aria-label', 'Map with a scrolling sidebar');
-  const context = world.getContext('2d')!;
+  const context = context2d(world);
   const ui = await createUI({ canvas, autoStart: false });
   const events = new AbortController();
   let zoom = 1,

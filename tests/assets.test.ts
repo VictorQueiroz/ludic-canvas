@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAssetResolver } from '../src/index.ts';
 import { TextureStore } from '../src/gfx/textures.ts';
+import { present } from '../src/present.ts';
 afterEach(() => vi.unstubAllGlobals());
 describe('application-owned assets', () => {
   it('resolves URLs, catalogs and custom identifiers without prototype properties', () => {
@@ -32,7 +33,7 @@ describe('application-owned assets', () => {
       vi.fn((_url: string, options: RequestInit) => {
         signal = options.signal as AbortSignal;
         return new Promise<Response>((_resolve, reject) =>
-          signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))),
+          present(signal, 'signal').addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))),
         );
       }),
     );

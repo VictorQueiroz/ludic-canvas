@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
+import { present } from '../../src/present.ts';
+
+declare global {
+  interface Window {
+    probeAdapter?: Pick<GPUAdapterInfo, 'vendor' | 'architecture' | 'description' | 'isFallbackAdapter'>;
+  }
+}
 
 const hardware = process.env.LUDIC_GPU_PROBE === 'hardware';
 const sample = hardware || process.env.LUDIC_GPU_PROBE === 'software';
@@ -26,7 +33,7 @@ for (let block = 0; block < (sample ? 5 : 1); block++) {
         const adapter = await request(options);
         if (adapter) {
           const { vendor, architecture, description, isFallbackAdapter } = adapter.info;
-          Object.assign(window, { probeAdapter: { vendor, architecture, description, isFallbackAdapter } });
+          window.probeAdapter = { vendor, architecture, description, isFallbackAdapter };
           if (location.search === '?full') {
             const features = new Set(adapter.features);
             features.delete('shader-f16');
@@ -41,7 +48,7 @@ for (let block = 0; block < (sample ? 5 : 1); block++) {
       await page.goto('/tests/browser/webgpu/' + (full ? '?full' : ''));
       await expect(page.locator('output')).toHaveText('WebGPU');
       const report = await page.evaluate(async (sample) => {
-        const demo = (window as any).gpuDemo;
+        const demo = window.gpuDemo;
         const times: number[] = [];
         let calls = 0;
         for (let i = 0; i < (sample ? 140 : 3); i++) {
@@ -53,8 +60,8 @@ for (let block = 0; block < (sample ? 5 : 1); block++) {
         }
         times.sort((a, b) => a - b);
         return {
-          adapter: (window as any).probeAdapter,
-          features: demo.info.features,
+          adapter: window.probeAdapter,
+          features: demo.info?.features,
           calls,
           errors: demo.errors,
           losses: demo.losses(),
@@ -64,17 +71,17 @@ for (let block = 0; block < (sample ? 5 : 1); block++) {
         };
       }, sample);
       console.log('precision', block, full ? 'full' : 'preferred', report);
-      if (hardware) expect(report.adapter.isFallbackAdapter).toBe(false);
+      if (hardware) expect(present(report.adapter, 'probed adapter').isFallbackAdapter).toBe(false);
       expect(report.errors).toEqual([]);
       expect(report.calls).toBeGreaterThan(1);
-      if (full) expect(report.features).not.toContain('shader-f16');
+      if (full) expect(present(report.features, 'renderer features')).not.toContain('shader-f16');
       images.push(decodeScreenshot(await page.locator('canvas').screenshot()).pixels);
     }
-    expect(images[0]!.length).toBe(images[1]!.length);
+    expect(present(images[0], 'images entry').length).toBe(present(images[1], 'images entry').length);
     let changed = 0,
       max = 0;
-    images[0]!.forEach((v, i) => {
-      const difference = Math.abs(images[1]![i]! - v);
+    present(images[0], 'images entry').forEach((v, i) => {
+      const difference = Math.abs(present(present(images[1], 'images entry')[i], 'images entry') - v);
       if (difference) changed++;
       max = Math.max(max, difference);
     });

@@ -74,7 +74,7 @@ it('never publishes a partial recording closed during unwinding', () => {
   const { writer, packet, accept } = fixture();
   accept(packet(1));
   const renderer = new RecordingRenderer();
-  const submit = vi.fn();
+  const submit = vi.fn<(recorded: unknown) => void>();
   expect(() =>
     submit(
       writer.record(

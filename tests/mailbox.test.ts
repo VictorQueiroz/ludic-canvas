@@ -2,6 +2,7 @@ import { it, expect } from 'vitest';
 import { mailboxProbe } from './support/mailbox-probe.ts';
 import { RecordingRenderer } from '../src/platform/commands.ts';
 import { SnapshotMailbox } from '../src/runtime/engine/mailbox.ts';
+import { present } from '../src/present.ts';
 
 it('preserves ordered records and leases through replacement and retry', () => {
   for (let seed = 0; seed < 16; seed++) {
@@ -29,7 +30,7 @@ it('returns outstanding transactions once after stopping the consumer', () => {
       new Uint8Array([id]),
     );
   submit(1);
-  const active = queue.take()!;
+  const active = present(queue.take(), 'take()');
   submit(2);
   expect(submit(3)).toBe(false);
   expect(queue.close().map((v) => v[0])).toEqual([1, 2]);
@@ -92,7 +93,7 @@ it('distinguishes impossible offers from accepted offers with a cleanup error', 
   expect(() => queue.offer(renderer.frame, 1, next, new Uint8Array([2]))).toThrowError(
     expect.objectContaining({ accepted: true }),
   );
-  expect(queue.take()!.ordered.map((r) => r[0])).toEqual([1, 2]);
+  expect(present(queue.take(), 'take()').ordered.map((r) => r[0])).toEqual([1, 2]);
   queue.close();
   expect(released).toBe(1);
 });

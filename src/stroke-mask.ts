@@ -83,9 +83,10 @@ export function rasterizeStrokeMask(mask: StrokeMask, width: number, height: num
     )
       throw new RangeError('Invalid mask stroke');
     pointsLeft -= points.length;
+    const path: readonly Point[] = points;
     const at = (i: number): Point => {
-      const point = points[i]!;
-      if (!Array.isArray(point) || point.length !== 2 || !Number.isFinite(point[0]) || !Number.isFinite(point[1]))
+      const point = path[i];
+      if (!point || point.length !== 2 || !Number.isFinite(point[0]) || !Number.isFinite(point[1]))
         throw new RangeError('Invalid mask point');
       const x = ox + scale * point[0],
         y = oy + scale * point[1];
@@ -136,7 +137,7 @@ export function rasterizeStrokeMask(mask: StrokeMask, width: number, height: num
             const index = (row * width + col) * 4;
             // Borrow the red byte for this stroke's coverage until final tint.
             if (distance < reach)
-              pixels[index] = Math.max(pixels[index]!, Math.round(255 * Math.min(1, reach - distance)));
+              pixels[index] = Math.max(pixels[index] ?? 0, Math.round(255 * Math.min(1, reach - distance)));
           }
         }
       }
@@ -162,8 +163,8 @@ export function rasterizeStrokeMask(mask: StrokeMask, width: number, height: num
     for (let row = top; row < bottom; row++)
       for (let col = left; col < right; col++) {
         const i = (row * width + col) * 4;
-        const a = pixels[i]! * alpha;
-        pixels[i + 3] = Math.round(a + pixels[i + 3]! * (1 - a / 255));
+        const a = (pixels[i] ?? 0) * alpha;
+        pixels[i + 3] = Math.round(a + (pixels[i + 3] ?? 0) * (1 - a / 255));
         pixels[i] = 0;
       }
   }
@@ -171,7 +172,7 @@ export function rasterizeStrokeMask(mask: StrokeMask, width: number, height: num
     const keep = fadeEnd === undefined ? 1 : Math.max(0, 1 - (row + 0.5) / (height * fadeEnd));
     for (let i = row * width * 4; i < (row + 1) * width * 4; i += 4) {
       pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
-      pixels[i + 3] = Math.round(pixels[i + 3]! * keep);
+      pixels[i + 3] = Math.round((pixels[i + 3] ?? 0) * keep);
     }
   }
   return pixels;

@@ -9,7 +9,7 @@ export function pauseReader() {
 export function startReader() {
   if (lifetime || new URLSearchParams(location.search).has('embed')) return;
   const { signal } = (lifetime = new AbortController());
-  void import('./ink.tsx')
+  import('./ink.tsx')
     .then(({ installReader }) => {
       if (!signal.aborted) return installReader(signal);
     })

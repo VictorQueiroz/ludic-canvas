@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { panTouch } from './touch-pan.ts';
+import { present } from '../../src/present.ts';
+
+/** Runs in the page: the transform on the plane that holds the tiles. */
+const planeTransform = (view: Element) => {
+  const plane = view.querySelector('[data-ludic-scroll-tile]')?.parentElement;
+  if (!plane) throw new Error('Missing scroll plane');
+  return plane.style.transform;
+};
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -10,7 +18,8 @@ test.beforeEach(async ({ page }) => {
 test('native input owns the interior while pulls, reversal and overflow preserve the tile range', async ({ page }) => {
   const viewport = page.locator('[data-ludic-scroll]');
   const trace = await viewport.evaluate((view) => {
-    const tile = view.querySelector('[data-ludic-scroll-tile="0"]')!;
+    const tile = view.querySelector('[data-ludic-scroll-tile="0"]');
+    if (!tile) throw new Error('Missing [data-ludic-scroll-tile="0"]');
     const origin = tile.getBoundingClientRect().top;
     const wheel = (deltaY: number, options: WheelEventInit = {}) =>
       !view.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, ...options }));
@@ -46,18 +55,16 @@ test('native input owns the interior while pulls, reversal and overflow preserve
   expect(trace.after).toBe(20);
   expect(trace.beyond).toBe(true);
   expect(trace.bottomShift).toBeLessThan(0);
-  await expect
-    .poll(() =>
-      viewport.evaluate((view) => view.querySelector('[data-ludic-scroll-tile]')!.parentElement!.style.transform),
-    )
-    .toBe('');
+  await expect.poll(() => viewport.evaluate(planeTransform)).toBe('');
 });
 
 test('live reduction and teardown stop edge input and clear the actual presentation', async ({ page }) => {
   const result = await page.evaluate(() => {
-    const view = document.querySelector('[data-ludic-scroll]')!;
-    const plane = view.querySelector('[data-ludic-scroll-tile]')!.parentElement!;
-    const { root, state } = (window as any).elastic;
+    const view = document.querySelector('[data-ludic-scroll]');
+    if (!view) throw new Error('Missing [data-ludic-scroll]');
+    const plane = view.querySelector('[data-ludic-scroll-tile]')?.parentElement;
+    if (!plane) throw new Error('Missing scroll plane');
+    const { root, state } = window.elastic;
     const pull = () => !view.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true }));
     const active = pull();
     root.frame();
@@ -98,7 +105,8 @@ test('live reduction and teardown stop edge input and clear the actual presentat
 test('touch reversal, cancel and active selection preserve ownership', async ({ page }) => {
   const view = page.locator('[data-ludic-scroll]');
   const result = await view.evaluate((view) => {
-    const tile = view.querySelector('[data-ludic-scroll-tile]')!;
+    const tile = view.querySelector('[data-ludic-scroll-tile]');
+    if (!tile) throw new Error('Missing [data-ludic-scroll-tile]');
     const y = () => tile.getBoundingClientRect().top;
     const origin = y();
     const touch = (type: string, ...ys: number[]) => {
@@ -106,8 +114,11 @@ test('touch reversal, cancel and active selection preserve ownership', async ({ 
       Object.defineProperty(event, 'touches', { value: ys.map((clientY) => ({ clientY })) });
       return !view.dispatchEvent(event);
     };
-    const selection = getSelection()!;
-    selection.selectAllChildren(document.querySelector('output')!);
+    const selection = getSelection();
+    if (!selection) throw new Error('Missing document selection');
+    const output = document.querySelector('output');
+    if (!output) throw new Error('Missing output');
+    selection.selectAllChildren(output);
     touch('start', 30);
     const selected = touch('move', 70);
     touch('end');
@@ -127,9 +138,7 @@ test('touch reversal, cancel and active selection preserve ownership', async ({ 
   expect(result).toMatchObject({ selected: false, label: 'ready', pinch: false, pull: true, reverse: true });
   expect(result.before).toBeGreaterThan(result.after);
   expect(result.after).toBeGreaterThan(0);
-  await expect
-    .poll(() => view.evaluate((v) => v.querySelector('[data-ludic-scroll-tile]')!.parentElement!.style.transform))
-    .toBe('');
+  await expect.poll(() => view.evaluate(planeTransform)).toBe('');
 });
 
 test('trusted touch pulls the top edge, releases and keeps interior panning native', async ({
@@ -146,9 +155,7 @@ test('trusted touch pulls the top edge, releases and keeps interior panning nati
   );
   await panTouch(page, view, -48);
   await expect(view).toHaveAttribute('data-pulled', 'yes');
-  await expect
-    .poll(() => view.evaluate((v) => v.querySelector('[data-ludic-scroll-tile]')!.parentElement!.style.transform))
-    .toBe('');
+  await expect.poll(() => view.evaluate(planeTransform)).toBe('');
   await panTouch(page, view, 150);
   await expect.poll(() => view.evaluate((v) => v.scrollTop)).toBeGreaterThan(50);
 });
@@ -178,9 +185,11 @@ test('tile and control move together; a scroll command settles both without acti
   page,
 }) => {
   const result = await page.locator('[data-ludic-scroll]').evaluate((view) => {
-    const { scroll, root, presses } = (window as any).elastic;
-    const button = view.querySelector('button')!;
-    const plane = view.querySelector('[data-ludic-scroll-tile]')!.parentElement!;
+    const { scroll, root, presses } = window.elastic;
+    const button = view.querySelector('button');
+    if (!button) throw new Error('Missing button');
+    const plane = view.querySelector('[data-ludic-scroll-tile]')?.parentElement;
+    if (!plane) throw new Error('Missing scroll plane');
     const delta = () => button.getBoundingClientRect().top - plane.getBoundingClientRect().top;
     const click = () => button.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true, cancelable: true }));
     view.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true }));
@@ -199,9 +208,11 @@ test('tile and control move together; a scroll command settles both without acti
 
 test('blur, hidden pages and suspended roots unwind a held touch before accepting a new gesture', async ({ page }) => {
   const trace = await page.locator('[data-ludic-scroll]').evaluate((view) => {
-    const plane = view.querySelector('[data-ludic-scroll-tile]')!.parentElement!;
-    const { root } = (window as any).elastic;
-    const canvas = document.querySelector('canvas')!;
+    const plane = view.querySelector('[data-ludic-scroll-tile]')?.parentElement;
+    if (!plane) throw new Error('Missing scroll plane');
+    const { root } = window.elastic;
+    const canvas = document.querySelector('canvas');
+    if (!canvas) throw new Error('Missing canvas');
     const pull = () => {
       for (const type of ['touchstart', 'touchmove']) {
         const e = new Event(type, { cancelable: true, bubbles: true });
@@ -209,6 +220,10 @@ test('blur, hidden pages and suspended roots unwind a held touch before acceptin
         view.dispatchEvent(e);
       }
       return !!plane.style.transform;
+    };
+    const pullAfterReset = () => {
+      const cleared = plane.style.transform === '';
+      return cleared && pull();
     };
     const before = pull();
     window.dispatchEvent(new Event('blur'));
@@ -223,10 +238,6 @@ test('blur, hidden pages and suspended roots unwind a held touch before acceptin
     const disabled = pull();
     canvas.style.display = 'block';
     root.frame();
-    function pullAfterReset() {
-      const cleared = plane.style.transform === '';
-      return cleared && pull();
-    }
     return { before, blur, hidden, suspended, disabled, restored: pull() };
   });
   expect(trace).toEqual({ before: true, blur: true, hidden: true, suspended: '', disabled: false, restored: true });
@@ -234,21 +245,21 @@ test('blur, hidden pages and suspended roots unwind a held touch before acceptin
 
 test('nested scrolling falls back without leaving listeners or losing the semantic control', async ({ page }) => {
   const view = page.locator('[data-ludic-scroll]');
-  const stale = await view.elementHandle();
+  const stale = present(await view.elementHandle(), 'stale element');
   const control = page.getByRole('button', { name: 'Action' });
   await expect(control).toHaveCount(1);
   await view.evaluate((v) =>
     v.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true })),
   );
-  await page.evaluate(() => (window as any).elastic.render(true));
+  await page.evaluate(() => window.elastic.render(true));
   await expect(view).toHaveCount(0);
   await expect(control).toHaveCount(1);
   expect(
-    await stale!.evaluate((v) =>
+    await stale.evaluate((v) =>
       v.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true })),
     ),
   ).toBe(true);
-  await page.evaluate(() => (window as any).elastic.render());
+  await page.evaluate(() => window.elastic.render());
   await expect(view).toHaveCount(1);
   await expect(view.getByRole('button', { name: 'Action' })).toHaveCount(1);
   expect(

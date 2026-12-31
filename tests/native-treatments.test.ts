@@ -1,36 +1,41 @@
 import { it, expect, vi } from 'vitest';
-import { nativeCommands } from '../src/platform/native-commands.ts';
+import { nativeCommands, type DrawBridge } from '../src/platform/native-commands.ts';
 import { resolveTreatments } from '../src/runtime/treatments.ts';
 import { DRAW_COMMAND_STRIDE as stride, DrawOp, RecordingRenderer, RetainedLayerDecoder } from '../src/core.ts';
+import { present } from '../src/present.ts';
+import { capable, nth } from './support/narrow.ts';
 
 const top = [1, 0, 0, 1] as const,
   bottom = [0, 0, 1, 1] as const;
 function shape(radius = 8) {
-  return resolveTreatments(
-    {
-      corners: { topLeft: { shape: 'round', radius: 4 }, topRight: { shape: 'scoop', radius: 4 } },
-      edges: { bottom: { start: { shape: 'flare', radius: 6 }, end: { shape: 'flare', radius }, border: false } },
-      borderWidth: 2,
-    },
-    16,
-    16,
-    0,
-    1,
-  )!;
+  return present(
+    resolveTreatments(
+      {
+        corners: { topLeft: { shape: 'round', radius: 4 }, topRight: { shape: 'scoop', radius: 4 } },
+        edges: { bottom: { start: { shape: 'flare', radius: 6 }, end: { shape: 'flare', radius }, border: false } },
+        borderWidth: 2,
+      },
+      16,
+      16,
+      0,
+      1,
+    ),
+    'resolveTreatments()',
+  );
 }
 
 it('requires independent layer and surface support without changing the legacy ABI', () => {
   for (const drawVersion of [undefined, 1, 2, 3])
     for (const surfaceVersion of [undefined, 0, 1, 2]) {
-      const submit = vi.fn();
+      const submit = vi.fn<DrawBridge['submit']>();
       const writer = nativeCommands({ drawVersion, surfaceVersion, submit }, 1);
       const enabled = drawVersion === 2 && surfaceVersion === 1;
       expect(typeof writer.surface === 'function').toBe(enabled);
       writer.begin(32, 32, 0);
-      if (enabled) writer.surface!(8, 8, 16, 16, top, top, shape(), 0);
+      if (enabled) present(writer.surface, 'surface')(8, 8, 16, 16, top, top, shape(), 0);
       else writer.rect(8, 8, 16, 16, top, 4);
       writer.end();
-      const call = submit.mock.calls[0]!;
+      const call = nth(submit.mock.calls, 0);
       expect(call).toHaveLength(drawVersion === 2 ? 7 : 6);
       expect(call[1][11]).toBe(enabled ? shape().flags : 0);
       writer.dispose();
@@ -39,11 +44,16 @@ it('requires independent layer and surface support without changing the legacy A
 });
 
 it('persists matching silhouettes through layer replay and detects a one-end change', () => {
-  const writer = new RecordingRenderer({ version: 2, surfaceTreatments: true });
+  const writer = capable(
+    new RecordingRenderer({ version: 2, surfaceTreatments: true }),
+    'openLayer',
+    'surface',
+    'closeLayer',
+  );
   const decoder = new RetainedLayerDecoder();
   const draw = (radius: number, x: number) => {
     writer.begin(100, 100, 0);
-    writer.openLayer!(1, {
+    writer.openLayer(1, {
       x,
       y: 0,
       w: 32,
@@ -60,10 +70,10 @@ it('persists matching silhouettes through layer replay and detects a one-end cha
       clip: false,
     });
     const treatment = shape(radius);
-    writer.surface!(8, 8, 16, 16, top, top, treatment, 0);
-    writer.surface!(8, 8, 16, 16, top, bottom, treatment, 0);
-    writer.surface!(8, 8, 16, 16, top, top, treatment, 2);
-    writer.closeLayer!();
+    writer.surface(8, 8, 16, 16, top, top, treatment, 0);
+    writer.surface(8, 8, 16, 16, top, bottom, treatment, 0);
+    writer.surface(8, 8, 16, 16, top, top, treatment, 2);
+    writer.closeLayer();
     writer.end();
     return decoder.decode(writer.frame).commands;
   };
@@ -85,9 +95,9 @@ it('persists matching silhouettes through layer replay and detects a one-end cha
 
 it('validates shape payloads only for version 2', () => {
   const decoder = new RetainedLayerDecoder();
-  const writer = new RecordingRenderer({ version: 2, surfaceTreatments: true });
+  const writer = capable(new RecordingRenderer({ version: 2, surfaceTreatments: true }), 'surface');
   writer.begin(32, 32, 0);
-  writer.surface!(8, 8, 16, 16, top, top, shape(), 0);
+  writer.surface(8, 8, 16, 16, top, top, shape(), 0);
   writer.end();
   for (const [at, value] of [
     [11, 1],
@@ -111,24 +121,27 @@ it.each(['top', 'right', 'bottom', 'left'] as const)(
   'requires perpendicular stroke padding for open %s flare joins',
   (edge) => {
     const join = edge === 'top' || edge === 'bottom' ? 17 : 16;
-    const writer = new RecordingRenderer({ version: 2, surfaceTreatments: true });
+    const writer = capable(new RecordingRenderer({ version: 2, surfaceTreatments: true }), 'surface');
     const decoder = new RetainedLayerDecoder();
     const width = 1.5,
       unit = 1.25;
     for (const end of ['start', 'end']) {
       for (const border of [true, false]) {
-        const treatment = resolveTreatments(
-          {
-            edges: { [edge]: { [end]: { shape: 'flare', radius: 6 }, border } },
-            borderWidth: width,
-          },
-          16,
-          16,
-          0,
-          unit,
-        )!;
+        const treatment = present(
+          resolveTreatments(
+            {
+              edges: { [edge]: { [end]: { shape: 'flare', radius: 6 }, border } },
+              borderWidth: width,
+            },
+            16,
+            16,
+            0,
+            unit,
+          ),
+          'resolveTreatments()',
+        );
         writer.begin(32, 32, 0);
-        writer.surface!(8, 8, 16, 16, top, top, treatment, width * unit);
+        writer.surface(8, 8, 16, 16, top, top, treatment, width * unit);
         writer.end();
         const { commands } = writer.frame;
         expect(commands[join]).toBe(border ? 0 : width * unit);

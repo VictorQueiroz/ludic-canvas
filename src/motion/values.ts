@@ -24,13 +24,19 @@ export function toVector(value: MotionValue): number[] {
 export function fromVector(kind: ValueKind, v: readonly number[]): MotionValue {
   switch (kind) {
     case 'scalar':
-      return v[0]!;
+      return v[0] ?? NaN;
     case 'point':
-      return { x: v[0]!, y: v[1]! };
+      return { x: v[0] ?? NaN, y: v[1] ?? NaN };
     case 'color':
-      return [v[0]!, v[1]!, v[2]!, v[3]!] as const;
+      return [v[0] ?? NaN, v[1] ?? NaN, v[2] ?? NaN, v[3] ?? NaN];
     case 'transform':
-      return { translateX: v[0]!, translateY: v[1]!, scaleX: v[2]!, scaleY: v[3]!, rotation: v[4]! };
+      return {
+        translateX: v[0] ?? NaN,
+        translateY: v[1] ?? NaN,
+        scaleX: v[2] ?? NaN,
+        scaleY: v[3] ?? NaN,
+        rotation: v[4] ?? NaN,
+      };
   }
 }
 

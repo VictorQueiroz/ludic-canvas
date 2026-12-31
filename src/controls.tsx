@@ -233,7 +233,8 @@ export function Tabs({
       index += event.key === forward ? 1 : -1;
       index = loop ? (index + enabled.length) % enabled.length : Math.max(0, Math.min(enabled.length - 1, index));
     }
-    const next = enabled[index]!;
+    const next = enabled[index];
+    if (!next) return;
     root.focus(id(next));
     if (next.value !== value) onValueChange(next.value);
   };

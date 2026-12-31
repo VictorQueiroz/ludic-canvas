@@ -3,6 +3,7 @@ import { test, expect, vi } from 'vitest';
 import { useAnimatedValue, createScrollHandle, DrawOp, Image, Text, View, type PortableImages } from '../src/core.ts';
 import { NativeScrollPresentation } from '../src/platform/native-scroll.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { nth } from './support/narrow.ts';
 
 const card = (background = '#ff0000') => <View style={{ width: 50, height: 50, background }} />;
 
@@ -54,7 +55,7 @@ test('text, selection, input and root settings wake a retained surface', async (
   expect(commands(ui.advance(1), DrawOp.Ring)).toHaveLength(0);
   ui.root.setTheme({ textColor: '#00ff00' });
   const themed = ui.advance(1);
-  expect([...commands(themed, DrawOp.Glyph)[0]!.slice(5, 9)]).toEqual([0, 1, 0, 1]);
+  expect([...nth(commands(themed, DrawOp.Glyph), 0).slice(5, 9)]).toEqual([0, 1, 0, 1]);
   ui.root.setTextScale(2);
   expect(ui.advance(1).commands).not.toEqual(themed.commands);
 });
@@ -71,7 +72,7 @@ test('keeps animated children live, then reuses the settled frame', async ({ onT
   const start = await ui.render(move(100));
   expect(ui.advance(50)).not.toBe(start);
   const final = ui.advance(50);
-  expect(commands(final, DrawOp.Rect)[0]![1]).toBe(100);
+  expect(nth(commands(final, DrawOp.Rect), 0)[1]).toBe(100);
   expect(ui.advance(1)).toBe(final);
 });
 
@@ -324,9 +325,9 @@ test('defers quiet reuse until a stepped property transition settles', async ({ 
   const start = await ui.render(move(40));
   const before = ui.advance(499);
   expect(before).not.toBe(start);
-  expect(commands(before, DrawOp.Rect)[0]![1]).toBe(0);
-  expect(commands(ui.advance(1), DrawOp.Rect)[0]![1]).toBe(20);
+  expect(nth(commands(before, DrawOp.Rect), 0)[1]).toBe(0);
+  expect(nth(commands(ui.advance(1), DrawOp.Rect), 0)[1]).toBe(20);
   const final = ui.advance(500);
-  expect(commands(final, DrawOp.Rect)[0]![1]).toBe(40);
+  expect(nth(commands(final, DrawOp.Rect), 0)[1]).toBe(40);
   expect(ui.advance(1)).toBe(final);
 });

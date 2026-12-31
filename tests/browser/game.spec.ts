@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 test('the built game launches, scopes pause input and resumes with keyboard', async ({ page }) => {
   const errors: string[] = [];
@@ -24,7 +25,7 @@ test('the built game fits a narrow viewport with both font families', async ({ p
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
     true,
   );
-  const box = await page.locator('#game-ui').boundingBox();
-  expect(box!.width).toBeLessThanOrEqual(320);
-  expect(box!.height).toBeGreaterThan(0);
+  const box = present(await page.locator('#game-ui').boundingBox(), 'bounding box');
+  expect(box.width).toBeLessThanOrEqual(320);
+  expect(box.height).toBeGreaterThan(0);
 });

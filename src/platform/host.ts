@@ -66,13 +66,63 @@ export type PlatformEvent =
   | { type: 'edit'; key: number; value: string; composing: boolean }
   | { type: 'compositionend'; key: number; value: string };
 
+type Defaulted =
+  | keyof HostEvent
+  | 'shiftKey'
+  | 'ctrlKey'
+  | 'altKey'
+  | 'metaKey'
+  | 'deltaX'
+  | 'deltaY'
+  | 'deltaZ'
+  | 'deltaMode'
+  | 'repeat'
+  | 'pointerId'
+  | 'pointerType'
+  | 'button'
+  | 'buttons';
+type Sent<Event> = Event extends unknown
+  ? Omit<Event, Defaulted> & Partial<Pick<Event, Extract<keyof Event, Defaulted>>>
+  : never;
+/** The fields a host sends. The rest take the defaults below. */
+export type RawPlatformEvent = Sent<PlatformEvent>;
+
+const eventTypes: ReadonlySet<unknown> = new Set<PlatformEvent['type']>([
+  'pointerdown',
+  'pointermove',
+  'pointerup',
+  'pointercancel',
+  'wheel',
+  'keydown',
+  'composition',
+  'leave',
+  'blur',
+  'activate',
+  'focus',
+  'editorNavigation',
+  'edit',
+  'compositionend',
+]);
+// `type` selects the event. Its other fields are the test's own, as they would be a host's.
+function isSent(event: object): event is RawPlatformEvent {
+  return 'type' in event && eventTypes.has(event.type);
+}
+function isComplete(event: RawPlatformEvent): event is PlatformEvent & HostEvent {
+  return (
+    'preventDefault' in event &&
+    'stopPropagation' in event &&
+    typeof event.preventDefault === 'function' &&
+    typeof event.stopPropagation === 'function'
+  );
+}
+
 /**
  * A platform event as the input router receives it: the fields a host leaves out take their
  * defaults, and `preventDefault()` sets `defaultPrevented`, which the router reads before it
  * traverses focus or activates a control. The native host and the headless host both build their
  * events here.
  */
-export function hostEvent(raw: Record<string, unknown>): PlatformEvent & HostEvent {
+export function hostEvent(raw: RawPlatformEvent): PlatformEvent & HostEvent {
   const event = {
     defaultPrevented: false,
     shiftKey: false,
@@ -94,7 +144,7 @@ export function hostEvent(raw: Record<string, unknown>): PlatformEvent & HostEve
     },
     stopPropagation() {},
   };
-  return event as unknown as PlatformEvent & HostEvent;
+  return event;
 }
 
 /** Native services are root-local. Implementations must keep editor instances stable by key. */
@@ -195,13 +245,8 @@ export function createHeadlessHost(
     },
     dispatch(raw) {
       // Preserve the caller's event object and cancellation hooks for full events.
-      const event =
-        'preventDefault' in raw &&
-        'stopPropagation' in raw &&
-        typeof raw.preventDefault === 'function' &&
-        typeof raw.stopPropagation === 'function'
-          ? (raw as PlatformEvent & HostEvent)
-          : hostEvent(raw as Record<string, unknown>);
+      if (!isSent(raw)) return false;
+      const event = isComplete(raw) ? raw : hostEvent(raw);
       handler?.(event);
       return event.defaultPrevented;
     },

@@ -1,8 +1,9 @@
 import { useLayoutEffect } from 'react';
 import { createUI, Image, type ImageStyleProp } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
-const canvas = document.querySelector('canvas')!;
-const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true })!;
+const canvas = present(document.querySelector('canvas'), 'canvas');
+const gl = present(canvas.getContext('webgl', { preserveDrawingBuffer: true }), 'webgl context');
 const errors: string[] = [];
 let color = '#00ff00';
 const source = () =>
@@ -21,7 +22,7 @@ const root = await createUI({
 });
 function Scene({ fit, width }: { fit: ImageStyleProp['fit']; width: number }) {
   useLayoutEffect(() => {
-    document.querySelector('output')!.textContent = `${fit}/${width}`;
+    present(document.querySelector('output'), 'output').textContent = `${fit}/${width}`;
   }, [fit, width]);
   return <Image src="diagram" style={{ width: '100%', height: 100, fit }} />;
 }
@@ -44,9 +45,9 @@ const sample = () => {
       // Classify marker hue, including filtered edges; opaque-color thresholds
       // shrink a small marker when a quantized raster is magnified by cover.
       if (
-        pixels[at + channel]! > pixels[at]! &&
-        pixels[at + channel]! > pixels[at + (channel === 1 ? 2 : 1)]! &&
-        pixels[at + 3]! > 0
+        present(pixels[at + channel], 'pixels entry') > present(pixels[at], 'pixels entry') &&
+        present(pixels[at + channel], 'pixels entry') > present(pixels[at + (channel === 1 ? 2 : 1)], 'pixels entry') &&
+        present(pixels[at + 3], 'pixels entry') > 0
       ) {
         left = Math.min(left, x);
         right = Math.max(right, x);
@@ -56,17 +57,17 @@ const sample = () => {
     }
   return { loaded: right >= 0, width: (right - left + 1) / frame.dpr, height: (bottom - top + 1) / frame.dpr, frame };
 };
-Object.assign(window, {
-  vectors: {
-    root,
-    configure,
-    sample,
-    errors,
-    update: (next: string) => {
-      color = next;
-      root.invalidateImages(['diagram']);
-      return root.frame().textureBytes;
-    },
+const vectors = {
+  root,
+  configure,
+  sample,
+  errors,
+  update: (next: string) => {
+    color = next;
+    root.invalidateImages(['diagram']);
+    return root.frame().textureBytes;
   },
-});
+};
+export type Harness = { vectors: typeof vectors };
+Object.assign(window, { vectors } satisfies Harness);
 configure('contain');

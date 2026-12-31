@@ -23,16 +23,19 @@ interface Policy {
 }
 
 function median(values: number[]) {
-  const sorted = values.toSorted((a, b) => a - b);
+  const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  return (sorted[mid]! + sorted[sorted.length - 1 - mid]!) / 2;
+  const low = sorted[sorted.length - 1 - mid],
+    high = sorted[mid];
+  return low === undefined || high === undefined ? NaN : (low + high) / 2;
 }
-const valid = (n: number) => Number.isFinite(n) && n >= 0;
+const valid = (n: number | undefined): n is number => n !== undefined && Number.isFinite(n) && n >= 0;
 const inconclusive = (reason: string) => ({ status: 'inconclusive' as const, profile: false, reason });
 
 export function compare(rows: readonly Observation[], control: Cell, candidate: Cell, policy: Policy) {
   const { blocks, required, gain, maxSpread, ceilings } = policy;
-  const keys = Object.keys(ceilings);
+  const limits = Object.entries(ceilings);
+  const keys = limits.map(([key]) => key);
   if (
     !Number.isInteger(blocks) ||
     blocks < 2 ||
@@ -43,7 +46,7 @@ export function compare(rows: readonly Observation[], control: Cell, candidate: 
     gain >= 1 ||
     !valid(maxSpread) ||
     !keys.includes('intervalP95Ms') ||
-    keys.some((k) => !valid(ceilings[k]!))
+    limits.some(([, ceiling]) => !valid(ceiling))
   )
     throw new Error('Invalid comparison policy');
   const [runtime, thread] = control.split('-');
@@ -57,7 +60,7 @@ export function compare(rows: readonly Observation[], control: Cell, candidate: 
     if (row.profile || row.fallback) return inconclusive('diagnostic or fallback');
     configuration ??= row.configuration;
     if (!configuration || row.configuration !== configuration) return inconclusive('unmatched settings');
-    if (!valid(row.primary) || keys.some((k) => !valid(row.guards[k]!))) return inconclusive('missing measurement');
+    if (!valid(row.primary) || keys.some((k) => !valid(row.guards[k]))) return inconclusive('missing measurement');
     const group = row.cell === control ? baseline : variant;
     if (!Number.isSafeInteger(row.block) || group.has(row.block)) return inconclusive('invalid block');
     group.set(row.block, row);
@@ -69,14 +72,16 @@ export function compare(rows: readonly Observation[], control: Cell, candidate: 
   for (const [block, base] of baseline) {
     const measured = variant.get(block);
     if (!measured || !base.primary) return inconclusive('unpaired or zero control');
-    if (base.guards.intervalP95Ms! > ceilings.intervalP95Ms) return inconclusive('control missed cadence');
+    // Every guard named by the policy was validated above.
+    if ((base.guards.intervalP95Ms ?? NaN) > ceilings.intervalP95Ms) return inconclusive('control missed cadence');
     samples.push(base.primary);
     gains.push((base.primary - measured.primary) / base.primary);
-    for (const key of keys) if (measured.guards[key]! > ceilings[key]!) breaches.set(key, breaches.get(key)! + 1);
+    for (const [key, ceiling] of limits)
+      if ((measured.guards[key] ?? NaN) > ceiling) breaches.set(key, (breaches.get(key) ?? 0) + 1);
   }
   if ((Math.max(...samples) - Math.min(...samples)) / median(samples) > maxSpread)
     return inconclusive('unstable control');
-  const failures = keys.filter((key) => breaches.get(key)! >= required);
+  const failures = keys.filter((key) => (breaches.get(key) ?? 0) >= required);
   if (failures.length) return { status: 'regression' as const, profile: true, failures };
   if (keys.some((key) => breaches.get(key))) return inconclusive('inconsistent guardrail');
   const meetsGain = (value: number) => value >= gain - Number.EPSILON;

@@ -1,4 +1,5 @@
 import { rowExit, rowSpacer } from './virtual/row-motion.ts';
+import { itemAt } from './virtual/items.ts';
 import { ItemIndex } from './virtual/keys.ts';
 import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ScrollAreaProps } from './controls.tsx';
@@ -56,6 +57,8 @@ interface CollectionStore {
   pending?: { key: string; resolve: (focused: boolean) => void };
 }
 const controllers = new WeakMap<VirtualListHandle, CollectionStore>();
+/** Keyboard moves have no caller to await them. An unavailable row resolves false; only a defect rejects. */
+const reportFocus = (error: unknown) => console.error('[ludic-canvas] virtual list focus failed', error);
 const keyString = (key: VirtualItemKey) => `${typeof key}:${key}`;
 function publish(store: CollectionStore, next: Interaction) {
   if (
@@ -396,12 +399,12 @@ export function VirtualList<T>({
     if (position === undefined || position < 0) return false;
     const target = metadata.enabled[Math.max(0, Math.min(metadata.enabled.length - 1, position + delta))];
     if (target === undefined || target === from) return false;
-    void handle.focusIndex(target);
+    handle.focusIndex(target).catch(reportFocus);
     return true;
   };
   const typing = useRef({ text: '', at: 0 });
   const keyboard = (event: UIKeyEvent, index: number) => {
-    if (onItemKeyDown?.(event, items[index]!, index)) {
+    if (onItemKeyDown?.(event, itemAt(items, index), index)) {
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -423,7 +426,7 @@ export function VirtualList<T>({
       if (delta !== undefined) move(index, delta);
       else {
         const target = event.key === 'Home' ? metadata.enabled[0] : metadata.enabled.at(-1);
-        if (target !== undefined) void handle.focusIndex(target);
+        if (target !== undefined) handle.focusIndex(target).catch(reportFocus);
       }
     } else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const now = performance.now(),
@@ -433,11 +436,12 @@ export function VirtualList<T>({
       const query = [...typing.current.text].every((letter) => letter === character) ? character : typing.current.text;
       const position = metadata.positions[index] ?? -1;
       for (let step = 1; step <= metadata.enabled.length; step++) {
-        const next = metadata.enabled[(position + step) % metadata.enabled.length]!;
-        if (getItemLabel(items[next]!, next).normalize('NFKC').toLocaleLowerCase().startsWith(query)) {
+        const next = metadata.enabled[(position + step) % metadata.enabled.length];
+        if (next === undefined) continue;
+        if (getItemLabel(itemAt(items, next), next).normalize('NFKC').toLocaleLowerCase().startsWith(query)) {
           event.preventDefault();
           event.stopPropagation();
-          void handle.focusIndex(next);
+          handle.focusIndex(next).catch(reportFocus);
           break;
         }
       }
@@ -453,7 +457,7 @@ export function VirtualList<T>({
   const rows = [...indices]
     .sort((a, b) => a - b)
     .map((index) => {
-      const item = items[index]!,
+      const item = itemAt(items, index),
         key = metadata.key(index),
         label = getItemLabel(item, index);
       if (mountedKeys.has(key)) throw new Error(`Duplicate virtual item key: ${key}`);

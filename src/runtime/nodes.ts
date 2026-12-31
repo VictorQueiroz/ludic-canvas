@@ -397,8 +397,8 @@ export class HostNode {
       const group = siblings.get(key);
       if (!group) continue;
       const matches = group.filter((n) => n.type === next.type && sameIdentity(n.identity, next.identity));
-      if (matches.length !== 1) continue;
-      const previous = matches[0]!;
+      const [previous] = matches;
+      if (!previous || matches.length !== 1) continue;
       group.splice(group.indexOf(previous), 1);
       this.#restore(next, previous, previous.exiting ? previous.props.exit : recovery);
     }
@@ -840,7 +840,7 @@ function samePaint(prev: AnyProps, next: AnyProps, type: HostType) {
 function sameValue(a: unknown, b: unknown, depth: number): boolean {
   if (Object.is(a, b)) return true;
   if (!depth || !a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  const prototype = Object.getPrototypeOf(a);
+  const prototype: unknown = Object.getPrototypeOf(a);
   if ((prototype !== Object.prototype && prototype !== Array.prototype) || prototype !== Object.getPrototypeOf(b))
     return false;
   const x = a as Record<string, unknown>,
@@ -982,7 +982,7 @@ function applyLayout(y: YogaLayout, n: number, prev: LayoutStyle, next: LayoutSt
     return true;
   };
   const en = (k: keyof LayoutStyle, prop: number, table: Record<string, number>, fallback: string) => {
-    if (changed(k)) y.setEnum(n, prop, table[(next[k] as string | undefined) ?? fallback]!);
+    if (changed(k)) y.setEnum(n, prop, table[(next[k] as string | undefined) ?? fallback] ?? 0);
   };
   en('display', EnumProp.Display, DISPLAY, 'flex');
   en('position', EnumProp.PositionType, POSITION, 'relative');

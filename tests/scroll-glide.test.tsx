@@ -18,6 +18,7 @@ import {
   type PresentedTransforms,
 } from '../src/core.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
+import { present } from '../src/present.ts';
 
 async function fixture(
   props: ViewProps = {},
@@ -292,7 +293,7 @@ it('does not resume when an ancestor hides and returns between frame samples', a
   const ref = createRef<HostNode>();
   const { flick, frame, outer } = await fixture({ ref }, 180, true);
   expect(flick()).toBe(50);
-  const ancestor = ref.current!.parent!;
+  const ancestor = present(present(ref.current, 'mounted node').parent, 'parent');
   ancestor.hidden = true;
   ancestor.hidden = false;
   expect(frame(250)).toBe(50);
@@ -314,13 +315,13 @@ it.each(['owner', 'ancestor', 'shared', 'visible', 'fallback'])(
     const ref = createRef<HostNode>();
     let snapshot: PresentedTransforms | undefined;
     const { frame, flick, outer } = await fixture({ ref, layer: kind === 'ancestor' }, 180, true, () => snapshot);
-    const child = ref.current!;
-    const owner = kind === 'owner' ? child : child.parent!;
+    const child = present(ref.current, 'mounted node');
+    const owner = kind === 'owner' ? child : present(child.parent, 'parent');
     createTimeline(animate(owner, { scale: [1, 0] }, { type: 'timing', duration: 200, curve: 'linear' })).play();
     const visible = [1, 0, 0, 1, 0, 0] as const;
     snapshot = { [owner.id]: visible, [child.id]: visible };
     frame(0);
-    expect(owner.ctx.timelines!.holds(owner)).toBe(true);
+    expect(present(owner.ctx.timelines, 'timelines').holds(owner)).toBe(true);
     expect(flick()).toBe(50);
     const before = frame(60);
     expect(before).toBeGreaterThan(50);
@@ -349,7 +350,11 @@ it('follows a host-visible layer even when the base model is transparent', async
   );
   createTimeline(animate(ref, { opacity: [1, 1] }, { type: 'timing', duration: 1000, curve: 'linear' })).play();
   frame(0);
-  expect(ref.current!.ctx.timelines!.holds(ref.current!)).toBe(true);
+  expect(
+    present(present(ref.current, 'mounted node').ctx.timelines, 'timelines').holds(
+      present(ref.current, 'mounted node'),
+    ),
+  ).toBe(true);
   expect(flick()).toBe(50);
   expect(frame(250)).toBeGreaterThan(200);
 });
@@ -424,7 +429,7 @@ it.each(['held', 'released'])('does not advance a %s unmounted region during its
     ref,
     exit: { opacity: 0, animation: { type: 'timing', duration: 500, curve: 'linear' } },
   });
-  const node = ref.current!;
+  const node = present(ref.current, 'mounted node');
   if (phase === 'held') {
     event('pointerdown', 0, 90);
     event('pointermove', 50, 40);
@@ -470,7 +475,7 @@ it('drops launch velocity if an ancestor hides and reappears between samples', a
   event('pointerdown', 0, 90);
   event('pointermove', 50, 40);
   expect(frame(50)).toBe(50);
-  const parent = ref.current!.parent!;
+  const parent = present(present(ref.current, 'mounted node').parent, 'parent');
   parent.hidden = true;
   parent.hidden = false;
   event('pointerup', 50, 40);
@@ -501,7 +506,7 @@ it('stops before handing travel to a layer hidden by the current timeline sample
   frame(0);
   expect(flick()).toBe(50);
   expect(frame(250)).toBe(50);
-  expect(ref.current!.paintedOpacity).toBe(0);
+  expect(present(ref.current, 'mounted node').paintedOpacity).toBe(0);
 });
 
 it.each(['enter', 'leave'])('does not overwrite a replacement capture from hover %s', async (phase) => {
@@ -582,9 +587,9 @@ it.each(['cancel', 'replace-visible', 'replace-hidden'])('honors %s during a hos
     hook = undefined;
     return current?.() ? {} : ref.current ? { [ref.current.id]: [1, 0, 0, 1, 0, 0] } : undefined;
   });
-  const node = ref.current!;
+  const node = present(ref.current, 'mounted node');
   expect(flick()).toBe(50);
-  const old = node.ctx.touchGlide!;
+  const old = present(node.ctx.touchGlide, 'touchGlide');
   expect(node.hitLayer).toBeDefined();
   hook = () => {
     event('blur', 60);

@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import type { Recording, TextureResource } from '../platform/contracts.ts';
 import type { Box, HostNode } from './nodes.ts';
 import type { PaintFrame } from './paint.ts';
@@ -82,8 +83,9 @@ function changing(node: HostNode) {
 function canMove(nodes: HostNode[], start: number, count: number, clip: Box | undefined, dx: number, dy: number) {
   if (!clip || !count || !Number.isInteger(dx) || !Number.isInteger(dy)) return false;
   for (let i = start; i < start + count; i++) {
-    const n = nodes[i]!,
-      s = n.props.style;
+    const n = nodes[i];
+    if (!n) return false;
+    const s = n.props.style;
     if (
       n.hitLayer !== undefined ||
       n.type !== 'view' ||
@@ -245,7 +247,7 @@ export class PaintCache {
 
   leave(node: HostNode) {
     const walk = this.#walk,
-      span = this.#spans.get(node)!;
+      span = present(this.#spans.get(node), 'entered span');
     // Bindings may snap without a React commit or a change of frame time.
     // Re-read them on traversal, but let the root retain a fully idle frame.
     const style = node.props.style;
@@ -270,7 +272,7 @@ export class PaintCache {
       this.#changing++;
     span.still = this.#changing === walk.changing;
     span.length = offset(this.#position(), walk.now, -1);
-    this.#walk = walk.parent!;
+    this.#walk = present(walk.parent, 'enclosing walk');
   }
 
   image(src: string, width: number, height: number) {
@@ -298,8 +300,9 @@ export class PaintCache {
       !sameClip(old.clip, next.clip)
     )
       return false;
-    const last = this.#source!,
+    const last = this.#source,
       current = this.#current;
+    if (!last) return false;
     const dx = next.x - old.x,
       dy = next.y - old.y;
     const moved = dx !== 0 || dy !== 0;
@@ -313,7 +316,7 @@ export class PaintCache {
     if (length.images) {
       if (this.#read < this.#pending.length) return false;
       for (let i = from.images; i < from.images + length.images; i++) {
-        const request = last.images[i]!;
+        const request = present(last.images[i], 'recorded image');
         const texture = this.#frame.textures.get(request.src, request.width, request.height);
         this.#pending.push({ ...request, texture });
         if (texture !== request.texture) return false;
@@ -325,7 +328,7 @@ export class PaintCache {
     const copied = moved ? recording.replayMoved(from.commands, end, dx, dy) : recording.replay(from.commands, end);
     if (!copied) return false;
     for (let i = from.visible; i < from.visible + length.visible; i++) {
-      const node = last.visible[i]!;
+      const node = present(last.visible[i], 'recorded node');
       if (moved) {
         node.abs = { ...node.abs, x: node.abs.x + dx, y: node.abs.y + dy };
         if (node.shownOrigin) {
@@ -337,8 +340,9 @@ export class PaintCache {
       }
       current.visible.push(node);
     }
-    for (let i = from.hits; i < from.hits + length.hits; i++) current.hits.push(last.hits[i]!);
-    for (let i = from.images; i < from.images + length.images; i++) current.images.push(last.images[i]!);
+    for (let i = from.hits; i < from.hits + length.hits; i++) current.hits.push(present(last.hits[i], 'recorded hit'));
+    for (let i = from.images; i < from.images + length.images; i++)
+      current.images.push(present(last.images[i], 'recorded image'));
     if (length.images) this.#read = this.#pending.length;
     // A translated branch changes descendant inputs. A compacted command
     // stream likewise cannot be addressed using old child offsets.

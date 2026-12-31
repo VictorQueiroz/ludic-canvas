@@ -23,12 +23,13 @@ function compatible(a: Recording, b: Recording) {
 }
 
 function ranges(frame: DrawFrame, prior?: DrawFrame) {
+  const before = prior?.commands;
   const list: Run[] = [];
   const data = frame.commands;
   let changed = 0;
   for (let at = 0; at < data.length; at += stride) {
-    let same = !!prior && at < prior.commands.length;
-    for (let i = 0; same && i < stride; i++) same = Object.is(data[at + i], prior!.commands[at + i]);
+    let same = !!before && at < before.length;
+    for (let i = 0; same && i < stride; i++) same = Object.is(data[at + i], before?.[at + i]);
     if (!same) ++changed;
     const tail = list.at(-1);
     if (tail?.reference === same) ++tail.count;
@@ -58,7 +59,7 @@ function encode(root: number, next: Recording, previous?: Recording) {
     length,
     root,
     serial,
-    changed === frame.commands.length / stride ? 0 : base!.serial,
+    changed === frame.commands.length / stride ? 0 : (base?.serial ?? 0),
     frame.version,
     epoch,
     bits.getUint32(0, true),
@@ -81,7 +82,7 @@ function encode(root: number, next: Recording, previous?: Recording) {
     cursor += Range.size;
     if (!run.reference) {
       for (let i = run.start * stride; i < (run.start + run.count) * stride; ++i) {
-        view.setFloat32(cursor, frame.commands[i]!, true);
+        view.setFloat32(cursor, frame.commands[i] ?? 0, true);
         cursor += 4;
       }
     }
@@ -177,11 +178,13 @@ function decode(
     epoch = Draw.epoch(view, 0),
     format = Draw.format(view, 0);
   if (serial <= after || (format !== 1 && format !== 2) || (base && base !== prior?.serial)) return invalid();
+  // Only a packet with a base reads the acknowledged recording.
+  const retained = base ? prior : undefined;
   const count = Draw.commands(view, 0),
     slots = Draw.resources(view, 0);
   if (
     slots * 4 > bytes.length - Draw.size ||
-    count * commandBytes > bytes.length + (base ? prior!.frame.commands.byteLength : 0)
+    count * commandBytes > bytes.length + (retained?.frame.commands.byteLength ?? 0)
   )
     return invalid();
   const tokens: number[] = [],
@@ -217,7 +220,7 @@ function decode(
     !Number.isFinite(frame.height) ||
     frame.width < 0 ||
     frame.height < 0 ||
-    (base && !compatible(prior!, next))
+    (retained && !compatible(retained, next))
   )
     return invalid();
   let written = 0;
@@ -229,8 +232,8 @@ function decode(
     cursor += Range.size;
     if (reference > 1 || !length || start !== written || length > count - written) return invalid();
     if (reference) {
-      if (!base || (start + length) * stride > prior!.frame.commands.length) return invalid();
-      commands.set(prior!.frame.commands.subarray(start * stride, (start + length) * stride), written * stride);
+      if (!retained || (start + length) * stride > retained.frame.commands.length) return invalid();
+      commands.set(retained.frame.commands.subarray(start * stride, (start + length) * stride), written * stride);
     } else {
       if (length * commandBytes > bytes.length - cursor) return invalid();
       for (let j = written * stride; j < (written + length) * stride; j++) {

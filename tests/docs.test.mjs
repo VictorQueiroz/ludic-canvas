@@ -1,7 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCodeRenderer } from '../tools/docs-code.mjs';
+import { nth } from './support/narrow.ts';
 
+/** @import { CodeRenderer } from '../tools/docs-code.mjs' */
+
+/**
+ * The first capture group of a required match.
+ * @param {string} text
+ * @param {RegExp} pattern
+ */
+const capture = (text, pattern) => nth(pattern.exec(text) ?? [], 1);
+
+/** @type {CodeRenderer} */
 let renderer;
 beforeAll(async () => {
   renderer = await createCodeRenderer();
@@ -15,15 +26,16 @@ describe('documentation code blocks', () => {
     expect(html).toContain('class="shiki');
     expect(html).toMatch(/style="color:#[A-Fa-f0-9]+"/);
     expect(html).toContain('tabindex="0"');
-    const text = html
-      .match(/<code>([\s\S]*?)<\/code>/)[1]
+    /** @type {Record<string, string>} */
+    const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+    const text = capture(html, /<code>([\s\S]*?)<\/code>/)
       .replace(/<[^>]+>/g, '')
-      .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, entity) => {
+      .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (/** @type {string} */ _, /** @type {string} */ entity) => {
         if (entity.startsWith('#'))
           return String.fromCodePoint(
-            entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1)),
+            entity.charAt(1).toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1)),
           );
-        return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[entity];
+        return named[entity] ?? '';
       });
     expect(text).toBe(source);
     expect(html).toContain('Copy src/main.ts code');
@@ -36,7 +48,8 @@ describe('documentation code blocks', () => {
       const first = renderer.code('sample', lang);
       const second = renderer.code('sample', lang);
       expect(first).toContain(`data-language="${lang}"`);
-      expect(first.match(/aria-controls="([^"]+)"/)[1]).not.toBe(second.match(/aria-controls="([^"]+)"/)[1]);
+      const controls = /aria-controls="([^"]+)"/;
+      expect(capture(first, controls)).not.toBe(capture(second, controls));
       expect(first).toContain('data-copy-code');
     },
   );
@@ -53,7 +66,7 @@ it('keeps copy and caption targets stable when unrelated examples are inserted',
     const original = renderer.code(source, 'typescript', 'Mount');
     other.code('npm install ludic-canvas', 'bash');
     const shifted = other.code(source, 'typescript', 'Mount');
-    const target = original.match(/aria-controls="([^"]+)"/)[1];
+    const target = capture(original, /aria-controls="([^"]+)"/);
     expect(shifted).toContain('aria-controls="' + target + '"');
     expect(shifted).toContain('id="' + target + '-caption"');
     expect(shifted).toContain('aria-labelledby="' + target + '-caption"');

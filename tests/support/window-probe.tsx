@@ -13,6 +13,7 @@ import { commitMirror } from '../../src/runtime/engine/mirror.ts';
 import { openEngine } from '../../native/engine/adapter.ts';
 import { HostNode } from '../../src/runtime/nodes.ts';
 import { Geometry, Box, Record, Batch, Prop, Value } from '../../src/runtime/engine/wire.ts';
+import { present } from '../../src/present.ts';
 
 export async function windowProbe(yoga: Uint8Array, module?: WebAssembly.Module) {
   const layout = await YogaLayout.load(yoga);
@@ -81,7 +82,7 @@ export async function windowProbe(yoga: Uint8Array, module?: WebAssembly.Module)
     visit(settled, 0);
     if (parents.get(0) !== 0 || count + 1 !== parents.size) throw new Error('Stale mirrored nodes');
     if (!labels.size) throw new Error('Expected list semantics');
-    const bytes = engine!.fields(Array.from(labels.keys(), (id) => ({ id, key: Prop.label })));
+    const bytes = present(engine, 'engine').fields(Array.from(labels.keys(), (id) => ({ id, key: Prop.label })));
     const view = new DataView(bytes.buffer);
     for (let at = Batch.size; at < bytes.length; at += Record.bytes(view, at)) {
       const id = Record.id(view, at);
@@ -95,7 +96,7 @@ export async function windowProbe(yoga: Uint8Array, module?: WebAssembly.Module)
     if (labels.size) throw new Error('Missing labels');
   }
   function record() {
-    const passes = ui.frame().profile!.layoutPasses;
+    const passes = present(ui.frame().profile, 'profile').layoutPasses;
     const boxes = engine?.geometry(200, 100, 1);
     if (boxes) checkMirror(boxes);
     const rows = boxes && Geometry.count(boxes, 0);

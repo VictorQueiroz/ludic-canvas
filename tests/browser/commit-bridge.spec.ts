@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 const artifact = process.env.LUDIC_ENGINE_WASM || 'assets/engine.wasm';
 
@@ -28,7 +29,7 @@ test('three commits submit before a frame without waking a sibling', async ({ pa
     ['b2', 'a2'],
   ]);
   expect(report.calls).toHaveLength(4); // includes explicit unmount
-  expect(report.calls[1]!.ops.filter((op) => op === report.insert)).toHaveLength(1);
+  expect(present(report.calls[1], 'calls entry').ops.filter((op) => op === report.insert)).toHaveLength(1);
 });
 
 test('root Yoga adapter counts measured leaves and releases them on removal', async ({ page }) => {
@@ -80,7 +81,7 @@ test('keyed windows settle without a second frame on the root mirror', async ({ 
   );
   expect(trace[1]?.visible).toContain('item 1500');
   expect(trace[2]?.focus).toBe('item 1500');
-  expect(trace[2]?.offset).toBe(trace[1]!.offset + 20);
+  expect(trace[2]?.offset).toBe(present(trace[1], 'trace entry').offset + 20);
   expect(trace[3]?.offset).toBe(400);
   expect(trace[3]?.visible).toContain('item 20');
   expect(trace[4]?.offset).toBe(0);

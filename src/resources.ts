@@ -99,13 +99,13 @@ export class LoadQueue {
         signal.removeEventListener('abort', cancel);
         if (canceled) return;
         this.#active++;
-        void Promise.resolve()
+        Promise.resolve()
           .then(work)
-          .then(resolve, reject)
           .finally(() => {
             this.#active--;
             this.#drain();
-          });
+          })
+          .then(resolve, reject);
       };
       signal.addEventListener('abort', cancel, { once: true });
       this.#pending.push(task);
@@ -113,6 +113,10 @@ export class LoadQueue {
     });
   }
   #drain() {
-    while (this.#active < this.limit && this.#pending.length) this.#pending.shift()!();
+    while (this.#active < this.limit) {
+      const task = this.#pending.shift();
+      if (!task) return;
+      task();
+    }
   }
 }

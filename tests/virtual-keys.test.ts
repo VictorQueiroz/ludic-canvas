@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { ItemIndex } from '../src/virtual/keys.ts';
+import { nth } from './support/narrow.ts';
 
 const rows = (keys: (string | number)[]) => keys.map((key) => ({ key, off: false }));
 const keyOf = (row: { key: string | number }) => row.key;
@@ -9,7 +10,7 @@ const offOf = (row: { off: boolean }) => row.off;
 describe('ItemIndex', () => {
   test('lists the enabled rows and each row’s place among them', () => {
     const items = rows(['a', 'b', 'c', 'd']);
-    items[1]!.off = true;
+    nth(items, 1).off = true;
     const index = new ItemIndex(items, keyOf, offOf, false);
     assert.deepEqual([...index.enabled], [0, 2, 3]);
     assert.deepEqual([...index.positions], [0, -1, 1, 2]);
@@ -68,7 +69,7 @@ describe('ItemIndex', () => {
 
   test('the first enabled row at or after an index, or the last one', () => {
     const items = rows(['a', 'b', 'c', 'd']);
-    items[2]!.off = true;
+    nth(items, 2).off = true;
     const index = new ItemIndex(items, keyOf, offOf, false);
     assert.equal(index.enabledFrom(2), 3);
     assert.equal(index.enabledFrom(0), 0);

@@ -1,3 +1,6 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/** @param {CodeRenderer['code']} code */
 export function virtualizationGuide(code) {
   return `<p>Use ordinary components for small HUDs and short menus. Use <code>VirtualList</code> for a large, fixed-height collection: it mounts the viewport and overscan while your application owns the full dataset and selection.</p><p>Use <code>getItemTransition(item, index)</code> to return <code>enter</code>, <code>exit</code> or <code>move</code> props for mounted rows. Keep keys stable across reorders. Entry runs on mount, including when a row scrolls into the window. Removing a key starts its exit without keeping input or accessibility ownership. Merely scrolling a row out of the mounted window skips its exit. A viewport anchor stays put while other rows move.</p>${code(`import { useState } from 'react';
 import { VirtualList, createVirtualListHandle, Text } from 'ludic-canvas';

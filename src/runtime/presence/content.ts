@@ -7,6 +7,18 @@ const columns = ['x', 'y', 'width', 'height', 'colorIndex'] as const;
 export type RectSnapshot = Record<(typeof columns)[number], Float64Array> &
   Pick<RectBatchProps, 'radius' | 'pixelSnap'> & { palette: string[] };
 
+function isRectBatch(props: object): props is RectBatchProps {
+  return (
+    'x' in props && 'y' in props && 'width' in props && 'height' in props && 'colorIndex' in props && 'palette' in props
+  );
+}
+
+/** The columns of a rects node. Host props are typed for every tag at once, where `width` is a line's. */
+export function rectBatchProps(node: HostNode): RectBatchProps | undefined {
+  const props: object = node.props;
+  return node.type === 'rects' && isRectBatch(props) ? props : undefined;
+}
+
 export function rememberRects(previous: RectSnapshot | undefined, props: RectBatchProps, count: number) {
   // Float64 preserves fractional and large coordinates through local clipping.
   // Reuse the allocation but never retain an oversized producer's tail.
@@ -25,10 +37,10 @@ export function rememberRects(previous: RectSnapshot | undefined, props: RectBat
     const dst = copy[key],
       src = props[key];
     if (src.length === count) dst.set(src);
-    else for (let i = 0; i < count; i++) dst[i] = src[i]!;
+    else for (let i = 0; i < count; i++) dst[i] = src[i] ?? 0;
   }
   copy.palette.length = props.palette.length;
-  for (let i = 0; i < props.palette.length; i++) copy.palette[i] = props.palette[i]!;
+  for (let i = 0; i < props.palette.length; i++) copy.palette[i] = props.palette[i] ?? '';
   copy.radius = props.radius;
   copy.pixelSnap = props.pixelSnap;
   return copy;
@@ -38,7 +50,8 @@ export function rememberRects(previous: RectSnapshot | undefined, props: RectBat
 // between those commits. Freeze remaining borrowed inputs before detaching.
 export function detachContent(node: HostNode) {
   if (node.type === 'rects' && !node.shownRects && node.shown) {
-    const p = node.props as unknown as RectBatchProps;
+    const p = rectBatchProps(node);
+    if (!p) return;
     const count = Math.min(
       p.count ?? Infinity,
       p.x?.length,

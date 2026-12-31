@@ -1,6 +1,7 @@
 import { RecordingRenderer, type DrawFrame } from '../../src/platform/commands.ts';
 import type { TextureResource } from '../../src/platform/contracts.ts';
 import { RecordingSurface } from '../../src/runtime/engine/surface.ts';
+import { nth } from './narrow.ts';
 
 export function resourceProbe() {
   const live = new Set<object>();
@@ -39,7 +40,7 @@ export function resourceProbe() {
       )
         throw new Error('Changed drawing');
       for (const [i, source] of sources.entries()) {
-        const texture = frame.resources[i]!;
+        const texture = nth(frame.resources, i);
         const handle = texture.handle as { source: TextureResource; version: number };
         if (
           !live.has(handle) ||

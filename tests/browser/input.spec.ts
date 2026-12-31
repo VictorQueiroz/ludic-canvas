@@ -1,7 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
+import { present } from '../../src/present.ts';
+
+declare global {
+  interface Window {
+    /** The second root created by the isolation test. */
+    routingSecond: Awaited<ReturnType<Window['routing']['second']>>;
+  }
+}
 
 async function scene(page: Page, name: string) {
-  await page.evaluate((name) => (window as any).routing.render(name), name);
+  await page.evaluate((name) => window.routing.render(name), name);
   await expect(page.locator('output')).toHaveText(name);
 }
 test.beforeEach(async ({ page }) => {
@@ -10,25 +18,25 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('wheel routes without a prior pointermove and overlays block the world surface', async ({ page }) => {
-  const prevented = await page.evaluate(() => (window as any).routing.wheel(10, 10));
+  const prevented = await page.evaluate(() => window.routing.wheel(10, 10));
   expect(prevented).toBe(true);
-  expect(await page.evaluate(() => (window as any).routing.calls.map((e: any) => e.name))).toEqual(['map']);
+  expect(await page.evaluate(() => window.routing.calls.map((e) => e.name))).toEqual(['map']);
   for (const name of ['map', 'button', 'disabled', 'modal']) {
     await scene(page, name);
     await page.evaluate((name) => {
-      const c = (window as any).routing;
+      const c = window.routing;
       c.calls.length = 0;
       c.wheel(name === 'button' || name === 'disabled' ? 190 : 50, 50);
       if (name === 'modal') c.wheel(10, 10);
     }, name);
-    expect(await page.evaluate(() => (window as any).routing.calls)).toEqual([]);
+    expect(await page.evaluate(() => window.routing.calls)).toEqual([]);
   }
 });
 
 test('wheel preserves units, modifiers, coordinates and bubbling cancellation', async ({ page }) => {
   await scene(page, 'bubble');
   const result = await page.evaluate(() => {
-    const c = (window as any).routing;
+    const c = window.routing;
     c.wheel(20, 20, {
       deltaX: 2,
       deltaY: 3,
@@ -41,7 +49,7 @@ test('wheel preserves units, modifiers, coordinates and bubbling cancellation', 
     });
     return c.calls;
   });
-  expect(result.map((e: any) => e.name)).toEqual(['child', 'parent']);
+  expect(result.map((e) => e.name)).toEqual(['child', 'parent']);
   expect(result[0]).toMatchObject({
     x: 20,
     y: 20,
@@ -58,23 +66,23 @@ test('wheel preserves units, modifiers, coordinates and bubbling cancellation', 
     prevented: false,
   });
   for (const mode of ['prevent', 'stop']) {
-    await page.evaluate((mode) => (window as any).routing.mode(mode), mode);
+    await page.evaluate((mode) => window.routing.mode(mode), mode);
     await expect(page.locator('output')).toHaveText(`bubble:${mode}`);
     const state = await page.evaluate(() => {
-      const c = (window as any).routing;
+      const c = window.routing;
       c.calls.length = 0;
       return { prevented: c.wheel(20, 20), calls: c.calls };
     });
-    expect(state.calls.map((e: any) => e.name)).toEqual(mode === 'stop' ? ['child'] : ['child', 'parent']);
+    expect(state.calls.map((e) => e.name)).toEqual(mode === 'stop' ? ['child'] : ['child', 'parent']);
     expect(state.prevented).toBe(mode === 'prevent');
-    if (mode === 'prevent') expect(state.calls[1].prevented).toBe(true);
+    if (mode === 'prevent') expect(state.calls[1]?.prevented).toBe(true);
   }
 });
 
 test('wheel preserves line units when the browser selects units on first access', async ({ page }) => {
   await scene(page, 'bubble');
   const calls = await page.evaluate(() => {
-    const c = (window as any).routing;
+    const c = window.routing;
     const rect = c.canvas.getBoundingClientRect();
     const event = new WheelEvent('wheel', {
       bubbles: true,
@@ -106,14 +114,14 @@ test('wheel preserves line units when the browser selects units on first access'
     c.canvas.dispatchEvent(event);
     return c.calls;
   });
-  expect(calls.map((e: any) => e.name)).toEqual(['child', 'parent']);
+  expect(calls.map((e) => e.name)).toEqual(['child', 'parent']);
   for (const call of calls) expect(call).toMatchObject({ deltaMode: 1, deltaX: 2, deltaY: 3, deltaZ: 4 });
 });
 
 test('hit query respects geometry, clips, pass-through and disabled controls', async ({ page }) => {
   await scene(page, 'geometry');
   const hits = await page.evaluate(() => {
-    const c = (window as any).routing;
+    const c = window.routing;
     return [
       [20, 20],
       [60, 20],
@@ -128,7 +136,7 @@ test('hit query respects geometry, clips, pass-through and disabled controls', a
       [220, 90],
       [-1, 10],
       [321, 10],
-    ].map(([x, y]) => c.over(x, y));
+    ].map(([x = NaN, y = NaN]) => c.over(x, y));
   });
   expect(hits).toEqual([true, true, false, false, true, false, true, false, true, true, false, false, false]);
 });
@@ -136,13 +144,13 @@ test('hit query respects geometry, clips, pass-through and disabled controls', a
 test('nested scrolling chains at boundaries and disabled children remain scrollable', async ({ page }) => {
   await scene(page, 'scroll');
   const state = await page.evaluate(() => {
-    const c = (window as any).routing;
+    const c = window.routing;
     c.wheel(10, 10, { deltaY: 1, deltaMode: 1 });
     const first = c.inner.getSnapshot().offset;
     c.inner.scrollTo(10000);
     c.frame();
     c.wheel(10, 10, { deltaY: 1, deltaMode: 2 });
-    return { first, outer: c.outer.getSnapshot().offset, calls: c.calls.map((e: any) => e.name) };
+    return { first, outer: c.outer.getSnapshot().offset, calls: c.calls.map((e) => e.name) };
   });
   expect(state.first).toBe(32);
   expect(state.outer).toBe(240);
@@ -153,10 +161,10 @@ test('preventDefault cancels scrolling while stopPropagation preserves the defau
   for (const name of ['prevent', 'stop']) {
     await scene(page, name);
     const state = await page.evaluate(() => {
-      const c = (window as any).routing;
+      const c = window.routing;
       c.calls.length = 0;
       c.wheel(10, 10);
-      return { offset: c.inner.getSnapshot().offset, calls: c.calls.map((e: any) => e.name) };
+      return { offset: c.inner.getSnapshot().offset, calls: c.calls.map((e) => e.name) };
     });
     expect(state.offset).toBe(name === 'prevent' ? 0 : 40);
     expect(state.calls).toEqual(name === 'prevent' ? ['inner', 'outer'] : ['inner']);
@@ -167,7 +175,7 @@ test('external controls use fresh coordinates and stay blocked at scroll boundar
   await scene(page, 'overlay');
   expect(
     await page.evaluate(() => {
-      const c = (window as any).routing;
+      const c = window.routing;
       c.wheel(50, 50);
       c.wheel(10, 10);
       return c.external;
@@ -176,7 +184,7 @@ test('external controls use fresh coordinates and stay blocked at scroll boundar
   await scene(page, 'scroll');
   expect(
     await page.evaluate(() => {
-      const c = (window as any).routing;
+      const c = window.routing;
       c.inner.scrollTo(10000);
       c.outer.scrollTo(10000);
       c.frame();
@@ -191,8 +199,9 @@ test('native textarea receives one wheel callback and chains only after native s
   const editor = page.getByRole('textbox', { name: 'Notes' });
   await expect(editor).toBeVisible();
   const state = await page.evaluate(() => {
-    const c = (window as any).routing,
-      editor = document.querySelector('textarea')!;
+    const c = window.routing,
+      editor = document.querySelector('textarea');
+    if (!editor) throw new Error('Missing textarea');
     const native = c.wheel(10, 10, {}, editor);
     const before = c.inner.getSnapshot().offset;
     editor.scrollTop = editor.scrollHeight;
@@ -202,7 +211,7 @@ test('native textarea receives one wheel callback and chains only after native s
       before,
       chained,
       after: c.inner.getSnapshot().offset,
-      calls: c.calls.map((e: any) => e.name),
+      calls: c.calls.map((e) => e.name),
       over: c.over(10, 10),
     };
   });
@@ -219,22 +228,21 @@ test('native textarea receives one wheel callback and chains only after native s
 test('roots isolate hit queries and destroy removes wheel listeners', async ({ page }) => {
   await scene(page, 'overlay');
   await page.evaluate(async () => {
-    const c = (window as any).routing;
-    c.other = await c.second();
+    window.routingSecond = await window.routing.second();
   });
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const c = (window as any).routing,
-          r = c.other.surface.getBoundingClientRect();
-        return c.other.ui.isPointerOverUI({ clientX: r.left + 10, clientY: r.top + 10 });
+        const { surface, ui } = window.routingSecond,
+          r = surface.getBoundingClientRect();
+        return ui.isPointerOverUI({ clientX: r.left + 10, clientY: r.top + 10 });
       }),
     )
     .toBe(true);
   expect(
     await page.evaluate(() => {
-      const c = (window as any).routing,
-        r = c.other.surface.getBoundingClientRect();
+      const c = window.routing,
+        r = window.routingSecond.surface.getBoundingClientRect();
       const own = c.over(50, 50);
       const foreign = c.root.isPointerOverUI({ clientX: r.left + 10, clientY: r.top + 10 });
       c.calls.length = 0;
@@ -249,8 +257,9 @@ test('query follows canvas position and suspension without dispatching callbacks
   await scene(page, 'overlay');
   expect(
     await page.evaluate(() => {
-      const c = (window as any).routing;
-      const stage = document.querySelector<HTMLElement>('#stage')!;
+      const c = window.routing;
+      const stage = document.querySelector<HTMLElement>('#stage');
+      if (!stage) throw new Error('Missing #stage');
       stage.style.marginLeft = '100px';
       const moved = c.over(50, 50);
       const invalid = c.root.isPointerOverUI({ clientX: NaN, clientY: Infinity });
@@ -268,9 +277,9 @@ test('noncancelable wheel still lets handlers override the library default', asy
   await scene(page, 'prevent');
   expect(
     await page.evaluate(() => {
-      const c = (window as any).routing;
+      const c = window.routing;
       const browserPrevented = c.wheel(10, 10, { cancelable: false });
-      return { browserPrevented, offset: c.inner.getSnapshot().offset, ancestorPrevented: c.calls[1].prevented };
+      return { browserPrevented, offset: c.inner.getSnapshot().offset, ancestorPrevented: c.calls[1]?.prevented };
     }),
   ).toEqual({ browserPrevented: false, offset: 0, ancestorPrevented: true });
 });
@@ -280,14 +289,14 @@ test('real textarea wheel scroll stays native and never zooms external controls'
   await scene(page, 'editor');
   const editor = page.getByRole('textbox', { name: 'Notes' });
   await expect(editor).toBeVisible();
-  const rect = (await editor.boundingBox())!;
+  const rect = present(await editor.boundingBox(), 'bounding box');
   await page.mouse.move(rect.x + 20, rect.y + 20);
   await page.mouse.wheel(0, 60);
   await expect.poll(() => editor.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
   expect(
     await page.evaluate(() => {
-      const c = (window as any).routing;
-      return { offset: c.inner.getSnapshot().offset, external: c.external, calls: c.calls.map((e: any) => e.name) };
+      const c = window.routing;
+      return { offset: c.inner.getSnapshot().offset, external: c.external, calls: c.calls.map((e) => e.name) };
     }),
   ).toEqual({ offset: 0, external: 0, calls: ['editor', 'inner', 'outer'] });
 });
@@ -296,10 +305,10 @@ test('exiting controls reject stale DOM and keyboard events before the next fram
   await scene(page, 'departing');
   await page.getByRole('button', { name: 'Leaving' }).focus();
   await page.evaluate(() => {
-    (window as any).routing.retired.calls = 0;
+    window.routing.retired.calls = 0;
   });
   await scene(page, 'removed');
-  expect(await page.evaluate(() => (window as any).routing.retired)).toEqual({
+  expect(await page.evaluate(() => window.routing.retired)).toEqual({
     calls: 0,
     activated: false,
     focused: false,
@@ -312,14 +321,15 @@ test('a fading label leaves the button name and selectable text', async ({ page 
   expect(await button.getAttribute('aria-label')).toBe('Start');
   const selected = () =>
     page.evaluate(() => {
-      const { selection } = (window as any).routing.root;
+      const { selection } = window.routing.root;
+      if (!selection) throw new Error('Missing selection');
       selection.selectAll();
       return selection.text();
     });
   expect(await selected()).toBe('Start');
   await scene(page, 'Stop');
   expect(await button.getAttribute('aria-label')).toBe('Stop');
-  expect(await page.evaluate(() => (window as any).routing.labels)).toEqual({ previousSelection: '', beforePaint: '' });
+  expect(await page.evaluate(() => window.routing.labels)).toEqual({ previousSelection: '', beforePaint: '' });
   expect(await selected()).toBe('Stop');
 });
 

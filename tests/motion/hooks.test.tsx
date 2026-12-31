@@ -24,6 +24,8 @@ import {
 } from '../../src/core.ts';
 import { YogaLayout } from '../../src/wasm/layout.ts';
 import { createMotionHarness } from '../support/motion-harness.ts';
+import { present } from '../../src/present.ts';
+import { nth } from '../support/narrow.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
 async function fixture(reducedMotion = false, motion?: PlatformMotion) {
@@ -183,7 +185,7 @@ test('reject mixed roots, stale handles, invalid labels and cancel on target rem
   a.ui.render(<View ref={one} style={style} />);
   b.ui.render(<View ref={two} style={style} />);
   await mounted(one, two);
-  const node = one.current!;
+  const node = present(one.current, 'mounted node');
   const item = animate(node, { opacity: 0.5 }, linear);
   expect(() => createTimeline(parallel([item, animate(two, { opacity: 0 }, linear)]))).toThrow(/root/);
   expect(() => createTimeline(animate(node, { opacity: 0 }, linear, { at: { label: 'missing' } }))).toThrow(/label/);
@@ -382,12 +384,12 @@ test('child layout effects control the replacement handle before the parent atta
   ui.render(<Panel value={200} />);
   await vi.waitFor(() => expect(handles).toHaveLength(2), { interval: 5 });
   expect(frame(100)[1]).toBe(100);
-  handles[0]!.cancel();
+  nth(handles, 0).cancel();
   expect(frame(125)[1]).toBe(150);
   ui.render(<Panel value={300} />);
   await vi.waitFor(() => expect(handles).toHaveLength(3), { interval: 5 });
   expect(frame(200)[1]).toBe(0);
-  expect(await handles[2]!.finished).toBe(false);
+  expect(await nth(handles, 2).finished).toBe(false);
   ui.destroy();
 });
 

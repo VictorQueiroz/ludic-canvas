@@ -119,9 +119,11 @@ export async function createWebGPU(
       alphaMode: 'premultiplied',
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     });
-    void device.lost.then(() => {
-      if (!signal.aborted) lost();
-    });
+    device.lost
+      .then(() => {
+        if (!signal.aborted) lost();
+      })
+      .catch(report);
     return { half, batch: new GpuBatch(device, context, pipeline), uploader: textures(device) };
   } catch (error) {
     context?.unconfigure();

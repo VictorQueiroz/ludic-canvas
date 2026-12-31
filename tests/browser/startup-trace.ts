@@ -7,16 +7,16 @@ export async function traceStartup(page: Page) {
   });
   await page.evaluate(() => {
     let next = 0;
-    const wrap = (object: any, key: string, label: string) => {
-      const original = object[key];
+    const wrap = (object: object, key: string, label: string) => {
+      const original: unknown = Reflect.get(object, key);
       if (typeof original !== 'function') return;
-      object[key] = new Proxy(original, {
-        apply(target, receiver, args) {
+      const traced = new Proxy(original, {
+        apply(target, receiver, args): unknown {
           const id = ++next;
           console.log(`[UI startup] ${id} ${label} start ${performance.now()}`);
           try {
-            const result: any = Reflect.apply(target, receiver, args);
-            if (result && typeof result.then === 'function')
+            const result: unknown = Reflect.apply(target, receiver, args);
+            if (result instanceof Promise)
               result.then(
                 () => console.log(`[UI startup] ${id} ${label} ready ${performance.now()}`),
                 () => console.log(`[UI startup] ${id} ${label} rejected`),
@@ -29,6 +29,7 @@ export async function traceStartup(page: Page) {
           }
         },
       });
+      if (!Reflect.set(object, key, traced)) throw new Error(`Cannot trace ${label}`);
     };
     wrap(window, 'fetch', 'fetch');
     wrap(window, 'createImageBitmap', 'bitmap');

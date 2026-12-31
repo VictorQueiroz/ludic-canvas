@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import type { LightingPointers } from './lighting-pointers.ts';
 import { editorTakesScroll, interruptScrollPath } from '../scroll.ts';
 import { attribute, property } from './attributes.ts';
@@ -94,7 +95,7 @@ export class EditorManager {
   }
 
   #create(node: HostNode): Entry {
-    const props = node.props.editor!;
+    const props = present(node.props.editor, 'editor props');
     const element = document.createElement(props.multiline ? 'textarea' : 'input');
     const description = document.createElement('span');
     description.id = `${this.#prefix}-${node.id}-error`;
@@ -189,7 +190,7 @@ export class EditorManager {
 
   sync(node: HostNode, eligible: boolean, visible: boolean): EditorElement {
     const entry = this.#entries.get(node) ?? this.#create(node);
-    const props = node.props.editor!;
+    const props = present(node.props.editor, 'editor props');
     const el = entry.element;
     entry.eligible = eligible;
     if (!eligible) this.#lighting.forget(entry.element);
@@ -220,7 +221,7 @@ export class EditorManager {
     property(el, 'spellcheck', props.spellCheck ?? false);
     property(el, 'dir', props.dir ?? 'auto');
     property(el, 'tabIndex', node.props.tabIndex ?? 0);
-    attribute(el, 'aria-label', node.props.label!);
+    attribute(el, 'aria-label', node.props.label ?? '');
     attribute(el, 'aria-hidden', String(!visible));
     if (props.maxLength === undefined) el.removeAttribute('maxlength');
     else el.maxLength = props.maxLength;

@@ -1,3 +1,5 @@
+import { isReactor } from '../../wasm/exports.ts';
+
 // The adapter module is loaded once per execution realm, never per root.
 let shared: { module: WebAssembly.Module; instance: WebAssembly.Instance } | undefined;
 export function threadInstance(module: WebAssembly.Module) {
@@ -10,13 +12,10 @@ export function withThreadInstance<T>(module: WebAssembly.Module, accept: (insta
     return accept(shared.instance);
   }
   const instance = new WebAssembly.Instance(module);
-  const { memory, _initialize } = instance.exports;
-  if (
-    !(memory instanceof WebAssembly.Memory && memory.buffer instanceof ArrayBuffer) ||
-    typeof _initialize !== 'function'
-  )
+  const { exports } = instance;
+  if (!isReactor(exports) || !(exports.memory.buffer instanceof ArrayBuffer))
     throw new Error('Unsupported engine instance');
-  _initialize();
+  exports._initialize();
   const result = accept(instance);
   if (result !== undefined) shared = { module, instance };
   return result;

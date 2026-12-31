@@ -1,3 +1,6 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/** @param {CodeRenderer['code']} code */
 export const portabilityGuide = (code) =>
   `<p>The experimental portable core separates React composition and interaction from layout, drawing and host services. The same component tree can run through the browser adapter or the repository's standalone macOS proof with Hermes, native Yoga and Skia/Metal.</p>${code(`// Browser entry
 import { createUI } from 'ludic-canvas';

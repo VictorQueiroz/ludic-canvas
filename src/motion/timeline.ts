@@ -152,7 +152,8 @@ export function resolveTimeline(
         end = Math.max(end, last.end);
       });
     }
-    if (item.label !== undefined) resolved.labels.get(item.label)!.end = end;
+    const label = item.label === undefined ? undefined : resolved.labels.get(item.label);
+    if (label) label.end = end;
     return { start, end };
   };
   resolved.duration = Math.max(0, node(description, 0, undefined, 0).end);
@@ -191,7 +192,8 @@ export function createTimelineSampler(resolved: ResolvedTimeline) {
         if (!first || track.start < first.start) first = track;
       }
       if (!active) {
-        const { track } = first!;
+        if (!first) continue;
+        const { track } = first;
         visit(track.layer, track.property, track.from, track);
         continue;
       }

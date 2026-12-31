@@ -1,19 +1,19 @@
 import { decodeScreenshot } from './rendered-pixels.ts';
 import { expect, test, type Page } from '@playwright/test';
-import type { MotionCompositor } from '../../src/browser/motion-compositor.ts';
+import { present } from '../../src/present.ts';
 
 declare global {
   interface Window {
-    player: MotionCompositor;
-    mountOwned(): void;
     enableWorker(): void;
   }
 }
 
 function pixel(page: Page, x: number) {
   return page.evaluate((x) => {
-    const src = document.querySelector('canvas')!;
-    const out = document.createElement('canvas').getContext('2d')!;
+    const src = document.querySelector('canvas');
+    if (!src) throw new Error('Missing canvas');
+    const out = document.createElement('canvas').getContext('2d');
+    if (!out) throw new Error('Missing 2d context');
     out.drawImage(src, 0, 0, 120, 60);
     return [...out.getImageData(x, 30, 1, 1).data];
   }, x);
@@ -33,9 +33,10 @@ for (const threaded of [false, true]) {
           this.addEventListener('message', () => performance.mark('ready'), { once: true });
         }
       };
-      Base.prototype.postMessage = function (message, options) {
+      Base.prototype.postMessage = function (message: unknown, options) {
         send.call(this, message, options as StructuredSerializeOptions);
-        if (message.type === 'start') performance.mark('surface-posted');
+        if (typeof message === 'object' && message && 'type' in message && message.type === 'start')
+          performance.mark('surface-posted');
       };
     });
     await page.goto('/tests/browser/motion/');
@@ -63,7 +64,7 @@ for (const threaded of [false, true]) {
       window.player.seek(0);
     });
     await expect.poll(() => pixel(page, 20)).toEqual([255, 0, 0, 255]);
-    await expect.poll(() => page.evaluate(() => document.querySelector('canvas')!.width)).toBe(480);
+    await expect.poll(() => page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBe(480);
     await page.evaluate(() => window.player.play());
     await expect.poll(() => pixel(page, 100)).toEqual([0, 0, 255, 255]);
     expect(await pixel(page, 20)).toEqual([0, 0, 0, 0]);
@@ -80,10 +81,11 @@ for (const owned of [true, false]) {
     test.skip(browserName !== 'chromium', 'Exercise Chromium transfer failure');
     await page.addInitScript(() => {
       const original = Worker.prototype.postMessage;
-      Worker.prototype.postMessage = function (message, transfer) {
-        if (message.type === 'start') {
+      Worker.prototype.postMessage = function (message: unknown, transfer) {
+        if (typeof message === 'object' && message && 'type' in message && message.type === 'start') {
           document.body.dataset.handoff = 'failed';
-          const canvas = document.querySelector('canvas')!;
+          const canvas = document.querySelector('canvas');
+          if (!canvas) throw new Error('Missing canvas');
           canvas.className = 'player';
           canvas.style.width = '100px';
           canvas.style.height = '50px';
@@ -147,7 +149,8 @@ for (const owned of [true, false]) {
       await page.goto('/tests/browser/motion/' + (owned ? '?owned' : ''));
       await page.waitForFunction(() => window.player?.threaded);
       const state = await page.evaluate(() => {
-        const canvas = document.querySelector('canvas')!;
+        const canvas = document.querySelector('canvas');
+        if (!canvas) throw new Error('Missing canvas');
         canvas.tabIndex = 0;
         document.body.style.height = '3000px';
         canvas.focus();
@@ -162,7 +165,8 @@ for (const owned of [true, false]) {
         window.player.pause();
         window.player.seek(200);
         window.dispatchEvent(new Event('fail-motion'));
-        const replacement = document.querySelector('canvas')!;
+        const replacement = document.querySelector('canvas');
+        if (!replacement) throw new Error('Missing canvas');
         window.dispatchEvent(new Event('fail-motion'));
         return [
           replacement !== canvas,
@@ -210,7 +214,7 @@ test('owned surfaces replay identical local and worker poses across lifetimes', 
       const actual = decodeScreenshot(screenshot);
       if (!cycle) reference.set(time, actual);
       else {
-        const expected = reference.get(time)!;
+        const expected = present(reference.get(time), 'reference pose');
         expect([actual.width, actual.height, actual.channels]).toEqual([
           expected.width,
           expected.height,

@@ -105,19 +105,18 @@ for (const canvas of document.querySelectorAll<HTMLCanvasElement>('canvas[data-s
   roots.push(root);
   root.render(<App name={canvas.id} />);
 }
-Object.assign(window, {
-  selectionDemo: {
-    roots,
-    boxes,
-    scrolls,
-    get ready() {
-      return (
-        renderCount === roots.length &&
-        ['one', 'two'].every((name) => boxes[`${name}:first`] && boxes[`${name}:scroll`])
-      );
-    },
+const selectionDemo = {
+  roots,
+  boxes,
+  scrolls,
+  get ready() {
+    return (
+      renderCount === roots.length && ['one', 'two'].every((name) => boxes[`${name}:first`] && boxes[`${name}:scroll`])
+    );
   },
-});
+};
+export type Harness = { selectionDemo: typeof selectionDemo };
+Object.assign(window, { selectionDemo } satisfies Harness);
 addEventListener(
   'pagehide',
   () => {

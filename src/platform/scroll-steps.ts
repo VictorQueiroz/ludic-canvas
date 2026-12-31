@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import type { HostNode } from '../runtime/nodes.ts';
 import { scrollRouteVisible } from './scroll-visibility.ts';
 import { interruptGlide, setScrollPosition } from '../scroll.ts';
@@ -75,7 +76,7 @@ export function scrollStep(node: HostNode, offset: number, current: number) {
   let now: number;
   let active: boolean;
   try {
-    now = node.ctx.motionPreferences?.reducedMotion ? 0 : node.ctx.scheduler!.now();
+    now = node.ctx.motionPreferences?.reducedMotion ? 0 : present(node.ctx.scheduler, 'root scheduler').now();
     if (!Number.isFinite(now)) throw new Error('Invalid scroll step timestamp');
     active = node.scrollSeek === request && visible(node);
   } catch (error) {

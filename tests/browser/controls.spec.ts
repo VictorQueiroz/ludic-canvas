@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 async function catalogue(page: Page) {
   await page.goto('http://127.0.0.1:6174/components/');
@@ -77,13 +78,13 @@ test('focus reveals scroll content and disabled controls block real pointer acti
   const equip = night.getByRole('button', { name: 'Equip scanner' });
   await expect(equip).toBeDisabled();
   await night.locator('canvas[id^="controls-"]').scrollIntoViewIfNeeded();
-  const box = (await equip.boundingBox())!;
+  const box = present(await equip.boundingBox(), 'bounding box');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(night.getByText('Equipped 0 / Cargo - / Hints on', { exact: true })).toBeAttached();
   await page.getByLabel('Disable controls', { exact: true }).uncheck();
   await expect(equip).toBeEnabled();
   await night.locator('canvas[id^="controls-"]').scrollIntoViewIfNeeded();
-  const enabledBox = (await equip.boundingBox())!;
+  const enabledBox = present(await equip.boundingBox(), 'bounding box');
   await page.mouse.click(enabledBox.x + enabledBox.width / 2, enabledBox.y + enabledBox.height / 2);
   await expect(night.getByText('Equipped 1 / Cargo - / Hints on', { exact: true })).toBeAttached();
 });
@@ -100,7 +101,7 @@ test('the catalogue and large-text controls fit a 320 pixel viewport', async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
     true,
   );
-  const canvas = (await night.locator('canvas[id^="controls-"]').boundingBox())!;
+  const canvas = present(await night.locator('canvas[id^="controls-"]').boundingBox(), 'bounding box');
   expect(canvas.width).toBeLessThanOrEqual(320);
   await night.getByRole('button', { name: 'Open settings' }).press('Enter');
   const close = night.getByRole('button', { name: 'Close settings' });

@@ -15,6 +15,7 @@ import {
   type UIRoot,
   type ViewStyle,
 } from 'ludic-canvas';
+import { present } from '../../src/present.ts';
 
 interface Skin {
   background: string;
@@ -335,32 +336,40 @@ const roots: { name: string; root: UIRoot }[] = [];
 const observers: ResizeObserver[] = [];
 let frame = 0;
 let lastStats = 0;
-const disabled = document.querySelector<HTMLInputElement>('#controls-disabled')!;
-const largeText = document.querySelector<HTMLInputElement>('#controls-text')!;
-const motion = document.querySelector<HTMLInputElement>('#controls-motion')!;
+const disabled = present(document.querySelector<HTMLInputElement>('#controls-disabled'), '#controls-disabled');
+const largeText = present(document.querySelector<HTMLInputElement>('#controls-text'), '#controls-text');
+const motion = present(document.querySelector<HTMLInputElement>('#controls-motion'), '#controls-motion');
 motion.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const renderers: (() => void)[] = [];
 for (const name of ['night', 'field']) {
-  const canvas = document.querySelector<HTMLCanvasElement>(`#controls-${name}`)!;
+  const canvas = present(document.querySelector<HTMLCanvasElement>(`#controls-${name}`), 'controls canvas');
   try {
     const root = await createUI({
       canvas,
       autoStart: false,
       signal: lifetime.signal,
       reducedMotion: motion.checked,
-      theme: { focusRing: skins[name]!.accent },
+      theme: { focusRing: present(skins[name], 'skin').accent },
     });
     roots.push({ name, root });
     const render = () =>
-      root.render(<ControlLab skin={skins[name]!} width={canvas.clientWidth} disabled={disabled.checked} />);
+      root.render(
+        <ControlLab skin={present(skins[name], 'skin')} width={canvas.clientWidth} disabled={disabled.checked} />,
+      );
     const observer = new ResizeObserver(render);
     observer.observe(canvas);
     observers.push(observer);
     renderers.push(render);
     render();
-    canvas.parentElement!.querySelector('.control-loading')!.remove();
+    present(
+      present(canvas.parentElement, 'canvas parent').querySelector('.control-loading'),
+      '.control-loading',
+    ).remove();
   } catch (error) {
-    canvas.parentElement!.querySelector('.control-loading')!.textContent = `Unable to load controls: ${String(error)}`;
+    present(
+      present(canvas.parentElement, 'canvas parent').querySelector('.control-loading'),
+      '.control-loading',
+    ).textContent = `Unable to load controls: ${String(error)}`;
     console.error(error);
   }
 }
@@ -379,7 +388,7 @@ const tick = (now: number) => {
   roots.forEach(({ name, root }) => {
     const info = root.frame(now);
     if (now - lastStats >= 500) {
-      document.querySelector(`#stats-${name}`)!.textContent =
+      present(document.querySelector(`#stats-${name}`), 'controls stats').textContent =
         `${info.drawCalls} UI draws / ${(info.textureBytes / 1024).toFixed(0)} KiB image textures / independent root`;
     }
   });

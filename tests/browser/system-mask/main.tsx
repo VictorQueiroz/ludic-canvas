@@ -1,10 +1,11 @@
 import { useLayoutEffect } from 'react';
 import { createSystemTextMask, createUI, View, Image } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
 const renderer = new URLSearchParams(location.search).get('backend') as 'webgl1' | 'webgl2' | 'webgpu';
 const missing: number[] = [];
 const ui = await createUI({
-  canvas: document.querySelector('canvas')!,
+  canvas: present(document.querySelector('canvas'), 'canvas'),
   renderer,
   manageCanvasSize: true,
   clearColor: '#000000',
@@ -24,22 +25,27 @@ const mask = createSystemTextMask('ΩΩ\nЖ😀\nHidden', {
   bold: true,
 });
 const { canvas, width, height } = mask;
-const live = ui.createLiveImage!(canvas);
-const source = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+const live = present(ui.createLiveImage, 'createLiveImage')(canvas);
+const source = present(canvas.getContext('2d'), '2d context').getImageData(0, 0, canvas.width, canvas.height).data;
 let colored = 0;
 const points: number[][] = [];
 for (let i = 0; i < source.length; i += 4) {
-  if (source[i + 3]! < 128) continue;
-  if (source[i]! < 250 || source[i + 1]! < 250 || source[i + 2]! < 250) colored++;
+  if (present(source[i + 3], 'source entry') < 128) continue;
+  if (
+    present(source[i], 'source entry') < 250 ||
+    present(source[i + 1], 'source entry') < 250 ||
+    present(source[i + 2], 'source entry') < 250
+  )
+    colored++;
   points.push([((i / 4) % canvas.width) / 2 + 20, Math.floor(i / 4 / canvas.width) / 2 + 20]);
 }
-const xs = points.map((p) => p[0]!);
-const ys = points.map((p) => p[1]!);
+const xs = points.map((p) => present(p[0], 'p entry'));
+const ys = points.map((p) => present(p[1], 'p entry'));
 function Scene() {
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
       ui.frame();
-      document.querySelector('output')!.textContent = JSON.stringify({
+      present(document.querySelector('output'), 'output').textContent = JSON.stringify({
         missing,
         colored,
         truncated: mask.truncated,

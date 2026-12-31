@@ -37,8 +37,7 @@ describe('published artifact identity', () => {
     expect(() => verifyArtifact({ ...metadata(), version: '0.5.0' }, bytes, { version, commit })).toThrow(/version/i);
   });
   it('requires the provenance metadata expected from the trusted release workflow', () => {
-    const missing = metadata();
-    delete missing.dist.attestations;
+    const missing = { ...metadata(), dist: { integrity } };
     expect(() => verifyArtifact(missing, bytes, { version, commit })).toThrow(/provenance/i);
   });
 });

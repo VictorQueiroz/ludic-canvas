@@ -5,7 +5,8 @@ import { Mutations } from '../../src/runtime/engine/mutations.ts';
 import { openEngine } from './adapter.ts';
 
 export async function channelProbe(module: WebAssembly.Module) {
-  const root = openEngine(module, 1, 68)!;
+  const root = openEngine(module, 1, 68);
+  if (!root) throw new Error('Motion unavailable');
   const edits = new Mutations();
   edits.create(1, 'view');
   edits.insert(1, 0);
@@ -14,7 +15,7 @@ export async function channelProbe(module: WebAssembly.Module) {
     calls = 0,
     bytes = 0;
   const events: AnimatedValueEvent[] = [];
-  function advance(command?: Uint8Array) {
+  const advance = (command?: Uint8Array) => {
     calls++;
     const view = root.motion(now, command);
     if (!view) return;
@@ -31,7 +32,7 @@ export async function channelProbe(module: WebAssembly.Module) {
       events.push(event);
       system.event(event);
     }
-  }
+  };
   const system = new AnimatedValueSystem(
     () => now,
     (commands) => {
@@ -74,13 +75,16 @@ export async function channelProbe(module: WebAssembly.Module) {
     now = 5000;
     advance();
     advance();
+    const [, interrupted, restarted] = events;
     if (
       handle.isRunning ||
+      !interrupted ||
+      !restarted ||
       events.length !== 4 ||
       events.map((e) => e.phase + e.id).join() !== 'started1,interrupted1,started2,completed2' ||
-      !events[1]!.velocity ||
-      events[1]!.velocity !== events[2]!.velocity ||
-      events[1]!.value !== events[2]!.value ||
+      !interrupted.velocity ||
+      interrupted.velocity !== restarted.velocity ||
+      interrupted.value !== restarted.value ||
       !(await first) ||
       (await second).value !== -25 ||
       handle.value !== -25

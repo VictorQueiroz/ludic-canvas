@@ -1,7 +1,8 @@
 // Thin WebGL helpers: programs, textures, framebuffers. No abstractions
 // beyond what the renderers actually share.
 
-import { isWebGL2 } from './webgl.ts';
+import { present } from '../present.ts';
+import { boundObject, isWebGL2 } from './webgl.ts';
 
 export type GL = WebGLRenderingContext;
 
@@ -38,12 +39,12 @@ export function createProgram(gl: GL, vertex: string, fragment: string): Program
       throw new Error(`Program link failed: ${gl.getProgramInfoLog(handle)}`);
     const attrib: Record<string, number> = {};
     for (let i = 0; i < gl.getProgramParameter(handle, gl.ACTIVE_ATTRIBUTES); i++) {
-      const info = gl.getActiveAttrib(handle, i)!;
+      const info = present(gl.getActiveAttrib(handle, i), 'active attribute');
       attrib[info.name] = gl.getAttribLocation(handle, info.name);
     }
     const uniform: Record<string, WebGLUniformLocation | null> = {};
     for (let i = 0; i < gl.getProgramParameter(handle, gl.ACTIVE_UNIFORMS); i++) {
-      const info = gl.getActiveUniform(handle, i)!;
+      const info = present(gl.getActiveUniform(handle, i), 'active uniform');
       const name = info.name.replace(/\[0\]$/, '');
       uniform[name] = gl.getUniformLocation(handle, name);
     }
@@ -107,7 +108,7 @@ export function createTexture(
     gl.UNPACK_ALIGNMENT,
   ];
   const gl2 = isWebGL2(gl) ? gl : undefined;
-  const unpackBuffer = gl2?.getParameter(gl2.PIXEL_UNPACK_BUFFER_BINDING);
+  const unpackBuffer = gl2 && boundObject(gl2, gl2.PIXEL_UNPACK_BUFFER_BINDING);
   const offset = parameters.length;
   if (gl2)
     parameters.push(
@@ -117,10 +118,10 @@ export function createTexture(
       gl2.UNPACK_IMAGE_HEIGHT,
       gl2.UNPACK_SKIP_IMAGES,
     );
-  const values = parameters.map((parameter) => gl.getParameter(parameter) as number);
+  const saved = parameters.map((parameter) => ({ parameter, value: gl.getParameter(parameter) as number }));
   try {
     if (gl2 && unpackBuffer) gl2.bindBuffer(gl2.PIXEL_UNPACK_BUFFER, null);
-    for (let i = offset; i < parameters.length; i++) gl.pixelStorei(parameters[i]!, 0);
+    for (const { parameter } of saved.slice(offset)) gl.pixelStorei(parameter, 0);
     gl.bindTexture(gl.TEXTURE_2D, handle);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, options.premultiply ?? true);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -141,7 +142,7 @@ export function createTexture(
     if (!options.into) gl.deleteTexture(handle);
     throw error;
   } finally {
-    for (const [index, parameter] of parameters.entries()) gl.pixelStorei(parameter, values[index]!);
+    for (const { parameter, value } of saved) gl.pixelStorei(parameter, value);
     gl.bindTexture(gl.TEXTURE_2D, binding);
     if (gl2 && unpackBuffer) gl2.bindBuffer(gl2.PIXEL_UNPACK_BUFFER, unpackBuffer);
   }
@@ -154,7 +155,7 @@ export interface Framebuffer {
 
 export function createFramebuffer(gl: GL, width: number, height: number): Framebuffer {
   const texture = createTexture(gl, { width, height, data: null }, { premultiply: false });
-  const fbo = gl.createFramebuffer()!;
+  const fbo = present(gl.createFramebuffer(), 'framebuffer');
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -169,7 +170,7 @@ export function deleteFramebuffer(gl: GL, fb: Framebuffer | undefined) {
 
 /** A unit quad (two triangles) in [0,1]², shared by full-screen passes. */
 export function createQuad(gl: GL): WebGLBuffer {
-  const buffer = gl.createBuffer()!;
+  const buffer = present(gl.createBuffer(), 'quad buffer');
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]), gl.STATIC_DRAW);
   return buffer;

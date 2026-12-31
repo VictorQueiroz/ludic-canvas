@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { createMotionCompositor, type MotionScene } from '../../src/browser/motion-compositor.ts';
+import { present } from '../../src/present.ts';
+import { fake } from '../support/narrow.ts';
 
 function scene(): MotionScene {
   return {
@@ -17,7 +19,7 @@ function scene(): MotionScene {
 }
 function fixture() {
   let ready: ((event: { data: boolean }) => void) | undefined;
-  const postMessage = vi.fn(),
+  const postMessage = vi.fn<(command: unknown, transfer?: Transferable[]) => void>(),
     terminate = vi.fn();
   vi.stubGlobal(
     'Worker',
@@ -30,21 +32,31 @@ function fixture() {
     },
   );
   vi.stubGlobal('OffscreenCanvas', class {});
-  const transferControlToOffscreen = vi.fn(() => ({}));
+  const transferControlToOffscreen = vi.fn(() => fake<OffscreenCanvas>('OffscreenCanvas', {}));
   const context = { resetTransform() {}, clearRect() {}, setTransform: vi.fn(), fillRect: vi.fn() };
-  const canvas = {
+  const drawing = fake<CanvasRenderingContext2D>('2D context', context);
+  function getContext(name: '2d'): CanvasRenderingContext2D;
+  function getContext(name: string): null;
+  function getContext(name: string) {
+    return name === '2d' ? drawing : null;
+  }
+  const canvas = fake<HTMLCanvasElement>('canvas', {
     width: 100,
     height: 50,
-    getContext: () => context,
+    // No page visibility or context restoration to follow.
+    ownerDocument: undefined,
+    addEventListener: undefined,
+    removeEventListener: undefined,
+    getContext,
     transferControlToOffscreen,
-  } as unknown as HTMLCanvasElement;
+  });
   return {
     canvas,
     transferControlToOffscreen,
     context,
     postMessage,
     terminate,
-    ready: (supported = true) => ready!({ data: supported }),
+    ready: (supported = true) => present(ready, 'ready')({ data: supported }),
   };
 }
 afterEach(() => {
@@ -104,7 +116,7 @@ test('reduced motion disables local playback but still allows explicit seeks', (
 });
 test('local loop preserves elapsed remainder, pauses and stops its own frame', () => {
   const host = fixture();
-  let callback: () => void;
+  let callback: (() => void) | undefined;
   vi.stubGlobal('requestAnimationFrame', (next: () => void) => {
     callback = next;
     return 0;
@@ -118,7 +130,7 @@ test('local loop preserves elapsed remainder, pauses and stops its own frame', (
   });
   host.ready(false);
   now.mockReturnValue(350);
-  callback!();
+  present(callback, 'callback')();
   expect(host.context.setTransform).toHaveBeenLastCalledWith(1, 0, -0, 1, 45, 25);
   player.pause();
   expect(cancel).toHaveBeenCalledWith(0);

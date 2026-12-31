@@ -5,7 +5,7 @@ test('deviceScale matches the next frame without resizing managed or shared buff
   await page.goto('/tests/browser/');
   await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
   const measurements = await page.evaluate(async () => {
-    const { createUI } = (window as any).contract;
+    const { createUI } = window.contract;
     const results = [];
     for (const managed of [true, false]) {
       const canvas = document.createElement('canvas');
@@ -39,11 +39,12 @@ test('a managed backing cap uses one scale and leaves CSS hits at the painted co
   await page.goto('/tests/browser/');
   await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
   const results = await page.evaluate(async () => {
-    const { createUI, renderCorner } = (window as any).contract;
+    const { createUI, renderCorner } = window.contract;
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:absolute;left:5px;top:8px';
     document.body.appendChild(canvas);
-    const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true })!;
+    const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true });
+    if (!gl) throw new Error('Missing webgl context');
     const ui = await createUI({
       canvas,
       context: gl,
@@ -65,7 +66,7 @@ test('a managed backing cap uses one scale and leaves CSS hits at the painted co
       const pixel = new Uint8Array(4);
       gl.readPixels(canvas.width - 1, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       // A one-pixel strip is antialiased. Require a visible, premultiplied red sample.
-      const red = pixel[0]! >= 128 && pixel[0] === pixel[3] && pixel[1] === 0 && pixel[2] === 0;
+      const red = (pixel[0] ?? NaN) >= 128 && pixel[0] === pixel[3] && pixel[1] === 0 && pixel[2] === 0;
       samples.push([
         predicted,
         info.dpr,
@@ -94,12 +95,13 @@ test('a device limit can lower the requested cap but never resizes an external b
   await page.goto('/tests/browser/');
   await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
   const results = await page.evaluate(async () => {
-    const { createUI } = (window as any).contract;
+    const { createUI } = window.contract;
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'width:300px;height:400px';
     document.body.appendChild(canvas);
-    const gl = canvas.getContext('webgl')!;
-    const get = gl.getParameter.bind(gl);
+    const gl = canvas.getContext('webgl');
+    if (!gl) throw new Error('Missing webgl context');
+    const get: (key: number) => unknown = gl.getParameter.bind(gl);
     gl.getParameter = (key) => (key === gl.MAX_VIEWPORT_DIMS ? new Int32Array([240, 180]) : get(key));
     for (const invalid of [0, -1, 0.5, NaN, Infinity]) {
       try {

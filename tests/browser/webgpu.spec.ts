@@ -21,7 +21,7 @@ test('WebGPU paints batched primitives, clips, updates live images and releases 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/tests/browser/webgpu/');
   await expect(page.locator('output')).toHaveText('WebGPU');
-  const frame = () => page.evaluate(() => (window as any).gpuDemo.frame());
+  const frame = () => page.evaluate(() => window.gpuDemo.frame());
   await expect.poll(async () => (await frame()).drawCalls).toBeGreaterThan(1);
   const colors = await renderedColors(page, { x: 0, y: 0, width: 360, height: 100 }, [
     [255, 0, 0],
@@ -38,29 +38,29 @@ test('WebGPU paints batched primitives, clips, updates live images and releases 
   expect(colors.counts[3]).toBeGreaterThan(400);
   expect(colors.counts[4]).toBeGreaterThan(50);
   expect(colors.counts[5]).toBeGreaterThan(300);
-  await page.evaluate(() => (window as any).gpuDemo.update());
+  await page.evaluate(() => window.gpuDemo.update());
   expect((await frame()).textureBytes).toBe(16 * 8 * 4);
   expect((await renderedColors(page, { x: 100, y: 0, width: 100, height: 100 }, [[0, 255, 255]])).counts[0]).toBe(
     10000,
   );
-  await page.evaluate(() => (window as any).gpuDemo.invalidate());
+  await page.evaluate(() => window.gpuDemo.invalidate());
   expect((await frame()).textureBytes).toBe(16 * 8 * 4);
   expect((await renderedColors(page, { x: 100, y: 0, width: 100, height: 100 }, [[0, 0, 255]])).counts[0]).toBe(10000);
-  await page.evaluate(() => (window as any).gpuDemo.showScroll());
+  await page.evaluate(() => window.gpuDemo.showScroll());
   await expect
     .poll(async () => {
       await frame();
-      return page.evaluate(() => (window as any).gpuDemo.diagnostics());
+      return page.evaluate(() => window.gpuDemo.diagnostics());
     })
     .toMatchObject([
       { label: 'Canvas rows', presentation: 'canvas', tiles: 0, canvasReason: expect.stringContaining('WebGL') },
     ]);
-  await page.evaluate(() => (window as any).gpuDemo.lose());
-  await expect.poll(() => page.evaluate(() => (window as any).gpuDemo.losses())).toBe(1);
+  await page.evaluate(() => window.gpuDemo.lose());
+  await expect.poll(() => page.evaluate(() => window.gpuDemo.losses())).toBe(1);
   expect(await frame()).toMatchObject({ contextLost: true, drawCalls: 0, textureBytes: 0 });
-  expect(await page.evaluate(() => (window as any).gpuDemo.recreate())).toBe(true);
+  expect(await page.evaluate(() => window.gpuDemo.recreate())).toBe(true);
   expect((await renderedColors(page, { x: 0, y: 0, width: 360, height: 100 }, [[204, 136, 68]])).counts[0]).toBe(36000);
-  expect(await page.evaluate(() => (window as any).gpuDemo.errors)).toEqual([]);
+  expect(await page.evaluate(() => window.gpuDemo.errors)).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -71,14 +71,14 @@ test('automatic selection upgrades dedicated canvas scrolling and falls back bef
   await page.goto('/tests/browser/');
   await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
   const results = await page.evaluate(async () => {
-    const { createUI } = (window as any).contract;
+    const { createUI } = window.contract;
     async function render(context?: WebGLRenderingContext) {
       const canvas = (context?.canvas as HTMLCanvasElement | undefined) ?? document.createElement('canvas');
       document.body.append(canvas);
       const ui = await createUI({ canvas, context, renderer: 'auto', scrollMode: 'canvas', autoStart: false });
       try {
         const actual = canvas.getContext('webgpu') ? 'webgpu' : canvas.getContext('webgl2') ? 'webgl2' : 'webgl1';
-        if (actual !== ui.rendererInfo.backend) throw new Error('Renderer mismatch');
+        if (actual !== ui.rendererInfo?.backend) throw new Error('Renderer mismatch');
         return ui.rendererInfo;
       } finally {
         ui.destroy();
@@ -86,7 +86,8 @@ test('automatic selection upgrades dedicated canvas scrolling and falls back bef
       }
     }
     const first = await render();
-    const shared = document.createElement('canvas').getContext('webgl')!;
+    const shared = document.createElement('canvas').getContext('webgl');
+    if (!shared) throw new Error('Missing webgl context');
     const second = await render(shared);
     let attempts = 0;
     Object.defineProperty(navigator, 'gpu', {
@@ -113,14 +114,14 @@ test('cancelling automatic adapter selection never claims the canvas', async ({ 
   await page.goto('/tests/browser/');
   await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
   const result = await page.evaluate(async () => {
-    const { createUI } = (window as any).contract;
+    const { createUI } = window.contract;
     const canvas = document.createElement('canvas');
     document.body.append(canvas);
     const abort = new AbortController();
     let attempts = 0;
     const original = canvas.getContext.bind(canvas);
     canvas.getContext = new Proxy(original, {
-      apply(target, self, args) {
+      apply(target, self, args): unknown {
         attempts++;
         return Reflect.apply(target, self, args);
       },
@@ -165,9 +166,9 @@ test('automatic selection propagates operational device failure without claiming
         }),
       },
     });
-    const { createUI } = (window as any).contract;
+    const { createUI } = window.contract;
     const error = await createUI({ canvas, renderer: 'auto', scrollMode: 'canvas', autoStart: false }).then(
-      (root: any) => {
+      (root) => {
         root.destroy();
         return false;
       },

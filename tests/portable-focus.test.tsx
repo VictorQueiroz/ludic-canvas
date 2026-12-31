@@ -13,6 +13,8 @@ import {
   type ViewProps,
 } from '../src/core.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 const roots = new Set<ReturnType<typeof createPortableUI>>();
 afterEach(() => {
@@ -383,8 +385,11 @@ test('reveals and rejects focus targets in the rotated viewport’s coordinate s
       <View style={{ height: 400, flexShrink: 0 }} />
     </View>,
   );
-  const viewport = renderer.frame.commands[1]!;
-  const child = host.semantics.find((n) => n.id === 'moving')!.key;
+  const viewport = nth(renderer.frame.commands, 1);
+  const child = present(
+    host.semantics.find((n) => n.id === 'moving'),
+    'semantics match',
+  ).key;
   transforms[viewport] = [0, 1, -1, 0, 300, 0];
   transforms[child] = [0, 1, -1, 0, 120, 120];
   paint();
@@ -421,7 +426,10 @@ test('projects each nested scroll axis independently for focus and Tab', async (
       <View style={{ height: 50, flexShrink: 0 }} />
     </View>,
   );
-  const viewport = host.semantics.find((n) => n.id === 'inner')!.key;
+  const viewport = present(
+    host.semantics.find((n) => n.id === 'inner'),
+    'semantics match',
+  ).key;
   transforms[viewport] = [0, 1, -1, 0, 100, 150];
   paint();
   expect(root.focus('blocked')).toBe(false);
@@ -445,7 +453,10 @@ test('rejects an oblique control whose bounding box alone overlaps a fixed clip'
       {item('corner', { layer: true, style: { width: 20, height: 20 } })}
     </View>,
   );
-  const child = host.semantics.find((n) => n.id === 'corner')!.key;
+  const child = present(
+    host.semantics.find((n) => n.id === 'corner'),
+    'semantics match',
+  ).key;
   const s = Math.SQRT1_2;
   transforms[child] = [s, s, -s, s, 110, 97];
   paint();
@@ -466,7 +477,10 @@ test('preserves a visible control when a rotated viewport crosses a clip corner'
       </View>
     </View>,
   );
-  const viewport = host.semantics.find((n) => n.id === 'viewport')!.key;
+  const viewport = present(
+    host.semantics.find((n) => n.id === 'viewport'),
+    'semantics match',
+  ).key;
   const angle = Math.PI / 18;
   const c = Math.cos(angle),
     s = Math.sin(angle);
@@ -487,7 +501,10 @@ test('distinguishes a tiny transformed control from edge-only contact', async ()
       {item('tiny', { layer: true, style: { width: 20, height: 20 } })}
     </View>,
   );
-  const child = host.semantics.find((n) => n.id === 'tiny')!.key;
+  const child = present(
+    host.semantics.find((n) => n.id === 'tiny'),
+    'semantics match',
+  ).key;
   transforms[child] = [0, -1e-8, 1e-8, 0, 100, 50];
   paint();
   expect(root.focus('tiny')).toBe(false);
@@ -514,7 +531,11 @@ test('reveals positive area instead of accepting rounded edge contact in nested 
       </View>
     </View>,
   );
-  const key = (id: string) => host.semantics.find((n) => n.id === id)!.key;
+  const key = (id: string) =>
+    present(
+      host.semantics.find((n) => n.id === id),
+      'semantics match',
+    ).key;
   const c = Math.cos(Math.PI / 4),
     s = Math.sin(Math.PI / 4);
   transforms[key('outer')] = [c, s, -s, c, 40, -40];

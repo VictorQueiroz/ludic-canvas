@@ -16,6 +16,7 @@ import type { HostNode } from '../src/runtime/nodes.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 import { FixedText } from './support/fixed-text.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { nth } from './support/narrow.ts';
 
 const exit = { opacity: 0, animation: { type: 'timing', duration: 100, curve: 'linear' } } as const;
 const box = { width: 50, height: 20 };
@@ -102,8 +103,8 @@ test.for(['exit', 'retry', 'accept', 'destroy'])(
       </View>
     );
     const current = () => [...nativeText.runs.values()].map((run) => run.text);
-    const first = commands(await ui.render(scene('first')), DrawOp.TextRun)[0]!;
-    expect(nativeText.runs.get(first[1]!)?.text).toBe('first');
+    const first = nth(commands(await ui.render(scene('first')), DrawOp.TextRun), 0);
+    expect(nativeText.runs.get(nth(first, 1))?.text).toBe('first');
     if (outcome !== 'accept') {
       rejectNext(ui.renderer);
       await expect(ui.render(scene('rejected'))).rejects.toThrow('rejected');
@@ -116,11 +117,11 @@ test.for(['exit', 'retry', 'accept', 'destroy'])(
     if (outcome !== 'exit') {
       await ui.render(scene('next'));
       expect(current()).toEqual(['next']);
-      expect(nativeText.runs.has(first[1]!)).toBe(false);
+      expect(nativeText.runs.has(nth(first, 1))).toBe(false);
     }
     await ui.render(null);
     const expected = outcome === 'exit' ? 'first' : 'next';
-    expect(commands(ui.at(50), DrawOp.TextRun).map((row) => [nativeText.runs.get(row[1]!)?.text, row[8]])).toEqual([
+    expect(commands(ui.at(50), DrawOp.TextRun).map((row) => [nativeText.runs.get(nth(row, 1))?.text, row[8]])).toEqual([
       [expected, 0.5],
     ]);
     expect(current()).toEqual([expected]);
@@ -314,11 +315,11 @@ test.for(['same', 'replace'])(
       rejectNext(ui.renderer);
       await expect(ui.render(scene(mode === 'replace' ? blue : red))).rejects.toThrow('rejected');
       await ui.render(null);
-      const rect = commands(ui.advance(10), DrawOp.Rect)[0]!;
+      const rect = nth(commands(ui.advance(10), DrawOp.Rect), 0);
       expect(rect[5]).toBeCloseTo(0.81);
       expect(rect[7]).toBe(0);
       await ui.render(scene(red));
-      expect(commands(ui.advance(100), DrawOp.Rect)[0]![8]).toBe(1);
+      expect(nth(commands(ui.advance(100), DrawOp.Rect), 0)[8]).toBe(1);
     }
   },
 );
@@ -416,12 +417,12 @@ test.for(['hidden', 'disarmed', 'visible'])(
         </View>
       </View>
     );
-    const first = commands(await ui.render(scene('first')), DrawOp.TextRun)[0]![1]!;
+    const first = nth(nth(commands(await ui.render(scene('first')), DrawOp.TextRun), 0), 1);
     expect(nativeText.runs.get(first)?.text).toBe('first');
     rejectNext(ui.renderer);
     await expect(ui.render(scene('next'))).rejects.toThrow('rejected');
     const shown = commands(await ui.render(scene('next', true)), DrawOp.TextRun);
-    expect(shown.map((row) => nativeText.runs.get(row[1]!)?.text)).toEqual(mode === 'hidden' ? [] : ['next']);
+    expect(shown.map((row) => nativeText.runs.get(nth(row, 1))?.text)).toEqual(mode === 'hidden' ? [] : ['next']);
     expect(nativeText.runs.has(first)).toBe(false);
     expect([...nativeText.runs.values()].some((run) => run.text === 'first')).toBe(false);
     ui.destroy();

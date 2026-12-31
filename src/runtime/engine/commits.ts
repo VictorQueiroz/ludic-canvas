@@ -64,7 +64,8 @@ export class CommitBridge {
       let limit = positions.size;
       let before = 0;
       for (let i = order.length - 1; i >= 0; i--) {
-        const child = order[i]!;
+        const child = order[i];
+        if (child === undefined) continue;
         const position = positions.get(child);
         if (position === undefined || position >= limit) writer.insert(child, id, before);
         else limit = position;

@@ -1,3 +1,6 @@
+/** @import { CodeRenderer } from './docs-code.mjs' */
+
+/** @param {CodeRenderer['code']} code */
 export function scrollingGuide(code) {
   return `<p>Browser roots use native scrolling for supported <code>ScrollArea</code> and <code>VirtualList</code> surfaces. By default the browser owns dragging, momentum and overscroll, moving prepared canvas tiles. React owns composition and state, Yoga owns geometry, and the application still supplies frames.</p>${code(
     `// Automatic native presentation with a safe canvas fallback:

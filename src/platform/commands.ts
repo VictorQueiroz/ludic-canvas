@@ -1,3 +1,4 @@
+import { present } from '../present.ts';
 import type { AnimatedValueBinding, AnimatedValueCommand } from '../runtime/motion/values.ts';
 import type { TimelineCommand } from '../motion/timeline.ts';
 import { copyLayerAnimation, copyTimelineCommand, copyValueCommand } from './timeline-command.ts';
@@ -122,11 +123,12 @@ export class CommandRenderer implements RenderContext {
   readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
   constructor(submit: (frame: DrawFrame) => void, options: CommandRendererOptions = {}) {
     if (options.version === 2) {
+      const animate = (change: LayerAnimation) => {
+        if (!this.#open) throw new Error('Animation outside a frame');
+        this.#animations.push(copyLayerAnimation(change));
+      };
       if (options.motion) {
-        this.animate = (change) => {
-          if (!this.#open) throw new Error('Animation outside a frame');
-          this.#animations.push(copyLayerAnimation(change));
-        };
+        this.animate = animate;
         if (options.blends)
           this.blend = (tag) => {
             if (
@@ -202,7 +204,7 @@ export class CommandRenderer implements RenderContext {
         };
       }
       const layers = (this.#layers = new LayerCache());
-      this.openLayer = (id, p) => {
+      const openLayer = (id: number, p: LayerProperties) => {
         if (!this.#open) throw new Error('Draw outside a frame');
         const values = [
           id,
@@ -225,10 +227,11 @@ export class CommandRenderer implements RenderContext {
         layers.open(id, this.#length);
         this.#write(DrawOp.LayerOpen, values);
       };
+      this.openLayer = openLayer;
       if (options.motion && options.decorations)
         this.beginLoop = (id, placement, signature, create) => {
-          this.openLayer!(id, placement);
-          if (layers.startLoop(id, signature)) this.animate!(create());
+          openLayer(id, placement);
+          if (layers.startLoop(id, signature)) animate(create());
         };
       this.closeLayer = (omitIfEmpty = false) => {
         if (!this.#open) throw new Error('Draw outside a frame');
@@ -289,7 +292,8 @@ export class CommandRenderer implements RenderContext {
       this.#data[this.#length + 21] = node;
       // A patch owns the model slot. Pack the endpoint into the
       // remaining bit below its code only in that case.
-      if (this.#data[this.#length + 22]) this.#data[this.#length + 22]! += blendCodes[property] + 4 * model;
+      const patch = this.#data[this.#length + 22];
+      if (patch) this.#data[this.#length + 22] = patch + blendCodes[property] + 4 * model;
       else {
         this.#data[this.#length + 22] = blendCodes[property];
         this.#data[this.#length + 23] = model;
@@ -328,25 +332,25 @@ export class CommandRenderer implements RenderContext {
     const data = this.#data;
     data.set(this.#previous.subarray(start, end), this.#length);
     for (let at = this.#length; at < limit; at += DRAW_COMMAND_STRIDE) {
-      const op = data[at]!;
-      if (op === DrawOp.LayerOpen) this.#layers!.open(data[at + 1]!, at);
-      else if (op === DrawOp.LayerClose) this.#layers!.close(data, this.#resources, at);
+      const op = data[at] ?? 0;
+      if (op === DrawOp.LayerOpen) this.#layers?.open(data[at + 1] ?? 0, at);
+      else if (op === DrawOp.LayerClose) this.#layers?.close(data, this.#resources, at);
       if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
       if (textured(op)) {
         // The same resource can occupy a different slot after a partial repaint.
-        data[at + 13] = this.#resource(this.#previousResources[data[at + 13]!]!);
+        data[at + 13] = this.#resource(present(this.#previousResources[data[at + 13] ?? -1], 'recorded texture'));
       }
       if (!dx && !dy) continue;
       if (op === DrawOp.Clip && (!data[at + 1] || fixed?.every((value, i) => Math.fround(value) === data[at + 2 + i])))
         continue;
       // Clip state and native run IDs precede the origin and must never move.
       const x = at + (op === DrawOp.Clip || op === DrawOp.TextRun ? 2 : 1);
-      data[x]! += dx;
-      data[x + 1]! += dy;
+      data[x] = (data[x] ?? 0) + dx;
+      data[x + 1] = (data[x + 1] ?? 0) + dy;
       // A progress ring stores its radius and segment index instead of a second endpoint.
       if (op === DrawOp.Line && patchCode(data, at) !== patchCodes.progressRing) {
-        data[x + 2]! += dx;
-        data[x + 3]! += dy;
+        data[x + 2] = (data[x + 2] ?? 0) + dx;
+        data[x + 3] = (data[x + 3] ?? 0) + dy;
       }
     }
     this.#length = limit;
@@ -557,25 +561,28 @@ export function eachRect(
   const horizontal = snap && snapAxis(originX, right, scale, sx, dx);
   const vertical = snap && snapAxis(originY, bottom, scale, sy, dy);
   for (let i = 0; i < count; i++) {
-    const c = colors[colorIndex[i]!];
+    // Borrowed columns can be shorter than the count. A missing cell is not finite and skips its rectangle.
+    const c = colors[colorIndex[i] ?? -1];
     if (c === undefined) continue;
-    const r0 = x[i]! + width[i]!;
-    const b0 = y[i]! + height[i]!;
+    const x0 = x[i] ?? NaN,
+      y0 = y[i] ?? NaN;
+    const r0 = x0 + (width[i] ?? NaN);
+    const b0 = y0 + (height[i] ?? NaN);
     if (
       !Number.isFinite(r0) ||
       !Number.isFinite(b0) ||
-      !Number.isFinite(x[i]) ||
-      !Number.isFinite(y[i]) ||
+      !Number.isFinite(x0) ||
+      !Number.isFinite(y0) ||
       r0 <= 0 ||
       b0 <= 0 ||
-      x[i]! >= right ||
-      y[i]! >= bottom ||
-      r0 <= x[i]! ||
-      b0 <= y[i]!
+      x0 >= right ||
+      y0 >= bottom ||
+      r0 <= x0 ||
+      b0 <= y0
     )
       continue;
-    const l = cut ? Math.max(x[i]!, 0) : x[i]!;
-    const t = cut ? Math.max(y[i]!, 0) : y[i]!;
+    const l = cut ? Math.max(x0, 0) : x0;
+    const t = cut ? Math.max(y0, 0) : y0;
     const r = cut ? Math.min(r0, right) : r0;
     const b = cut ? Math.min(b0, bottom) : b0;
     if (horizontal && vertical) {

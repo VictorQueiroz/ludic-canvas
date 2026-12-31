@@ -1,4 +1,4 @@
-import type { ResolvedChar, TextStyle } from './font.ts';
+import type { PlacedChar, ResolvedChar, TextStyle } from './font.ts';
 
 export interface Scalar {
   code: number;
@@ -52,7 +52,9 @@ function opportunity(a: number, b: number) {
 
 interface Cluster {
   code: number;
-  chars: ResolvedChar[];
+  // One base character, then what joins it.
+  first: PlacedChar;
+  chars: PlacedChar[];
   // A space can anchor visible combining marks or joined glyphs. Only
   // an entirely blank cluster may overflow temporarily and be trimmed.
   blank: boolean;
@@ -68,7 +70,7 @@ export function wrapParagraph(
   hyphen: number | undefined,
   resolve: (code: number, emphasis: boolean) => ResolvedChar,
   advance: (previous: ResolvedChar | undefined, char: ResolvedChar) => number,
-  append: (char: ResolvedChar) => void,
+  append: (char: PlacedChar) => void,
   nextLine: (start: number) => void,
 ) {
   const units: Cluster[] = [];
@@ -81,12 +83,12 @@ export function wrapParagraph(
         if (last) last.after = s;
         linked = false;
       } else if (last && !last.after) {
-        last.chars.at(-1)!.end = s.end;
+        (last.chars.at(-1) ?? last.first).end = s.end;
         if (c === 0x200d) linked = true;
       }
       continue;
     }
-    const char = { ...resolve(c === 9 ? 32 : c, s.emphasis), start: s.start, end: s.end };
+    const char: PlacedChar = { ...resolve(c === 9 ? 32 : c, s.emphasis), start: s.start, end: s.end };
     if (
       last &&
       !last.after &&
@@ -94,7 +96,7 @@ export function wrapParagraph(
     ) {
       last.blank &&= space(c);
       last.chars.push({ ...char, joined: true });
-    } else units.push({ code: c, chars: [char], blank: space(c) });
+    } else units.push({ code: c, first: char, chars: [char], blank: space(c) });
     linked = false;
   }
   let start = 0;
@@ -103,9 +105,10 @@ export function wrapParagraph(
     let previous: ResolvedChar | undefined;
     let stop = policy === 'none' || maxWidth === Infinity ? units.length : start;
     let preferred = start;
-    let suffix: ResolvedChar | undefined;
+    let suffix: PlacedChar | undefined;
     for (; stop < units.length; stop++) {
-      const unit = units[stop]!;
+      const unit = units[stop];
+      if (!unit) break;
       const before = units[stop - 1];
       if (
         stop > start &&
@@ -133,10 +136,11 @@ export function wrapParagraph(
       }
     }
     let end = stop;
-    while (end > start && units[end - 1]!.blank) end--;
-    for (let i = start; i < end; i++) for (const char of units[i]!.chars) append(char);
+    while (end > start && units[end - 1]?.blank) end--;
+    for (const unit of units.slice(start, end)) for (const char of unit.chars) append(char);
     if (stop === preferred && suffix) append(suffix);
     start = stop;
-    if (start < units.length) nextLine(units[start]!.chars[0]!.start!);
+    const next = units[start];
+    if (next) nextLine(next.first.start);
   }
 }

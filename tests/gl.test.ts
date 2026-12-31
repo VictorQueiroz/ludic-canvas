@@ -1,58 +1,49 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createProgram, createTexture } from '../src/gfx/gl.ts';
 import { acquireWebGL } from '../src/gfx/webgl.ts';
+import { fake } from './support/narrow.ts';
+import { glConstants } from './support/webgl-constants.ts';
 
 describe('WebGL selection', () => {
   it('reserves fallback for auto and leaves an explicitly supplied context in place', () => {
-    const canvas = {
-      getContext: vi.fn((name: string) => (name === 'webgl' ? gl : null)),
-    } as unknown as HTMLCanvasElement;
-    const gl = { canvas } as WebGLRenderingContext;
+    const requested = vi.fn();
+    function getContext(name: 'webgl'): WebGLRenderingContext;
+    function getContext(name: string): null;
+    function getContext(name: string) {
+      requested(name);
+      return name === 'webgl' ? gl : null;
+    }
+    const canvas = fake<HTMLCanvasElement>('canvas', { getContext });
+    const gl: WebGLRenderingContext = fake<WebGLRenderingContext>('WebGL', { canvas });
     expect(acquireWebGL(canvas, 'auto')).toBe(gl);
-    expect(canvas.getContext).toHaveBeenCalledTimes(2);
+    expect(requested).toHaveBeenCalledTimes(2);
     expect(() => acquireWebGL(canvas, 'webgl2')).toThrow('WebGL 2 is unavailable');
     expect(() => acquireWebGL(canvas, 'webgl2', gl)).toThrow('match');
     expect(acquireWebGL(canvas, 'auto', gl)).toBe(gl);
-    expect(canvas.getContext).toHaveBeenCalledTimes(3);
+    expect(requested).toHaveBeenCalledTimes(3);
   });
 });
 
 function context() {
   const state = new Map<number, unknown>([
-    [1, { engine: true }],
-    [2, true],
-    [3, 99],
-    [4, true],
-    [5, 1],
-    [6, 4096],
+    [glConstants.TEXTURE_BINDING_2D, { engine: true }],
+    [glConstants.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true],
+    [glConstants.UNPACK_COLORSPACE_CONVERSION_WEBGL, 99],
+    [glConstants.UNPACK_FLIP_Y_WEBGL, true],
+    [glConstants.UNPACK_ALIGNMENT, 1],
+    [glConstants.MAX_TEXTURE_SIZE, 4096],
   ]);
   const gl = {
-    TEXTURE_BINDING_2D: 1,
-    UNPACK_PREMULTIPLY_ALPHA_WEBGL: 2,
-    UNPACK_COLORSPACE_CONVERSION_WEBGL: 3,
-    UNPACK_FLIP_Y_WEBGL: 4,
-    UNPACK_ALIGNMENT: 5,
-    MAX_TEXTURE_SIZE: 6,
-    TEXTURE_2D: 7,
-    NONE: 0,
-    RGBA: 8,
-    UNSIGNED_BYTE: 9,
-    NEAREST: 10,
-    LINEAR: 11,
-    CLAMP_TO_EDGE: 12,
-    TEXTURE_MIN_FILTER: 13,
-    TEXTURE_MAG_FILTER: 14,
-    TEXTURE_WRAP_S: 15,
-    TEXTURE_WRAP_T: 16,
+    ...glConstants,
     getParameter: (key: number) => state.get(key),
     createTexture: vi.fn(() => ({})),
     deleteTexture: vi.fn(),
-    bindTexture: vi.fn((_target: number, value: unknown) => state.set(1, value)),
+    bindTexture: vi.fn((_target: number, value: unknown) => state.set(glConstants.TEXTURE_BINDING_2D, value)),
     pixelStorei: vi.fn((key: number, value: unknown) => state.set(key, value)),
     texImage2D: vi.fn(),
     texParameteri: vi.fn(),
   };
-  return { gl: gl as unknown as WebGLRenderingContext, mock: gl, state };
+  return { gl: fake<WebGLRenderingContext>('WebGL', gl), mock: gl, state };
 }
 describe('shared-context allocations', () => {
   it('restores texture bindings and every pixel-store parameter after success and failure', () => {
@@ -76,10 +67,7 @@ describe('shared-context allocations', () => {
   });
   it('releases shaders and the program after a link failure', () => {
     const gl = {
-      VERTEX_SHADER: 1,
-      FRAGMENT_SHADER: 2,
-      COMPILE_STATUS: 3,
-      LINK_STATUS: 4,
+      ...glConstants,
       createShader: () => ({}),
       shaderSource() {},
       compileShader() {},
@@ -92,7 +80,7 @@ describe('shared-context allocations', () => {
       getProgramInfoLog: () => 'link error',
       deleteProgram: vi.fn(),
     };
-    expect(() => createProgram(gl as unknown as WebGLRenderingContext, 'vertex', 'fragment')).toThrow('link error');
+    expect(() => createProgram(fake<WebGLRenderingContext>('WebGL', gl), 'vertex', 'fragment')).toThrow('link error');
     expect(gl.deleteShader).toHaveBeenCalledTimes(2);
     expect(gl.deleteProgram).toHaveBeenCalledOnce();
   });

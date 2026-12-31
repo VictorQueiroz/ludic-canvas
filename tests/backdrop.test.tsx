@@ -3,6 +3,8 @@ import { View, DrawOp, type RenderContext } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
 import { backdropRegion } from '../src/gfx/backdrop.ts';
 import { roundedBox } from '../src/runtime/treatments.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
 
 test('bounds the backing image and copies only the pane plus its flare and filter samples', () => {
   const box = roundedBox(20, 20, 8);
@@ -62,7 +64,7 @@ test('a scaled pane shares its treatment with inner light without consuming the 
   ui.advance(0); // Start the focus transition before sampling it.
   const frame = ui.advance(10);
   expect(commands(frame, DrawOp.Ring)).toHaveLength(1);
-  const pane = backdrop.mock.lastCall!;
+  const pane = present(backdrop.mock.lastCall, 'lastCall');
   expect(pane).toEqual([
     40,
     20,
@@ -72,7 +74,7 @@ test('a scaled pane shares its treatment with inner light without consuming the 
     6,
     0.5,
   ]);
-  expect(innerGlow.mock.lastCall![5]).toBe(pane[4]);
-  expect(innerGlow.mock.lastCall![6]).toEqual([40, 20, 3, 0]);
-  expect(backdrop.mock.invocationCallOrder[0]).toBeLessThan(innerGlow.mock.invocationCallOrder[0]!);
+  expect(present(innerGlow.mock.lastCall, 'lastCall')[5]).toBe(pane[4]);
+  expect(present(innerGlow.mock.lastCall, 'lastCall')[6]).toEqual([40, 20, 3, 0]);
+  expect(backdrop.mock.invocationCallOrder[0]).toBeLessThan(nth(innerGlow.mock.invocationCallOrder, 0));
 });

@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
 import { View, Line, DrawOp, defaultPlatformMotion, type DrawFrame } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
+import { nth } from './support/narrow.ts';
 
 const motion = (animationScale: number) => ({ ...defaultPlatformMotion, animationScale });
-const glow = (frame: DrawFrame) => commands(frame, DrawOp.Glow)[0]!;
-const dash = (frame: DrawFrame) => commands(frame, DrawOp.Line)[0]!;
-const opacity = (frame: DrawFrame) => commands(frame, DrawOp.Rect)[0]![8]!;
+const glow = (frame: DrawFrame) => nth(commands(frame, DrawOp.Glow), 0);
+const dash = (frame: DrawFrame) => nth(commands(frame, DrawOp.Line), 0);
+const opacity = (frame: DrawFrame) => nth(nth(commands(frame, DrawOp.Rect), 0), 8);
 const card = (
   <View style={{ width: 80, height: 40, background: '#fff', breathe: 0.5, glow: { color: '#ff0000', pulse: 0.7 } }} />
 );
@@ -16,7 +17,7 @@ it('anchors breathing and pulse to the same loop time without moving the submiss
   const ui = createMotionHarness({ retainFrame: true });
   onTestFinished(ui.destroy);
   const start = await ui.render(card);
-  const id = glow(start)[11]!;
+  const id = nth(glow(start), 11);
   for (const [time, scale] of [
     [1234, 1],
     [2468, 2],
@@ -28,7 +29,7 @@ it('anchors breathing and pulse to the same loop time without moving the submiss
     expect(frame.time).toBe(time / 1000);
     const seconds = time / 1000 / scale;
     expect(opacity(frame)).toBeCloseTo(1 - 0.5 * (0.5 + 0.5 * Math.sin(1.3 * seconds + id)), 5);
-    expect(Math.sin(2.2 * frame.time + glow(frame)[11]!)).toBeCloseTo(Math.sin(2.2 * seconds + id), 5);
+    expect(Math.sin(2.2 * frame.time + nth(glow(frame), 11))).toBeCloseTo(Math.sin(2.2 * seconds + id), 5);
   }
 });
 
@@ -58,7 +59,7 @@ it('allows retained surfaces to rest under reduction and scale zero, then resume
 }) => {
   const ui = createMotionHarness({ retainFrame: true });
   onTestFinished(ui.destroy);
-  const id = glow(await ui.render(card))[11]!;
+  const id = nth(glow(await ui.render(card)), 11);
   ui.root.setReducedMotion(true);
   const reduced = ui.at(123);
   expect(opacity(reduced)).toBe(1);

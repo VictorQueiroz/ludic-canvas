@@ -1,8 +1,9 @@
 import { mountMapSidebar } from '../../examples/input-routing/main.tsx';
+import { present } from '../../src/present.ts';
 const cleanup: (() => void)[] = [];
 for (const mode of ['ui', 'external'] as const) {
-  const stage = document.querySelector<HTMLElement>(`#map-${mode}`)!;
-  const status = document.querySelector<HTMLOutputElement>(`#zoom-${mode}`)!;
+  const stage = present(document.querySelector<HTMLElement>(`#map-${mode}`), 'map stage');
+  const status = present(document.querySelector<HTMLOutputElement>(`#zoom-${mode}`), 'zoom status');
   try {
     cleanup.push(await mountMapSidebar(stage, mode, status));
   } catch (error) {

@@ -1,5 +1,6 @@
 import { deflateSync } from 'node:zlib';
 
+/** @param {Uint8Array} bytes */
 function crc32(bytes) {
   let crc = 0xffffffff;
   for (const byte of bytes) {
@@ -9,6 +10,10 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+/**
+ * @param {string} type
+ * @param {Buffer} data
+ */
 function chunk(type, data) {
   const name = Buffer.from(type, 'ascii');
   const result = Buffer.alloc(data.length + 12);
@@ -19,7 +24,12 @@ function chunk(type, data) {
   return result;
 }
 
-/** Lossless RGBA PNG without color-space transforms: channels contain distances. */
+/**
+ * Lossless RGBA PNG without color-space transforms: channels contain distances.
+ * @param {number} width
+ * @param {number} height
+ * @param {Buffer} rgba
+ */
 export function encodePng(width, height, rgba) {
   if (
     !Number.isInteger(width) ||

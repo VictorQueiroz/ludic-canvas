@@ -11,6 +11,7 @@ import {
   type TextInputHandle,
   type UIRoot,
 } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
 
 const errors: string[] = [];
 const roots: UIRoot[] = [];
@@ -83,7 +84,7 @@ function Form({ id }: { id: string }) {
               label="Player name"
               value={name}
               onValueChange={(value) => {
-                edits[id]!.push(value);
+                present(edits[id], 'edits entry').push(value);
                 if (!reject) setName(value);
               }}
               onSubmit={() => setSubmits((n) => n + 1)}
@@ -144,7 +145,7 @@ function Form({ id }: { id: string }) {
 }
 
 for (const id of ['first', 'second']) {
-  const canvas = document.querySelector<HTMLCanvasElement>(`#${id} canvas`)!;
+  const canvas = present(document.querySelector<HTMLCanvasElement>(`#${id} canvas`), 'canvas');
   const root = await createUI({
     canvas,
     autoStart: false,
@@ -155,31 +156,31 @@ for (const id of ['first', 'second']) {
   active.add(root);
   root.render(<Form id={id} />);
 }
-Object.assign(window, {
-  editing: {
-    roots,
-    controls,
-    handles,
-    values,
-    edits,
-    errors,
-    get bubbledKeys() {
-      return bubbledKeys;
-    },
-    destroy(index: number) {
-      const root = roots[index]!;
-      active.delete(root);
-      root.destroy();
-    },
+const editing = {
+  roots,
+  controls,
+  handles,
+  values,
+  edits,
+  errors,
+  get bubbledKeys() {
+    return bubbledKeys;
   },
-});
+  destroy(index: number) {
+    const root = present(roots[index], 'roots entry');
+    active.delete(root);
+    root.destroy();
+  },
+};
+export type Harness = { editing: typeof editing };
+Object.assign(window, { editing } satisfies Harness);
 function tick() {
   try {
     for (const root of active) root.frame();
   } catch (error) {
     errors.push(String(error));
   }
-  document.querySelector('#ready')!.textContent = 'Ready';
+  present(document.querySelector('#ready'), '#ready').textContent = 'Ready';
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);

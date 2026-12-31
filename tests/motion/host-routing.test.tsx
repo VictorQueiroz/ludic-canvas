@@ -17,6 +17,8 @@ import {
 } from '../../src/core.ts';
 import { FixedLayout } from '../support/fixed-layout.ts';
 import { expectLayer, LayerSnapshots } from '../support/layer-snapshots.ts';
+import { present } from '../../src/present.ts';
+import { last, nth } from '../support/narrow.ts';
 
 const linear = { type: 'timing', duration: 100, curve: 'linear' } as const;
 const style = { width: 60, height: 40, background: '#ff0000' };
@@ -77,11 +79,11 @@ async function fixture({ transforms = true, timelines = true, hidden = false, in
     frame(time: number) {
       clock.set(time);
       ui.frame();
-      return frames.at(-1)!;
+      return last(frames);
     },
     present(time: number) {
       clock.set(time);
-      const list = layers.read(player.sample(time)!);
+      const list = layers.read(present(player.sample(time), 'sampled frame'));
       presented = {};
       for (const layer of list.values()) {
         if (layer.opacity <= 0.003 || (layer.parent !== undefined && !presented[layer.parent])) continue;
@@ -93,7 +95,7 @@ async function fixture({ transforms = true, timelines = true, hidden = false, in
       }
     },
     report() {
-      for (const e of player.takeEvents()) ui.timelineEvent!(e);
+      for (const e of player.takeEvents()) present(ui.timelineEvent, 'timelineEvent')(e);
     },
   };
 }
@@ -116,7 +118,7 @@ test('one transaction starts a nested timeline; the host refreshes without anoth
   f.present(50);
   expectLayer(f.layers.layer(f.parent), { opacity: 0.5, x: 0, translateX: 14 });
   expectLayer(f.layers.layer(f.child), {
-    parent: f.parent.current!.id,
+    parent: present(f.parent.current, 'mounted node').id,
     scaleX: 1.5,
     scaleY: 1.5,
     color: [0.5, 0, 0.5, 1],
@@ -142,23 +144,24 @@ test('commands survive failed submissions; stale and duplicate reports cannot co
   f.reject(true);
   expect(() => f.frame(0)).toThrow('not accepted');
   f.reject(false);
-  const sent = f.frame(20).timelines!;
+  const sent = present(f.frame(20).timelines, 'timelines');
   expect(sent.map((c) => c.type)).toEqual(['create', 'play']);
   f.present(120);
-  const stale = f.player.takeEvents()[0]!;
+  const stale = nth(f.player.takeEvents(), 0);
   action.reverse();
-  f.ui.timelineEvent!(stale);
+  present(f.ui.timelineEvent, 'timelineEvent')(stale);
   const done = vi.fn();
-  void action.finished.then(done);
+  const notified = action.finished.then(done);
   f.frame(120);
   await Promise.resolve();
   expect(done).not.toHaveBeenCalled();
   f.present(220);
-  const current = f.player.takeEvents()[0]!;
-  f.ui.timelineEvent!(current);
-  f.ui.timelineEvent!(current);
+  const current = nth(f.player.takeEvents(), 0);
+  present(f.ui.timelineEvent, 'timelineEvent')(current);
+  present(f.ui.timelineEvent, 'timelineEvent')(current);
   expect(await action.finished).toBe(true);
   expect(done).toHaveBeenCalledTimes(1);
+  await notified;
 });
 
 test('removing a target withdraws the whole timeline and stale replies are harmless', async ({ onTestFinished }) => {
@@ -241,8 +244,11 @@ test('a host cancellation settles the handle and restores the ordinary model', a
   onTestFinished(f.ui.destroy);
   const action = createTimeline(animate(f.parent, { translateX: [0, 180] }, linear));
   action.play();
-  const sent = f.frame(0).timelines![1]!;
-  f.ui.timelineEvent!({ phase: 'cancelled', time: 1, timeline: sent.timeline, sequence: sent.sequence });
+  const sent = nth(present(f.frame(0).timelines, 'timelines'), 1);
+  present(
+    f.ui.timelineEvent,
+    'timelineEvent',
+  )({ phase: 'cancelled', time: 1, timeline: sent.timeline, sequence: sent.sequence });
   expect(await action.finished).toBe(false);
   expect(f.frame(2).timelines?.map((c) => c.type)).toEqual(['cancel']);
   f.present(2);
@@ -262,13 +268,14 @@ test('handoff preserves a terminal report still in transit after compiling an im
   second.play();
   f.frame(100);
   const done = vi.fn();
-  void first.finished.then(done);
+  const notified = first.finished.then(done);
   f.host.resize(200, 200, 3);
   f.frame(120);
   f.report();
   await Promise.resolve();
   await Promise.resolve();
   expect(done).toHaveBeenCalledWith(true);
+  await notified;
 });
 
 test.for(['accepted', 'pending'])(
@@ -278,11 +285,11 @@ test.for(['accepted', 'pending'])(
     onTestFinished(f.ui.destroy);
     const action = createTimeline(animate(f.parent, { translateX: [0, 20] }, linear));
     const done = vi.fn();
-    void action.finished.then(done);
+    const notified = action.finished.then(done);
     action.play();
     f.frame(0);
     f.present(100);
-    const terminal = f.player.takeEvents()[0]!;
+    const terminal = nth(f.player.takeEvents(), 0);
     expect(terminal.phase).toBe('finished');
     action.pause();
     if (pause === 'accepted') {
@@ -292,12 +299,13 @@ test.for(['accepted', 'pending'])(
     }
     f.host.resize(240, 160, 3);
     expect(f.frame(120).timelines?.map((c) => c.type)).toEqual(['cancel']);
-    f.ui.timelineEvent!(terminal);
+    present(f.ui.timelineEvent, 'timelineEvent')(terminal);
     f.present(120);
     expectLayer(f.layers.layer(f.parent), { x: 60 });
     await Promise.resolve();
     await Promise.resolve();
     expect(done).toHaveBeenCalledExactlyOnceWith(true);
+    await notified;
   },
 );
 
@@ -308,7 +316,7 @@ test('a mid-run pause survives fallback without reporting completion or advancin
   onTestFinished(f.ui.destroy);
   const action = createTimeline(animate(f.parent, { translateX: [0, 20] }, linear));
   const done = vi.fn();
-  void action.finished.then(done);
+  const notified = action.finished.then(done);
   action.play();
   f.frame(0);
   action.pause();
@@ -324,6 +332,7 @@ test('a mid-run pause survives fallback without reporting completion or advancin
   f.frame(160);
   f.frame(210);
   expect(await action.finished).toBe(true);
+  await notified;
 });
 
 test('keeps a scale spring collapsed during negative overshoot instead of reflecting the layer', async ({
@@ -385,7 +394,7 @@ test.for(['hover', 'press'])(
 test('a delegated translation replaces only local motion, not the layout displacement', async ({ onTestFinished }) => {
   const f = await fixture();
   onTestFinished(f.ui.destroy);
-  const old = f.parent.current!.id;
+  const old = present(f.parent.current, 'mounted node').id;
   const action = createTimeline(animate(f.parent, { translateX: [0, 20] }, linear));
   action.play();
   expect(f.frame(0).timelines?.map((c) => c.type)).toEqual(['create', 'play']);
@@ -434,7 +443,7 @@ test('a host can present a color interaction alongside a timeline and report eac
   expect(await action.finished).toBe(true);
   const events = f.player.takeAnimationEvents();
   expect(events.some((event) => event.phase === 'completed' && event.property === 'hover')).toBe(true);
-  for (const event of events) f.ui.animationEvent!(event);
+  for (const event of events) present(f.ui.animationEvent, 'animationEvent')(event);
   f.frame(600);
   f.present(600);
   expectLayer(f.layers.layer(f.child), { color: [1, 1, 1, 1] });

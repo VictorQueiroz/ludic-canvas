@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { Font, FontBook, type AtlasJson } from '../src/gfx/font.ts';
+import { last } from './support/narrow.ts';
 
 const metrics = JSON.parse(readFileSync(new URL('../assets/default-font.json', import.meta.url), 'utf8')) as AtlasJson;
 const fonts = new FontBook();
@@ -20,7 +21,7 @@ it('retains selectable advance cells, source offsets and soft-wrap boundaries', 
 it('copies displayed rich/uppercase text and truncation without exposing hidden source', () => {
   const rich = fonts.shape('**hello** ß 😀', { font: 'ui', size: 20, rich: true, upper: true });
   expect(rich.selection.text).toBe('HELLO SS 😀');
-  const emoji = rich.selection.cells.at(-1)!;
+  const emoji = last(rich.selection.cells);
   expect(emoji.end - emoji.start).toBe(2);
   const clipped = fonts.shape('one two three four', { font: 'ui', size: 20, maxLines: 1, ellipsis: true }, 85);
   expect(clipped.selection.text).not.toContain('four');

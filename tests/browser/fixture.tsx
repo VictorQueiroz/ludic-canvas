@@ -1,15 +1,20 @@
 import { useLayoutEffect, useState } from 'react';
-import { createUI, defaultAssets, View, Text, Image, type UIRoot } from '../../src/index.ts';
-const canvas = document.querySelector('canvas')!;
-const status = document.querySelector<HTMLOutputElement>('#status')!;
-const selector = document.querySelector<HTMLSelectElement>('#scenario')!;
-const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true })!;
-const contextLoss = gl.getExtension('WEBGL_lose_context')!;
-const metrics = await (await fetch(defaultAssets.fontMetrics)).json();
+import { createUI, defaultAssets, View, Text, Image, type FrameInfo, type UIRoot } from '../../src/index.ts';
+import { validateFontMetrics } from '../../src/gfx/font.ts';
+import { present } from '../../src/present.ts';
+const canvas = present(document.querySelector('canvas'), 'canvas');
+const status = present(document.querySelector<HTMLOutputElement>('#status'), '#status');
+const selector = present(document.querySelector<HTMLSelectElement>('#scenario'), '#scenario');
+const gl = present(
+  canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true }),
+  'webgl context',
+);
+const contextLoss = present(gl.getExtension('WEBGL_lose_context'), 'WEBGL_lose_context');
+const metrics = validateFontMetrics(await (await fetch(defaultAssets.fontMetrics)).json());
 const image = document.createElement('canvas');
 image.width = 2;
 image.height = 2;
-const pixels = image.getContext('2d')!;
+const pixels = present(image.getContext('2d'), '2d context');
 pixels.fillStyle = 'rgba(255,0,0,0.5)';
 pixels.fillRect(0, 0, 2, 1);
 pixels.fillStyle = '#00ff00';
@@ -20,9 +25,11 @@ let root: UIRoot,
   restored = 0,
   errors = 0;
 let committedScenario = '';
+let state: ({ count: number; restored: number; errors: number; scenario: string } & FrameInfo) | undefined;
 const update = () => {
   const frame = root.frame();
-  status.textContent = JSON.stringify({ count, restored, errors, scenario: committedScenario, ...frame });
+  state = { count, restored, errors, scenario: committedScenario, ...frame };
+  status.textContent = JSON.stringify(state);
 };
 function App() {
   useLayoutEffect(() => {
@@ -196,6 +203,10 @@ function App() {
     </View>
   );
 }
+const failed = (error: unknown) => {
+  errors++;
+  console.error(error);
+};
 async function mount(manageCanvasSize = true) {
   root = await createUI({
     canvas,
@@ -205,10 +216,7 @@ async function mount(manageCanvasSize = true) {
     profile: new URLSearchParams(location.search).has('profile'),
     fonts: ['default', 'second', 'third', 'fourth'].map((name) => ({ name, atlas: defaultAssets.fontAtlas, metrics })),
     assets: { alpha: { url: image.toDataURL() } },
-    onError(error) {
-      errors++;
-      console.error(error);
-    },
+    onError: failed,
     onContextRestored() {
       restored++;
     },
@@ -220,20 +228,20 @@ selector.addEventListener('change', () => {
   scenario = selector.value;
   root.render(<App />);
 });
-document.querySelector('#loss')!.addEventListener('click', () => contextLoss.loseContext());
-document.querySelector('#restore')!.addEventListener('click', () => contextLoss.restoreContext());
-document.querySelector('#destroy')!.addEventListener('click', () => root.destroy());
-document.querySelector('#recreate')!.addEventListener('click', () => {
+present(document.querySelector('#loss'), '#loss').addEventListener('click', () => contextLoss.loseContext());
+present(document.querySelector('#restore'), '#restore').addEventListener('click', () => contextLoss.restoreContext());
+present(document.querySelector('#destroy'), '#destroy').addEventListener('click', () => root.destroy());
+present(document.querySelector('#recreate'), '#recreate').addEventListener('click', () => {
   root.destroy();
-  void mount();
+  mount().catch(failed);
 });
-document.querySelector('#size')!.addEventListener('click', () => {
+present(document.querySelector('#size'), '#size').addEventListener('click', () => {
   root.destroy();
   canvas.width = 640;
   canvas.height = 240;
-  void mount(false);
+  mount(false).catch(failed);
 });
-document.querySelector('#hidden')!.addEventListener('click', () => {
+present(document.querySelector('#hidden'), '#hidden').addEventListener('click', () => {
   canvas.style.display = canvas.style.display === 'none' ? 'block' : 'none';
 });
 await mount();
@@ -264,23 +272,23 @@ function Corner({ ready }: { ready: () => void }) {
   );
 }
 // This fixture deliberately exposes only the test contract to remote CI.
-Object.assign(window, {
-  contract: {
-    createUI,
-    renderCorner: (other: UIRoot) => new Promise<void>((ready) => other.render(<Corner ready={ready} />)),
-    renderInto: (other: UIRoot) =>
-      other.render(
-        <View style={{ flex: 1, background: '#102030', padding: 15 }}>
-          <Text style={{ fontSize: 30 }}>Canvas</Text>
-        </View>,
-      ),
-    get root() {
-      return root;
-    },
-    gl,
-    canvas,
-    get state() {
-      return JSON.parse(status.textContent!);
-    },
+const contract = {
+  createUI,
+  renderCorner: (other: UIRoot) => new Promise<void>((ready) => other.render(<Corner ready={ready} />)),
+  renderInto: (other: UIRoot) =>
+    other.render(
+      <View style={{ flex: 1, background: '#102030', padding: 15 }}>
+        <Text style={{ fontSize: 30 }}>Canvas</Text>
+      </View>,
+    ),
+  get root() {
+    return root;
   },
-});
+  gl,
+  canvas,
+  get state() {
+    return present(state, 'rendered frame');
+  },
+};
+export type Harness = { contract: typeof contract };
+Object.assign(window, { contract } satisfies Harness);

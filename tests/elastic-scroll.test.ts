@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { RUBBER_BAND, overscrollFor, springAt, stepOverscroll, stretchFor, wheelScroll } from '../src/scroll.ts';
 import { trackpadLike } from '../src/runtime/input.ts';
+import { present } from '../src/present.ts';
+import { nth } from './support/narrow.ts';
+import { FontBook } from '../src/gfx/font.ts';
+import { HostNode, type RuntimeContext } from '../src/runtime/nodes.ts';
+import { FixedLayout } from './support/fixed-layout.ts';
 
-const region = (contentHeight = 1000, h = 200) =>
-  ({ ctx: {}, scrollY: 0, overscrollY: 0, contentHeight, box: { h }, elastic: undefined }) as any;
+function region(contentHeight = 1000, h = 200) {
+  const layout = new FixedLayout();
+  const ctx: RuntimeContext = { layout, fonts: new FontBook(), textScale: 1, invalidate() {} };
+  const node = new HostNode('view', { style: { overflow: 'scroll' } }, ctx);
+  node.box = { x: 0, y: 0, w: 100, h };
+  node.contentHeight = contentHeight;
+  return node;
+}
 
 describe('the rubber band', () => {
   it('resists more the further it goes, and inverts', () => {
@@ -48,10 +59,10 @@ describe('the rubber band', () => {
   });
 
   /** Run a wheel stream (one delta every 16 ms from `start`), stepping the spring each frame until `until`. */
-  function play(n: any, deltas: number[], start = 0, until = 2000) {
+  function play(n: HostNode, deltas: number[], start = 0, until = 2000) {
     const trace: number[] = [];
     for (let t = start, i = 0; t <= until; t += 16, i++) {
-      if (i < deltas.length) wheelScroll(n, deltas[i]!, true, t);
+      if (i < deltas.length) wheelScroll(n, nth(deltas, i), true, t);
       stepOverscroll(n, t);
       trace.push(n.overscrollY);
     }
@@ -112,9 +123,9 @@ describe('the rubber band', () => {
     const n = region();
     n.scrollY = 60;
     play(n, momentum(-30, 20), 0, 20 * 16);
-    expect(n.elastic!.momentum).toBe(-1);
+    expect(present(n.elastic, 'elastic').momentum).toBe(-1);
     wheelScroll(n, 40, true, 20 * 16 + 8);
-    expect(n.elastic!.momentum).toBe(0);
+    expect(present(n.elastic, 'elastic').momentum).toBe(0);
     expect(n.scrollY + n.overscrollY).toBeGreaterThan(0);
   });
 
@@ -134,7 +145,7 @@ it('does not retain stream history for ordinary wheel or native-driver input', (
   wheelScroll(n, 30, false, 15);
   expect(n.overscrollY).toBe(0);
   expect(n.elastic).toBeUndefined();
-  n.scrollDriver = { setOffset() {} };
+  n.scrollDriver = { setExtent() {}, getOffset: () => 0, setOffset() {} };
   wheelScroll(n, -80, true, 20);
   expect(n.scrollY).toBe(0);
   expect(n.overscrollY).toBe(0);

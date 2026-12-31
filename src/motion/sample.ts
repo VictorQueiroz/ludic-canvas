@@ -20,6 +20,8 @@ export interface VectorSample {
 /** The spec with keyframe values as component vectors. */
 export type VectorSpec = AnimationSpec<readonly number[]>;
 
+// A component missing from a malformed vector stays not-a-number, as in ordinary arithmetic.
+const component = (vector: readonly number[], i: number) => vector[i] ?? NaN;
 const zeros = (n: number) => new Array<number>(n).fill(0);
 const DEFAULT_DECAY_RATE = 0.998;
 
@@ -63,7 +65,7 @@ function run(
       ? initialVelocity.map((v) => v / speed)
       : initialVelocity;
   const n = from.length;
-  const localVelocityLimit = (i: number) => velocityThreshold(thresholds[i]!) / (speed > 0 ? speed : 1);
+  const localVelocityLimit = (i: number) => velocityThreshold(component(thresholds, i)) / (speed > 0 ? speed : 1);
   switch (spec.type) {
     case 'timing': {
       const duration = spec.duration === 'platform' ? defaults.duration : spec.duration;
@@ -77,50 +79,52 @@ function run(
           const eased = easeAt(curve, spec.curve, p, reached, 0, duration);
           const slope = (curve.slope(p) / duration) * 1000;
           return {
-            value: from.map((f, i) => f + (to[i]! - f) * eased),
-            velocity: from.map((f, i) => (to[i]! - f) * slope),
+            value: from.map((f, i) => f + (component(to, i) - f) * eased),
+            velocity: from.map((f, i) => (component(to, i) - f) * slope),
           };
         },
       };
     }
     case 'keyframes': {
       const frames = [...spec.frames].sort((a, b) => a.offset - b.offset);
-      if (!frames.length || frames[0]!.offset > 0) frames.unshift({ offset: 0, value: from });
-      if (frames[frames.length - 1]!.offset < 1) frames.push({ offset: 1, value: to });
+      const first = frames[0];
+      if (!first || first.offset > 0) frames.unshift({ offset: 0, value: from });
+      let last = frames.at(-1);
+      if (!last || last.offset < 1) frames.push((last = { offset: 1, value: to }));
       const duration = spec.duration;
       return {
         length: Math.max(0, duration),
-        end: [...frames[frames.length - 1]!.value],
+        end: [...last.value],
         at: (t, reached) => {
           const p = duration > 0 ? Math.min(1, Math.max(0, t / duration)) : 1;
-          let i = 0;
-          while (i < frames.length - 2) {
-            const offset = frames[i + 1]!.offset;
-            if (!(reached ? reached(offset * duration) : p >= offset)) break;
-            i++;
+          let [a, b] = frames;
+          for (let i = 2; b && i < frames.length; i++) {
+            if (!(reached ? reached(b.offset * duration) : p >= b.offset)) break;
+            a = b;
+            b = frames[i];
           }
-          const a = frames[i]!;
-          const b = frames[i + 1]!;
+          if (!a || !b) throw new Error('Invalid keyframe offsets');
+          const target = b.value;
           const span = b.offset - a.offset;
           const q = span > 0 ? Math.min(1, Math.max(0, (p - a.offset) / span)) : 1;
           const curve = easing(a.curve, defaults, linear);
           const eased = easeAt(curve, a.curve, q, reached, a.offset * duration, b.offset * duration);
           const slope = span > 0 && duration > 0 ? (curve.slope(q) / (span * duration)) * 1000 : 0;
           return {
-            value: a.value.map((f, k) => f + (b.value[k]! - f) * eased),
-            velocity: a.value.map((f, k) => (b.value[k]! - f) * slope),
+            value: a.value.map((f, k) => f + (component(target, k) - f) * eased),
+            velocity: a.value.map((f, k) => (component(target, k) - f) * slope),
           };
         },
       };
     }
     case 'spring': {
       const motion = oscillator(springParameters(spec, defaults));
-      const x0 = from.map((f, i) => f - to[i]!);
+      const x0 = from.map((f, i) => f - component(to, i));
       const seconds = settleTime(
         x0.flatMap((x, i) => {
-          const bound = motion.bound(x, v0[i]!);
+          const bound = motion.bound(x, component(v0, i));
           return [
-            { terms: bound.displacement, threshold: thresholds[i]! },
+            { terms: bound.displacement, threshold: component(thresholds, i) },
             { terms: bound.velocity, threshold: localVelocityLimit(i) },
           ];
         }),
@@ -132,8 +136,8 @@ function run(
           const value: number[] = [];
           const velocity: number[] = [];
           x0.forEach((x, i) => {
-            const [d, v] = motion.at(x, v0[i]!, t / 1000);
-            value.push(to[i]! + d);
+            const [d, v] = motion.at(x, component(v0, i), t / 1000);
+            value.push(component(to, i) + d);
             velocity.push(v);
           });
           return { value, velocity };
@@ -147,17 +151,17 @@ function run(
       const length = Math.max(
         0,
         ...v0.map((v, i) => {
-          const threshold = Math.min(localVelocityLimit(i), -1000 * log * thresholds[i]!);
+          const threshold = Math.min(localVelocityLimit(i), -1000 * log * component(thresholds, i));
           return Math.abs(v) < threshold ? 0 : Math.log(threshold / Math.abs(v)) / log;
         }),
       );
       return {
         length,
-        end: from.map((f, i) => f - v0[i]! / 1000 / log),
+        end: from.map((f, i) => f - component(v0, i) / 1000 / log),
         at: (t) => {
           const factor = Math.pow(rate, t);
           return {
-            value: from.map((f, i) => f + ((v0[i]! / 1000) * (factor - 1)) / log),
+            value: from.map((f, i) => f + ((component(v0, i) / 1000) * (factor - 1)) / log),
             velocity: v0.map((v) => v * factor),
           };
         },
@@ -230,9 +234,9 @@ export function sampleVector(
     const seconds = motion.length / speed / 1000;
     const start = motion.at(0);
     for (let i = 0; i < n; ++i) {
-      const delta = initialVelocity[i]! - start.velocity[i]! * speed;
-      value[i] = value[i]! + delta * seconds * p * (1 - p) * (1 - p);
-      scaled[i] = scaled[i]! + delta * (1 - p) * (1 - 3 * p);
+      const delta = component(initialVelocity, i) - component(start.velocity, i) * speed;
+      value[i] = component(value, i) + delta * seconds * p * (1 - p) * (1 - p);
+      scaled[i] = component(scaled, i) + delta * (1 - p) * (1 - 3 * p);
     }
   }
   return { value, velocity: scaled, settled: false };

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
+import metadata from '../package.json' with { type: 'json' };
+import { errorMessage } from './json.mjs';
 
 const help = `Ludic Canvas project and font tools
 
@@ -23,13 +24,15 @@ try {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes('--help') || args.includes('-h')) console.log(help);
   else if (args.length === 1 && args[0] === '--version') {
-    console.log(JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version);
+    console.log(metadata.version);
   } else {
     if (args[0] === 'init') {
       args.shift();
-      let directory, template;
-      while (args.length) {
-        const argument = args.shift();
+      /** @type {string | undefined} */
+      let directory;
+      /** @type {string | undefined} */
+      let template;
+      for (let argument = args.shift(); argument !== undefined; argument = args.shift()) {
         if (argument === '--template') {
           if (template || !args[0] || args[0].startsWith('-')) throw new Error('--template requires canvas2d or three');
           template = args.shift();
@@ -47,8 +50,9 @@ try {
     } else {
       if (args.shift() !== 'fonts') throw new Error('Unknown command. Run ludic-canvas --help.');
       const options = { force: false };
-      let config,
-        init = false;
+      /** @type {string | undefined} */
+      let config;
+      let init = false;
       while (args.length) {
         const flag = args.shift();
         if (flag === '--config' || flag === '-c') {
@@ -66,6 +70,6 @@ try {
     }
   }
 } catch (error) {
-  console.error(`ludic-canvas: ${error.message}`);
+  console.error(`ludic-canvas: ${errorMessage(error)}`);
   process.exitCode = 1;
 }

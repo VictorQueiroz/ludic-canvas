@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
+import { present } from '../../src/present.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium software adapters');
 test.use({
@@ -28,7 +29,7 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
         const { pixels, width, channels } = await shot();
         expect(width).toBe(340 * scale);
         const pixel = (x: number, y: number, c = 1) =>
-          pixels[(Math.floor(y * scale) * width + Math.floor(x * scale)) * channels + c]!;
+          present(pixels[(Math.floor(y * scale) * width + Math.floor(x * scale)) * channels + c], 'pixels entry');
         expect(pixel(57, 33)).toBe(0);
         expect(pixel(65, 41)).toBeGreaterThan(70);
         expect(pixel(167, 41)).toBe(0);
@@ -58,7 +59,7 @@ for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
         for (let y = Math.ceil(54 * scale); y < Math.floor(80 * scale); y++) {
           let peak = 0;
           for (let x = Math.floor(40 * scale); x < Math.ceil(60 * scale); x++) {
-            const value = pixels[(y * width + x) * channels + 2]!;
+            const value = present(pixels[(y * width + x) * channels + 2], 'pixels entry');
             if (value > 0 && value < 140) softened = true;
             peak = Math.max(peak, value);
           }

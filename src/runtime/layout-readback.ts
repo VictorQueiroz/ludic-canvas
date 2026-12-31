@@ -24,7 +24,8 @@ export class LayoutReadback {
     }
     let stable = this.#previous.length === nodes.length;
     for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i]!;
+      const n = nodes[i];
+      if (!n) continue;
       if (this.#previous[i] !== n || this.#handles[i] !== n.yoga) stable = false;
       this.#handles[i] = n.yoga;
     }
@@ -35,12 +36,13 @@ export class LayoutReadback {
     const count = stable ? layout.readChangedLayouts?.(handles, boxes, this.#moved) : undefined;
     if (count === undefined) layout.readLayouts(handles, boxes);
     for (let row = 0; row < (count ?? nodes.length); row++) {
-      const i = count === undefined ? row : this.#moved[row]!;
-      const n = nodes[i]!;
-      const x = boxes[i * 4]!,
-        y = boxes[i * 4 + 1]!,
-        w = boxes[i * 4 + 2]!,
-        h = boxes[i * 4 + 3]!;
+      const i = count === undefined ? row : (this.#moved[row] ?? 0);
+      const n = nodes[i];
+      if (!n) continue;
+      const x = boxes[i * 4] ?? 0,
+        y = boxes[i * 4 + 1] ?? 0,
+        w = boxes[i * 4 + 2] ?? 0,
+        h = boxes[i * 4 + 3] ?? 0;
       if (n.box.x === x && n.box.y === y && n.box.w === w && n.box.h === h) continue;
       if (n.props.onLayout) changed.add(n);
       n.repaint();
