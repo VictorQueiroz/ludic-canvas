@@ -153,6 +153,56 @@ export const Box = {
   height: (view: DataView, at: number) => view.getFloat32(at + 24, true),
   removed: (view: DataView, at: number) => view.getUint32(at + 28, true),
 };
+export const Draw = {
+  size: 64,
+  write(view: DataView, at: number, version: number, bytes: number, root: number, serial: number, base: number, format: number, epoch: number, widthBits: number, heightBits: number, physicalWidth: number, physicalHeight: number, timeLow: number, timeHigh: number, resources: number, commands: number, runs: number) {
+    view.setUint32(at + 0, version, true);
+    view.setUint32(at + 4, bytes, true);
+    view.setUint32(at + 8, root, true);
+    view.setUint32(at + 12, serial, true);
+    view.setUint32(at + 16, base, true);
+    view.setUint32(at + 20, format, true);
+    view.setUint32(at + 24, epoch, true);
+    view.setUint32(at + 28, widthBits, true);
+    view.setUint32(at + 32, heightBits, true);
+    view.setUint32(at + 36, physicalWidth, true);
+    view.setUint32(at + 40, physicalHeight, true);
+    view.setUint32(at + 44, timeLow, true);
+    view.setUint32(at + 48, timeHigh, true);
+    view.setUint32(at + 52, resources, true);
+    view.setUint32(at + 56, commands, true);
+    view.setUint32(at + 60, runs, true);
+  },
+  version: (view: DataView, at: number) => view.getUint32(at + 0, true),
+  bytes: (view: DataView, at: number) => view.getUint32(at + 4, true),
+  root: (view: DataView, at: number) => view.getUint32(at + 8, true),
+  serial: (view: DataView, at: number) => view.getUint32(at + 12, true),
+  base: (view: DataView, at: number) => view.getUint32(at + 16, true),
+  format: (view: DataView, at: number) => view.getUint32(at + 20, true),
+  epoch: (view: DataView, at: number) => view.getUint32(at + 24, true),
+  widthBits: (view: DataView, at: number) => view.getUint32(at + 28, true),
+  width: (view: DataView, at: number) => view.getFloat32(at + 28, true),
+  heightBits: (view: DataView, at: number) => view.getUint32(at + 32, true),
+  height: (view: DataView, at: number) => view.getFloat32(at + 32, true),
+  physicalWidth: (view: DataView, at: number) => view.getUint32(at + 36, true),
+  physicalHeight: (view: DataView, at: number) => view.getUint32(at + 40, true),
+  timeLow: (view: DataView, at: number) => view.getUint32(at + 44, true),
+  timeHigh: (view: DataView, at: number) => view.getUint32(at + 48, true),
+  resources: (view: DataView, at: number) => view.getUint32(at + 52, true),
+  commands: (view: DataView, at: number) => view.getUint32(at + 56, true),
+  runs: (view: DataView, at: number) => view.getUint32(at + 60, true),
+};
+export const Range = {
+  size: 12,
+  write(view: DataView, at: number, reference: number, start: number, count: number) {
+    view.setUint32(at + 0, reference, true);
+    view.setUint32(at + 4, start, true);
+    view.setUint32(at + 8, count, true);
+  },
+  reference: (view: DataView, at: number) => view.getUint32(at + 0, true),
+  start: (view: DataView, at: number) => view.getUint32(at + 4, true),
+  count: (view: DataView, at: number) => view.getUint32(at + 8, true),
+};
 export const Batch = {
   size: 12,
   write(view: DataView, at: number, version: number, bytes: number, count: number) {

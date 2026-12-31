@@ -1,3 +1,4 @@
+import { RangeWriter, RangeReader } from '../src/runtime/engine/ranges.ts';
 import { FixedText } from './support/fixed-text.ts';
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
@@ -1552,3 +1553,38 @@ it.for(['hovered', 'pressed', 'focused'] as const)(
     expect(painter.hitList).not.toContain(row);
   },
 );
+
+it('reconstructs sibling ranges in order across seeded edits and scrolling', () => {
+  const cached = table(true),
+    full = table(false);
+  const writer = new RangeWriter(5),
+    reader = new RangeReader(5);
+  let seed = 12345,
+    walked = 0,
+    referenceWalked = 0,
+    bytes = 0,
+    raw = 0;
+  for (let i = 0; i < 32; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    for (const scene of [cached, full]) {
+      scene.rows[seed % 6]!.cell.update(button(seed & 8 ? '#12abcd' : '#453210'));
+      if (i % 4 === 0) scene.scroll.scrollY = seed % 20;
+    }
+    const expected = full.paint(),
+      actual = cached.paint();
+    expect(actual.hits).toEqual(expected.hits);
+    expect(actual.visible).toEqual(expected.visible);
+    expect(cached.painter.visible.filter((n) => n.props.focusable).map((n) => n.id)).toEqual(
+      full.painter.visible.filter((n) => n.props.focusable).map((n) => n.id),
+    );
+    const packet = writer.stage(cached.batch.frame, 1, new Map());
+    const serial = reader.accept(packet, new Map(), (frame) => expect([...frame.commands]).toEqual(expected.commands));
+    writer.acknowledge(serial);
+    bytes += packet.byteLength;
+    raw += full.batch.frame.commands.byteLength;
+    walked += cached.painter.walked;
+    referenceWalked += full.painter.walked;
+  }
+  expect(walked).toBeLessThan(referenceWalked);
+  expect(bytes).toBeLessThan(raw);
+});
