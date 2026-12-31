@@ -20,9 +20,9 @@ struct Track {
 
 int motion_contract() {
   using namespace lc::engine::motion;
-  const Track tracks[] = {
+  const auto tracks = std::to_array<Track>({
 #include "motion-vectors.inc"
-  };
+  });
   int code = 100;
   for (const auto &t : tracks) {
     const double length = activeDuration(t.spec, t.from, t.to, t.velocity, t.limits);

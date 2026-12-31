@@ -40,8 +40,8 @@ struct Modifiers {
 
 // A fixed duration along a curve. No duration means the platform's.
 struct TimingSpec {
-  std::optional<double> duration; // milliseconds
-  Curve curve;
+  std::optional<double> duration = std::nullopt; // milliseconds
+  Curve curve = std::monostate{};
   bool additive = false; // Retarget with the incoming velocity.
   bool operator==(const TimingSpec &) const = default;
 };
@@ -56,16 +56,16 @@ struct SpringParameters {
 // A spring given perceptually (response in milliseconds and damping fraction, either one
 // defaulting to the platform's) or physically.
 struct SpringSpec {
-  std::optional<double> response;
-  std::optional<double> dampingFraction;
-  std::optional<SpringParameters> physical;
+  std::optional<double> response = std::nullopt;
+  std::optional<double> dampingFraction = std::nullopt;
+  std::optional<SpringParameters> physical = std::nullopt;
   bool operator==(const SpringSpec &) const = default;
 };
 
 struct Keyframe {
   double offset = 0; // 0..1 of the duration
   std::vector<double> value;
-  Curve curve; // shapes the segment that starts at this frame
+  Curve curve = std::monostate{}; // shapes the segment that starts at this frame
   bool operator==(const Keyframe &) const = default;
 };
 
@@ -83,7 +83,7 @@ struct DecaySpec {
 
 struct Spec {
   std::variant<TimingSpec, SpringSpec, KeyframesSpec, DecaySpec> kind;
-  Modifiers modifiers;
+  Modifiers modifiers{};
   bool operator==(const Spec &) const = default;
 };
 

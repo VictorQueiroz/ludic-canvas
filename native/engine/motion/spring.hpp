@@ -27,9 +27,9 @@ struct SpringBound {
 class Oscillator {
 public:
   explicit Oscillator(const SpringParameters &parameters);
-  // Displacement from the target and velocity (units per second) at `seconds`, from x0 and v0.
-  std::pair<double, double> at(double x0, double v0, double seconds) const;
-  SpringBound bound(double x0, double v0) const;
+  // Displacement from the target and velocity (units per second) at `t` seconds, from x0 and v0.
+  [[nodiscard]] std::pair<double, double> at(double x0, double v0, double t) const;
+  [[nodiscard]] SpringBound bound(double x0, double v0) const;
 
 private:
   enum class Damping { critical, under, over } damping_;

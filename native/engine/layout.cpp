@@ -10,6 +10,7 @@
 #include <new>
 #include <limits>
 #include <string_view>
+#include <utility>
 
 namespace lc::engine {
 using namespace wire;
@@ -22,7 +23,7 @@ float number(Bytes field, float fallback = YGUndefined) {
     return fallback;
   std::uint64_t bits = 0;
   for (int i = 7; i >= 0; --i) bits = (bits << 8) | field[Record::size + i];
-  const double value = std::bit_cast<double>(bits);
+  const auto value = std::bit_cast<double>(bits);
   return std::abs(value) <= std::numeric_limits<float>::max() ? static_cast<float>(value) : fallback;
 }
 
@@ -31,7 +32,7 @@ bool equals(Bytes field, std::string_view value) {
       Record::value(field.data()) != Value::String)
     return false;
   for (auto c : value) {
-    if (field[Record::size] != c || field[Record::size + 1]) return false;
+    if (field[Record::size] != static_cast<std::uint8_t>(c) || field[Record::size + 1]) return false;
     field = field.subspan(2);
   }
   return true;
@@ -43,6 +44,7 @@ float percent(Bytes field) {
     return YGUndefined;
   // Convert UTF-16 decimal syntax without depending on the process locale.
   const auto length = (field.size() - Record::size) / 2 - 1;
+  // NOLINTNEXTLINE(modernize-avoid-c-arrays): runtime length, and the allocation must not throw.
   std::unique_ptr<char[]> text(new (std::nothrow) char[length]);
   if (!text) return YGUndefined;
   for (auto i = Record::size; i < field.size() - 2; i += 2) {
@@ -51,6 +53,8 @@ float percent(Bytes field) {
   }
   const auto* first = text.get();
   const auto* end = first + length;
+  // The size check above leaves at least one digit position, and the loop fills all of them.
+  // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): the analyzer misses that bound.
   if (*first == '+' && length > 1 && first[1] != '-') ++first;  // from_chars only accepts a leading minus
   double value{};
   const auto result = std::from_chars(first, end, value);
@@ -66,7 +70,10 @@ void configure(YGNodeRef node, const Model& model, unsigned id) {
     if (field.empty()) return;
     int index = 0;
     for (auto name : names) {
-      if (equals(field, name)) return setEnum(node, unsigned(prop), index);
+      if (equals(field, name)) {
+        setEnum(node, std::to_underlying(prop), index);
+        return;
+      }
       ++index;
     }
   };
@@ -86,7 +93,7 @@ void configure(YGNodeRef node, const Model& model, unsigned id) {
   enumeration(overflow, EnumProp::Overflow, {"visible", "hidden", "scroll"});
   auto scalar = [&](unsigned key, NumberProp prop) {
     const auto v = number(model.field(id, key));
-    if (std::isfinite(v)) setNumber(node, unsigned(prop), v);
+    if (std::isfinite(v)) setNumber(node, std::to_underlying(prop), v);
   };
   scalar(flex, NumberProp::Flex);
   scalar(flexGrow, NumberProp::FlexGrow);
@@ -106,7 +113,7 @@ void configure(YGNodeRef node, const Model& model, unsigned id) {
       else
         return;
     }
-    setLengthProperty(node, unsigned(prop), slot, v, unsigned(unit));
+    setLengthProperty(node, std::to_underlying(prop), slot, v, std::to_underlying(unit));
   };
   length(top, LengthProp::Position, YGEdgeTop);
   length(left, LengthProp::Position, YGEdgeLeft);
@@ -140,11 +147,11 @@ void configure(YGNodeRef node, const Model& model, unsigned id) {
 }  // namespace
 
 struct Layout::Entry {
-  Entry* next;
-  unsigned id;
-  YGNodeRef yoga;
-  Measure measure;
-  void* context;
+  Entry* next{};
+  unsigned id{};
+  YGNodeRef yoga{};
+  Measure measure{};
+  void* context{};
   YGSize intrinsic{};
 };
 
@@ -273,6 +280,7 @@ const std::uint8_t* Layout::geometry(float width, float height, float scale, boo
   for (auto* e = entries; e; e = e->next) {
     auto* n = e->yoga;
     auto* parent = YGNodeGetOwner(n);
+    // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): count is the length of the entries list.
     current[i++] = {e->id, model.generation(e->id), parent ? static_cast<Entry*>(YGNodeGetContext(parent))->id : 0,
                     YGNodeLayoutGetLeft(n), YGNodeLayoutGetTop(n), YGNodeLayoutGetWidth(n), YGNodeLayoutGetHeight(n)};
   }
@@ -284,7 +292,7 @@ const std::uint8_t* Layout::geometry(float width, float height, float scale, boo
   });
   unsigned rows = 0;
   auto emit = [&](const Row& row, bool removed) {
-    Box::write(batch + Geometry::size + rows++ * Box::size, row.id, row.generation, row.parent,
+    Box::write(batch + Geometry::size + static_cast<std::size_t>(rows++) * Box::size, row.id, row.generation, row.parent,
                std::bit_cast<unsigned>(row.x), std::bit_cast<unsigned>(row.y),
                std::bit_cast<unsigned>(row.width), std::bit_cast<unsigned>(row.height), removed);
   };
@@ -293,7 +301,8 @@ const std::uint8_t* Layout::geometry(float width, float height, float scale, boo
     const auto& row = current[i];
     while (old < previousCount && previous[old].id < row.id) emit(previous[old++], true);
     if (old < previousCount && previous[old].id == row.id) {
-      if (previous[old++] == row && !force) continue;
+      const bool unchanged = previous[old++] == row;
+      if (unchanged && !force) continue;
     }
     emit(row, false);
   }

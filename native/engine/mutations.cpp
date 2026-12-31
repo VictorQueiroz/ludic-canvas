@@ -15,7 +15,7 @@ struct Field {
   Field* next;
   std::uint32_t key;
   std::uint32_t size;
-  Bytes bytes() const { return {reinterpret_cast<const std::uint8_t*>(this + 1), size}; }
+  [[nodiscard]] Bytes bytes() const { return {reinterpret_cast<const std::uint8_t*>(this + 1), size}; }
 };
 
 bool validValue(std::uint32_t type, Bytes payload) {
@@ -32,9 +32,9 @@ bool validValue(std::uint32_t type, Bytes payload) {
 }  // namespace
 
 struct Model::Node {
-  Node* next;
-  std::uint32_t id;
-  std::uint32_t kind;
+  Node* next{};
+  std::uint32_t id{};
+  std::uint32_t kind{};
   std::uint32_t parent{};
   bool attached{};
   Field* fields{};
@@ -193,7 +193,7 @@ bool Model::change(Bytes record) noexcept {
   }
   if (kind != Kind::Remove || key || value) return false;
   // Iterative pruning also handles deep subtrees without consuming the stack.
-  bool removed;
+  bool removed = false;
   do {
     removed = false;
     auto** link = &nodes;

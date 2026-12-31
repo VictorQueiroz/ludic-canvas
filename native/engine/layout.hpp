@@ -13,9 +13,9 @@ class Layout {
   ~Layout();
   bool solve(float width, float height, float scale, Measure measure = nullptr,
              void* context = nullptr) noexcept;
-  YGNodeConstRef node(std::uint32_t id) const noexcept;
+  [[nodiscard]] YGNodeConstRef node(std::uint32_t id) const noexcept;
   const std::uint8_t* geometry(float width, float height, float scale, bool force) noexcept;
-  unsigned size() const noexcept { return count; }
+  [[nodiscard]] unsigned size() const noexcept { return count; }
 
  private:
   struct Entry;

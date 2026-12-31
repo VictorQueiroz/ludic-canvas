@@ -13,7 +13,7 @@ struct Track {
   std::optional<double> from;
   double to;
   Spec spec;
-  std::optional<double> velocity;
+  std::optional<double> velocity = std::nullopt;
 };
 struct Schedule {
   double duration;
@@ -33,7 +33,7 @@ public:
   bool apply(Command, unsigned sequence, double clock, double value = 0);
   bool seek(std::string_view label, unsigned sequence, double clock);
   void tick(double clock);
-  std::optional<Pose> presented(Channel) const;
+  [[nodiscard]] std::optional<Pose> presented(Channel) const;
   std::vector<TimelineEvent> drain() { return std::exchange(events, {}); }
 
 private:
@@ -45,6 +45,6 @@ private:
   int direction = 1;
   unsigned sequence{};
   bool active{}, playing{}, finished{};
-  double at(double clock) const;
+  [[nodiscard]] double at(double clock) const;
 };
 } // namespace lc::engine::motion

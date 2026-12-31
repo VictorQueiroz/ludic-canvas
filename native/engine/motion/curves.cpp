@@ -49,14 +49,14 @@ double Easing::solve(double x) const {
   double low = 0, high = 1, t = x;
   for (int step = 0; high - low > 1e-12; ++step) {
     const double error = axis(x1, x2, t) - x;
-    if (!error)
+    if (error == 0)
       return t;
     if (error < 0)
       low = t;
     else
       high = t;
     const double slope = axisSlope(x1, x2, t);
-    const double next = step < 8 && slope ? t - error / slope : low;
+    const double next = step < 8 && slope != 0 ? t - error / slope : low;
     t = next > low && next < high ? next : (low + high) / 2;
   }
   return t;
@@ -100,7 +100,7 @@ double Easing::slope(double t) const {
     const double parameter = solve(std::min(1.0, std::max(0.0, t)));
     const auto [x1, y1, x2, y2] = points_;
     if (parameter == 0 && x1 == 0 && y1 == 0)
-      return x2 ? y2 / x2 : y2 == 0 ? 1 : 0;
+      return x2 != 0 ? y2 / x2 : y2 == 0 ? 1 : 0;
     if (parameter == 1 && x2 == 1 && y2 == 1)
       return x1 != 1 ? (1 - y1) / (1 - x1) : y1 == 1 ? 1 : 0;
     const double dx = axisSlope(points_[0], points_[2], parameter);

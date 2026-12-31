@@ -29,7 +29,8 @@ struct Engine::Scene {
   std::uint32_t issued{};
   std::byte* bytes{};
   std::uint32_t size{};
-  Model model{};
+  // Scene is an aggregate: -Wmissing-field-initializers wants this explicit.
+  Model model{};  // NOLINT(readability-redundant-member-init): required by the warning above.
   motion::Channels channels{model};
   Layout layout{model};
 };

@@ -2,6 +2,13 @@
 #include <array>
 #include <cmath>
 
+namespace {
+// True when a sample exists and holds exactly this value.
+bool holds(const std::optional<lc::engine::motion::Pose> &pose, double value) {
+  return pose && pose->value == value;
+}
+} // namespace
+
 int timeline_contract() {
   using namespace lc::engine;
   using namespace motion;
@@ -25,17 +32,17 @@ int timeline_contract() {
     return 171;
   timeline.apply(C::play, 2, 1000);
   timeline.tick(1025);
-  if (timeline.presented(x)->value != 25)
+  if (!holds(timeline.presented(x), 25))
     return 172;
   timeline.apply(C::pause, 3, 1050);
   timeline.tick(4000);
-  if (timeline.presented(x)->value != 50)
+  if (!holds(timeline.presented(x), 50))
     return 173;
   timeline.seek("handoff", 4, 4000);
   timeline.apply(C::speed, 5, 4000, 2);
   timeline.apply(C::play, 6, 4000);
   timeline.tick(4025);
-  if (timeline.presented(x)->value != 25)
+  if (!holds(timeline.presented(x), 25))
     return 174;
   timeline.apply(C::pause, 7, 4050);
   timeline.apply(C::pause, 8, 4200);
@@ -45,11 +52,11 @@ int timeline_contract() {
   timeline.apply(C::reverse, 9, 5000);
   timeline.tick(5075);
   timeline.tick(6000);
-  if (timeline.presented(x)->value != 0 || timeline.drain().size() != 1)
+  if (!holds(timeline.presented(x), 0) || timeline.drain().size() != 1)
     return 176;
   timeline.seek("handoff", 10, 6000);
   timeline.tick(6010);
-  if (timeline.presented(x)->value != 30)
+  if (!holds(timeline.presented(x), 30))
     return 179;
   timeline.tick(6025);
   events = timeline.drain();
@@ -58,7 +65,7 @@ int timeline_contract() {
   timeline.apply(C::pause, 11, 6030);
   timeline.seek("handoff", 12, 6040);
   timeline.tick(6100);
-  if (timeline.presented(x)->value != 50 || !timeline.drain().empty())
+  if (!holds(timeline.presented(x), 50) || !timeline.drain().empty())
     return 181;
   if (!change(w::Kind::Remove) || !change(w::Kind::Create) || timeline.presented(x))
     return 177;

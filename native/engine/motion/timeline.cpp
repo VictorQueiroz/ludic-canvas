@@ -5,10 +5,12 @@
 namespace lc::engine::motion {
 namespace {
 Pose sample(const Track &t, double time) {
+  // install() resolves every implicit origin before a track can be sampled.
+  const double from = t.from.value_or(t.to);
   if (time < t.start)
-    return {*t.from, 0};
+    return {from, 0};
   auto velocity = t.velocity ? std::span(&*t.velocity, 1) : std::span<const double>{};
-  auto result = sampleVector(t.spec, {&*t.from, 1}, {&t.to, 1}, time, velocity, {}, {}, t.start);
+  auto result = sampleVector(t.spec, {&from, 1}, {&t.to, 1}, time, velocity, {}, {}, t.start);
   return {result.value[0], result.velocity[0]};
 }
 } // namespace
@@ -20,8 +22,8 @@ bool Timeline::install(Schedule plan) {
   for (auto &t : plan.tracks) {
     if (!t.key.generation || model.generation(t.key.node) != t.key.generation || !std::isfinite(t.start))
       return false;
-    if (auto frames = std::get_if<KeyframesSpec>(&t.spec.kind))
-      for (auto &frame : frames->frames)
+    if (const auto *frames = std::get_if<KeyframesSpec>(&t.spec.kind))
+      for (const auto &frame : frames->frames)
         if (frame.value.size() != 1)
           return false;
     next[t.key].push_back(std::move(t));
