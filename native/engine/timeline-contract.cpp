@@ -47,10 +47,23 @@ int timeline_contract() {
   timeline.tick(6000);
   if (timeline.presented(x)->value != 0 || timeline.drain().size() != 1)
     return 176;
+  timeline.seek("handoff", 10, 6000);
+  timeline.tick(6010);
+  if (timeline.presented(x)->value != 30)
+    return 179;
+  timeline.tick(6025);
+  events = timeline.drain();
+  if (events.size() != 1 || events[0].sequence != 10 || events[0].position != 0)
+    return 180;
+  timeline.apply(C::pause, 11, 6030);
+  timeline.seek("handoff", 12, 6040);
+  timeline.tick(6100);
+  if (timeline.presented(x)->value != 50 || !timeline.drain().empty())
+    return 181;
   if (!change(w::Kind::Remove) || !change(w::Kind::Create) || timeline.presented(x))
     return 177;
-  timeline.apply(C::cancel, 10, 6001);
-  if (timeline.apply(C::cancel, 11, 6002) || timeline.drain().size() != 1 || timeline.install(plan))
+  timeline.apply(C::cancel, 13, 6101);
+  if (timeline.apply(C::cancel, 14, 6102) || timeline.drain().size() != 1 || timeline.install(plan))
     return 178;
   return 0;
 }

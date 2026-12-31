@@ -8,6 +8,13 @@ export interface SnapshotLease {
   tokens: ReadonlyMap<TextureResource, number>;
   release(): void;
 }
+// Ownership has transferred. The caller must not release or retry the offer.
+export class AcceptedSnapshotError extends Error {
+  readonly accepted = true;
+  constructor(cause: unknown) {
+    super('Snapshot accepted but prior lease cleanup failed', { cause });
+  }
+}
 interface Snapshot {
   frame: DrawFrame;
   epoch: number;
@@ -49,6 +56,7 @@ export class SnapshotMailbox {
   offer(frame: DrawFrame, epoch: number, lease: SnapshotLease, ordered?: Uint8Array) {
     if (this.#closed) throw new Error('Closed mailbox');
     if (ordered && !ordered.length) throw new Error('Empty transaction');
+    if (ordered && ordered.length > this.#limit) throw new RangeError('Transaction exceeds mailbox budget');
     if (this.#used + (ordered?.length ?? 0) > this.#limit) return false;
     validateVisual(frame, epoch);
     const owned = new RetainedLayerDecoder().decode(frame);
@@ -65,7 +73,11 @@ export class SnapshotMailbox {
     }
     const prior = this.#pending;
     this.#pending = { frame: owned, epoch, tokens, lease };
-    prior?.lease.release();
+    try {
+      prior?.lease.release();
+    } catch (error) {
+      throw new AcceptedSnapshotError(error);
+    }
     return true;
   }
 
@@ -127,7 +139,7 @@ export class SnapshotMailbox {
         errors.push(error);
       }
     }
-    if (errors.length) throw new AggregateError(errors, 'Snapshot release failed');
+    if (errors.length) throw Object.assign(new AggregateError(errors, 'Snapshot release failed'), { ordered });
     return ordered;
   }
 }
