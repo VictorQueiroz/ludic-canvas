@@ -80,7 +80,10 @@ for (const owned of [true, false]) {
       Worker.prototype.postMessage = function (message, transfer) {
         if (message.type === 'start') {
           document.body.dataset.handoff = 'failed';
-          document.querySelector('canvas')!.dataset.original = 'yes';
+          const canvas = document.querySelector('canvas')!;
+          canvas.className = 'player';
+          canvas.style.width = '100px';
+          canvas.style.height = '50px';
           throw new Error('Injected handoff failure');
         }
         return original.call(this, message, transfer as StructuredSerializeOptions);
@@ -88,6 +91,9 @@ for (const owned of [true, false]) {
     });
     await page.goto('/tests/browser/motion/' + (owned ? '?owned' : ''));
     await expect(page.locator('body')).toHaveAttribute('data-handoff', 'failed');
+    await expect(page.locator('canvas')).toHaveClass('player');
+    await expect(page.locator('canvas')).toHaveCSS('width', '100px');
+    await expect(page.locator('canvas')).toHaveCSS('height', '50px');
     await expect.poll(() => pixel(page, 60)).toEqual([128, 0, 128, 255]);
     expect(await page.evaluate(() => window.player.threaded)).toBe(false);
     await expect(page.locator('canvas')).toHaveCount(1);

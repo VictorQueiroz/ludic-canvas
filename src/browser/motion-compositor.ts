@@ -131,7 +131,7 @@ export function createMotionCompositor(
     try {
       if (detached) {
         if (container) {
-          const fresh = container.ownerDocument.createElement('canvas');
+          const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
           canvas.replaceWith(fresh);
           canvas = fresh;
         } else {
