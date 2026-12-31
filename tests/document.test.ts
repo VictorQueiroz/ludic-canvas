@@ -123,6 +123,51 @@ test('nested writes, unsubscribe and final disposal notification', () => {
   expect(() => doc.replace(0, 0, [])).toThrow();
 });
 
+test('a listener that throws keeps no other from hearing', () => {
+  const doc = createDocument();
+  const seen: number[] = [];
+  doc.subscribe(() => {
+    throw new Error('broken');
+  });
+  doc.subscribe(() => {
+    seen.push(doc.length);
+    if (doc.length === 1) doc.append(['nested']);
+  });
+  expect(() => doc.append(['a'])).toThrow('broken');
+  expect(all(doc)).toBe('a\nnested');
+  expect(() => doc.dispose()).toThrow('broken');
+  doc.dispose();
+  expect(seen).toEqual([1, 2, 0]);
+});
+
+test('reads its input once, before anything is checked or changed', () => {
+  const doc = createDocument(['A', 'B']);
+  const ends = Uint32Array.of(1);
+  ends.entries = () => {
+    throw new Error('read again');
+  };
+  doc.replace(0, 1, { bytes: Uint8Array.of(97), ends });
+  expect(all(doc)).toBe('a\nB');
+  const input = {
+    get bytes() {
+      doc.dispose();
+      return Uint8Array.of(65);
+    },
+    ends: Uint32Array.of(1),
+  };
+  expect(() => doc.replace(0, 2, input)).toThrow('disposed');
+  expect([doc.length, doc.byteLength]).toEqual([0, 0]);
+});
+
+test('keeps rows while the index shrinks', () => {
+  const doc = createDocument(Array.from({ length: 5000 }, (_, i) => String(i)));
+  const id = doc.rowId(4999);
+  doc.replace(1, 4998, []);
+  doc.append(['end']);
+  expect(all(doc)).toBe('0\n4999\nend');
+  expect(doc.rowId(1)).toBe(id);
+});
+
 test('seeded edits match a string array', () => {
   let seed = 0x1a44;
   const random = (max: number) => {

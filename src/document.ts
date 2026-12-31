@@ -44,14 +44,15 @@ const sharedChunk = 32768;
 
 function own(rows: DocumentRows | readonly string[]): DocumentRows {
   if (!('ends' in rows)) return encodeRows(rows);
-  const { bytes, ends } = rows;
+  const bytes = new Uint8Array(rows.bytes);
+  const ends = new Uint32Array(rows.ends);
   let start = 0;
   for (const end of ends) {
     if (end < start || end > bytes.length) throw new RangeError('Invalid row end');
     start = end;
   }
   if (start !== bytes.length) throw new RangeError('Unindexed bytes');
-  return { bytes: new Uint8Array(bytes), ends };
+  return { bytes, ends };
 }
 
 const empty = new Uint8Array();
@@ -80,6 +81,18 @@ export function createDocument(rows: DocumentRows | readonly string[] = []): Tex
   function data(row: number): Uint8Array {
     const start = starts[row] ?? 0;
     return chunks.get(keys[row] ?? 0)?.bytes.subarray(start, start + rowBytes(row)) ?? empty;
+  }
+
+  function resize(capacity: number) {
+    const columns = [ids, keys, starts, sizes] as const;
+    ids = new Float64Array(capacity);
+    keys = new Float64Array(capacity);
+    starts = new Uint32Array(capacity);
+    sizes = new Uint32Array(capacity);
+    ids.set(columns[0].subarray(0, length));
+    keys.set(columns[1].subarray(0, length));
+    starts.set(columns[2].subarray(0, length));
+    sizes.set(columns[3].subarray(0, length));
   }
 
   function remove(first: number, count: number) {
@@ -137,6 +150,8 @@ export function createDocument(rows: DocumentRows | readonly string[] = []): Tex
   function notify() {
     if (notifying) return;
     notifying = true;
+    // The write stands whatever a listener does, so the others still have to hear of it.
+    const errors: unknown[] = [];
     try {
       // Finish nested writes in a fresh pass rather than recursing on the listener stack.
       let seen;
@@ -144,34 +159,32 @@ export function createDocument(rows: DocumentRows | readonly string[] = []): Tex
         seen = version;
         for (const listener of [...listeners]) {
           if (version !== seen) break;
-          if (listeners.has(listener)) listener();
+          if (!listeners.has(listener)) continue;
+          try {
+            listener();
+          } catch (error) {
+            errors.push(error);
+          }
         }
       } while (seen !== version);
     } finally {
       notifying = false;
       if (disposed) listeners.clear();
     }
+    if (errors.length) throw errors[0];
   }
 
   function replace(first: number, count: number, input: DocumentRows | readonly string[]) {
+    // Reading the input can run a getter, so nothing is checked or changed before it is read.
+    const { bytes, ends } = own(input);
     if (disposed) throw new Error('Document disposed');
     if (!Number.isInteger(first) || !Number.isInteger(count) || first < 0 || count < 0 || first + count > length)
       throw new RangeError('Invalid row range');
-    const { bytes, ends } = own(input);
     const added = ends.length;
     if (!count && !added) return;
     const total = length - count + added;
     if (total > ids.length) {
-      const capacity = Math.max(total, ids.length * 2, 8);
-      const columns = [ids, keys, starts, sizes] as const;
-      ids = new Float64Array(capacity);
-      keys = new Float64Array(capacity);
-      starts = new Uint32Array(capacity);
-      sizes = new Uint32Array(capacity);
-      ids.set(columns[0]);
-      keys.set(columns[1]);
-      starts.set(columns[2]);
-      sizes.set(columns[3]);
+      resize(Math.max(total, ids.length * 2, 8));
     }
     if (count) remove(first, count);
     if (first + count < length && added !== count) {
@@ -190,6 +203,7 @@ export function createDocument(rows: DocumentRows | readonly string[] = []): Tex
       start = end;
     }
     length = total;
+    if (length * 4 < ids.length && ids.length > 8) resize(Math.max(length * 2, 8));
     if (history.length === historyLimit) history.shift();
     history.push({ first, count, added });
     version++;
