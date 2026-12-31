@@ -1,3 +1,5 @@
+import { installScrollAccessors, type ScrollPart } from './scroll-part.ts';
+import { TweenStore } from './motion/tween-store.ts';
 import { HostedValues } from './motion/hosted-values.ts';
 import { detachContent } from './presence/content.ts';
 import { BatchRuns } from './text-batch.ts';
@@ -30,7 +32,7 @@ import { identitySlot, sameIdentity, type Identity } from './presence/identity.t
 import type { Origin } from './presence/origin.ts';
 import type { Phase, Pose, ShownColors } from './presence/motion.ts';
 import type { AnyProps, Dim, HostType, LayoutStyle, TextStyleProp } from './types.ts';
-import { detachScroll, interruptGlide, type ScrollSnapshot, type ScrollDriver } from '../scroll.ts';
+import { detachScroll, interruptGlide } from '../scroll.ts';
 
 export interface Box {
   x: number;
@@ -80,7 +82,29 @@ export class TextInstance {
   }
 }
 
+class TextPart {
+  nativeRuns: (
+    | {
+        provider: NativeTextProvider;
+        text: string;
+        style: TextStyle;
+        width: number;
+        weight: number;
+        selection: boolean;
+        run: NativeTextRun;
+      }
+    | undefined
+  )[] = [];
+  measureId = 0;
+  textCache = '';
+  resolvedTextStyle: TextStyle | undefined;
+  spans: { source: AnyProps['spans']; scale: number; flat: FlatSpans | undefined } | undefined;
+}
+
+export interface HostNode extends ScrollPart {}
 export class HostNode {
+  scrollPart?: ScrollPart;
+  readonly #textPart?: TextPart;
   id: number;
   // Delayed host events belong to this mount, even when it revives a layer id.
   readonly semanticKey: number;
@@ -108,7 +132,7 @@ export class HostNode {
       box: { ...sample.box },
       props: sample.props,
       text: sample.text,
-      tweens: new Map(),
+      tweens: new TweenStore(),
       disabled: false,
       hidden: false,
       hoverT: 0,
@@ -296,7 +320,7 @@ export class HostNode {
           Object.assign(paint, { [key]: props[key] });
         this.props = paint;
       }
-      this.#textCache = text;
+      if (this.#textPart) this.#textPart.textCache = text;
       this.box = box;
       this.shownLayout = undefined;
     }
@@ -497,55 +521,17 @@ export class HostNode {
     this.#focused = value;
     this.repaint();
   }
-  // Cumulative viewport-anchor correction, separate from user scrolling.
-  // Belongs to this viewport, not to its replaceable scroll controller.
-  declare flowShift?: number;
-  declare anchorShift?: number;
-  scrollInitialized = false;
-  hiddenScrollOffset?: number;
-  /** The offset along the region's axis, like the other scroll measures here (scroll-axis.ts). */
-  scrollY = 0;
-  paintedScrollY = 0;
-  /** The destination is reserved before the host supplies its start time. */
-  scrollSeek?: import('../platform/scroll-steps.ts').ScrollSeek | undefined;
-  /**
-   * Elastic overscroll of a canvas-scrolled region (macOS/iOS rubber band): how far the content shows past its
-   * start (negative) or far (positive) end, in layout pixels. Visual only; scrollY stays in range.
-   */
-  overscrollY = 0;
-  /** The rubber band's input state (scroll.ts). */
-  elastic?: import('../scroll.ts').ElasticState;
-  scrollDriver?: ScrollDriver;
   /** Moves whenever this node or anything below it changes (props, children, text). */
   revision = 0;
   /** Moves whenever this node's own props change (ancestors' styles can reach descendants' paint). */
   propsRevision = 0;
-  scrollRenderRange?: { start: number; end: number };
-  scrollPublishedRange?: { start: number; end: number };
-  contentHeight = 0;
-  scrollExtentVersion?: number;
-  scrollSnapshot?: ScrollSnapshot;
-  scrollEventQueued = false;
   mountedAt: number;
-  thumb?: import('./scroll-thumb.ts').ScrollThumb;
   transactions?: Map<string, import('./motion/transition-spec.ts').TransitionSpec>;
-  tweens = new Map<string, import('./motion/channel.ts').Tween>();
+  tweens = new TweenStore();
   hoverT = 0;
   pressT = 0;
   focusT = 0;
 
-  #nativeRuns: (
-    | {
-        provider: NativeTextProvider;
-        text: string;
-        style: TextStyle;
-        width: number;
-        weight: number;
-        selection: boolean;
-        run: NativeTextRun;
-      }
-    | undefined
-  )[] = [];
   /** The shaped texts of a TextBatch. */
   readonly batchRuns: BatchRuns | undefined;
   needsPaint = true;
@@ -553,12 +539,6 @@ export class HostNode {
   repaint() {
     for (let node: HostNode | undefined = this; node && !node.needsPaint; node = node.parent) node.needsPaint = true;
   }
-
-  #measureId = 0;
-
-  #textCache = '';
-  #resolvedTextStyle: TextStyle | undefined;
-  #spans: { source: AnyProps['spans']; scale: number; flat: FlatSpans | undefined } | undefined;
 
   constructor(type: HostType, props: AnyProps, ctx: RuntimeContext) {
     this.id = ctx.nextNodeId = (ctx.nextNodeId ?? 0) + 1;
@@ -577,29 +557,31 @@ export class HostNode {
     }
     applyLayout(ctx.layout, this.yoga, {}, layoutOf(props));
     if (type === 'text') {
-      this.#measureId = ctx.layout.setMeasure(this.yoga, (width) => {
+      this.#textPart = new TextPart();
+      this.#textPart.measureId = ctx.layout.setMeasure(this.yoga, (width) => {
         const shaped = this.nativeShape(width, 0) ?? this.shape(width);
         return [shaped.width, shaped.height];
       });
-      this.#textCache = textOf(this);
+      this.#textPart.textCache = textOf(this);
       this.#flatSpans();
     }
   }
 
   get text(): string {
-    return this.#textCache;
+    return this.#textPart?.textCache ?? '';
   }
 
   #flatSpans(): FlatSpans | undefined {
+    if (!this.#textPart) return;
     const source = this.props.spans;
     const scale = this.ctx.textScale;
-    const known = this.#spans;
+    const known = this.#textPart.spans;
     if (known?.source === source && known?.scale === scale) return known.flat;
     if (source?.length && this.ctx.nativeText) throw new Error('Text spans require atlas text');
     let flat = source?.length ? flattenSpans(source, scale) : undefined;
     // New colors alone keep the shaped text.
     if (flat && known?.flat && sameShape(flat, known.flat)) flat = { ...flat, shape: known.flat.shape };
-    this.#spans = { source, scale, flat };
+    this.#textPart.spans = { source, scale, flat };
     return flat;
   }
   /** How to paint the shaped spans, by index. */
@@ -611,7 +593,8 @@ export class HostNode {
   textStyle(): TextStyle {
     const spans = this.#flatSpans()?.shape;
     const s = (this.props.style ?? {}) as TextStyleProp;
-    const previous = this.#resolvedTextStyle;
+    const cache = this.#textPart ?? this.batchRuns;
+    const previous = cache?.resolvedTextStyle;
     const wrap = this.ctx.nativeText ? undefined : s.textWrap;
     const font = s.fontFamily ?? (this.ctx.nativeText ? '' : this.ctx.fonts.defaultName);
     const size = (s.fontSize ?? 16) * this.ctx.textScale;
@@ -631,7 +614,7 @@ export class HostNode {
       previous.spans === spans
     )
       return previous;
-    return (this.#resolvedTextStyle = {
+    const style: TextStyle = {
       font,
       kerning: s.fontKerning !== 'none',
       size,
@@ -644,16 +627,18 @@ export class HostNode {
       ...(s.maxLines !== undefined ? { maxLines: s.maxLines } : {}),
       ellipsis: s.textOverflow === 'ellipsis',
       ...(spans ? { spans } : {}),
-    });
+    };
+    if (cache) cache.resolvedTextStyle = style;
+    return style;
   }
 
   /** Only the current paint slot is stable across independent layout probes. */
   plainNativePaintRun(): NativeTextRun | undefined {
-    const entry = this.#nativeRuns[1];
+    const entry = this.#textPart?.nativeRuns[1];
     if (
       entry &&
       entry.provider === this.ctx.nativeText &&
-      entry.text === this.#textCache &&
+      entry.text === this.text &&
       entry.width === this.box.w &&
       entry.weight === 0 &&
       !entry.selection &&
@@ -664,13 +649,13 @@ export class HostNode {
 
   nativeShape(width: number, slot: 0 | 1): NativeTextRun | undefined {
     const provider = this.ctx.nativeText;
-    if (!provider) return;
-    const text = this.#textCache;
+    if (!provider || !this.#textPart) return;
+    const text = this.#textPart.textCache;
     const style = this.textStyle();
     const weight = (this.props.style as TextStyleProp | undefined)?.weight ?? 0;
     const selection = this.props.nativeSelection !== undefined;
     if (selection) width = Infinity;
-    const cached = this.#nativeRuns.find(
+    const cached = this.#textPart.nativeRuns.find(
       (entry) =>
         entry &&
         entry.provider === provider &&
@@ -683,15 +668,15 @@ export class HostNode {
     if (cached) {
       // A measurement used for painting must survive subsequent width probes.
       // The recorded frame can replay even when the final layout is unchanged.
-      if (slot === 1 && cached !== this.#nativeRuns[1]) {
-        this.#nativeRuns[0] = this.#nativeRuns[1];
-        this.#nativeRuns[1] = cached;
+      if (slot === 1 && cached !== this.#textPart.nativeRuns[1]) {
+        this.#textPart.nativeRuns[0] = this.#textPart.nativeRuns[1];
+        this.#textPart.nativeRuns[1] = cached;
       }
       return cached.run;
     }
     const run = provider.shape(text, style, width, weight, selection);
-    const previous = this.#nativeRuns[slot];
-    this.#nativeRuns[slot] = { provider, text, style, width, weight, selection, run };
+    const previous = this.#textPart.nativeRuns[slot];
+    this.#textPart.nativeRuns[slot] = { provider, text, style, width, weight, selection, run };
     if (previous) {
       previous.provider.release(previous.run.id);
     }
@@ -699,7 +684,7 @@ export class HostNode {
   }
 
   shape(width: number) {
-    return this.ctx.fonts.shape(this.#textCache, this.textStyle(), width);
+    return this.ctx.fonts.shape(this.text, this.textStyle(), width);
   }
 
   // ── Tree ───────────────────────────────────────────────────────────────────
@@ -789,11 +774,15 @@ export class HostNode {
       this.overscrollY = 0;
     }
     let layoutChanged = applyLayout(this.ctx.layout, this.yoga, layoutOf(prev), layoutOf(next));
-    if (this.type === 'text') {
-      const before = this.#textCache;
-      const spans = this.#spans?.flat;
-      this.#textCache = textOf(this);
-      if (before !== this.#textCache || textStyleChanged(prev, next) || this.#flatSpans()?.shape !== spans?.shape) {
+    if (this.#textPart) {
+      const before = this.#textPart.textCache;
+      const spans = this.#textPart.spans?.flat;
+      this.#textPart.textCache = textOf(this);
+      if (
+        before !== this.#textPart.textCache ||
+        textStyleChanged(prev, next) ||
+        this.#flatSpans()?.shape !== spans?.shape
+      ) {
         this.ctx.layout.markDirty(this.yoga);
         layoutChanged = true;
       }
@@ -807,8 +796,8 @@ export class HostNode {
   }
 
   textChanged() {
-    if (this.type !== 'text') return;
-    this.#textCache = textOf(this);
+    if (!this.#textPart) return;
+    this.#textPart.textCache = textOf(this);
     this.ctx.layout.markDirty(this.yoga);
     this.#touch();
     this.ctx.invalidate('layout');
@@ -820,8 +809,10 @@ export class HostNode {
     this.scrollSeek = undefined;
     interruptGlide(this);
     this.releasePreviousChildren();
-    for (const entry of this.#nativeRuns) if (entry) entry.provider.release(entry.run.id);
-    this.#nativeRuns.length = 0;
+    if (this.#textPart) {
+      for (const entry of this.#textPart.nativeRuns) if (entry) entry.provider.release(entry.run.id);
+      this.#textPart.nativeRuns.length = 0;
+    }
     this.batchRuns?.release(this.ctx.nativeText);
     if (this.shownRects) this.shownRects = undefined;
     if (this.spareRects) this.spareRects = undefined;
@@ -839,7 +830,7 @@ export class HostNode {
       if (c instanceof HostNode) c.destroy();
     }
     this.children.length = 0;
-    if (this.#measureId) this.ctx.layout.releaseMeasure(this.#measureId);
+    if (this.#textPart?.measureId) this.ctx.layout.releaseMeasure(this.#textPart.measureId);
     this.ctx.layout.free(this.yoga);
   }
 
@@ -853,6 +844,8 @@ export class HostNode {
       .map(([n]) => n);
   }
 }
+
+installScrollAccessors(HostNode.prototype);
 
 // The painter and input lists retain nodes, not callbacks. A changed handler identity
 // is harmless, but adding or removing a handler changes hit testing.

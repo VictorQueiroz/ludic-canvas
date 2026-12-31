@@ -55,6 +55,7 @@ export class TextBatchHandle {
 
 /** The runs the last paint used: a paint shapes the texts that changed and releases those gone. */
 export class BatchRuns {
+  resolvedTextStyle?: TextStyle;
   /** An outgoing batch can outlive its handle's attachment. */
   shown?: TextBatchContent;
   owned = false;

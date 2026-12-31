@@ -328,7 +328,7 @@ export class Painter {
     if (!tween) return settledTween(target, now);
     const changed = tween.to.some((v, i) => v !== target[i]);
     if (!changed && !tween.spec) {
-      if (!this.#scale) tween.from = tween.to;
+      if (!this.#scale && tween.from !== tween.to) tween.from = tween.to;
       return tween;
     }
     const policy = !changed && tween.spec ? tween.spec : property;
