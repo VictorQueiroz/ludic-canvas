@@ -1,3 +1,5 @@
+import type { HostedTransitions } from './motion/hosted-transitions.ts';
+import { HostedValues } from './motion/hosted-values.ts';
 import { commitMirror, type MirroredLayout } from './engine/mirror.ts';
 import { drawTime } from './motion/effects.ts';
 import { MotionPreferences } from './motion-preferences.ts';
@@ -40,12 +42,14 @@ export class UiRuntime {
   #presentedSize = this.#size;
   #scale = 0;
   #revision = 0;
+  transitions?: HostedTransitions;
   readonly #values: AnimatedValueSystem;
   #layoutDirty = true;
   #layoutVersion = 0;
   #treeDirty = true;
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
+  #windowDepth = 0;
   blends?: import('./motion/hosted-blends.ts').HostedBlends;
   selectionColor?: string;
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
@@ -64,7 +68,8 @@ export class UiRuntime {
     this.#profilesReact = options.observer?.react ?? false;
     this.#layout = options.layout;
     this.#presentation = options.presentation;
-    this.#values = new AnimatedValueSystem(() => options.scheduler.now());
+    const now = () => options.scheduler.now();
+    this.#values = options.sendValues ? new HostedValues(now, options.sendValues) : new AnimatedValueSystem(now);
     this.#values.reducedMotion = () => this.reducedMotion;
     this.#values.defaults = () => motionDefaults(this.motion);
     this.#values.animationScale = () => (this.motion ? animationScale(this.motion) : 1);
@@ -202,6 +207,7 @@ export class UiRuntime {
     this.#nodes = [];
     this.#scrollNodes = [];
     try {
+      this.transitions?.clear();
       this.blends?.clear();
       this.input.destroy();
     } finally {
@@ -211,7 +217,11 @@ export class UiRuntime {
         try {
           this.#root.destroy();
         } finally {
-          this.#layout.dispose();
+          try {
+            if (this.#values instanceof HostedValues) this.#values.clear();
+          } finally {
+            this.#layout.dispose();
+          }
         }
       }
     }
@@ -234,12 +244,15 @@ export class UiRuntime {
     // New arrays preserve the previous readback order until it has compared node identity.
     const nodes: HostNode[] = [],
       regions: HostNode[] = [];
-    const visit = (node: HostNode) => {
+    this.#windowDepth = 0;
+    const visit = (node: HostNode, depth: number) => {
       nodes.push(node);
+      if (node.props.role === 'listbox' && node.props.scrollHandle)
+        this.#windowDepth = Math.max(this.#windowDepth, ++depth);
       if (node.props.style?.overflow === 'scroll') regions.push(node);
-      for (const child of node.children) if (child instanceof HostNode && !child.exiting) visit(child);
+      for (const child of node.children) if (child instanceof HostNode && !child.exiting) visit(child, depth);
     };
-    visit(root);
+    visit(root, 0);
     this.#nodes = nodes;
     this.#scrollNodes = regions;
     this.#treeDirty = false;
@@ -258,7 +271,9 @@ export class UiRuntime {
     const timed = profile || !!observer;
     const startedAt = timed ? this.ctx.scheduler!.now() : 0;
     const { width, height, dpr } = size;
+    const hosted = this.#values instanceof HostedValues ? this.#values : undefined;
     if (this.#values.animating) this.#values.tick(now);
+    if (hosted && this.reducedMotion) hosted.finishAnimations();
     const layoutScale = size.layoutScale ?? dpr;
     if (this.#scale !== layoutScale) {
       this.#layout.setPointScale(layoutScale);
@@ -274,6 +289,7 @@ export class UiRuntime {
     const root = this.#root.root;
     const paintFrame: PaintFrame = {
       blends: this.blends,
+      transitions: this.transitions,
       resized: this.#presentedSize[0] !== cssW || this.#presentedSize[1] !== cssH,
       batch,
       textures,
@@ -297,7 +313,7 @@ export class UiRuntime {
       layoutPasses = 0;
     // A scroll-window commit changes the mounted tree. Settle it before painting,
     // including when the application calls frame() immediately after scrollTo().
-    const settlementLimit = 3;
+    let settlementLimit = 3;
     let commandsOnly = false;
     for (let publications = 0; ; publications++) {
       this.ctx.timelines?.begin(now, dpr);
@@ -311,6 +327,9 @@ export class UiRuntime {
         this.#layout.calculate(root.yoga, cssW, cssH);
         const readAt = timed ? this.ctx.scheduler!.now() : 0;
         if (this.#treeDirty) this.#collect(root);
+        // Each nested virtual window mounts only after its parent publishes.
+        // Keep the ordinary feedback budget and bound recursive list creation.
+        settlementLimit = Math.max(settlementLimit, Math.min(16, this.#windowDepth + 2));
         this.#readback.update(this.#layout, this.#nodes, changed);
         this.#layoutVersion++;
         // A failed calculation or read must be retried even at the same viewport size.
@@ -421,29 +440,42 @@ export class UiRuntime {
     let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
     this.blends?.begin();
+    this.transitions?.begin(paintFrame);
     const paintStart = observer ? this.ctx.scheduler!.now() : 0;
     let accepted: (() => void) | undefined;
     try {
       try {
+        if (hosted) {
+          hosted.begin();
+          for (const node of this.#scrollNodes) {
+            const value = node.props.scrollValue;
+            if (value) batch.bind!({ scrollRegion: node.id, handle: value.handle, offset: node.scrollY });
+          }
+        }
         this.#painter.paint(
           root,
           { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active },
           true,
         );
+        this.transitions?.submit(batch);
         accepted = this.ctx.timelines?.stage(batch, now);
       } finally {
         if (observer) paintEnd = this.ctx.scheduler!.now();
         batch.end();
       }
     } catch (error) {
+      this.transitions?.rejected();
       this.blends?.finish(false);
       this.#painter.surface.finish(false);
       this.#painter.invalidateRecording();
+      hosted?.finish(false);
       throw error;
     }
     this.#presentedSize = this.#size;
     this.#painter.surface.finish(true);
+    this.transitions?.accepted();
     this.blends?.finish(true);
+    hosted?.finish(true);
     accepted?.();
     // Input must release capture before even an instantaneous exit is freed.
     // Take a snapshot: input callbacks can start other exits during this pass.
