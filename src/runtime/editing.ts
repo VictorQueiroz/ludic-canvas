@@ -266,6 +266,10 @@ export class EditorManager {
     return el;
   }
 
+  // Hidden editors outlive their membership in the active controls map.
+  collectDormant(painted: ReadonlySet<HostNode>, dormant: Set<HTMLElement>) {
+    for (const [node, entry] of this.#entries) if (!painted.has(node) && !node.unmounted) dormant.add(entry.element);
+  }
   retain(live: Set<HostNode>) {
     for (const [node, entry] of this.#entries)
       if (!live.has(node)) {

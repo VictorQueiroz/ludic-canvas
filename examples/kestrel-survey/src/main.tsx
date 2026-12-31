@@ -118,6 +118,13 @@ export async function mountSurvey() {
     );
     stage.addEventListener('keydown', (event) => keyboard(event, true), { signal: events.signal });
     stage.addEventListener('keyup', (event) => keyboard(event, false), { signal: events.signal });
+    stage.addEventListener(
+      'focusout',
+      (event) => {
+        if (!(event.relatedTarget instanceof Node && stage.contains(event.relatedTarget))) releaseKeys();
+      },
+      { signal: events.signal },
+    );
     window.addEventListener('blur', releaseKeys, { signal: events.signal });
     document.addEventListener(
       'visibilitychange',

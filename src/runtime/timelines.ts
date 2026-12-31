@@ -1,3 +1,4 @@
+import { nonnegativeScale } from './motion/scale.ts';
 import type { RenderContext } from '../platform/contracts.ts';
 import type { PlatformMotion } from './types.ts';
 import type { LayerSpace } from './presence/origin.ts';
@@ -22,14 +23,7 @@ function canDelegateScale(item: TimelineDescription): boolean {
   if (item.type !== 'step') return item.children.every(canDelegateScale);
   return item.tracks.every(({ property, from, to, spec }) => {
     if (property !== 'scaleX') return true;
-    if (typeof from !== 'number' || from < 0 || typeof to !== 'number' || to < 0 || spec.type !== 'timing')
-      return false;
-    const curve = spec.curve;
-    if (!curve || curve === 'linear') return true;
-    if (curve === 'platform') return false;
-    if ('steps' in curve) return true;
-    const [, a, , b] = curve.cubicBezier;
-    return a >= 0 && a <= 1 && b >= 0 && b <= 1;
+    return nonnegativeScale(from, to, spec);
   });
 }
 
