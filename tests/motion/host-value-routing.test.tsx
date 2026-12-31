@@ -1,5 +1,5 @@
 import { StrictMode, useLayoutEffect, createRef, useState } from 'react';
-import { expect, test, vi } from 'vitest';
+import { expect, test, vi, onTestFinished } from 'vitest';
 import {
   createHeadlessHost,
   defaultPlatformMotion,
@@ -631,4 +631,46 @@ test('an interrupted axis entrance retires in layer units', async () => {
   ui.frame();
   expect([...present(50).slice(11, 13)]).toEqual([1.5, 2]);
   ui.destroy();
+});
+
+test.each([true, false])('uniform numeric handoff keeps the accepted axes, autoreverse: %s', async (reverse) => {
+  const { ui, present, clock } = fixture();
+  onTestFinished(ui.destroy);
+  let changed = false;
+  function Card({ numeric = false }) {
+    useLayoutEffect(() => {
+      changed = numeric;
+    }, [numeric]);
+    const uniform = useAnimatedValue(reverse ? 2 : -1);
+    const axis = useAnimatedValue(3);
+    return (
+      <View
+        layer
+        transition={reverse ? { ...linear, autoreverse: true, repeat: 1 } : linear}
+        style={{ ...style, scale: numeric ? (reverse ? 4 : 1) : uniform, ...(reverse ? { scaleX: axis } : {}) }}
+      />
+    );
+  }
+  const origin = reverse ? [3, 2] : [0, 0];
+  ui.render(<Card />);
+  await vi.waitFor(
+    () => {
+      ui.frame();
+      expect([...present(0).slice(11, 13)]).toEqual(origin);
+    },
+    { interval: 2 },
+  );
+  ui.render(<Card numeric />);
+  await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
+  for (const time of [0, 50, 100, 150, 200, 250]) {
+    clock.set(time);
+    ui.frame();
+    const p = reverse ? Math.max(0, 1 - Math.abs(1 - time / 100)) : Math.min(1, time / 100);
+    // A zero-scale local layer is culled; it must grow from zero, not one.
+    if (!reverse && time === 0) {
+      expect(present(time)).toHaveLength(0);
+      continue;
+    }
+    expect([...present(time).slice(11, 13)]).toEqual(reverse ? [3 * (1 + 3 * p), 2 + 2 * p] : [p, p]);
+  }
 });

@@ -17,7 +17,7 @@ import type { ViewStyle } from '../types.ts';
 type Link = Extract<AnimatedValueBinding, { layer: number }>;
 type Sample = {
   link: Link;
-  factorClock?: { uniform: Tween; from: number };
+  factorClock?: { uniform: Tween; factor: Tween };
   key: 'opacity' | 'translateX' | 'translateY' | 'scale' | 'scaleX' | 'scaleY' | 'rotate';
 };
 
@@ -144,9 +144,12 @@ export class HostedValues extends AnimatedValueSystem {
     if (!this.#samples) return;
     const pose = { ...node.shown };
     restorePose(pose, accepted, this.#samples);
-    for (const { key } of accepted.links) {
+    for (const { key, link } of accepted.links) {
       if (style[key] instanceof AnimatedNode) continue;
-      const origin = settledTween([pose[key]], now);
+      // A collapsed uniform is normalized to one for pose decomposition.
+      // Its two zero multipliers are not separate bindings to hand off.
+      const collapsed = key === 'scale' && (this.#samples.get(link.handle) ?? 1) <= 0;
+      const origin = settledTween([collapsed ? 0 : pose[key]], now);
       if (
         (key === 'scaleX' || key === 'scaleY') &&
         style.scale instanceof AnimatedNode &&
@@ -252,15 +255,16 @@ export class HostedValues extends AnimatedValueSystem {
         }
         const uniform = node.tweens.get('scale');
         let clock: Sample['factorClock'];
-        if (uniform?.spec && timeline?.scale === undefined && !controlled?.has('scale')) {
+        if (uniform && timeline?.scale === undefined && !controlled?.has('scale')) {
           // When a uniform binding becomes numeric, an independently bound
           // axis starts at its own accepted multiplier, not the old uniform
           // value. Follow the same clock without restarting it each paint.
           const prior = this.#accepted.get(layer)?.links.find((sample) => sample.key === key);
-          if (prior) {
-            clock = prior.factorClock?.uniform === uniform ? prior.factorClock : { uniform, from: prior.link.factor };
-            factor = sampleTween({ ...uniform, from: [clock.from] }, now, defaults).value[0]!;
-          }
+          // Keep an independent clock: sampling the uniform clears its spec
+          // at settlement, including when autoreverse ends at the origin.
+          if (prior?.factorClock?.uniform === uniform) clock = { uniform, factor: { ...prior.factorClock.factor } };
+          else if (prior && uniform.spec) clock = { uniform, factor: { ...uniform, from: [prior.link.factor] } };
+          if (clock) factor = sampleTween(clock.factor, now, defaults).value[0]!;
         }
         channel(axis, key, Math.max(0, factor), key, clock);
       } else if (timeline?.scale === undefined && !this.absoluteAxes.has(node.tweens.get(key)!))
