@@ -58,6 +58,22 @@ changing AppKit event delivery, editor synchronization or startup/teardown
 behavior. This includes actual AppKit control tests with injected window
 notifications; it does not qualify physical application switching or IME use.
 
+First-party C++ and Objective-C++ target C++23 and compile with
+`-Wall -Wextra -pedantic -Werror`. Pass each new target to `lc_strict_warnings`
+from `cmake/Warnings.cmake`, and keep dependencies behind `SYSTEM` includes or
+`-w`. `npm run lint:cpp` runs clang-tidy over every CMake project the machine can
+configure and prints the ones it skips; name projects to require them, for
+example `npm run lint:cpp -- engine`. It needs CMake and Python 3, and installs
+the version pinned in `tools/cpp/requirements.txt` under `.toolchain/`. Any
+finding fails. Fix the code first: a `NOLINT` names its check and gives a reason,
+and a check disabled in `.clang-tidy` is explained there. The Linux `verify` job
+gates the engine, layout, font compiler and shaping sources; `native-macos` gates
+`native/portable`.
+
+Edits to `native/engine`, `native/layout` or `native/runtime` can change the
+shipped modules even when behavior is the same. `native/engine/check.sh` compares
+`assets/engine.wasm` byte for byte.
+
 ## Documentation changes
 
 Edit `tools/docs*.mjs` for guide/page content and `src/` for public API comments or
