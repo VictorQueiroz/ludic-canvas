@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
-import { createShaper } from './provider.ts';
+import { createShaper } from '../../src/shaping.ts';
 import { corpus } from '../../tests/support/text-corpus.ts';
 const font = 'cli/templates/shared/fonts/Interface.ttf';
 const lines = corpus.flatMap((s) => s.split('\n'));

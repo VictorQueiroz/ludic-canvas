@@ -1,5 +1,5 @@
-import type { NativeTextProvider } from '../../src/platform/contracts.ts';
-import type { TextStyle } from '../../src/gfx/font.ts';
+import type { NativeTextProvider } from './platform/contracts.ts';
+import type { TextStyle } from './gfx/font.ts';
 
 type Glyph = { id: number; cluster: number; x: number; y: number; advance: number };
 type Point = { x: number; y: number };
@@ -12,7 +12,7 @@ type Paragraph = {
   width: number;
 };
 
-// Explicit experiment, not imported by the public entry points. One horizontal
+// Explicit experiment, not imported by the default entry points. One horizontal
 // LTR face; callers keep the default rasterizer for unsupported paragraphs.
 export async function createShaper(bytes: ArrayBuffer) {
   const hb = await import('harfbuzzjs');

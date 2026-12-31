@@ -51,6 +51,10 @@
     "./native": {
       "types": "./dist/native.d.ts",
       "import": "./dist/native.js"
+    },
+    "./shaping": {
+      "types": "./dist/shaping.d.ts",
+      "import": "./dist/shaping.js"
     }
   },
   "files": [
@@ -99,6 +103,7 @@
     "precommit": "lint-staged"
   },
   "peerDependencies": {
+    "harfbuzzjs": "1.6.4",
     "react": "19.3.1"
   },
   "dependencies": {
@@ -131,5 +136,10 @@
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown"
+  },
+  "peerDependenciesMeta": {
+    "harfbuzzjs": {
+      "optional": true
+    }
   }
 }
