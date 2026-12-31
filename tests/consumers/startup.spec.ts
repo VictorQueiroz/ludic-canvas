@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
@@ -164,6 +164,29 @@ async function check(page: Page, url: string, kind: string) {
       await expect(add).toHaveAccessibleName('Add one (count 2)');
       await expect(add).toBeFocused();
       await expect(page.locator('#status')).toBeHidden();
+      if (identity.kind === 'packed' && page.context().browser()?.browserType().name() === 'chromium') {
+        const [worker] = await Promise.all([
+          page.waitForEvent('worker'),
+          page.evaluate(() => window.dispatchEvent(new Event('start-study'))),
+        ]);
+        const surface = page.locator('#packed-study canvas');
+        const painted = () =>
+          surface.evaluate((canvas) => {
+            const ctx = document.createElement('canvas').getContext('2d')!;
+            ctx.drawImage(canvas as HTMLCanvasElement, 0, 0, 96, 84);
+            return ctx.getImageData(0, 0, 96, 84).data.some((value, i) => i % 4 === 3 && value > 0);
+          });
+        await expect.poll(painted).toBe(true);
+
+        const original = await surface.elementHandle();
+
+        await worker.evaluate(() => self.postMessage({ type: 'lost' }));
+        await expect.poll(() => original!.evaluate((el) => el.isConnected)).toBe(false);
+        await expect(surface).toHaveCount(1);
+        await expect.poll(painted).toBe(true);
+        await expect.poll(() => page.workers().includes(worker)).toBe(false);
+        await page.evaluate(() => window.dispatchEvent(new Event('stop-study')));
+      }
     } else if (kind === 'kestrel-survey') {
       await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true');
       await page.getByRole('button', { name: 'Pause survey', exact: true }).press('Enter');
@@ -242,6 +265,30 @@ for (const kind of ['first-interface', 'canvas2d', 'three', 'kestrel-survey']) {
     manifest.dependencies['ludic-canvas'] = artifact;
     await writeFile(join(project, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
     npm(['install', '--no-audit', '--no-fund'], project);
+    if (kind === 'first-interface' && identity.kind === 'packed') {
+      for (const name of ['study', 'recovery'])
+        await cp(join(root, 'docs', name + '.ts'), join(project, 'src', name + '.ts'));
+      await appendFile(
+        join(project, 'src', 'main.tsx'),
+        `
+import { sculpture } from './study';
+import { start } from './recovery';
+window.addEventListener('start-study', () => {
+  const container = document.createElement('div');
+  container.id = 'packed-study';
+  container.style.cssText = 'position:fixed;inset:0;width:384px;height:336px';
+  const surface = document.createElement('canvas');
+  container.append(surface);
+  document.body.append(container);
+  const motion = start(sculpture(),container,surface);
+  window.addEventListener('stop-study', () => {
+    motion.destroy();
+    container.remove();
+  },{once:true});
+},{once:true});
+`,
+      );
+    }
     const lock = JSON.parse(await readFile(join(project, 'package-lock.json'), 'utf8'));
     expect(lock.packages['node_modules/ludic-canvas'].integrity).toBe(identity.integrity);
     await serve(project, 'dev', (url) => check(page, url, kind));

@@ -28,3 +28,18 @@ test('motion study has deterministic poses and an explicit playback control', as
   await page.getByRole('button', { name: 'Pause motion' }).click();
   await expect(page.getByRole('button', { name: 'Play motion' })).toBeVisible();
 });
+
+test('runtime guide exposes keyboard-copyable recovery code and rollback', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Clipboard permissions for installed Chromium');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('http://127.0.0.1:6174/guide/#runtime-choice');
+  const section = page.locator('#runtime-choice');
+  await expect(section).toContainText('offline atlases');
+  const copy = section.locator('[data-copy-code]');
+  await copy.focus();
+  await copy.press('Enter');
+  await expect(copy).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('recoverCanvas(previous)');
+  await section.locator('a[href="#motion-study"]').click();
+  await expect(page).toHaveURL(/#motion-study$/);
+});
