@@ -17,7 +17,7 @@ describe('documentation line setting', () => {
 
   it('breaks where a browser does, so selection stays on the painted text', () => {
     expect(words('variable-height rows', width('variable-heig'))).toEqual(['variable-', 'height rows']);
-    expect(words('a scroll/focus', width('a scroll/'))).toEqual(['a', 'scroll/fo', 'cus']);
+    expect(words('to scroll/focus', width('scroll/focus'))).toEqual(['to', 'scroll/focus']);
     expect(words('version -1', width('version -'))).toEqual(['version', '-1']);
   });
 

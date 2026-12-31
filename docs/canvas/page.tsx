@@ -103,7 +103,14 @@ function useFar(store: DocsStore, element: Element): ViewStyle {
     (listener: () => void) => (element.closest('main') ? store.watch(element, listener) : () => {}),
     [store, element],
   );
+  useDrawn(store);
   return useSyncExternalStore(watch, () => store.near(element)) ? {} : { opacity: 0 };
+}
+/** Draws after every React commit that reaches this component. */
+function useDrawn(store: DocsStore) {
+  useLayoutEffect(() => {
+    store.touch();
+  });
 }
 const useHovered = (store: DocsStore, element: Element, active: boolean) =>
   useSyncExternalStore(store.subscribe, () => active && !!store.hovered && element.contains(store.hovered));
@@ -175,6 +182,7 @@ function pieces(block: TextBlock, type: Type): (index: number) => Piece {
 
 /** A paragraph whose links, code and emphasis are set as separate runs on shared baselines. */
 function Runs({ store, block, type, width }: { store: DocsStore; block: TextBlock; type: Type; width: number }) {
+  useDrawn(store);
   const [measured, setMeasured] = useState<number>();
   const link = useSyncExternalStore(store.subscribe, () =>
     block.spans.find((span) => span.mark === 'link' && !!store.hovered && span.element.contains(store.hovered)),
@@ -354,6 +362,7 @@ function CodeNode({ store, block, seen }: { store: DocsStore; block: CodeBlock; 
 
 function FieldNode({ store, block, seen }: { store: DocsStore; block: FieldBlock; seen: Seen }) {
   const { element, field, checked, disabled, value } = block;
+  useDrawn(store);
   const place = usePlaced(store, element, field);
   const hovered = useHovered(store, element.closest('label') ?? element, !disabled);
   if (field === 'check')
@@ -403,11 +412,13 @@ function FieldNode({ store, block, seen }: { store: DocsStore; block: FieldBlock
 }
 
 function ImageNode({ store, block, seen }: { store: DocsStore; block: Extract<Block, { kind: 'image' }>; seen: Seen }) {
+  useDrawn(store);
   const place = usePlaced(store, block.element, 'image');
   return <Image onLayout={place} src={block.src} style={{ fit: 'cover', ...seen.box }} />;
 }
 /** Leaves room for content another renderer draws. */
 function IslandNode({ store, block, seen }: { store: DocsStore; block: Block; seen: Seen }) {
+  useDrawn(store);
   const place = usePlaced(store, block.element, 'island');
   return <View onLayout={place} style={{ width: '100%', ...seen.box }} />;
 }
@@ -477,6 +488,7 @@ function useRooms({ width, height, aside }: Page) {
 }
 
 function Surface({ store, page, settled }: { store: DocsStore; page: Page; settled: Settled }) {
+  useDrawn(store);
   const { full, main, beside } = useRooms(page);
   const [head, setHead] = useState(73);
   const [length, setLength] = useState(0);

@@ -27,15 +27,16 @@ export async function mountSurface(signal: AbortSignal) {
 
   let ui: UIRoot | undefined;
   let frame = 0;
-  let until = 0;
+  let left = 0;
   let quiet = 0;
-  let drawn = 0;
+  let laidOut = 0;
   let height = 0;
   let shown = false;
   let paused = false;
   const wake = () => {
     quiet = 0;
-    until = performance.now() + 250;
+    // Boxes are reported after the frame that lays them out, and wake the next one if they moved.
+    left = 4;
     if (!frame && ui && !signal.aborted) frame = requestAnimationFrame(draw);
   };
   const store = new DocsStore(wake);
@@ -45,8 +46,11 @@ export async function mountSurface(signal: AbortSignal) {
     ui.frame(now);
     // Boxes arrive after a frame and can change the next one. Show the page once it holds still, or
     // soon enough when a live example keeps it moving.
-    if (!shown && height > 0 && (++quiet > 3 || ++drawn > 20)) reveal();
-    if (performance.now() < until) frame = requestAnimationFrame(draw);
+    if (!shown && height > 0) {
+      laidOut ||= performance.now();
+      if (++quiet > 3 || performance.now() - laidOut > 400) reveal();
+    }
+    if (--left > 0) frame = requestAnimationFrame(draw);
   };
   const reveal = () => {
     shown = true;
@@ -134,7 +138,7 @@ export async function mountSurface(signal: AbortSignal) {
     // Without a context the page's own elements are the documentation.
     onContextLost() {
       shown = false;
-      drawn = 0;
+      laidOut = 0;
       root.classList.remove('painted');
       ui?.render(null);
       wake();
