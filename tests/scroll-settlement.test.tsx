@@ -5,6 +5,8 @@ import {
   createHeadlessHost,
   createPortableUI,
   createScrollHandle,
+  VirtualList,
+  createVirtualListHandle,
   FontBook,
   RecordingRenderer,
   ScrollArea,
@@ -294,6 +296,71 @@ it.for(['resolved', 'legacy'])('suppresses margins throughout a display-none sub
     expect(handle.getSnapshot().offset).toBe(0);
     expect(margin).not.toHaveBeenCalled();
   }
-  expect(await show('transparent')).toMatchObject({ contentHeight: 380, offset: 0 });
+  // Opacity does not remove layout: the command queued while hidden now applies.
+  expect(await show('transparent')).toMatchObject({ contentHeight: 380, offset: 25 });
   expect(await show('empty')).toMatchObject({ contentHeight: 380, viewportHeight: 0 });
 });
+
+it('settles three finite nested virtual windows on the first frame', async () => {
+  const { ui, render } = await fixture();
+  const inner = createVirtualListHandle();
+  function Rows({ depth }: { depth: number }) {
+    return (
+      <VirtualList
+        label={`Level ${depth}`}
+        items={[1]}
+        itemHeight={80}
+        style={{ height: 80 }}
+        handle={depth === 1 ? inner : undefined}
+        getItemKey={String}
+        getItemLabel={String}
+        renderItem={() => (depth === 1 ? <View style={{ height: 80 }} /> : <Rows depth={depth - 1} />)}
+      />
+    );
+  }
+  await render(<Rows depth={3} />);
+  ui.frame();
+  expect(inner.scroll.getSnapshot()).toMatchObject({ connected: true, viewportHeight: 80 });
+});
+
+it('drops pre-layout commands when the mounted owner is destroyed', async () => {
+  const handle = createScrollHandle();
+  const changed = vi.fn();
+  handle.subscribe(changed);
+  handle.scrollTo(75);
+  const first = await fixture();
+  await first.render(region(handle));
+  first.ui.destroy();
+  expect(changed).not.toHaveBeenCalled();
+  const second = await fixture();
+  await second.render(region(handle));
+  second.ui.frame();
+  expect(handle.getSnapshot()).toMatchObject({ connected: true, offset: 0 });
+});
+
+it.for(['none', 'absolute', 'relative'])(
+  'restores the logical offset after a hidden ancestor returns (queued: %s)',
+  async (queued) => {
+    const { ui } = await fixture();
+    const handle = createScrollHandle();
+    function Scene({ hidden, ready }: { hidden: boolean; ready: () => void }) {
+      useLayoutEffect(ready, [ready]);
+      return <View style={{ display: hidden ? 'none' : 'flex' }}>{region(handle)}</View>;
+    }
+    async function show(hidden: boolean) {
+      await new Promise<void>((ready) => ui.render(<Scene hidden={hidden} ready={ready} />));
+      ui.frame();
+    }
+    await show(false);
+    handle.scrollTo(60);
+    ui.frame();
+    expect(handle.getSnapshot().offset).toBe(60);
+    await show(true);
+    expect(handle.getSnapshot().maxOffset).toBe(0);
+    if (queued === 'absolute') handle.scrollTo(120);
+    if (queued === 'relative') handle.scrollBy(60);
+    ui.frame();
+    await show(false);
+    expect(handle.getSnapshot().offset).toBe(queued === 'none' ? 60 : 120);
+  },
+);
