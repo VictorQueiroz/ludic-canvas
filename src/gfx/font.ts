@@ -812,9 +812,9 @@ export class FontBook {
 /** Finds the span at a range of the displayed text, asked in increasing order. */
 function spots(raw: string, text: string, style: TextStyle, spans: CharSpan[]) {
   const ranges = present(style.spans, 'text spans');
-  // Line ending normalization and capitals can change the length of the text.
+  // Line ending normalization and capitals can change the length of the text, and cancel each other out.
   let source: number[] | undefined;
-  if (raw.length !== text.length) {
+  if (raw !== text) {
     source = [];
     for (let i = 0; i < raw.length; i++) {
       if (raw[i] === '\r' && raw[i + 1] === '\n') continue;

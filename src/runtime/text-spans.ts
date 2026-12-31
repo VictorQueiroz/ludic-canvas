@@ -3,14 +3,20 @@
 import type { ShapedText, ShapeSpan } from '../gfx/font.ts';
 import type { TextSpan, TextSpanStyle } from './types.ts';
 
+interface SpanBox {
+  /** The span the background comes from. Neighbors of one owner that look the same are painted together. */
+  owner: TextSpan;
+  background: string;
+  radius: number;
+  paddingY: number;
+}
 /** What the painter reads for the stretch with the same index. */
 export interface SpanPaint {
   color?: string | undefined;
   weight?: number | undefined;
   decoration?: 'underline' | 'line-through' | undefined;
   decorationColor?: string | undefined;
-  /** The span whose background covers this stretch. Stretches of one box are painted together. */
-  box?: { background: string; radius: number; paddingY: number } | undefined;
+  box?: SpanBox | undefined;
 }
 export interface FlatSpans {
   shape: readonly ShapeSpan[];
@@ -21,22 +27,16 @@ const index = (value: number) => Number.isInteger(value) && value >= 0;
 const spacing = (value: number | undefined) => value === undefined || (Number.isFinite(value) && value >= 0);
 
 export function flattenSpans(spans: readonly TextSpan[], scale: number): FlatSpans | undefined {
-  const used: { start: number; end: number; style: TextSpanStyle; box: SpanPaint['box'] }[] = [];
+  const used: TextSpan[] = [];
   const edges = new Set<number>();
-  for (const { start, end, style } of spans) {
+  for (const span of spans) {
+    const { start, end, style } = span;
     if (!index(start) || !index(end) || end < start)
       throw new Error('A text span needs a start and an end that are UTF-16 indexes in order');
     if (!spacing(style.paddingX) || !spacing(style.paddingY) || !spacing(style.borderRadius))
       throw new Error('Text span padding and borderRadius must be finite and nonnegative');
     if (start === end) continue;
-    used.push({
-      start,
-      end,
-      style,
-      box: style.background
-        ? { background: style.background, radius: style.borderRadius ?? 0, paddingY: style.paddingY ?? 0 }
-        : undefined,
-    });
+    used.push(span);
     edges.add(start).add(end);
   }
   if (!used.length) return;
@@ -68,16 +68,22 @@ export function flattenSpans(spans: readonly TextSpan[], scale: number): FlatSpa
       ...(style.letterSpacing !== undefined ? { tracking: style.letterSpacing } : {}),
       ...(style.lineHeight !== undefined ? { lineHeight: style.lineHeight } : {}),
     });
+    const owner = over.findLast((span) => span.style.background !== undefined);
     paint.push({
       color: style.color,
       weight: style.weight,
       decoration: style.textDecoration === 'none' ? undefined : style.textDecoration,
       decorationColor: style.textDecorationColor,
-      box: over.findLast((span) => span.box)?.box,
+      box:
+        owner && style.background
+          ? { owner, background: style.background, radius: style.borderRadius ?? 0, paddingY: style.paddingY ?? 0 }
+          : undefined,
     });
   }
   return { shape, paint };
 }
+
+const joined = (a: SpanBox, b: SpanBox) => a.owner === b.owner && a.radius === b.radius && a.paddingY === b.paddingY;
 
 /** Whether two sets of stretches place every glyph identically. */
 export const sameShape = (a: FlatSpans | undefined, b: FlatSpans | undefined) =>
@@ -98,7 +104,7 @@ export interface SpanMark {
 export function spanMarks(shaped: ShapedText, paint: readonly SpanPaint[]): SpanMark[] {
   const boxes: SpanMark[] = [];
   const lines: SpanMark[] = [];
-  let open: { mark: SpanMark; box: SpanPaint['box']; line: number; end: number } | undefined;
+  let open: { mark: SpanMark; box: SpanBox; line: number; end: number } | undefined;
   for (const run of shaped.runs ?? []) {
     const style = paint[run.span];
     if (!style) continue;
@@ -106,7 +112,7 @@ export function spanMarks(shaped: ShapedText, paint: readonly SpanPaint[]): Span
     if (box) {
       const top = run.baseline + run.ascender - box.paddingY;
       const bottom = run.baseline + run.descender + box.paddingY;
-      if (open?.box === box && open.line === run.line && Math.abs(open.end - run.x0) < 0.01) {
+      if (open && joined(open.box, box) && open.line === run.line && Math.abs(open.end - run.x0) < 0.01) {
         const { mark } = open;
         const low = Math.max(mark.y + mark.h, bottom);
         mark.y = Math.min(mark.y, top);

@@ -105,6 +105,18 @@ describe('text spans in layout', () => {
     ]);
   });
 
+  it('resolves each background property from the spans around it', () => {
+    const outer = { start: 0, end: 6, style: { background: '#333333', paddingY: 2, borderRadius: 4 } };
+    const marks = (style: TextSpan['style']) => shape('abcdef', [outer, { start: 2, end: 4, style }]).marks;
+    expect(marks({ background: '#ff0000' })).toMatchObject([
+      { x: 0, w: 10, h: 14, radius: 4, color: '#333333' },
+      { x: 10, w: 10, h: 14, radius: 4, color: '#ff0000' },
+      { x: 20, w: 10, h: 14, radius: 4, color: '#333333' },
+    ]);
+    expect(marks({ paddingY: 5 })).toMatchObject([{ h: 14 }, { h: 20, radius: 4, color: '#333333' }, { h: 14 }]);
+    expect(marks({ color: '#ffffff' })).toHaveLength(1);
+  });
+
   it('keeps ranges on the source text through capitals and line endings', () => {
     const at = (text: string, start: number, end: number) => {
       const { shaped } = shape(text, [{ start, end, style: { color: '#ffffff' } }], Infinity, { upper: true });
@@ -114,6 +126,9 @@ describe('text spans in layout', () => {
     expect(at('ß ab', 2, 3)).toBe('A');
     expect(at('ß ab', 0, 1)).toBe('SS');
     expect(at('a\r\nbc', 3, 4)).toBe('B');
+    // Capitals add the character that the line ending loses.
+    expect(at('ß\r\nb', 0, 1)).toBe('SS');
+    expect(at('ß\r\nb', 3, 4)).toBe('B');
   });
 
   it('truncates styled text with an ellipsis inside the limit', () => {
