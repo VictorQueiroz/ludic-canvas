@@ -40,6 +40,7 @@ test('native scroll pixels and pointer targets stay above a positioned canvas la
 
 test('a native region that turns horizontal keeps the offset queued for its new axis', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/');
+  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
   const mode = () => page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode);
   // Taller than wide, so the two axes end at different offsets.
   await page.locator('body > canvas').evaluate((canvas) => {
