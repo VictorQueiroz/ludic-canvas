@@ -765,3 +765,32 @@ test.each([false, true])(
     }
   },
 );
+
+test('ownership alone animates an independent multiplier when the scalar is unchanged', async () => {
+  const { ui, present, clock } = fixture();
+  onTestFinished(ui.destroy);
+  let value = false;
+  function Card({ numeric = false }) {
+    useLayoutEffect(() => {
+      value = numeric;
+    }, [numeric]);
+    const uniform = useAnimatedValue(2);
+    const axis = useAnimatedValue(3);
+    return <View layer transition={linear} style={{ ...style, scale: numeric ? 2 : uniform, scaleX: axis }} />;
+  }
+  ui.render(<Card />);
+  await vi.waitFor(
+    () => {
+      ui.frame();
+      expect([...present(0).slice(11, 13)]).toEqual([3, 2]);
+    },
+    { interval: 2 },
+  );
+  ui.render(<Card numeric />);
+  await vi.waitFor(() => expect(value).toBe(true), { interval: 2 });
+  for (const t of [0, 50, 100, 150]) {
+    clock.set(t);
+    ui.frame();
+    expect([...present(t).slice(11, 13)]).toEqual([3 + 3 * Math.min(1, t / 100), 2]);
+  }
+});

@@ -567,6 +567,7 @@ export class Painter {
     const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
+    const pendingScale = node.transactions?.get('scale');
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
     const bound =
       !node.retained &&
@@ -809,8 +810,28 @@ export class Painter {
       bound?.bind(
         f.batch,
         node,
-        f.now,
-        this.#defaults,
+        (source) => {
+          // Sample a copy; a rejected layer submission must not settle the
+          // accepted clock. Use the uniform policy, not the axis policy.
+          const target = typeof style.scale === 'number' ? style.scale : 1;
+          let clock = source ? { ...source } : settledTween([1], f.now);
+          const transition = transitionFor(node.props.transition, 'scale') ?? pendingScale;
+          const changed = target !== clock.to[0];
+          const policy = !changed && clock.spec ? clock.spec : transition;
+          if (!this.#scale || (f.reducedMotion && !(typeof policy === 'object' && policy.reducedMotion === 'keep')))
+            clock = settledTween([target], f.now);
+          else if (changed) {
+            const spec = resolveSpec(transition, {
+              defaults: this.#defaults,
+              scale: this.#scale,
+              reducedMotion: f.reducedMotion,
+            });
+            clock = retarget(clock, [target], spec, f.now, this.#defaults);
+          }
+          const sample = sampleTween(clock, f.now, this.#defaults);
+          if (this.#recording && sample.running) this.#cache.markChanging();
+          return { clock, value: sample.value[0]! };
+        },
         style,
         d * parentScale,
         alphaFactor,

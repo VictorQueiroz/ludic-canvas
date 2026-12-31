@@ -1,6 +1,6 @@
 import { evaluateExpression } from '../../motion/expression.ts';
 import { withDefaults } from './transition-spec.ts';
-import { sampleTween, settledTween, type Tween } from './channel.ts';
+import { settledTween, type Tween } from './channel.ts';
 import type { HostNode } from '../nodes.ts';
 import type { LayerSpace } from '../presence/origin.ts';
 import type { TimelineRegistry } from '../timelines.ts';
@@ -18,7 +18,7 @@ type Link = Extract<AnimatedValueBinding, { layer: number }>;
 type Sample = {
   link: Link;
   independent?: boolean;
-  factorClock?: { uniform: Tween; factor: Tween };
+  factorClock?: Tween;
   key: 'opacity' | 'translateX' | 'translateY' | 'scale' | 'scaleX' | 'scaleY' | 'rotate';
 };
 
@@ -224,8 +224,7 @@ export class HostedValues extends AnimatedValueSystem {
   bind(
     batch: RenderContext,
     node: HostNode,
-    now: number,
-    defaults: Parameters<typeof sampleTween>[2],
+    sampleFactor: (source: Tween | undefined) => { clock: Tween; value: number },
     style: ViewStyle,
     length: number,
     alpha: number,
@@ -273,27 +272,16 @@ export class HostedValues extends AnimatedValueSystem {
             if (target > 0) factor = scale / target;
           }
         }
-        const uniform = node.tweens.get('scale');
-        let clock: Sample['factorClock'];
-        if (uniform && timeline?.scale === undefined && !(style.scale instanceof AnimatedNode)) {
-          // When a uniform binding becomes numeric, an independently bound
-          // axis starts at its own accepted multiplier, not the old uniform
-          // value. Follow the same clock without restarting it each paint.
+        let clock: Tween | undefined;
+        if (timeline?.scale === undefined && !(style.scale instanceof AnimatedNode)) {
           const prior = this.#accepted.get(layer)?.links.find((sample) => sample.key === key);
-          // Keep an independent clock: sampling the uniform clears its spec
-          // at settlement, including when autoreverse ends at the origin.
-          if (prior?.factorClock?.uniform === uniform) clock = { uniform, factor: { ...prior.factorClock.factor } };
-          else if (uniform.spec && (prior?.independent || prior?.factorClock)) {
-            // Retarget the unmodulated clock, not the previous link (which
-            // includes transient presence). Do not mutate accepted state.
-            const from = prior.factorClock ? sampleTween({ ...prior.factorClock.factor }, now, defaults).value[0]! : 1;
-            clock = { uniform, factor: { ...uniform, from: [from] } };
-          }
-          if (clock) {
-            // Presence is already in the header. Apply its fraction once,
-            // not as part of the independent clock's starting value.
+          if (prior?.independent || prior?.factorClock) {
+            // Ownership changes the multiplier from one to the numeric
+            // target even when the uniform scalar itself has not moved.
+            const next = sampleFactor(prior.factorClock);
+            clock = next.clock;
             const fraction = controlled?.has('scale') && baseScale > 0 ? scale / baseScale : 1;
-            factor = sampleTween(clock.factor, now, defaults).value[0]! * fraction;
+            factor = next.value * fraction;
           }
         }
         channel(axis, key, Math.max(0, factor), key, clock);
