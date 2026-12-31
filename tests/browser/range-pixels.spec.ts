@@ -23,3 +23,15 @@ test('fractional nested clips retain full pixels and hit order on a long list', 
   console.log('culled vs full quads and draw calls', counts);
   for (const [culled, full] of counts) expect(culled).toBeLessThan(full!);
 });
+
+test('retained resources respect budgets, invalidation and sibling lifetimes', async ({ page }) => {
+  await page.goto('/tests/browser/');
+  const metrics = await page.evaluate(async () => {
+    const path = '/tests/support/resource-probe.ts';
+    const { resourceProbe } = (await import(path)) as typeof import('../support/resource-probe.ts');
+    return resourceProbe();
+  });
+  console.log('resource pressure', metrics);
+  expect(metrics).toMatchObject({ peak: 32, bytes: 0, fallbacks: 1 });
+  expect(metrics.evictions).toBe(metrics.uploads);
+});
