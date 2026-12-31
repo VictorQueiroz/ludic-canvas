@@ -1347,9 +1347,10 @@ export class Painter {
       // Shaping keeps the run alive while it is outside the clip.
       const run = plain ?? known(node.nativeShape(node.box.w, 1), 'native text run');
       const size = node.textStyle().size * scale;
-      const [wide, high] = [run.width * scale, run.height * scale];
-      if (this.#recording) this.#cache.text(x, y, wide, high, size);
-      if (!this.#overlaps(clip, x - size, y - size, x + wide + size, y + high + size)) return;
+      const [start, end] = lineReach(style.textAlign, run.width, node.box.w);
+      const [left, wide, high] = [x + start * scale, (end - start) * scale, run.height * scale];
+      if (this.#recording) this.#cache.text(left, y, wide, high, size);
+      if (!this.#overlaps(clip, left - size, y - size, left + wide + size, y + high + size)) return;
       if (plain) {
         f.batch.textRun(plain.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
         return;
