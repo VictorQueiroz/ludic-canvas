@@ -193,8 +193,33 @@ and actual result; excluded work is not described as tested. Keep applicability
 conditions at job level, not workflow-level path filters. If a workflow cannot
 start at all, required checks must continue to block merging.
 
+A comment on the pull request shows the latest run: tests per browser and system,
+each check, WebAssembly and download sizes, retries and failures. It is updated in
+place when a run starts and finishes, and a newer commit cancels the run before it.
+Jobs record their numbers under `build/ci/`: `tools/ci/gate.ts` wraps a command
+without changing its result, and `tools/ci/report.ts` renders the files. Give a new
+gate a name through `gate.ts` and it appears in the report. The comment is not a
+required check. Pull requests from forks get the same report as the run's summary.
+
+These gates also run on Linux and block merging:
+
+| Gate                                                        | Run it locally                                             |
+| ----------------------------------------------------------- | ---------------------------------------------------------- |
+| Workflow syntax and security                                | `bash tools/ci/workflows.sh`                               |
+| Performance records match their checksums and never change  | `node tools/ci/integrity.ts evidence`                      |
+| Browser image matches Playwright                            | `node tools/ci/integrity.ts image`                         |
+| Font atlases, font compiler and generated pages are current | `node tools/ci/integrity.ts generated` after committing    |
+| Internal links                                              | `node tools/ci/links.ts` after `npm run docs:build`        |
+| Package metadata and types                                  | `npx publint --strict` and `npm run test:types`            |
+| Public type changes have a changeset                        | `node tools/ci/api.ts <base> <head>` after `npm run build` |
+
+If a declaration changed but no application can notice, `npx changeset --empty`
+records that decision. `node tools/ci/audit.ts` fails only for high or critical
+advisories in what the package installs; the report lists the others. CodeQL runs
+separately and is not required.
+
 The policy and CLI regressions run with `npm test -- tests/ci-policy.test.mjs`.
-When changing CI, also run actionlint and verify the exact check names and
+When changing CI, also run `bash tools/ci/workflows.sh` and verify the exact check names and
 results on the pull request. Changes to the group inventory must update the
 planner, aggregate dependencies and policy tests together.
 

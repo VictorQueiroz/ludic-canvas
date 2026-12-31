@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -41,6 +42,8 @@ jobs:
       LUDIC_NATIVE_JOBS: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -80,23 +83,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm run native:build 2>&1 | tee build/native/ci/build.log
+          node tools/ci/gate.ts 'macOS host build' -- npm run native:build 2>&1 | tee build/native/ci/build.log
       - name: Analyze the macOS host with clang-tidy
         shell: bash
         run: |
           set -euo pipefail
-          npm run lint:cpp -- portable 2>&1 | tee build/native/ci/lint.log
+          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- portable 2>&1 | tee build/native/ci/lint.log
       - name: Check native rendering and Hermes/WASM behavior
         shell: bash
         run: |
           set -euo pipefail
-          npm run native:test 2>&1 | tee build/native/ci/test.log
+          node tools/ci/gate.ts 'Native rendering and Hermes' -- npm run native:test 2>&1 | tee build/native/ci/test.log
       # GitHub's macOS images run jobs inside a logged-in session, which AppKit needs.
       - name: Check AppKit controls, layers, text and recovery
         shell: bash
         run: |
           set -euo pipefail
-          npm run native:test:host 2>&1 | tee build/native/ci/host-test.log
+          node tools/ci/gate.ts 'AppKit controls and recovery' -- npm run native:test:host 2>&1 | tee build/native/ci/host-test.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
@@ -106,6 +109,13 @@ jobs:
             build/native/contracts/result.json
             build/native/host-contracts/
             build/native/app/ludic-native.app/Contents/Resources/native-build.json
+          retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: ci-stats-native-macos
+          path: build/ci/
+          if-no-files-found: ignore
           retention-days: 14
   verify:
     needs: plan
@@ -119,6 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: ${{ runner.os == 'Linux' && '0' || '1' }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -130,19 +141,29 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node tools/ci/view-props.mjs "$BASE" "$HEAD_SHA"
+        run: node tools/ci/gate.ts 'New View props have release notes' -- node tools/ci/view-props.mjs "$BASE" "$HEAD_SHA"
+      - name: Check workflows, performance records and the browser image
+        if: runner.os == 'Linux'
+        env:
+          # The base this checkout was merged with; the event's base can be older.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD~1' || '' }}
+        run: |
+          node tools/ci/gate.ts 'Workflow syntax and security (actionlint, zizmor)' -- bash tools/ci/workflows.sh
+          node tools/ci/gate.ts 'Performance records are unchanged' -- node tools/ci/integrity.ts evidence
+          node tools/ci/gate.ts 'Browser image matches Playwright' -- node tools/ci/integrity.ts image
+          node tools/ci/gate.ts 'Dependency advisories (npm audit)' -- node tools/ci/audit.ts
       - name: Execute shared C++23 contract on native and non-threaded Wasm
         if: runner.os == 'Linux'
         env:
           GH_TOKEN: ${{ github.token }}
           CXX: clang++-18
-        run: bash native/engine/check.sh
+        run: node tools/ci/gate.ts 'C++23 engine, warnings as errors' -- bash native/engine/check.sh
       # arm64 has fused multiply-add, which changes rounding unless the build forbids it.
       - name: Execute the native C++23 contract on arm64 macOS
         if: runner.os == 'macOS'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash native/engine/check.sh
+        run: node tools/ci/gate.ts 'C++23 engine, warnings as errors' -- bash native/engine/check.sh
       # Reuses the WASI SDK and Yoga sources the previous step verified.
       - name: Analyze first-party C++23 with clang-tidy
         if: runner.os == 'Linux'
@@ -151,16 +172,42 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libharfbuzz-dev pkg-config python3-venv
-          npm run lint:cpp -- engine engine-wasm layout fontgen shaping
-      - run: npm run check
+          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- engine engine-wasm layout fontgen shaping
+      # Runs each command of `npm run check`, stopping at the first failure.
+      - run: node tools/ci/gate.ts --script check
+      - name: Check the package, generated files and links
+        if: runner.os == 'Linux'
+        run: |
+          node tools/ci/gate.ts 'Package metadata (publint)' -- npx --no-install publint --strict
+          node tools/ci/gate.ts 'Package types resolve (Are the types wrong?)' -- npm run test:types
+          node tools/ci/gate.ts 'Committed generated files are current' -- node tools/ci/integrity.ts generated
+          node tools/ci/gate.ts 'Internal links' -- node tools/ci/links.ts
+      - name: Require release notes for public type changes
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        # CI checks out the merge with the current base, whose own changes are not this pull request's.
+        run: node tools/ci/gate.ts 'Public type changes have release notes' -- node tools/ci/api.ts HEAD~1 HEAD
+      - name: Record package and WebAssembly sizes
+        if: runner.os == 'Linux'
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD~1' || '' }}
+        run: |
+          node tools/ci/wasm.ts
+          node tools/ci/size.ts
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && hashFiles('build/differential/report.json') != ''
         with:
           name: installed-engine-${{ matrix.os }}
           path: build/differential/
           if-no-files-found: error
-      - run: npm run format:check
+      - run: node tools/ci/gate.ts 'Formatting (Prettier)' -- npm run format:check
       - run: npm pack --dry-run
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: ci-stats-verify-${{ matrix.os }}
+          path: build/ci/
+          if-no-files-found: ignore
+          retention-days: 14
   browser-tests:
     needs: plan
     if: needs.plan.outputs.browser-tests == 'true'
@@ -181,6 +228,8 @@ jobs:
       options: --ipc=host --user 1001
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -211,6 +260,13 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: ci-stats-browser-${{ matrix.project }}-${{ strategy.job-index }}
+          path: build/ci/
+          if-no-files-found: ignore
+          retention-days: 14
   browser-webkit:
     needs: plan
     if: needs.plan.outputs.browser-webkit == 'true'
@@ -223,6 +279,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -241,6 +299,13 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: ci-stats-browser-${{ matrix.project }}
+          path: build/ci/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Stable required check. Deliberate exclusions come from plan; all other skips,
   # missing results, failures and cancellations must block the pull request.
@@ -253,6 +318,8 @@ jobs:
       passed: ${{ steps.report.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
