@@ -137,6 +137,15 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       : undefined;
   timelines?.enableHost();
   const root: PortableUIRoot = {
+    rendererInfo: {
+      backend: 'host',
+      features: [
+        ...(renderer.recording ? ['recording'] : []),
+        ...(renderer.textRun ? ['text-run'] : []),
+        ...(timelines ? ['timelines'] : []),
+      ],
+      skipped: [],
+    },
     tooltips: runtime.input.tooltips ?? noTooltips,
     ...(timelines
       ? {
