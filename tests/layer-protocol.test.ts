@@ -282,6 +282,25 @@ it('handles deep nesting iteratively and detects changes at the innermost level'
   }
 });
 
+it('only decodes versioned text fragments on draw version 2', () => {
+  const r = capable(new RecordingRenderer({ version: 2, textSpans: true }), 'textFragment');
+  r.begin(80, 80, 0);
+  r.textFragment(37, 0, 4, 9, 2, white, white);
+  r.end();
+  const decoder = new RetainedLayerDecoder();
+  expect([...decoder.decode(r.frame).commands.slice(13, 15)]).toEqual([2, 1]);
+  expect(() => decoder.decode({ ...r.frame, version: 1 })).toThrow(/fragment/);
+  for (const [format, index] of [
+    [3, 1],
+    [0, 1],
+    [2, 0],
+    [2, 1.5],
+  ] as const) {
+    r.frame.commands.set([format, index], 13);
+    expect(() => decoder.decode(r.frame)).toThrow(/fragment/);
+  }
+});
+
 it('keeps native text IDs distinct from texture indices when decoding reused layers', () => {
   const r = capable(new RecordingRenderer({ version: 2 }), 'openLayer', 'closeLayer');
   const decoder = new RetainedLayerDecoder();

@@ -96,7 +96,7 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       SkPaint normal, emphasis;
       normal.setColor4f(color(p+4));
       emphasis.setColor4f(color(p+8));
-      list.text().at(static_cast<uint32_t>(p[0]))->paint(*canvas,normal,emphasis);
+      list.text().at(static_cast<uint32_t>(p[0]))->paint(*canvas, normal, emphasis, static_cast<uint32_t>(p[13]));
       continue;
     }
     if (op == 9) {

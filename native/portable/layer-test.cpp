@@ -27,7 +27,7 @@ static void append(Commands &data, int op, float id = 0) {
 }
 
 struct TestRun : lc::TextRun {
-  void paint(SkCanvas &, const SkPaint &, const SkPaint &) const override {}
+  void paint(SkCanvas &, const SkPaint &, const SkPaint &, uint32_t) const override {}
 };
 
 static void checkTracking() {
@@ -218,6 +218,7 @@ static void checkText() {
   List list;
   lc::TextStore runs, other;
   auto run = std::make_shared<TestRun>();
+  run->fragments.resize(1);
   run->lines = {{0, 0, 18, {0, 6, 6, 12}}, {3, 18, 18, {12, 6, 0}}};
   check(run->carets() == Commands({0, 6, 6, 12, 6, 0}));
   check(run->range(1, 4) == std::vector<lc::TextRect>{{6, 0, 6, 18}, {6, 18, 6, 18}});
@@ -246,6 +247,16 @@ static void checkText() {
     bad[25] = invalid;
     reject(bad, runs);
   }
+  first[24 + 13] = 2;
+  first[24 + 14] = 1;
+  for (float invalid : {0.f, 1.25f, 2.f}) {
+    auto bad = first;
+    bad[24 + 14] = invalid;
+    reject(bad, runs);
+  }
+  auto future = first;
+  future[24 + 13] = 3;
+  reject(future, runs);
   list.submit(2, first, {}, {}, runs.runs());
   runs.release(id);
   check(!owned.expired());

@@ -1547,7 +1547,7 @@
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-api-TextProps-caption" class="code-title">TextProps</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-TextProps" aria-label="Copy TextProps code" hidden>Copy</button></span></figcaption><pre id="code-api-TextProps" aria-labelledby="code-api-TextProps-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> TextProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> CommonProps</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#8B949E">    /**</span></span>
 <span class="line"><span style="color:#8B949E">     * Restyles ranges of the text within one line-breaking context. Spans can nest or overlap; a later</span></span>
-<span class="line"><span style="color:#8B949E">     * one wins. Atlas text only.</span></span>
+<span class="line"><span style="color:#8B949E">     * one wins. Native text requires a span-capable provider and renderer.</span></span>
 <span class="line"><span style="color:#8B949E">     */</span></span>
 <span class="line"><span style="color:#FFA657">    spans</span><span style="color:#FF7B72">?:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FFA657"> TextSpan</span><span style="color:#E6EDF3">[];</span></span>
 <span class="line"><span style="color:#8B949E">    /** UTF-16 selection or collapsed caret on hosts with native text. */</span></span>

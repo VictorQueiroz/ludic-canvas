@@ -15,7 +15,7 @@ import type {
   TextureResource,
 } from './contracts.ts';
 
-import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun, patchCode } from './draw-ops.ts';
+import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun, checkTextFragment, patchCode } from './draw-ops.ts';
 import { LayerCache } from './layer-cache.ts';
 export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
 
@@ -61,6 +61,8 @@ export interface CommandRendererOptions {
   values?: (commands: AnimatedValueCommand[]) => void;
   /** Version 2 consumer with the round-capped arc extension. */
   arcs?: boolean;
+  /** Draw version 2 with native text version 2. */
+  textSpans?: boolean;
 }
 
 export interface DrawFrame {
@@ -121,6 +123,7 @@ export class CommandRenderer implements RenderContext {
   readonly surface?: RenderContext['surface'];
   readonly openLayer?: (id: number, layer: LayerProperties) => void;
   readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
+  readonly textFragment?: RenderContext['textFragment'];
   constructor(submit: (frame: DrawFrame) => void, options: CommandRendererOptions = {}) {
     if (options.version === 2) {
       const animate = (change: LayerAnimation) => {
@@ -162,6 +165,12 @@ export class CommandRenderer implements RenderContext {
           this.#bindings.push({ ...binding });
         };
       }
+      if (options.textSpans)
+        this.textFragment = (id, fragment, x, y, scale, color, emphasis) => {
+          checkTextRun(id, scale);
+          checkTextFragment(2, 2, fragment + 1);
+          this.#write(DrawOp.TextRun, [id, x, y, scale, ...color, ...emphasis, 2, fragment + 1]);
+        };
       if (options.arcs)
         this.arc = (cx, cy, radius, width, color, [ux, uy, ex, ey]) => {
           const half = Math.atan2(ey, ex);

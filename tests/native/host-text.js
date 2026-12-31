@@ -15,7 +15,31 @@ function reject(callback) {
   }
   throw new Error('Native text accepted invalid input');
 }
-check(api.textVersion === 1);
+check(api.textVersion === 2);
+if (!api.shapeTextSpans) throw new Error('Missing native span shaping');
+const paragraph = api.shapeTextSpans(
+  a,
+  'A🙂é abc def ghij',
+  {
+    font: 'Helvetica',
+    size: 12,
+    spans: [
+      { start: 0, end: 2, size: 18, tracking: 0.1 },
+      { start: 2, end: 4, font: 'Courier', size: 14 },
+      { start: 4, end: 18, size: 16 },
+    ],
+  },
+  58,
+  0,
+  true,
+);
+const offsets = api.textCarets(a, paragraph.id);
+check(offsets[1] === offsets[2] && offsets[3] === offsets[4]);
+check(paragraph.runs.some((part) => part.span === 1 && part.size === 14));
+check(paragraph.runs.some((part) => part.span === 2 && part.line > 0));
+check(api.textRange(a, paragraph.id, 0, 18).length > 1);
+api.releaseText(a, paragraph.id);
+reject(() => api.textCarets(a, paragraph.id));
 api.textCaret(a, 5, 10, 1, 14);
 reject(() => api.textCaret(a, 1, 2));
 reject(() => api.textCaret(a, 5, 10, -1, 14));
