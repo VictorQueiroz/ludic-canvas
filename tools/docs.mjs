@@ -106,7 +106,7 @@ const guideSections = [
     'motion-study',
     'Inside the motion study',
     `<p>On the <a href="/">overview</a>, choose Orbit, Wave or Knot to pause on a shape. Each blade is a rounded rectangle. A single timeline moves all 256 by interpolating translation, scale and rotation. Staggered holds ripple through each change of shape.</p>
-    <p>Give the compositor a fresh canvas, separate from your UI root. It uses a dedicated worker when supported and presents locally otherwise. Resize the surface with its container, pause offscreen, and destroy it on teardown. A transferred canvas cannot be reused.</p>
+    <p>Give the compositor a fresh canvas, separate from your UI root. A supplied canvas stays local unless you pass a recoverCanvas callback. Pass { container } instead to let the library create and recover its own canvas. Resize the surface with its container, pause offscreen, and destroy it on teardown. A transferred canvas cannot be reused.</p>
     ${code(
       `import { createMotionCompositor } from 'ludic-canvas';
 
@@ -321,7 +321,7 @@ function Reveal({ open }: { open: boolean }) {
   [
     'motion-compositor',
     'Composing a motion scene',
-    `<p>Use a separate, uninitialized canvas for a retained animation. The compositor transfers it to a module worker when supported. The worker samples the timeline and draws its layers with OffscreenCanvas 2D, without a per-frame trip through React or the main thread. If workers are blocked or unsupported at startup the same renderer runs locally. Check <code>threaded</code> after initialization. This is separate from the UI root: it does not move Yoga, React, input or the UI renderer to the worker.</p>${code(
+    `<p>Use a separate, uninitialized canvas for a retained animation. Pass <code>{ container }</code> instead of a canvas to let the library create and remove a canvas and transfer it to a module worker when supported. The worker samples the timeline and draws its layers with OffscreenCanvas 2D, without a per-frame trip through React or the main thread. If workers are blocked or unsupported at startup the same renderer runs locally. Check <code>threaded</code> after initialization. This is separate from the UI root: it does not move Yoga, React, input or the UI renderer to the worker.</p>${code(
       `import { createMotionCompositor } from 'ludic-canvas';
 
 const player = createMotionCompositor(canvas, {
@@ -340,7 +340,7 @@ player.resize(320, 180, devicePixelRatio);
 // At unmount: player.destroy();`,
       'typescript',
       'One rotating stroke',
-    )}<p>Layers have unique IDs and center coordinates. Use numeric channels for translation, scale, opacity, corner radius and rotation in radians; normalized anchors default to the center. Individual transform tracks override the corresponding fields of a combined transform track. Animated backgrounds use premultiplied RGBA tuples. Scenes are snapshotted once. Use <code>pause()</code>, <code>seek(ms)</code> and <code>play()</code> for playback. Reduced motion at creation suppresses playback, but not explicit seeks. Set CSS dimensions separately and call <code>resize</code> on size or pixel-ratio changes. Always call <code>destroy</code> on teardown. A transferred canvas cannot be reused; replace it to restart, including after a worker failure.</p>`,
+    )}<p>Layers have unique IDs and center coordinates. Use numeric channels for translation, scale, opacity, corner radius and rotation in radians; normalized anchors default to the center. Individual transform tracks override the corresponding fields of a combined transform track. Animated backgrounds use premultiplied RGBA tuples. Scenes are snapshotted once. Use <code>pause()</code>, <code>seek(ms)</code> and <code>play()</code> for playback. Reduced motion at creation suppresses playback, but not explicit seeks. Set CSS dimensions separately and call <code>resize</code> on size or pixel-ratio changes. Always call <code>destroy</code> on teardown. A supplied canvas stays local unless you provide <code>recoverCanvas(previous, error)</code>. This callback must return a fresh canvas and handle any DOM replacement. A transferred canvas cannot be reused. On worker failure a library-owned canvas is replaced automatically. Local recovery restores the last requested size, seek and play state, not the exact frame displayed by the worker.</p>`,
   ],
   [
     'presence',
