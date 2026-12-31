@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { verifyArtifact, verifyConsumer, verifyPage } from '../tools/release/verify.mjs';
+import { verifyArtifact, verifyConsumer, verifyPage, verifySitePage } from '../tools/release/verify.mjs';
 
 const version = '0.6.0';
 const commit = 'a'.repeat(40);
@@ -64,4 +64,32 @@ it('requires the site version badge, rather than an incidental mention of the re
     /version/i,
   );
   expect(() => verifyPage('<header><span class="version">0.6.0</span></header>', version)).not.toThrow();
+});
+
+it('rejects a same-origin redirect to the overview even with a matching badge', async () => {
+  const url = new URL('https://example.org/docs/guide/');
+  const response = {
+    url: new URL('../', url).href,
+    status: 200,
+    text: async () => `<span class="version">${version}</span>`,
+  };
+  await expect(verifySitePage(url, response, version)).rejects.toThrow(/path|redirect/i);
+});
+
+it('records a normalized final URL without accepting a different origin', async () => {
+  const url = new URL('https://example.org/docs/guide/');
+  const response = {
+    url: 'https://example.org/docs/guide?lang=en',
+    status: 200,
+    text: async () => `<span class="version">${version}</span>`,
+  };
+  await expect(verifySitePage(url, response, version)).resolves.toEqual({
+    url: url.href,
+    resolvedUrl: response.url,
+    status: 200,
+    version,
+  });
+  await expect(verifySitePage(url, { ...response, url: 'https://other.example/docs/guide/' }, version)).rejects.toThrow(
+    /origin/,
+  );
 });
