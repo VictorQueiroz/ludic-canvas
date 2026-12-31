@@ -45,3 +45,25 @@ test('stalled consumer retains order with at most three live recordings', async 
   expect(result.delivered).toBe(1024);
   expect(result.peak).toBe(3);
 });
+
+for (const [api, optional] of [
+  ['webgl', false],
+  ['webgl', true],
+  ['webgl2', true],
+] as const) {
+  test('flat recording ' + api + ' optional extensions ' + optional, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Exercises Chromium WebGL context loss');
+    await page.goto('/tests/browser/');
+    const frames = await page.evaluate(
+      async ([name, extensions]) => {
+        const path = '/tests/support/webgl-replay.ts';
+        const { webglReplay } = (await import(path)) as typeof import('../support/webgl-replay.ts');
+        return webglReplay(name, extensions);
+      },
+      [api, optional] as const,
+    );
+    expect(frames).toHaveLength(6);
+    expect(frames[1]!.bytes).toBeLessThan(frames[0]!.bytes);
+    console.log(api, optional, frames);
+  });
+}

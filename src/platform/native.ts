@@ -28,13 +28,14 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
   version: number;
   createSurface(title: string, width: number, height: number): number;
   size(surface: number): { width: number; height: number; scale: number };
+  presentedValues?(surface: number): ReadonlyMap<number, number>;
   presentedTransforms?(surface: number): import('./layer-geometry.ts').PresentedTransforms | undefined;
   listen(
     surface: number,
     callback:
       | ((
           event: Record<string, unknown> & {
-            type: PlatformEvent['type'] | 'close' | 'motion' | 'timeline' | 'animation';
+            type: PlatformEvent['type'] | 'close' | 'motion' | 'timeline' | 'animation' | 'animatedValue';
           },
         ) => boolean)
       | null,
@@ -94,9 +95,14 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       microtask: (callback) => queueMicrotask(callback),
     },
     size: () => bridge.size(surface),
+    ...(bridge.presentedValues ? { presentedValues: () => bridge.presentedValues!(surface) } : {}),
     ...(bridge.presentedTransforms ? { presentedTransforms: () => bridge.presentedTransforms!(surface) } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
+        if (raw.type === 'animatedValue') {
+          root?.animatedValueEvent?.(raw as unknown as import('../runtime/motion/values.ts').AnimatedValueEvent);
+          return true;
+        }
         if (raw.type === 'timeline') {
           root?.timelineEvent?.(raw as unknown as import('../motion/timeline.ts').TimelineEvent);
           return true;

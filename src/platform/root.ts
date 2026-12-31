@@ -4,6 +4,7 @@ import type { PlatformMotion } from '../runtime/types.ts';
 import { createElement } from 'react';
 import { UIRootContext } from '../context.ts';
 import type { FontBook } from '../gfx/font.ts';
+import { HostedTransitions } from '../runtime/motion/hosted-transitions.ts';
 import { HostedBlends } from '../runtime/motion/hosted-blends.ts';
 import { UiRuntime } from '../runtime/runtime.ts';
 import type { ImageProvider, LayoutBackend, RenderContext } from './contracts.ts';
@@ -66,6 +67,15 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       if (ids.length) throw new Error('No image provider configured');
     },
   };
+  const sendValues =
+    renderer.openLayer &&
+    renderer.closeLayer &&
+    renderer.bind &&
+    host.presentedTransforms &&
+    host.presentedValues &&
+    !options.presentation
+      ? renderer.animatedValues?.bind(renderer)
+      : undefined;
   let runtime: UiRuntime;
   let input!: PlatformInput;
   try {
@@ -74,6 +84,7 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
       throw new Error('textScale must be positive');
     runtime = new UiRuntime({
       nativeText: options.nativeText,
+      ...(sendValues ? { sendValues } : {}),
       layout,
       ...(options.presentation ? { presentation: options.presentation } : {}),
       fonts,
@@ -128,16 +139,42 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
         faces: ReturnType<FontBook['all']>;
       }
     | undefined;
+  if (sendValues) runtime.ctx.presentedValues = () => host.presentedValues!();
   runtime.ctx.scrollPlaced = input.scrollPlaced;
   if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
   if (renderer.animate && renderer.blend && !options.presentation) runtime.blends = new HostedBlends();
+  if (
+    renderer.openLayer &&
+    renderer.closeLayer &&
+    renderer.animate &&
+    renderer.patch &&
+    host.presentedTransforms &&
+    !options.presentation
+  )
+    runtime.transitions = new HostedTransitions();
   const timelines =
     renderer.timeline && renderer.openLayer && renderer.closeLayer && host.presentedTransforms
       ? runtime.ctx.timelines
       : undefined;
   timelines?.enableHost();
   const root: PortableUIRoot = {
+    rendererInfo: {
+      backend: 'host',
+      features: [
+        ...(renderer.recording ? ['recording'] : []),
+        ...(renderer.textRun ? ['text-run'] : []),
+        ...(timelines ? ['timelines'] : []),
+      ],
+      skipped: [],
+    },
     tooltips: runtime.input.tooltips ?? noTooltips,
+    ...(sendValues
+      ? {
+          animatedValueEvent(event: import('../runtime/motion/values.ts').AnimatedValueEvent) {
+            if (!destroyed) runtime.ctx.animatedValues!.event(event);
+          },
+        }
+      : {}),
     ...(timelines
       ? {
           timelineEvent(event: import('../motion/timeline.ts').TimelineEvent) {
@@ -145,10 +182,13 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
           },
         }
       : {}),
-    ...(runtime.blends
+    ...(runtime.blends || runtime.transitions
       ? {
           animationEvent(event: import('./contracts.ts').LayerAnimationEvent) {
-            if (!destroyed) runtime.blends!.event(event);
+            if (!destroyed) {
+              runtime.blends?.event(event);
+              runtime.transitions?.event(event);
+            }
           },
         }
       : {}),

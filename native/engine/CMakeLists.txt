@@ -43,6 +43,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   if(NOT CMAKE_CXX_COMPILER_TARGET STREQUAL "wasm32-wasip1")
     message(FATAL_ERROR "Use the single-thread wasm32-wasip1 toolchain")
   endif()
+  # Separate shipping target: no test main, vectors or contract export.
+  add_executable(engine-reactor diagnostics.cpp)
+  set_target_properties(engine-reactor PROPERTIES OUTPUT_NAME engine SUFFIX ".wasm")
+  target_link_libraries(engine-reactor PRIVATE lc_engine)
+  target_link_options(engine-reactor PRIVATE -mexec-model=reactor -Wl,--strip-all
+    -Wl,--undefined=lc_open -Wl,--wrap=_ZSt9terminatev)
   target_sources(engine-contract PRIVATE diagnostics.cpp)
   set_source_files_properties("${YOGA_ROOT}/yoga/debug/Log.cpp" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/quiet.hpp")
   target_link_options(engine-contract PRIVATE -Wl,--wrap=_ZSt9terminatev)
