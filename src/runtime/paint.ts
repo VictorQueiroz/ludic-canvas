@@ -41,7 +41,7 @@ import {
   type Transition,
 } from './motion/transition-spec.ts';
 import { blendSpec, type StateBlend } from './motion/state-blend.ts';
-import { retarget, settledTween, sampleTween } from './motion/channel.ts';
+import { retarget, settledTween, sampleTween, type Tween } from './motion/channel.ts';
 
 type StatePaint = (key: 'background' | 'borderColor' | 'color' | 'tint', c: Rgba, alpha?: number) => Rgba;
 export interface PaintFrame {
@@ -228,8 +228,6 @@ export class Painter {
     // Eligible cells have no transitions. The walk clears this hint before
     // sampling a changed node, so its next transition can retarget normally.
     if (node.reusablePaint) return target;
-    const now = this.#f.now;
-    const reducedMotion = this.#f.reducedMotion;
     const values = node.ctx.animatedValues;
     const uniformOrigin =
       (key === 'scaleX' || key === 'scaleY') &&
@@ -242,34 +240,31 @@ export class Painter {
       pending === undefined
         ? transitionFor(transition, channel)
         : (transitionFor(node.props.transition, channel) ?? pending);
-    let tween = node.tweens.get(key);
-    const changed = tween?.to.some((v, i) => v !== target[i]);
-    // A completed autoreverse, decay or keyframe may rest away from its model target.
-    if (tween && !changed && !tween.spec) {
-      // A zero scale resets even settled keep animations to their model.
-      if (!this.#scale) tween.from = tween.to;
-      return tween.from;
-    }
-    // Pending specs live for one target change. Once running, the tween
-    // itself owns its reduced-motion policy, not the node's next default.
-    const policy = !changed && tween?.spec ? tween.spec : property;
-    if (!this.#scale || (reducedMotion && !(typeof policy === 'object' && policy.reducedMotion === 'keep'))) {
-      if (!tween || changed || tween.spec) node.tweens.set(key, settledTween(target, now));
-      return target;
-    }
-    if (!tween) {
-      node.tweens.set(key, settledTween(target, now));
-      return target;
-    }
-    if (changed) {
-      const spec = resolveSpec(property, { defaults: this.#defaults, scale: this.#scale, reducedMotion });
-      tween = retarget(tween, target, spec, now, this.#defaults);
-      node.tweens.set(key, tween);
-    }
+    const prior = node.tweens.get(key);
+    const tween = this.#target(prior, target, property);
+    if (tween !== prior) node.tweens.set(key, tween);
     if (!tween.spec) return tween.from;
-    const sample = sampleTween(tween, now, this.#defaults);
+    const sample = sampleTween(tween, this.#f.now, this.#defaults);
     if (this.#recording && sample.running) this.#cache.markChanging();
     return sample.value;
+  }
+
+  // Scalar channels and independently bound multipliers must make the
+  // same choice at a policy change, including settled autoreverses.
+  #target(tween: Tween | undefined, target: number[], property: ReturnType<typeof transitionFor>): Tween {
+    const { now, reducedMotion } = this.#f;
+    if (!tween) return settledTween(target, now);
+    const changed = tween.to.some((v, i) => v !== target[i]);
+    if (!changed && !tween.spec) {
+      if (!this.#scale) tween.from = tween.to;
+      return tween;
+    }
+    const policy = !changed && tween.spec ? tween.spec : property;
+    if (!this.#scale || (reducedMotion && !(typeof policy === 'object' && policy.reducedMotion === 'keep')))
+      return settledTween(target, now);
+    if (!changed) return tween;
+    const spec = resolveSpec(property, { defaults: this.#defaults, scale: this.#scale, reducedMotion });
+    return retarget(tween, target, spec, now, this.#defaults);
   }
 
   #blend(node: HostNode, parentOpacity: number) {
@@ -816,18 +811,7 @@ export class Painter {
           const target = typeof style.scale === 'number' ? style.scale : 1;
           let clock = source ? { ...source } : settledTween([1], f.now);
           const transition = transitionFor(node.props.transition, 'scale') ?? pendingScale;
-          const changed = target !== clock.to[0];
-          const policy = !changed && clock.spec ? clock.spec : transition;
-          if (!this.#scale || (f.reducedMotion && !(typeof policy === 'object' && policy.reducedMotion === 'keep')))
-            clock = settledTween([target], f.now);
-          else if (changed) {
-            const spec = resolveSpec(transition, {
-              defaults: this.#defaults,
-              scale: this.#scale,
-              reducedMotion: f.reducedMotion,
-            });
-            clock = retarget(clock, [target], spec, f.now, this.#defaults);
-          }
+          clock = this.#target(clock, [target], transition);
           const sample = sampleTween(clock, f.now, this.#defaults);
           if (this.#recording && sample.running) this.#cache.markChanging();
           return { clock, value: sample.value[0]! };

@@ -663,6 +663,7 @@ test.each([true, false])('uniform numeric handoff keeps the accepted axes, autor
   ui.render(<Card numeric />);
   await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
   for (const time of [0, 50, 100, 150, 200, 250]) {
+    if (time === 250) ui.setReducedMotion(true);
     clock.set(time);
     ui.frame();
     const p = reverse ? Math.max(0, 1 - Math.abs(1 - time / 100)) : Math.min(1, time / 100);
