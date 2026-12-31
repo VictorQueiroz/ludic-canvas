@@ -58,10 +58,36 @@ report. Its presence is not cryptographic signature/attestation validation;
 [npm audit signatures](https://docs.npmjs.com/cli/commands/npm-audit) provides that
 separate operation.
 
+## Deploy the documentation
+
+Vercel does not deploy from Git. `vercel.json` turns that off, and preview deployments
+stay disabled. The [release workflow](../.github/workflows/release.yml) is the only
+deployment path:
+
+1. A push to `main` starts the full checks. A newer push cancels that run, so only the
+   latest commit continues. Release commits are the exception: they always finish, because
+   cancelling one would skip its npm publication.
+2. The checks build `tools/deploy/Dockerfile`, which holds the finished site and the
+   Vercel CLI. The build has no credentials.
+3. After every check has passed, the `deploy` job confirms that the commit is still the
+   head of `main`, then runs that same image to upload the site. Vercel builds nothing.
+
+To deploy again without a push, run the workflow by hand on `main`:
+
+```sh
+gh workflow run release.yml --ref main
+```
+
+The job exchanges its GitHub identity for a Vercel token that expires in minutes, so the
+repository stores no Vercel secret. It needs the repository variables `VERCEL_ORG_ID`
+and `VERCEL_PROJECT_ID`, and a Vercel CLI policy (team Settings → Build and Deployment →
+OIDC Policies) that accepts this repository's `production` environment on `main` and
+allows only `deploy` for this project.
+
 ## Verify the documentation deployment
 
 Use the existing Vercel project and canonical domain. Verify the deployment's
-`READY` state, Git source SHA and canonical alias through the provider, then check
+`READY` state, `githubCommitSha` metadata and canonical alias through the provider, then check
 the public pages rather than relying only on a successful build:
 
 ```sh

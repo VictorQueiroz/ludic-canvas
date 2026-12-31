@@ -193,6 +193,13 @@ and actual result; excluded work is not described as tested. Keep applicability
 conditions at job level, not workflow-level path filters. If a workflow cannot
 start at all, required checks must continue to block merging.
 
+Browser tests are split across runners rather than across workers: headed focus and
+pointer capture need a display to themselves. Each Linux project has four shards, and
+the installed-package tests have their own jobs. GitHub runs at most five macOS jobs at
+once for the whole account, so WebKit has two shards per project; adding more only
+moves the wait into the queue. Shards split by test count, not by time. If one job falls
+well behind the others, compare the job times in the pull request's report.
+
 A comment on the pull request shows the latest run: tests per browser and system,
 each check, WebAssembly and download sizes, retries and failures. It is updated in
 place when a run starts and finishes, and a newer commit cancels the run before it.
