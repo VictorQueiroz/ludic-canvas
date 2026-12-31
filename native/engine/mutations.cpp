@@ -80,6 +80,11 @@ Model::Node* Model::find(std::uint32_t id) const noexcept {
   return nullptr;
 }
 
+std::uint32_t Model::kind(std::uint32_t id) const noexcept {
+  auto* node=find(id);
+  return node ? node->kind : 0;
+}
+
 std::uint32_t Model::child(std::uint32_t parent, unsigned index) const noexcept {
   for (auto* n = nodes; n; n = n->next)
     if (n->attached && n->parent == parent && !index--) return n->id;
@@ -122,6 +127,7 @@ bool Model::apply(Bytes batch) noexcept {
   }
   if (!batch.empty()) return false;
   std::swap(nodes, staged.nodes);
+  ++serial;
   return true;
 }
 

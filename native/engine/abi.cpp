@@ -1,3 +1,4 @@
+#include "layout.hpp"
 #include "wire.hpp"
 #include <cstring>
 #include "mutations.hpp"
@@ -15,7 +16,7 @@ thread_local lc::engine::Engine engine;
 }  // namespace
 
 EXPORT(lc_open) uint32_t lc_open(uint32_t version, uint32_t required) {
-  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS | LC_READ))) return 0;
+  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS | LC_READ | LC_LAYOUT))) return 0;
   return engine.create();
 }
 
@@ -80,4 +81,10 @@ EXPORT(lc_read) const uint8_t* lc_read(uint32_t root, uint32_t count) {
   }
   Batch::write(out, version, bytes, found);
   return out;
+}
+
+EXPORT(lc_layout) uint32_t lc_layout(uint32_t root, float width, float height, float scale) {
+  auto* tree = engine.layout(root);
+  if (!tree || !tree->solve(width,height,scale)) return 0;
+  return tree->size();
 }

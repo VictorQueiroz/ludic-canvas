@@ -98,4 +98,6 @@ export const props = {
 };
 export const state = {
   hidden: 201,
+  measuredWidth: 202,
+  measuredHeight: 203,
 };

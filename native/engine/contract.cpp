@@ -7,6 +7,7 @@
 
 int lifecycle();
 int mutation_contract();
+int layout_contract();
 
 namespace {
 int contract() {
@@ -26,6 +27,7 @@ int contract() {
   if (lc_submit(a, 4) || !lc_reserve(b, 1024 * 1024) || lc_result(a)[0] != 42) return 20;
   if (lc_close(b) || lc_submit(b, 4) != LC_INVALID_ROOT || lc_result(b) || lc_close(a)) return 21;
   if (const int error = mutation_contract()) return error;
+  if (const int error = layout_contract()) return error;
   return lifecycle();
 }
 }  // namespace

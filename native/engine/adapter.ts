@@ -9,12 +9,13 @@ type Bridge = {
   lc_submit(root: number, length: number): number;
   lc_read(root: number, count: number): number;
   lc_result(root: number): number;
+  lc_layout(root: number, width: number, height: number, scale: number): number;
   lc_close(root: number): number;
 };
 const word = (n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 
 export function openEngine(module: WebAssembly.Module, version = 1, required = 1) {
-  if (version !== 1 || !word(required) || required & ~13) return;
+  if (version !== 1 || !word(required) || required & ~29) return;
   let api: Bridge;
   let root: number;
   try {
@@ -23,6 +24,7 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
       if (typeof exports[name] !== 'function') return;
     if (required & 4 && typeof exports.lc_commit !== 'function') return;
     if (required & 8 && typeof exports.lc_read !== 'function') return;
+    if (required & 16 && typeof exports.lc_layout !== 'function') return;
     api = exports as unknown as Bridge;
     root = api.lc_open(version, required) >>> 0;
     if (!root) return;
@@ -45,6 +47,12 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
     ready = false;
   }
   return {
+    layout(width: number, height: number, scale: number) {
+      if (!root || !(required & 16)) throw new Error('Layout unavailable');
+      const nodes = api.lc_layout(root, width, height, scale);
+      if (!nodes) throw new Error('Unsupported layout or missing measurement');
+      return nodes;
+    },
     fields(requests: readonly { id: number; key: number }[]) {
       if (!root || !(required & 8) || !requests.length) throw new Error('Invalid read');
       prepare(requests.length * Request.size);

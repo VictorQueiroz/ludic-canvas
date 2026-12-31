@@ -31,3 +31,19 @@ test('three commits submit before a frame without waking a sibling', async ({ pa
   expect(report.calls).toHaveLength(4); // includes explicit unmount
   expect(report.calls[1]!.ops.filter((op) => op === report.insert)).toHaveLength(1);
 });
+
+test('root Yoga adapter counts measured leaves and releases them on removal', async ({ page }) => {
+  const artifact = process.env.LUDIC_ENGINE_WASM;
+  test.skip(!artifact, 'Requires the optional native/engine build');
+  await page.goto('/tests/browser/');
+  const report = await page.evaluate(
+    async ({ bytes, reference }) => {
+      const path = '/tests/support/engine-layout.ts';
+      const { layoutProbe } = (await import(path)) as typeof import('../support/engine-layout.ts');
+      return layoutProbe(new WebAssembly.Module(new Uint8Array(bytes)), new Uint8Array(reference));
+    },
+    { bytes: Array.from(readFileSync(artifact!)), reference: Array.from(readFileSync('assets/layout.wasm')) },
+  );
+  console.log('engine Yoga CPU call probe', report);
+  expect(report).toMatchObject({ nodes: 34, measured: 35, released: 34 });
+});

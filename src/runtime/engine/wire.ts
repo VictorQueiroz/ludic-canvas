@@ -112,6 +112,8 @@ export const Prop = {
 } as const;
 export const State = {
   hidden: 201,
+  measuredWidth: 202,
+  measuredHeight: 203,
 } as const;
 export const Batch = {
   size: 12,

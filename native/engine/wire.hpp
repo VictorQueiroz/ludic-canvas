@@ -115,6 +115,8 @@ inline constexpr std::uint32_t relative = 120;
 }
 namespace State {
 inline constexpr std::uint32_t hidden = 201;
+inline constexpr std::uint32_t measuredWidth = 202;
+inline constexpr std::uint32_t measuredHeight = 203;
 }
 namespace Batch {
 inline constexpr unsigned size = 12;

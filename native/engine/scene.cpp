@@ -1,3 +1,4 @@
+#include "layout.hpp"
 #include "mutations.hpp"
 #include "scene.hpp"
 
@@ -28,6 +29,7 @@ struct Engine::Scene {
   std::byte* bytes{};
   std::uint32_t size{};
   Model model{};
+  Layout layout{model};
 };
 
 Engine::~Engine() {
@@ -39,6 +41,11 @@ Engine::Scene* Engine::find(Root root) const noexcept {
   for (auto* s = scenes; s; s = s->next)
     if (s->id == root) return s;
   return nullptr;
+}
+
+Layout* Engine::layout(Root root) noexcept {
+  auto* scene=find(root);
+  return scene ? &scene->layout : nullptr;
 }
 
 Model* Engine::model(Root root) noexcept {

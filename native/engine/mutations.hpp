@@ -10,13 +10,16 @@ class Model {
   Model(const Model&) = delete;
   Model& operator=(const Model&) = delete;
   ~Model();
+  std::uint64_t revision() const noexcept { return serial; }
   bool apply(std::span<const std::uint8_t> batch) noexcept;
+  std::uint32_t kind(std::uint32_t id) const noexcept;
   std::uint32_t child(std::uint32_t parent, unsigned index) const noexcept;
   std::span<const std::uint8_t> field(std::uint32_t id, std::uint32_t key) const noexcept;
 
  private:
   struct Node;
   Node* nodes{};
+  std::uint64_t serial{};
   Node* find(std::uint32_t id) const noexcept;
   bool clone(const Model& source) noexcept;
   bool change(std::span<const std::uint8_t> record) noexcept;
