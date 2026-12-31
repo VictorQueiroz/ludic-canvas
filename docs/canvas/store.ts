@@ -31,6 +31,7 @@ export class DocsStore {
   readonly #scrolled = new Set<(scroll: Scroll) => void>();
   readonly #changed: () => void;
   readonly #far = new Set<Element>();
+  readonly #placed = new WeakSet<Element>();
   readonly #styles = new Map<HTMLElement, Map<string, Css>>();
   #shown = false;
   readonly #watchers = new Map<Element, () => void>();
@@ -76,6 +77,12 @@ export class DocsStore {
    * page leaves out what is further away. Layout still covers all of it.
    */
   near(element: Element) {
+    // The observer reports later, and drawing a whole long page until then delays its first paint.
+    if (!this.#placed.has(element)) {
+      this.#placed.add(element);
+      const { top, bottom } = element.getBoundingClientRect();
+      if (bottom < -innerHeight || top > innerHeight * 2) this.#far.add(element);
+    }
     return !this.#far.has(element);
   }
   watch(element: Element, listener: () => void) {
@@ -84,6 +91,7 @@ export class DocsStore {
     return () => {
       this.#watchers.delete(element);
       this.#far.delete(element);
+      this.#placed.delete(element);
       this.#range.unobserve(element);
     };
   }

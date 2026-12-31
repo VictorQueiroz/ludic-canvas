@@ -54,7 +54,6 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     // Boxes arrive after a frame and can change the next one. Show the page once it holds still, or
     // soon enough when a live example keeps it moving.
     if (!shown && matched && height > 0) {
-      laidOut ||= performance.now();
       if (++quiet > 3 || performance.now() - laidOut > 400) reveal();
     }
     if (--left > 0 || !shown) frame = requestAnimationFrame(draw);
@@ -79,6 +78,7 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
   const settled: Settled = (page) => {
     header = page.header;
     height = page.height;
+    if (height > 0) laidOut ||= performance.now();
     root.style.setProperty('--docs-header', `${page.header}px`);
     root.style.setProperty('--docs-height', `${page.height}px`);
     root.style.setProperty('--docs-aside', `${asideWidth}px`);
