@@ -28,6 +28,9 @@ target_compile_options(engine_yoga PRIVATE -fno-exceptions -w)
 add_library(lc_engine STATIC motion/timeline.cpp motion/channels.cpp motion/derived.cpp motion/curves.cpp motion/sample.cpp motion/spring.cpp range.cpp scene.cpp abi.cpp mutations.cpp layout.cpp)
 target_include_directories(lc_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(lc_engine PUBLIC engine_yoga)
+# Motion samples must equal the TypeScript reference exactly. Clang fuses a * b + c
+# into one rounding by default where the target has the instruction, as arm64 does.
+target_compile_options(lc_engine PUBLIC -ffp-contract=off)
 find_program(NODE node REQUIRED)
 file(GLOB MOTION_REFERENCE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../src/motion/*.ts")
 add_custom_command(OUTPUT motion-vectors.inc
@@ -53,7 +56,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   set_target_properties(engine-reactor PROPERTIES OUTPUT_NAME engine SUFFIX ".wasm")
   target_link_libraries(engine-reactor PRIVATE lc_engine)
   lc_strict_warnings(engine-reactor)
-  target_link_options(engine-reactor PRIVATE -mexec-model=reactor -Wl,--strip-all
+  # Clang runs any wasm-opt on PATH, which would make the packaged bytes depend on the machine.
+  target_link_options(engine-reactor PRIVATE --no-wasm-opt -mexec-model=reactor -Wl,--strip-all
     -Wl,--undefined=lc_open -Wl,--wrap=_ZSt9terminatev)
   target_sources(engine-contract PRIVATE diagnostics.cpp)
   set_source_files_properties("${YOGA_ROOT}/yoga/debug/Log.cpp" PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/quiet.hpp")

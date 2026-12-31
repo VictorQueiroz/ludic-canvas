@@ -74,10 +74,9 @@ project and portable entry points without DOM libs. Native changes also require
 `npm run native:build` and `npm run native:test` on macOS, plus host interaction
 evidence. Preserve the separation between native contract tests and actual
 platform/editor/device qualification.
-The `native-macos` CI job builds and tests on macOS 26 ARM64. Run
-`npm run native:test:host` separately in a logged-in macOS GUI session when
-changing AppKit event delivery, editor synchronization or startup/teardown
-behavior. This includes actual AppKit control tests with injected window
+The `native-macos` CI job builds and tests on macOS 26 ARM64, including
+`npm run native:test:host`, which needs a logged-in macOS GUI session when you
+run it yourself. It covers actual AppKit controls with injected window
 notifications; it does not qualify physical application switching or IME use.
 
 First-party C++ and Objective-C++ target C++23 and compile with
@@ -94,7 +93,8 @@ gates the engine, layout, font compiler and shaping sources; `native-macos` gate
 
 Edits to `native/engine`, `native/layout` or `native/runtime` can change the
 shipped modules even when behavior is the same. `native/engine/check.sh` compares
-`assets/engine.wasm` byte for byte.
+`assets/engine.wasm` byte for byte. The engine sets `-ffp-contract=off` because its
+motion samples must round as the TypeScript reference does on every architecture.
 
 ## Documentation changes
 

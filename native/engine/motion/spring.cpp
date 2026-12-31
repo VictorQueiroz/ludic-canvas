@@ -16,9 +16,9 @@ SpringParameters springParameters(const SpringSpec &spec, const Defaults &defaul
   return {1, omega * omega, 2 * fraction * omega};
 }
 
-Oscillator::Oscillator(const SpringParameters &parameters) {
-  omega_ = std::sqrt(parameters.stiffness / parameters.mass);
-  zeta_ = parameters.damping / (2 * std::sqrt(parameters.stiffness * parameters.mass));
+Oscillator::Oscillator(const SpringParameters &parameters)
+    : omega_(std::sqrt(parameters.stiffness / parameters.mass)),
+      zeta_(parameters.damping / (2 * std::sqrt(parameters.stiffness * parameters.mass))) {
   if (std::abs(zeta_ - 1) < 1e-6) {
     damping_ = Damping::critical;
   } else if (zeta_ < 1) {
