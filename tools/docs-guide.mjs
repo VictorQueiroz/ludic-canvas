@@ -36,6 +36,7 @@ npm install ludic-canvas@^${version} react@19.3.1 react-dom@19.3.1`,
 
 export const troubleshooting = `<p>Check the browser console and the Network panel first. The symptom usually points to a small setup issue.</p>
 <div class="table-scroll"><table><thead><tr><th>Symptom</th><th>What to check</th></tr></thead><tbody>
+<tr><td>Optional engine unavailable</td><td>Use matching JS and Wasm from the same installation. Check the response is a Wasm module served as application/wasm, not an HTML fallback. See <a href="#runtime-choice">runtime choice and rollback</a>.</td></tr>
 <tr><td>Blank canvas</td><td>Give the canvas and parent a nonzero CSS width and height. Await <code>createUI()</code>, call <code>ui.render()</code>, and leave the root mounted. With <code>autoStart: false</code>, call <code>ui.frame(now)</code> in your loop.</td></tr>
 <tr><td>UI disappears immediately</td><td>Call <code>ui.destroy()</code> only when the scene unmounts. It releases the React tree, listeners, layout and GPU resources.</td></tr>
 <tr><td>JSX errors or an invalid hook call</td><td>Use a <code>.tsx</code> file with automatic React JSX compilation. Match React to <code>19.3.1</code> and check <code>npm ls react</code> for duplicate copies. Mount this component tree through <code>ui.render()</code>.</td></tr>
