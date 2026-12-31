@@ -170,9 +170,10 @@ const literal = (name: string) =>
     .replaceAll(/[`\r\n]+/g, "'")
     .replaceAll('|', '¦')
     .slice(0, 200)}\``;
-const table = (header: string[], rows: string[][]) => [
+/** Columns after the first are right-aligned unless they hold words. */
+const table = (header: string[], rows: string[][], words = false) => [
   `| ${header.join(' | ')} |`,
-  `| ${header.map((_, column) => (column ? '--:' : '---')).join(' | ')} |`,
+  `| ${header.map((_, column) => (column && !words ? '--:' : '---')).join(' | ')} |`,
   ...rows.map((row) => `| ${row.join(' | ')} |`),
   '',
 ];
@@ -261,6 +262,7 @@ export function render(stats: Stats, run: Run): string {
             [...new Set(same.flatMap((gate) => gate.facts))].join('; ') || '–',
           ];
         }),
+        true,
       ),
     );
   }
@@ -274,7 +276,7 @@ export function render(stats: Stats, run: Run): string {
     ]),
   );
   if (wasm || contracts.length) lines.push('### WebAssembly and C++', '');
-  if (contracts.length) lines.push(...table(['Test', 'Where', 'Result', 'Time'], contracts));
+  if (contracts.length) lines.push(...table(['Test', 'Where', 'Result', 'Time'], contracts, true));
   if (wasm)
     lines.push(
       `Runtime: ${wasm.runtime}. Compile times come from a shared runner, so compare them only roughly.`,

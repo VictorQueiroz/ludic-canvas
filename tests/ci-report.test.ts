@@ -216,6 +216,13 @@ describe('recorded gates', () => {
       { passed: false, seconds: 0.1 },
     ]);
   });
+  it('runs npm on every platform', () => {
+    const output = execFileSync(process.execPath, [resolve('tools/ci/gate.ts'), 'npm', '--', 'npm', '--version'], {
+      cwd: folder,
+      encoding: 'utf8',
+    });
+    expect(output).toMatch(/^\d+\.\d+\.\d+/);
+  });
   it('fails with its command and records the failure', () => {
     const failing = () =>
       execFileSync(

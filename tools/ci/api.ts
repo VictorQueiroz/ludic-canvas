@@ -53,11 +53,12 @@ export const isChangeset = (entry: string): boolean =>
   /^---\r?\n[^]*?^['"]?ludic-canvas['"]?:\s*(patch|minor|major)\s*\r?\n---\s*\S/m.test(entry);
 
 if (import.meta.main) {
-  const [base, head] = process.argv.slice(2);
-  if (![base, head].every((sha) => sha && /^[a-f0-9]{40}$/.test(sha)))
-    throw new Error('Expected base and head commits');
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' });
-  const start = git('merge-base', String(base), String(head)).trim();
+  const [base = '', head = ''] = process.argv
+    .slice(2)
+    .map((revision) => git('rev-parse', '--verify', '--end-of-options', `${revision}^{commit}`).trim());
+  if (!base || !head) throw new Error('Expected base and head commits');
+  const start = git('merge-base', base, head).trim();
   // Inside the checkout, so the older sources find the installed dependencies.
   const folder = resolve('build/ci-api');
   rmSync(folder, { recursive: true, force: true });
@@ -71,10 +72,10 @@ if (import.meta.main) {
   if (!existsSync('dist/index.d.ts')) throw new Error('Build the package first');
   const after = surface(resolve('.'));
   const changed = changes(surface(folder), after);
-  const entries = git('diff', '--diff-filter=AM', '--name-only', '-z', start, String(head), '--', '.changeset/')
+  const entries = git('diff', '--diff-filter=AM', '--name-only', '-z', start, head, '--', '.changeset/')
     .split('\0')
     .filter((name) => /^\.changeset\/(?!README\.md$)[^/]+\.md$/.test(name))
-    .map((name) => git('show', `${String(head)}:${name}`));
+    .map((name) => git('show', `${head}:${name}`));
   if (changed.length && !entries.some(isChangeset)) {
     console.error('The public types changed. Describe it with `npx changeset`, or add an empty one with');
     console.error('`npx changeset --empty` if no application can notice:');

@@ -42,9 +42,9 @@ function evidence(): string {
     if (!/\.(sha256|md)$/.test(file) && !covered.has(file)) problems.push(`${file} has no checksum`);
   const base = process.env.BASE;
   if (base) {
-    if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('BASE must be a commit');
+    const [start = ''] = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`);
     // Rewriting a record together with its checksum would satisfy the comparison above.
-    const range = `${base}...HEAD`;
+    const range = `${start.trim()}...HEAD`;
     for (const file of git('diff', '--name-only', '--no-renames', '--diff-filter=a', '-z', range, '--', root))
       if (!file.endsWith('.md')) problems.push(`${file} is an acquired record and cannot change`);
   }

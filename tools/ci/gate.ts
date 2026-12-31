@@ -59,5 +59,7 @@ if (first === '--script' && second && !rest.length) {
     if (process.exitCode) break;
   }
 } else if (first && second === '--' && rest[0]) {
-  process.exitCode = await run(first, rest[0], rest.slice(1), false);
+  // Windows starts npm from a script, which only a shell can run. No argument here needs quoting.
+  const npm = process.platform === 'win32' && rest[0] === 'npm';
+  process.exitCode = npm ? await run(first, rest.join(' '), [], true) : await run(first, rest[0], rest.slice(1), false);
 } else throw new Error('Expected a gate name and a command, or --script and an npm script');

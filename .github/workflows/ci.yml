@@ -145,7 +145,8 @@ jobs:
       - name: Check workflows, performance records and the browser image
         if: runner.os == 'Linux'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          # The base this checkout was merged with; the event's base can be older.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD~1' || '' }}
         run: |
           node tools/ci/gate.ts 'Workflow syntax and security (actionlint, zizmor)' -- bash tools/ci/workflows.sh
           node tools/ci/gate.ts 'Performance records are unchanged' -- node tools/ci/integrity.ts evidence
@@ -183,14 +184,12 @@ jobs:
           node tools/ci/gate.ts 'Internal links' -- node tools/ci/links.ts
       - name: Require release notes for public type changes
         if: github.event_name == 'pull_request' && runner.os == 'Linux'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node tools/ci/gate.ts 'Public type changes have release notes' -- node tools/ci/api.ts "$BASE" "$HEAD_SHA"
+        # CI checks out the merge with the current base, whose own changes are not this pull request's.
+        run: node tools/ci/gate.ts 'Public type changes have release notes' -- node tools/ci/api.ts HEAD~1 HEAD
       - name: Record package and WebAssembly sizes
         if: runner.os == 'Linux'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD~1' || '' }}
         run: |
           node tools/ci/wasm.ts
           node tools/ci/size.ts

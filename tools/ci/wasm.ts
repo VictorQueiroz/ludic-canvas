@@ -4,8 +4,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-const base = process.env.BASE;
-if (base && !/^[a-f0-9]{40}$/.test(base)) throw new Error('BASE must be a commit');
+const base =
+  process.env.BASE &&
+  execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${process.env.BASE}^{commit}`], {
+    encoding: 'utf8',
+  }).trim();
 
 function before(file: string): number | undefined {
   if (!base) return undefined;
