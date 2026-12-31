@@ -1,0 +1,195 @@
+@font-face {
+  font-family: Reader;
+  src: url('../../examples/kestrel-survey/src/ui/fonts/Oxanium[wght].ttf') format('truetype');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: ReaderMono;
+  src: url('../../examples/kestrel-survey/src/telemetry/fonts/SpaceMono-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+
+#docs-surface {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+
+/* The canvas lays out and paints the page. Its elements stay, transparent, over their painted boxes. */
+@media screen {
+  .painted #docs-surface {
+    visibility: visible;
+  }
+  .painted {
+    background: #101213;
+    scroll-padding-top: calc(var(--docs-header) + 16px);
+  }
+  .painted body {
+    position: relative;
+    height: var(--docs-height);
+    min-height: 100%;
+    margin: 0;
+    background: none;
+  }
+  .painted .document-layout {
+    display: contents;
+  }
+  .painted
+    :is([data-box], [data-box] *):not(
+      [data-box='island'],
+      [data-box='island'] *,
+      [data-box='entry'],
+      [data-box='area'],
+      option
+    ) {
+    animation: none !important;
+    backdrop-filter: none !important;
+    background: none !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    color: transparent !important;
+    font-kerning: none;
+    text-rendering: geometricPrecision;
+    text-shadow: none !important;
+    word-spacing: 0 !important;
+    transition: none !important;
+  }
+  .painted [data-box]:not([hidden]) {
+    box-sizing: border-box !important;
+    display: block !important;
+    position: absolute !important;
+    inset: auto;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    border: 0 !important;
+    scroll-margin: 0;
+    transform: none !important;
+  }
+  .painted [data-box]:not([data-box='text'], [data-box='code'], [data-box='entry'], [data-box='area']) {
+    padding: 0 !important;
+  }
+  .painted [data-box]:not([data-box='island'])::before,
+  .painted [data-box]:not([data-box='island'])::after,
+  .painted [data-box]:not([data-box='island']) *::before,
+  .painted [data-box]:not([data-box='island']) *::after {
+    content: none !important;
+  }
+  .painted [data-box='off'][data-box],
+  .painted .orbit {
+    display: none !important;
+  }
+  /* The canvas breaks a word that is wider than its line. */
+  .painted [data-box='text'] {
+    overflow-wrap: anywhere;
+  }
+  .painted [data-box='text'] * {
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: inherit;
+    word-spacing: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .painted [data-box='text'] code {
+    padding: 0 5px;
+    font-family: ReaderMono, monospace;
+    font-size: 0.86em;
+    letter-spacing: 0;
+    line-height: 0;
+  }
+  .painted [data-box='text'] .anchor {
+    padding: 0 10px;
+  }
+  .painted [data-box='text'] :is(b, strong, em) {
+    font-style: normal;
+    font-weight: 600;
+  }
+  .painted [data-box='text'] .status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 0;
+    margin-right: 3px;
+  }
+  .painted [data-box='code'] {
+    overflow: auto hidden !important;
+    white-space: pre;
+    scrollbar-color: #4a5150 transparent;
+    scrollbar-width: thin;
+  }
+  .painted [data-box='code'] code {
+    font: inherit;
+    padding: 0;
+  }
+  .painted :is([data-box='check'], [data-box='choice'], [data-box='entry'], [data-box='area']) {
+    appearance: none;
+    border-radius: 6px;
+  }
+  .painted :is([data-box='entry'], [data-box='area']) {
+    padding: 10px 12px !important;
+    background: none !important;
+    color: #f3f4ed !important;
+    caret-color: #c3f185;
+    font:
+      15px/20px Reader,
+      sans-serif;
+  }
+  .painted [data-box='choice'] option {
+    background: #171a1b !important;
+    color: #f3f4ed !important;
+  }
+  .painted [data-box='image'] {
+    opacity: 0;
+  }
+  .painted [data-box='island'] {
+    color: #bec4c3;
+  }
+  .painted :is([data-box='box'], [data-box='text']) {
+    overflow: visible;
+  }
+  /* Text that has just changed keeps its old line breaks until the canvas has laid it out again. */
+  .painted main[data-box] {
+    overflow-x: clip;
+  }
+  .painted [data-box] ::selection,
+  .painted [data-box]::selection {
+    background: #c3f18566;
+  }
+  .painted body > header[data-box][data-box] {
+    position: fixed !important;
+    z-index: 3;
+  }
+  .painted[data-beside] aside[data-box] {
+    position: fixed !important;
+    top: var(--docs-header) !important;
+    width: var(--docs-aside) !important;
+    height: calc(100vh - var(--docs-header)) !important;
+    overflow: hidden auto !important;
+    overscroll-behavior: contain;
+    scrollbar-color: #4a5150 transparent;
+    scrollbar-width: thin;
+  }
+  .painted :focus-visible {
+    outline: 2px solid #c3f185;
+    outline-offset: 3px;
+  }
+
+  /* Hold the first paint for the canvas, but never for long. Links and controls already take focus. */
+  .painting:not(.painted, .unpainted) body {
+    animation: docs-wait 4s step-end;
+  }
+  @keyframes docs-wait {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://libraries.ludic-canvas.victorqueiroz.dev/font-atlas.schema.json",
+  "output": "generated",
+  "fonts": [
+    {
+      "name": "body",
+      "source": "../../../examples/kestrel-survey/src/ui/fonts/Oxanium[wght].ttf",
+      "size": 48,
+      "distanceRange": 6,
+      "charset": "[0x20, 0x7E], [0xA1, 0xAC], [0xAE, 0xFF], 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026",
+      "variations": { "wght": 400 }
+    },
+    {
+      "name": "strong",
+      "source": "../../../examples/kestrel-survey/src/ui/fonts/Oxanium[wght].ttf",
+      "size": 48,
+      "distanceRange": 6,
+      "charset": "[0x20, 0x7E], [0xA1, 0xAC], [0xAE, 0xFF], 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026",
+      "variations": { "wght": 600 }
+    },
+    {
+      "name": "mono",
+      "source": "../../../examples/kestrel-survey/src/telemetry/fonts/SpaceMono-Regular.ttf",
+      "size": 48,
+      "distanceRange": 6,
+      "charset": "[0x20, 0x7E], [0xA1, 0xAC], [0xAE, 0xFF], 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0x2192, 0x2197, 0x2191, 0x2193, 0x2190"
+    }
+  ]
+}

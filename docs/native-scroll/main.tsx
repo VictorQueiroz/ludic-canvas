@@ -3,6 +3,7 @@ import { memo, useLayoutEffect } from 'react';
 import { planTiles, RASTER_BUDGET, TILE_HEIGHT } from './tiles.ts';
 import { version } from '../../package.json';
 import { present } from '../../src/present.ts';
+import { docsShown } from '../canvas/index.ts';
 
 declare const __LUDIC_REVISION__: string;
 const ROW_COUNT = 100;
@@ -448,7 +449,8 @@ declare global {
 }
 const scope = document.querySelector<HTMLElement>('.native-scroll-document');
 if (scope) {
-  createNativeScrollExperiment(scope)
+  docsShown()
+    .then(() => createNativeScrollExperiment(scope))
     .then((experiment) => {
       window.nativeScrollExperiment = experiment;
     })

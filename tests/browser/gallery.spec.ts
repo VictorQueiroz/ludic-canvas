@@ -53,7 +53,8 @@ test('the Play gallery switches one game viewport and its integration notes', as
   await expect(page.getByRole('heading', { name: 'How Orbital Relay uses Ludic Canvas.', exact: true })).toHaveCount(0);
   await expect(game.locator('body')).toHaveClass('game-page embedded');
   await expect(game.getByRole('heading', { name: 'Kestrel Survey', exact: true })).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath('play-gallery.png'), fullPage: true });
+  // On a phone the whole page is taller than a software GPU's largest texture.
+  await page.screenshot({ path: testInfo.outputPath('play-gallery.png') });
   await orbital.press('Enter');
   await expect(player).toHaveAttribute('data-example', 'orbital-relay');
   await expect(game.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached();

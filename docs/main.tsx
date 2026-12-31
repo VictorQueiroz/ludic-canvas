@@ -2,7 +2,9 @@ import { mountStudy } from './study.ts';
 import { useState } from 'react';
 import { createUI, View, Text, Image, Line, type ViewStyle } from 'ludic-canvas';
 import { present } from '../src/present.ts';
+import { docsShown } from './canvas/index.ts';
 
+await docsShown();
 mountStudy();
 
 type Example = 'hud' | 'menu' | 'inventory';
