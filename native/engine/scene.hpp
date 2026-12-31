@@ -26,22 +26,22 @@ class Engine {
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
-  bool alive(Root root) const noexcept { return find(root) != nullptr; }
+  [[nodiscard]] bool alive(Root root) const noexcept { return find(root) != nullptr; }
   motion::Channels* channels(Root root) noexcept;
   Layout* layout(Root root) noexcept;
   Model* model(Root root) noexcept;
   Root create() noexcept;
   bool destroy(Root root) noexcept;
   Handle insert(Root root, Lease subscription = {}, Lease resource = {}) noexcept;
-  bool contains(Root root, Handle handle) const noexcept;
+  [[nodiscard]] bool contains(Root root, Handle handle) const noexcept;
   bool erase(Root root, Handle handle) noexcept;
   bool reserve(Root root, std::uint32_t bytes) noexcept;
-  std::span<std::byte> buffer(Root root) const noexcept;
-  std::size_t allocations() const noexcept { return live; }
+  [[nodiscard]] std::span<std::byte> buffer(Root root) const noexcept;
+  [[nodiscard]] std::size_t allocations() const noexcept { return live; }
 
  private:
   struct Scene;
-  Scene* find(Root root) const noexcept;
+  [[nodiscard]] Scene* find(Root root) const noexcept;
   Scene* scenes{};
   Root issued{};
   std::size_t live{};

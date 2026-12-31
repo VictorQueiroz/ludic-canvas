@@ -1,0 +1,8 @@
+# Additions to the root configuration for the macOS host's Objective-C++.
+# - NonLocalizedStringChecker: the experimental host ships only English menus.
+# - readability-redundant-parentheses: mistakes boxed expressions, @(x), for
+#   parenthesized ones.
+InheritParentConfig: true
+Checks: >
+  -clang-analyzer-optin.osx.cocoa.localizability.NonLocalizedStringChecker,
+  -readability-redundant-parentheses

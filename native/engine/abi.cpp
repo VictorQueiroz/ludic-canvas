@@ -16,10 +16,17 @@ lc::engine::Engine engine;
 #define EXPORT(name)
 thread_local lc::engine::Engine engine;
 #endif
+
+constexpr uint32_t supported = [] {
+  uint32_t mask = 0;
+  for (const uint32_t capability : {LC_PROBE, LC_MUTATIONS, LC_READ, LC_LAYOUT, LC_GEOMETRY, LC_CHANNELS})
+    mask |= capability;
+  return mask;
+}();
 }  // namespace
 
 EXPORT(lc_open) uint32_t lc_open(uint32_t version, uint32_t required) {
-  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS | LC_READ | LC_LAYOUT | LC_GEOMETRY | LC_CHANNELS))) return 0;
+  if (version != LC_ABI || (required & ~supported)) return 0;
   return engine.create();
 }
 
@@ -64,7 +71,7 @@ EXPORT(lc_read) const uint8_t* lc_read(uint32_t root, uint32_t count) {
   auto bytes = Batch::size;
   auto* requests = reinterpret_cast<uint8_t*>(engine.buffer(root).data());
   for (uint32_t i = 0; i < count; ++i) {
-    auto* q = requests + i * Request::size;
+    auto* q = requests + static_cast<size_t>(i) * Request::size;
     const auto record = model->field(Request::id(q), Request::key(q));
     if (record.size() > UINT32_MAX - input - bytes) return nullptr;
     bytes += static_cast<uint32_t>(record.size());
@@ -75,7 +82,7 @@ EXPORT(lc_read) const uint8_t* lc_read(uint32_t root, uint32_t count) {
   auto* next = out + Batch::size;
   uint32_t found = 0;
   for (uint32_t i = 0; i < count; ++i) {
-    auto* q = requests + i * Request::size;
+    auto* q = requests + static_cast<size_t>(i) * Request::size;
     const auto record = model->field(Request::id(q), Request::key(q));
     if (record.empty()) continue;
     std::memcpy(next, record.data(), record.size());
@@ -107,7 +114,7 @@ EXPORT(lc_motion) uintptr_t lc_motion(uint32_t root, uint32_t count, double cloc
     return 0;
   const auto *p = reinterpret_cast<const uint8_t *>(engine.buffer(root).data());
   auto number = [](uint32_t low, uint32_t high) {
-    return std::bit_cast<double>((uint64_t(high) << 32) | low);
+    return std::bit_cast<double>((static_cast<uint64_t>(high) << 32) | low);
   };
   std::vector<m::Change> commands;
   std::optional<m::Channel> stop;
@@ -134,7 +141,7 @@ EXPORT(lc_motion) uintptr_t lc_motion(uint32_t root, uint32_t count, double cloc
   constexpr uint32_t maxEvents = (UINT32_MAX - Batch::size) / Lifecycle::size;
   if (count > maxEvents / 2 || channels->size() > maxEvents - count * 2)
     return 0;
-  if (!engine.reserve(root, Batch::size + (channels->size() + 2 * count) * Lifecycle::size))
+  if (!engine.reserve(root, Batch::size + (channels->size() + 2 * static_cast<size_t>(count)) * Lifecycle::size))
     return 0;
   if (stop)
     channels->cancel(*stop, clock);
@@ -148,7 +155,7 @@ EXPORT(lc_motion) uintptr_t lc_motion(uint32_t root, uint32_t count, double cloc
   auto *out = reinterpret_cast<uint8_t *>(engine.buffer(root).data());
   Batch::write(out, version, bytes, events.size());
   auto *next = out + Batch::size;
-  for (auto &e : events) {
+  for (const auto &e : events) {
     const auto x = std::bit_cast<uint64_t>(e.pose.value), v = std::bit_cast<uint64_t>(e.pose.velocity);
     Lifecycle::write(next, e.phase, e.handle, e.id, x, x >> 32, v, v >> 32);
     next += Lifecycle::size;

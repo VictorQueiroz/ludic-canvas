@@ -19,7 +19,7 @@ int main() {
     auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(32, 32));
     if (!surface)
       throw std::runtime_error("No raster surface");
-    std::vector<uint32_t> white(16 * 16, SK_ColorWHITE);
+    std::vector<uint32_t> white(size_t{16} * 16, SK_ColorWHITE);
     auto image =
         SkImages::RasterFromPixmapCopy(SkPixmap(SkImageInfo::MakeN32Premul(16, 16), white.data(), 64));
     std::unordered_map<uint32_t, sk_sp<SkImage>> images{{1, image}};
@@ -41,7 +41,7 @@ int main() {
     for (int op = 0; op <= 6; ++op) {
       surface->getCanvas()->clear(SK_ColorTRANSPARENT);
       std::vector<float> cmd(24);
-      cmd[0] = op;
+      cmd[0] = static_cast<float>(op);
       auto *p = cmd.data() + 1;
       p[2] = p[3] = 16;
       p[4] = p[7] = 1;
@@ -86,8 +86,8 @@ int main() {
     ellipse[5] = ellipse[8] = ellipse[12] = 1;
     draw(ellipse, {});
     check(SkColorGetA(pixel(16, 16)) == 255);
-    check(std::abs(int(SkColorGetA(pixel(22, 16))) - 128) <= 1);
-    check(std::abs(int(SkColorGetA(pixel(16, 19))) - 128) <= 1);
+    check(std::abs(static_cast<int>(SkColorGetA(pixel(22, 16))) - 128) <= 1);
+    check(std::abs(static_cast<int>(SkColorGetA(pixel(16, 19))) - 128) <= 1);
     check(SkColorGetA(pixel(26, 21)) == 0);
     surface->getCanvas()->clear(SK_ColorTRANSPARENT);
     std::vector<float> clipped(48);
@@ -121,7 +121,7 @@ int main() {
       data.insert(data.end(), record);
       data.resize(end);
     };
-    auto canvas = surface->getCanvas();
+    auto *canvas = surface->getCanvas();
     canvas->clear(SK_ColorTRANSPARENT);
     // A round and a scooped corner, plus an open bottom edge with two flares.
     constexpr float tab = 4096 + 1024 + 32 + 128 + 4;
@@ -168,7 +168,7 @@ int main() {
     check(!pixel(23, 6) && !pixel(23, 25) && SkColorGetA(pixel(8, 8)) > 230);
     const auto original = surface;
     for (float scale : {1.25f, 2.f}) {
-      const int size = int(32 * scale);
+      const int size = static_cast<int>(32 * scale);
       surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(size, size));
       if (!surface)
         throw std::runtime_error("No scaled raster surface");
@@ -178,7 +178,7 @@ int main() {
         scaled[index] *= scale;
       draw(scaled, {}, 2);
       check(SkColorGetG(pixel(int(16 * scale), int(9 * scale))) > 220);
-      check(!pixel(int(16 * scale), int(23 * scale)));
+      check(!pixel(static_cast<int>(16 * scale), static_cast<int>(23 * scale)));
       check(SkColorGetG(pixel(int(6 * scale), int(23 * scale))) > 150);
     }
     surface = original;
@@ -483,7 +483,7 @@ int main() {
       auto aligned = request;
       aligned.align = align;
       aligned.width = 100;
-      const float origin = aligned.align == "left" ? 0 : aligned.align == "center" ? 50 : 100;
+      const float origin = aligned.align == "left" ? 0.f : aligned.align == "center" ? 50.f : 100.f;
       check(lc::shapeText(aligned)->carets() == std::vector<float>{origin});
       aligned.text = "\nA\n\r\n";
       aligned.tracking = 0.125;
@@ -517,7 +517,7 @@ int main() {
         const auto afterTracking = spaced->carets();
         const auto shift = coincident.align == "left" ? 0 : coincident.align == "center" ? -1.5 : -3;
         for (size_t i = 0; i < 4; ++i)
-          check(std::abs(afterTracking.at(i) - beforeTracking[i] - (i + shift) * gap) < 0.01);
+          check(std::abs(afterTracking.at(i) - beforeTracking[i] - (static_cast<double>(i) + shift) * gap) < 0.01);
         check(std::abs(spaced->range(2, 2).at(0)[0] - afterTracking[2]) < 0.01);
         check(std::abs(spaced->range(1, 2).at(0)[2] - std::abs(gap)) < 0.01);
         check(std::abs(positions(spaced).back() - positions(base).back() - (2 + shift) * gap) < 0.01);
@@ -530,7 +530,7 @@ int main() {
     directional.tracking = 2 / directional.size;
     const auto rtlTracked = lc::shapeText(directional)->carets();
     for (size_t i = 0; i <= 2; ++i)
-      check(std::abs(rtlTracked.at(i) - rtlBase.at(i) - (2 - i) * 2.) < 0.01);
+      check(std::abs(rtlTracked.at(i) - rtlBase.at(i) - static_cast<double>(2 - i) * 2.) < 0.01);
     directional.text = "A\u05D0\u05D1B";
     const auto splitTracked = lc::shapeText(directional)->carets();
     directional.tracking = 0;
@@ -548,7 +548,7 @@ int main() {
     lc::TextStore store;
     const auto textId = store.add(run);
     std::vector<float> text;
-    append(text, {8, float(textId), 2, 3, 1, 1, 0, 0, 1, 0, 1, 0, 1});
+    append(text, {8, static_cast<float>(textId), 2, 3, 1, 1, 0, 0, 1, 0, 1, 0, 1});
     list.submit(1, text, {}, images, store.runs());
     canvas->clear(SK_ColorTRANSPARENT);
     renderer.draw(canvas, list, 0);
@@ -571,7 +571,7 @@ int main() {
     auto handle = registrations.add(std::make_shared<Markers>());
     std::vector<float> labels;
     append(labels, {9, 7, 2, 2, 16, 16, 0, 0, 1, 0, 0, 1, 1});
-    append(labels, {8, float(handle), 1, 2, 2, 0.5f, 0, 0, 0.5f, 0, 1, 0, 1});
+    append(labels, {8, static_cast<float>(handle), 1, 2, 2, 0.5f, 0, 0, 0.5f, 0, 1, 0, 1});
     append(labels, {11});
     list.submit(2, labels, {}, images, registrations.runs());
     registrations.clear();

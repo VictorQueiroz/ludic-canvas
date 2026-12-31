@@ -81,6 +81,11 @@ jobs:
         run: |
           set -euo pipefail
           npm run native:build 2>&1 | tee build/native/ci/build.log
+      - name: Analyze the macOS host with clang-tidy
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint:cpp -- portable 2>&1 | tee build/native/ci/lint.log
       - name: Check native rendering and Hermes/WASM behavior
         shell: bash
         run: |
@@ -103,7 +108,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,6 +130,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CXX: clang++-18
         run: bash native/engine/check.sh
+      # Reuses the WASI SDK and Yoga sources the previous step verified.
+      - name: Analyze first-party C++23 with clang-tidy
+        if: runner.os == 'Linux'
+        env:
+          CXX: clang++-18
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libharfbuzz-dev pkg-config python3-venv
+          npm run lint:cpp -- engine engine-wasm layout fontgen shaping
       - run: npm run check
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && hashFiles('build/differential/report.json') != ''

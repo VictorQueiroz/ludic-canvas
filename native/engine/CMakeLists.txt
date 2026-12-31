@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(CheckCXXSourceCompiles)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/Warnings.cmake")
 check_cxx_source_compiles("
 #include <span>
 #include <cstdint>
@@ -22,7 +23,7 @@ set(YOGA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.toolchain/yoga")
 file(GLOB_RECURSE YOGA_SOURCES CONFIGURE_DEPENDS "${YOGA_ROOT}/yoga/*.cpp")
 add_library(engine_yoga STATIC ${YOGA_SOURCES})
 target_include_directories(engine_yoga SYSTEM PUBLIC "${YOGA_ROOT}")
-target_compile_options(engine_yoga PRIVATE -fno-exceptions)
+target_compile_options(engine_yoga PRIVATE -fno-exceptions -w)
 
 add_library(lc_engine STATIC motion/timeline.cpp motion/channels.cpp motion/derived.cpp motion/curves.cpp motion/sample.cpp motion/spring.cpp range.cpp scene.cpp abi.cpp mutations.cpp layout.cpp)
 target_include_directories(lc_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -32,9 +33,13 @@ file(GLOB MOTION_REFERENCE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../
 add_custom_command(OUTPUT motion-vectors.inc
   COMMAND "${NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/motion-vectors.ts" "${CMAKE_CURRENT_BINARY_DIR}/motion-vectors.inc"
   DEPENDS motion-vectors.ts ${MOTION_REFERENCE} VERBATIM)
+# A named target lets static analysis generate the vectors without a full build.
+add_custom_target(motion-vectors DEPENDS motion-vectors.inc)
 add_executable(engine-contract timeline-contract.cpp channel-contract.cpp motion-contract.cpp motion-vectors.inc contract.cpp lifecycle.cpp mutation-contract.cpp layout-contract.cpp)
 target_include_directories(engine-contract PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(engine-contract PRIVATE lc_engine)
+add_dependencies(engine-contract motion-vectors)
+lc_strict_warnings(lc_engine engine-contract)
 
 enable_testing()
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
@@ -47,6 +52,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   add_executable(engine-reactor diagnostics.cpp)
   set_target_properties(engine-reactor PROPERTIES OUTPUT_NAME engine SUFFIX ".wasm")
   target_link_libraries(engine-reactor PRIVATE lc_engine)
+  lc_strict_warnings(engine-reactor)
   target_link_options(engine-reactor PRIVATE -mexec-model=reactor -Wl,--strip-all
     -Wl,--undefined=lc_open -Wl,--wrap=_ZSt9terminatev)
   target_sources(engine-contract PRIVATE diagnostics.cpp)

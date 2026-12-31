@@ -23,7 +23,7 @@ Sample fixture() {
   append(Kind::Insert, 2, 0, 0);
   append(Kind::Insert, 2, 0, 1);
   append(Kind::Text, 1, 0, Value::String, 6);
-  for (auto unit : {0x03bb, 0xd83d, 0xde00}) {
+  for (const auto unit : {0x03bbU, 0xd83dU, 0xde00U}) {
     *p++ = static_cast<std::uint8_t>(unit);
     *p++ = static_cast<std::uint8_t>(unit >> 8);
   }
@@ -40,14 +40,14 @@ int mutation_contract() {
   Model model;
   auto bytes = fixture();
   // Independent v1 pin. Never regenerate these words with the accessors.
-  constexpr unsigned words[] = {
+  constexpr auto words = std::to_array<unsigned>({
       1, 218, 10, 20, 1, 1, 2, 0, 20, 1, 2, 1, 0, 20, 2, 1, 0, 0, 20, 2, 2, 0, 0,
-      20, 2, 2, 0, 1, 26, 4, 1, 0, 1, 0xd83d03bb, 0x0014de00};
+      20, 2, 2, 0, 1, 26, 4, 1, 0, 1, 0xd83d03bb, 0x0014de00});
   if (bytes.size() != 218) return 37;
-  for (unsigned i = 0; i < sizeof(words); ++i)
+  for (unsigned i = 0; i < words.size() * 4; ++i)
     if (bytes[i] != ((words[i / 4] >> (8 * (i % 4))) & 255)) return 38;
-  constexpr unsigned tail[] = {20, 3, 1, 1, 1, 20, 6, 2, 2, 7, 20, 3, 1, 3, 1, 20, 3, 1, 3, 0};
-  for (unsigned i = 0; i < sizeof(tail); ++i)
+  constexpr auto tail = std::to_array<unsigned>({20, 3, 1, 1, 1, 20, 6, 2, 2, 7, 20, 3, 1, 3, 1, 20, 3, 1, 3, 0});
+  for (unsigned i = 0; i < tail.size() * 4; ++i)
     if (bytes[138 + i] != ((tail[i / 4] >> (8 * (i % 4))) & 255)) return 39;
   if (!model.apply(bytes) || model.child(0, 0) != 2 || model.child(0, 1) != 1) return 30;
   if (model.field(1, 0).size() != Record::size + 6 || model.field(1, 1).size() != Record::size ||

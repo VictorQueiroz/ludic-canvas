@@ -15,6 +15,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/CAShapeLayer.h>
+#include <algorithm>
 #include <cstring>
 #include <iostream>
 
@@ -40,7 +41,7 @@ static id semanticValue(uint32_t type, std::span<const uint8_t> data) {
     }
     case Value::Boolean: return @(bool(data.front()));
     case Value::Number: {
-      double number;
+      double number = 0;
       std::memcpy(&number, data.data(), sizeof number);
       if (!std::isfinite(number)) throw std::runtime_error("Invalid semantic number");
       return @(number);
@@ -142,16 +143,6 @@ static jsi::Object inputEvent(jsi::Runtime &rt, NSDictionary *event) {
   return result;
 }
 
-static uint32_t checkedUnsigned(double value) {
-  if (!std::isfinite(value) || value < 0 || value > UINT32_MAX || std::floor(value) != value)
-    throw std::runtime_error("Invalid draw offset, length or resource handle");
-  return static_cast<uint32_t>(value);
-}
-
-static NSString *ns(const std::string &s) {
-  return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
-}
-static std::string utf8(NSString *s) { return s ? std::string(s.UTF8String ?: "") : std::string(); }
 static NSString *wheelPhase(NSEventPhase phase) {
   if (phase & NSEventPhaseCancelled)
     return @"cancelled";
@@ -260,7 +251,8 @@ static NSString *role(NSString *value) {
 
 @implementation LCView
 - (instancetype)initWithFrame:(NSRect)frame {
-  if ((self = [super initWithFrame:frame])) {
+  self = [super initWithFrame:frame];
+  if (self) {
     self.wantsLayer = YES;
     self.layer = [CAMetalLayer layer];
     self.device = MTLCreateSystemDefaultDevice();
@@ -632,8 +624,8 @@ static NSString *role(NSString *value) {
         const CGFloat padding =
             description[@"textStyle"][@"padding"] ? [description[@"textStyle"][@"padding"] doubleValue] : 10;
         native.frame = NSMakeRect([n[@"x"] doubleValue] + padding, [n[@"y"] doubleValue] + padding,
-                                  MAX(0, [n[@"width"] doubleValue] - padding * 2),
-                                  MAX(0, [n[@"height"] doubleValue] - padding * 2));
+                                  std::max(0.0, [n[@"width"] doubleValue] - padding * 2),
+                                  std::max(0.0, [n[@"height"] doubleValue] - padding * 2));
         native.hidden = [n[@"hidden"] boolValue];
         native.alphaValue = [n[@"opacity"] doubleValue];
         // Clip native editors to the same rectangular ancestor intersection as canvas content.
@@ -660,9 +652,9 @@ static NSString *role(NSString *value) {
         NSArray *rgba = description[@"foreground"];
         CGFloat alpha = rgba.count == 4 ? [rgba[3] doubleValue] : 1;
         NSColor *foreground = rgba.count == 4
-                                  ? [NSColor colorWithSRGBRed:alpha ? [rgba[0] doubleValue] / alpha : 0
-                                                        green:alpha ? [rgba[1] doubleValue] / alpha : 0
-                                                         blue:alpha ? [rgba[2] doubleValue] / alpha : 0
+                                  ? [NSColor colorWithSRGBRed:alpha != 0 ? [rgba[0] doubleValue] / alpha : 0
+                                                        green:alpha != 0 ? [rgba[1] doubleValue] / alpha : 0
+                                                         blue:alpha != 0 ? [rgba[2] doubleValue] / alpha : 0
                                                         alpha:alpha]
                                   : NSColor.whiteColor;
         NSTextAlignment alignment = [style[@"textAlign"] isEqual:@"center"]  ? NSTextAlignmentCenter
@@ -671,7 +663,7 @@ static NSString *role(NSString *value) {
         NSString *value = description[@"value"] ?: @"";
         BOOL enabled = ![n[@"disabled"] boolValue] && !native.hidden;
         if ([native isKindOfClass:NSTextField.class]) {
-          NSTextField *field = (NSTextField *)native;
+          auto *field = (NSTextField *)native;
           field.font = font;
           field.textColor = foreground;
           field.alignment = alignment;
@@ -685,9 +677,9 @@ static NSString *role(NSString *value) {
             NSRange selection = text.selectedRange;
             field.stringValue = value;
             if (text)
-              [text setSelectedRange:NSMakeRange(MIN(selection.location, value.length),
-                                                 MIN(selection.length,
-                                                     value.length - MIN(selection.location, value.length)))];
+              [text setSelectedRange:NSMakeRange(std::min(selection.location, value.length),
+                                                 std::min(selection.length,
+                                                     value.length - std::min(selection.location, value.length)))];
           }
         } else {
           NSTextView *text = (NSTextView *)((NSScrollView *)native).documentView;
@@ -705,8 +697,8 @@ static NSString *role(NSString *value) {
             NSRange selection = text.selectedRange;
             text.string = value;
             text.selectedRange =
-                NSMakeRange(MIN(selection.location, value.length),
-                            MIN(selection.length, value.length - MIN(selection.location, value.length)));
+                NSMakeRange(std::min(selection.location, value.length),
+                            std::min(selection.length, value.length - std::min(selection.location, value.length)));
           }
         }
         if (restoreFocus && enabled) {
@@ -717,8 +709,8 @@ static NSString *role(NSString *value) {
           NSTextView *text = [native isKindOfClass:NSScrollView.class]
                                 ? (NSTextView *)responder
                                 : (NSTextView *)((NSTextField *)native).currentEditor;
-          const NSUInteger start = MIN(selection.location, value.length);
-          text.selectedRange = NSMakeRange(start, MIN(selection.length, value.length - start));
+          const NSUInteger start = std::min(selection.location, value.length);
+          text.selectedRange = NSMakeRange(start, std::min(selection.length, value.length - start));
         }
       } else {
         LCElement *element = self.elements[key];
@@ -747,7 +739,8 @@ static NSString *role(NSString *value) {
       logicalHeight <= 0)
     return;
   CAMetalLayer *layer = (CAMetalLayer *)self.layer;
-  CGFloat scale = self.window.backingScaleFactor ?: 1;
+  const CGFloat backing = self.window.backingScaleFactor;
+  const CGFloat scale = backing != 0 ? backing : 1;
   layer.contentsScale = scale;
   layer.drawableSize = CGSizeMake(self.bounds.size.width * scale, self.bounds.size.height * scale);
   id<CAMetalDrawable> drawable = [layer nextDrawable];
@@ -763,7 +756,8 @@ static NSString *role(NSString *value) {
     throw std::runtime_error("Cannot wrap Metal drawable");
   auto *canvas = surface->getCanvas();
   canvas->clear(SkColorSetRGB(16, 22, 32));
-  canvas->scale(drawable.texture.width / logicalWidth, drawable.texture.height / logicalHeight);
+  canvas->scale(static_cast<float>(drawable.texture.width) / logicalWidth,
+                static_cast<float>(drawable.texture.height) / logicalHeight);
   renderer->draw(canvas, displayList, frameTime);
   context->flushAndSubmit(surface.get());
   id<MTLCommandBuffer> buffer = [self.queue commandBuffer];
@@ -833,9 +827,20 @@ static NSString *role(NSString *value) {
 }
 @end
 
+#ifndef LUDIC_HOST_TEST
+static uint32_t checkedUnsigned(double value) {
+  if (!std::isfinite(value) || value < 0 || value > UINT32_MAX || std::floor(value) != value)
+    throw std::runtime_error("Invalid draw offset, length or resource handle");
+  return static_cast<uint32_t>(value);
+}
+
+static NSString *ns(const std::string &s) {
+  return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
+}
+
 static sk_sp<SkImage> loadImage(const std::filesystem::path &path) {
   auto bytes = readFile(path);
-  if (bytes.size() > 32 * 1024 * 1024)
+  if (bytes.size() > size_t{32} * 1024 * 1024)
     throw std::runtime_error("Image exceeds 32 MiB input limit");
   NSData *data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
   CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, nullptr);
@@ -846,7 +851,7 @@ static sk_sp<SkImage> loadImage(const std::filesystem::path &path) {
   if (!image)
     throw std::runtime_error("Cannot decode image");
   const auto w = CGImageGetWidth(image), h = CGImageGetHeight(image);
-  if (!w || !h || w > 8192 || h > 8192 || w * h > 16 * 1024 * 1024) {
+  if (!w || !h || w > 8192 || h > 8192 || w * h > size_t{16} * 1024 * 1024) {
     CGImageRelease(image);
     throw std::runtime_error("Image exceeds native resource limit");
   }
@@ -860,14 +865,15 @@ static sk_sp<SkImage> loadImage(const std::filesystem::path &path) {
     CGImageRelease(image);
     throw std::runtime_error("Cannot allocate image decode buffer");
   }
-  CGContextDrawImage(bitmap, CGRectMake(0, 0, w, h), image);
+  CGContextDrawImage(bitmap, CGRectMake(0, 0, static_cast<CGFloat>(w), static_cast<CGFloat>(h)), image);
   CGContextRelease(bitmap);
   CGImageRelease(image);
   return SkImages::RasterFromPixmapCopy(
-      SkPixmap(SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType), pixels.data(), w * 4));
+      SkPixmap(SkImageInfo::Make(static_cast<int>(w), static_cast<int>(h), kRGBA_8888_SkColorType,
+                                 kPremul_SkAlphaType),
+               pixels.data(), w * 4));
 }
 
-#ifndef LUDIC_HOST_TEST
 int main(int argc, const char **argv) {
   @autoreleasepool {
     try {
@@ -900,7 +906,8 @@ int main(int argc, const char **argv) {
         NSApp.delegate = nil;
         if (test)
           std::cout << "Native host cleanup: layouts=" << engine.layoutCount()
-                    << " nodes=" << engine.nodeCount() << " surfaces=" << surfaces.count << std::endl;
+                    << " nodes=" << engine.nodeCount() << " surfaces=" << surfaces.count << '\n'
+                    << std::flush;
       };
       try {
         const auto bundle =
@@ -942,7 +949,7 @@ int main(int argc, const char **argv) {
         });
         engine.bind("readAsset", 1, [&](auto &rt, const auto &, const auto *args, size_t) {
           const auto bytes = readFile(assetPath(assets, args[0].asString(rt).utf8(rt)));
-          if (bytes.size() > 32 * 1024 * 1024)
+          if (bytes.size() > size_t{32} * 1024 * 1024)
             throw std::runtime_error("Asset exceeds 32 MiB input limit");
           return jsi::Value(jsi::String::createFromUtf8(rt, bytes));
         });
@@ -1145,7 +1152,8 @@ int main(int argc, const char **argv) {
         [timer invalidate];
         if (test) {
           std::cout << "Native app teardown: layouts=" << engine.layoutCount()
-                    << " nodes=" << engine.nodeCount() << " surfaces=" << surfaces.count << std::endl;
+                    << " nodes=" << engine.nodeCount() << " surfaces=" << surfaces.count << '\n'
+                    << std::flush;
           if (engine.layoutCount() || engine.nodeCount() || surfaces.count)
             engine.errors.emplace_back("Native root was not released before runtime shutdown");
         }

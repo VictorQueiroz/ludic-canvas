@@ -1,5 +1,6 @@
 #include "display-list.hpp"
 #include "tracking.hpp"
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -9,6 +10,7 @@
 using Image = std::shared_ptr<int>;
 using List = lc::DisplayList<Image>;
 using Commands = std::vector<float>;
+static constexpr size_t stride = 24;
 
 static void check(bool ok) {
   if (!ok)
@@ -18,7 +20,7 @@ static void check(bool ok) {
 static void append(Commands &data, int op, float id = 0) {
   size_t at = data.size();
   data.resize(at + 24);
-  data[at] = op;
+  data[at] = static_cast<float>(op);
   data[at + 1] = id;
   if (op == 9 || op == 10)
     data[at + 8] = data[at + 11] = data[at + 12] = 1;
@@ -84,11 +86,11 @@ static void checkTracking() {
   // second word. All seven fit at 42 points, but not at 41.
   auto words = [](double width) {
     const size_t n = width >= 70 ? 7 : 2;
-    return std::pair{n * 10., n};
+    return std::pair{static_cast<double>(n) * 10., n};
   };
   for (int width : {41, 42, 45}) {
-    const auto available = lc::trackingBudget(width, -4, 7, words, [&] { return size_t(width / 6); });
-    check(words(available).second == (width < 42 ? 2 : 7));
+    const auto available = lc::trackingBudget(width, -4, 7, words, [&] { return static_cast<size_t>(width / 6); });
+    check(words(available).second == (width < 42 ? 2u : 7u));
   }
 
   // A fitting cluster inside a later word is not a legal break. Do
@@ -110,8 +112,8 @@ static void checkTracking() {
     size_t probes = 0;
     auto measure = [&](double width) {
       ++probes;
-      size_t n = std::upper_bound(widths.begin(), widths.end(), width) - widths.begin() - 1;
-      auto it = std::upper_bound(breaks.begin(), breaks.end(), n);
+      size_t n = std::ranges::upper_bound(widths, width) - widths.begin() - 1;
+      auto it = std::ranges::upper_bound(breaks, n);
       if (it != breaks.begin())
         n = *std::prev(it);
       return std::pair{widths[n], n};
@@ -140,7 +142,7 @@ static void checkTracking() {
       prefix.push_back(prefix.back() + advances.back());
     }
     auto mixed = [&](double width) {
-      const size_t count = std::upper_bound(prefix.begin(), prefix.end(), width) - prefix.begin() - 1;
+      const size_t count = std::ranges::upper_bound(prefix, width) - prefix.begin() - 1;
       return std::pair{prefix[count], count};
     };
     for (double gap : {-11., -4., -3., -0.5, 0., 2.})
@@ -149,12 +151,12 @@ static void checkTracking() {
         index.reset(17, advances, gap);
         size_t expected = 0;
         for (size_t i = 1; i < prefix.size(); ++i)
-          if (prefix[i] + gap * i <= width)
+          if (prefix[i] + gap * static_cast<double>(i) <= width)
             expected = i;
         check(index.fit(17, width) == expected);
         size_t afterBreak = 0;
         for (size_t i = 3; i < prefix.size(); ++i)
-          if (prefix[i] - prefix[2] + gap * (i - 2) <= width)
+          if (prefix[i] - prefix[2] + gap * static_cast<double>(i - 2) <= width)
             afterBreak = i - 2;
         check(index.fit(19, width) == afterBreak);
         const auto limit =
@@ -173,14 +175,14 @@ static void checkTracking() {
   // native call. Check the result as well as a length-independent limit.
   for (size_t length : {10000u, 1000000u}) {
     size_t calls = 0;
-    const auto gap = -10. + 10. / length;
+    const auto gap = -10. + 10. / static_cast<double>(length);
     auto count = [&](double width) {
       ++calls;
-      return std::min(length, size_t(width / 10));
+      return std::min(length, static_cast<size_t>(width / 10));
     };
     auto measure = [&](double width) {
       auto n = count(width);
-      return std::pair{n * 10., n};
+      return std::pair{static_cast<double>(n) * 10., n};
     };
     lc::TrackingIndex index;
     index.reset(0, std::vector<double>(length, 10), gap);
@@ -199,7 +201,7 @@ static void checkTracking() {
   // more clusters fitting the line and with fewer than the untracked run.
   auto measure = [](double width) {
     auto n = std::min<size_t>(16, static_cast<size_t>(width / 10));
-    return std::pair{10. * n, n};
+    return std::pair{10. * static_cast<double>(n), n};
   };
   for (int gap : {-9, -3, 0, 2, 14})
     for (int width = 0; width < 400; ++width) {
@@ -207,7 +209,7 @@ static void checkTracking() {
       if (gap < 0)
         check(limit <= 32);
       const auto available =
-          lc::trackingBudget(width, gap, limit, measure, [&] { return size_t(width / (10 + gap)); });
+          lc::trackingBudget(width, gap, limit, measure, [&] { return static_cast<size_t>(width / (10 + gap)); });
       check(measure(available).second == std::min<size_t>(16, width / (10 + gap)));
     }
 }
@@ -226,7 +228,7 @@ static void checkText() {
   run.reset();
   Commands first;
   append(first, 9, 1);
-  append(first, 8, id);
+  append(first, 8, static_cast<float>(id));
   first[24 + 4] = 2;
   append(first, 11);
   auto reject = [&](const Commands &data, const lc::TextStore &store) {
@@ -254,7 +256,7 @@ static void checkText() {
   reject(first, runs);
   check(owned.expired());
   Commands legacy;
-  append(legacy, 8, runs.add(std::make_shared<TestRun>()));
+  append(legacy, 8, static_cast<float>(runs.add(std::make_shared<TestRun>())));
   legacy[4] = 1;
   list.submit(1, legacy, {}, {}, runs.runs());
   check(list.text().size() == 1);
@@ -292,7 +294,7 @@ int main() {
     append(next, 4);
     append(next, 10, 2);
     list.submit(2, next, {1}, images);
-    check(list.commands().size() == 4 * 24 && list.commands()[2 * 24 + 13] == 1);
+    check(list.commands().size() == 4 * stride && list.commands()[2 * stride + 13] == 1);
     check(list.images().size() == 2 && *list.images()[0] == 9 && *list.images()[1] == 7);
     auto reject = [&](int version, const Commands &data) {
       bool failed = false;
@@ -366,7 +368,7 @@ int main() {
       ring[3] = ring[4] = 16;
       ring[10] = 2;
       const int omitted = horizontal ? 1024 : 512;
-      ring[11] = 4096 + omitted + (horizontal ? 32 : 12);
+      ring[11] = static_cast<float>(4096 + omitted + (horizontal ? 32 : 12));
       ring[horizontal ? 14 : 13] = 6;
       ring[horizontal ? 16 : 17] = 6;
       const int join = horizontal ? 17 : 16;
@@ -378,12 +380,12 @@ int main() {
         list.submit(1, ring, {}, images);
       }
       ring[join] = 0;
-      ring[11] -= omitted;
+      ring[11] -= static_cast<float>(omitted);
       list.submit(2, ring, {}, images);
     }
     Commands deep;
     for (int i = 1; i <= 6000; i++)
-      append(deep, 9, i);
+      append(deep, 9, static_cast<float>(i));
     for (int i = 1; i <= 6000; i++)
       append(deep, 11);
     list.submit(2, deep, {}, images);

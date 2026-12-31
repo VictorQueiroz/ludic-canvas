@@ -5,6 +5,7 @@
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkGradient.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -105,7 +106,7 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       canvas->rotate(p[12] * (180.f / std::numbers::pi_v<float>));
       canvas->scale(p[10], p[11]);
       canvas->translate(-ax, -ay);
-      if (p[14]) {
+      if (p[14] != 0) {
         const auto bounds = SkRect::MakeWH(std::max(0.f, p[3]), std::max(0.f, p[4]));
         const float radius = std::max(0.f, p[13]);
         canvas->clipRRect(SkRRect::MakeRectXY(bounds, radius, radius), true);
@@ -124,7 +125,7 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
     if (op == 7) {
       canvas->restore();
       canvas->save();
-      if (p[0])
+      if (p[0] != 0)
         canvas->clipRect(SkRect::MakeXYWH(p[1], p[2], p[3], p[4]));
       continue;
     }
@@ -134,7 +135,7 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
     auto rect = SkRect::MakeXYWH(p[0], p[1], std::max(0.f, p[2]), std::max(0.f, p[3]));
     const float *shape = p + (op == 2 ? 13 : 10);
     if (op <= 2 && list.version() == 2 && shape[0] >= 4096) {
-      const int flags = static_cast<int>(shape[0]);
+      const auto flags = static_cast<uint32_t>(shape[0]);
       const float *bottom = op == 2 ? p + 8 : p + 4;
       SkRuntimeShaderBuilder builder(surface_);
       builder.uniform("center") = SkV2{rect.centerX(), rect.centerY()};
@@ -142,8 +143,8 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       builder.uniform("radii") = SkV4{shape[1], shape[2], shape[3], shape[4]};
       builder.uniform("first") = SkV4{p[4], p[5], p[6], p[7]};
       builder.uniform("last") = SkV4{bottom[0], bottom[1], bottom[2], bottom[3]};
-      builder.uniform("kinds") = float(flags & 255);
-      builder.uniform("omitted") = float((flags >> 8) & 15);
+      builder.uniform("kinds") = static_cast<float>(flags & 255);
+      builder.uniform("omitted") = static_cast<float>((flags >> 8) & 15);
       builder.uniform("stroke") = op == 1 ? p[9] : 0.f;
       rect.outset(shape[5] + 1, shape[6] + 1);
       paint.setColor(SK_ColorWHITE);
@@ -163,7 +164,7 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       rect.inset(p[9] / 2, p[9] / 2);
       // Arc version 1: a positive sweep on an untreated ring. Rasterize the
       // stroke after applying the complete layer transform, including subpixels.
-      if (list.version() == 2 && !p[10] && p[12] > 0 && p[12] <= 360) {
+      if (list.version() == 2 && p[10] == 0 && p[12] > 0 && p[12] <= 360) {
         paint.setStrokeCap(SkPaint::kRound_Cap);
         canvas->drawArc(rect, p[11], p[12], false, paint);
         break;
@@ -172,11 +173,11 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       break;
     }
     case 2: {
-      const SkPoint points[2] = {{p[0], p[1]}, {p[0], p[1] + p[3]}};
-      const SkColor4f colors[2] = {color(p + 4), color(p + 8)};
+      const std::array<SkPoint, 2> points{SkPoint{p[0], p[1]}, SkPoint{p[0], p[1] + p[3]}};
+      const std::array<SkColor4f, 2> colors{color(p + 4), color(p + 8)};
       paint.setColor(SK_ColorWHITE);
       paint.setShader(
-          SkShaders::LinearGradient(points, SkGradient(SkGradient::Colors(colors, SkTileMode::kClamp),
+          SkShaders::LinearGradient(points.data(), SkGradient(SkGradient::Colors(colors, SkTileMode::kClamp),
                                                        {SkGradient::Interpolation::InPremul::kYes})));
       canvas->drawRoundRect(rect, p[12], p[12], paint);
       break;
@@ -187,10 +188,10 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       if (p[2] <= 0 || p[3] <= 0 || p[8] == p[10] || p[9] == p[11])
         break;
       // Map image pixel coordinates into the destination, preserving UV flips.
-      const float sx = p[2] / ((p[10] - p[8]) * image->width()),
-                  sy = p[3] / ((p[11] - p[9]) * image->height());
+      const auto width = static_cast<float>(image->width()), height = static_cast<float>(image->height());
+      const float sx = p[2] / ((p[10] - p[8]) * width), sy = p[3] / ((p[11] - p[9]) * height);
       SkMatrix matrix;
-      matrix.setScaleTranslate(sx, sy, p[0] - p[8] * image->width() * sx, p[1] - p[9] * image->height() * sy);
+      matrix.setScaleTranslate(sx, sy, p[0] - p[8] * width * sx, p[1] - p[9] * height * sy);
       SkRuntimeShaderBuilder builder(op == 4 ? glyph_ : image_);
       if (op == 4) {
         builder.child("atlas") = image->makeRawShader(SkTileMode::kClamp, SkTileMode::kClamp,
@@ -222,7 +223,7 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       builder.uniform("color") = SkV4{p[4], p[5], p[6], p[7]};
       builder.uniform("falloff") = p[8];
       builder.uniform("linearProfile") = p[11];
-      builder.uniform("pulse") = float(1 + p[9] * std::sin(time * 2.2 + p[10]));
+      builder.uniform("pulse") = static_cast<float>(1 + p[9] * std::sin(time * 2.2 + p[10]));
       paint.setColor(SK_ColorWHITE);
       paint.setShader(builder.makeShader());
       canvas->drawRect(SkRect::MakeXYWH(p[0] - p[2], p[1] - p[3], p[2] * 2, p[3] * 2), paint);
@@ -233,8 +234,8 @@ void SkiaRenderer::draw(SkCanvas *canvas, const SkiaList &list, double time) {
       paint.setStrokeCap(SkPaint::kRound_Cap);
       paint.setStrokeWidth(p[8]);
       if (p[9] > 0) {
-        const float intervals[2] = {p[9] * .55f, p[9] * .45f};
-        paint.setPathEffect(SkDashPathEffect::Make(intervals, -time * p[10]));
+        const std::array<float, 2> intervals{p[9] * .55f, p[9] * .45f};
+        paint.setPathEffect(SkDashPathEffect::Make(intervals, static_cast<float>(-time * p[10])));
       }
       canvas->drawLine(p[0], p[1], p[2], p[3], paint);
       break;

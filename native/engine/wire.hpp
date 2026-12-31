@@ -162,25 +162,25 @@ inline void write(std::uint8_t* out, std::uint32_t phase, std::uint32_t handle, 
   out[27] = static_cast<std::uint8_t>(velocityHigh >> 24);
 }
 inline std::uint32_t phase(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t handle(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 inline std::uint32_t id(const std::uint8_t* in) {
-  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+  return (static_cast<std::uint32_t>(in[8]) << 0) | (static_cast<std::uint32_t>(in[9]) << 8) | (static_cast<std::uint32_t>(in[10]) << 16) | (static_cast<std::uint32_t>(in[11]) << 24);
 }
 inline std::uint32_t positionLow(const std::uint8_t* in) {
-  return (std::uint32_t(in[12]) << 0) | (std::uint32_t(in[13]) << 8) | (std::uint32_t(in[14]) << 16) | (std::uint32_t(in[15]) << 24);
+  return (static_cast<std::uint32_t>(in[12]) << 0) | (static_cast<std::uint32_t>(in[13]) << 8) | (static_cast<std::uint32_t>(in[14]) << 16) | (static_cast<std::uint32_t>(in[15]) << 24);
 }
 inline std::uint32_t positionHigh(const std::uint8_t* in) {
-  return (std::uint32_t(in[16]) << 0) | (std::uint32_t(in[17]) << 8) | (std::uint32_t(in[18]) << 16) | (std::uint32_t(in[19]) << 24);
+  return (static_cast<std::uint32_t>(in[16]) << 0) | (static_cast<std::uint32_t>(in[17]) << 8) | (static_cast<std::uint32_t>(in[18]) << 16) | (static_cast<std::uint32_t>(in[19]) << 24);
 }
 inline std::uint32_t velocityLow(const std::uint8_t* in) {
-  return (std::uint32_t(in[20]) << 0) | (std::uint32_t(in[21]) << 8) | (std::uint32_t(in[22]) << 16) | (std::uint32_t(in[23]) << 24);
+  return (static_cast<std::uint32_t>(in[20]) << 0) | (static_cast<std::uint32_t>(in[21]) << 8) | (static_cast<std::uint32_t>(in[22]) << 16) | (static_cast<std::uint32_t>(in[23]) << 24);
 }
 inline std::uint32_t velocityHigh(const std::uint8_t* in) {
-  return (std::uint32_t(in[24]) << 0) | (std::uint32_t(in[25]) << 8) | (std::uint32_t(in[26]) << 16) | (std::uint32_t(in[27]) << 24);
+  return (static_cast<std::uint32_t>(in[24]) << 0) | (static_cast<std::uint32_t>(in[25]) << 8) | (static_cast<std::uint32_t>(in[26]) << 16) | (static_cast<std::uint32_t>(in[27]) << 24);
 }
 }
 namespace Channel {
@@ -228,34 +228,34 @@ inline void write(std::uint8_t* out, std::uint32_t node, std::uint32_t generatio
   out[39] = static_cast<std::uint8_t>(targetHigh >> 24);
 }
 inline std::uint32_t node(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t generation(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 inline std::uint32_t property(const std::uint8_t* in) {
-  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+  return (static_cast<std::uint32_t>(in[8]) << 0) | (static_cast<std::uint32_t>(in[9]) << 8) | (static_cast<std::uint32_t>(in[10]) << 16) | (static_cast<std::uint32_t>(in[11]) << 24);
 }
 inline std::uint32_t handle(const std::uint8_t* in) {
-  return (std::uint32_t(in[12]) << 0) | (std::uint32_t(in[13]) << 8) | (std::uint32_t(in[14]) << 16) | (std::uint32_t(in[15]) << 24);
+  return (static_cast<std::uint32_t>(in[12]) << 0) | (static_cast<std::uint32_t>(in[13]) << 8) | (static_cast<std::uint32_t>(in[14]) << 16) | (static_cast<std::uint32_t>(in[15]) << 24);
 }
 inline std::uint32_t id(const std::uint8_t* in) {
-  return (std::uint32_t(in[16]) << 0) | (std::uint32_t(in[17]) << 8) | (std::uint32_t(in[18]) << 16) | (std::uint32_t(in[19]) << 24);
+  return (static_cast<std::uint32_t>(in[16]) << 0) | (static_cast<std::uint32_t>(in[17]) << 8) | (static_cast<std::uint32_t>(in[18]) << 16) | (static_cast<std::uint32_t>(in[19]) << 24);
 }
 inline std::uint32_t action(const std::uint8_t* in) {
-  return (std::uint32_t(in[20]) << 0) | (std::uint32_t(in[21]) << 8) | (std::uint32_t(in[22]) << 16) | (std::uint32_t(in[23]) << 24);
+  return (static_cast<std::uint32_t>(in[20]) << 0) | (static_cast<std::uint32_t>(in[21]) << 8) | (static_cast<std::uint32_t>(in[22]) << 16) | (static_cast<std::uint32_t>(in[23]) << 24);
 }
 inline std::uint32_t fromLow(const std::uint8_t* in) {
-  return (std::uint32_t(in[24]) << 0) | (std::uint32_t(in[25]) << 8) | (std::uint32_t(in[26]) << 16) | (std::uint32_t(in[27]) << 24);
+  return (static_cast<std::uint32_t>(in[24]) << 0) | (static_cast<std::uint32_t>(in[25]) << 8) | (static_cast<std::uint32_t>(in[26]) << 16) | (static_cast<std::uint32_t>(in[27]) << 24);
 }
 inline std::uint32_t fromHigh(const std::uint8_t* in) {
-  return (std::uint32_t(in[28]) << 0) | (std::uint32_t(in[29]) << 8) | (std::uint32_t(in[30]) << 16) | (std::uint32_t(in[31]) << 24);
+  return (static_cast<std::uint32_t>(in[28]) << 0) | (static_cast<std::uint32_t>(in[29]) << 8) | (static_cast<std::uint32_t>(in[30]) << 16) | (static_cast<std::uint32_t>(in[31]) << 24);
 }
 inline std::uint32_t targetLow(const std::uint8_t* in) {
-  return (std::uint32_t(in[32]) << 0) | (std::uint32_t(in[33]) << 8) | (std::uint32_t(in[34]) << 16) | (std::uint32_t(in[35]) << 24);
+  return (static_cast<std::uint32_t>(in[32]) << 0) | (static_cast<std::uint32_t>(in[33]) << 8) | (static_cast<std::uint32_t>(in[34]) << 16) | (static_cast<std::uint32_t>(in[35]) << 24);
 }
 inline std::uint32_t targetHigh(const std::uint8_t* in) {
-  return (std::uint32_t(in[36]) << 0) | (std::uint32_t(in[37]) << 8) | (std::uint32_t(in[38]) << 16) | (std::uint32_t(in[39]) << 24);
+  return (static_cast<std::uint32_t>(in[36]) << 0) | (static_cast<std::uint32_t>(in[37]) << 8) | (static_cast<std::uint32_t>(in[38]) << 16) | (static_cast<std::uint32_t>(in[39]) << 24);
 }
 }
 namespace Geometry {
@@ -279,16 +279,16 @@ inline void write(std::uint8_t* out, std::uint32_t version, std::uint32_t bytes,
   out[15] = static_cast<std::uint8_t>(passes >> 24);
 }
 inline std::uint32_t version(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t bytes(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 inline std::uint32_t count(const std::uint8_t* in) {
-  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+  return (static_cast<std::uint32_t>(in[8]) << 0) | (static_cast<std::uint32_t>(in[9]) << 8) | (static_cast<std::uint32_t>(in[10]) << 16) | (static_cast<std::uint32_t>(in[11]) << 24);
 }
 inline std::uint32_t passes(const std::uint8_t* in) {
-  return (std::uint32_t(in[12]) << 0) | (std::uint32_t(in[13]) << 8) | (std::uint32_t(in[14]) << 16) | (std::uint32_t(in[15]) << 24);
+  return (static_cast<std::uint32_t>(in[12]) << 0) | (static_cast<std::uint32_t>(in[13]) << 8) | (static_cast<std::uint32_t>(in[14]) << 16) | (static_cast<std::uint32_t>(in[15]) << 24);
 }
 }
 namespace Box {
@@ -328,28 +328,28 @@ inline void write(std::uint8_t* out, std::uint32_t id, std::uint32_t generation,
   out[31] = static_cast<std::uint8_t>(removed >> 24);
 }
 inline std::uint32_t id(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t generation(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 inline std::uint32_t parent(const std::uint8_t* in) {
-  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+  return (static_cast<std::uint32_t>(in[8]) << 0) | (static_cast<std::uint32_t>(in[9]) << 8) | (static_cast<std::uint32_t>(in[10]) << 16) | (static_cast<std::uint32_t>(in[11]) << 24);
 }
 inline std::uint32_t xBits(const std::uint8_t* in) {
-  return (std::uint32_t(in[12]) << 0) | (std::uint32_t(in[13]) << 8) | (std::uint32_t(in[14]) << 16) | (std::uint32_t(in[15]) << 24);
+  return (static_cast<std::uint32_t>(in[12]) << 0) | (static_cast<std::uint32_t>(in[13]) << 8) | (static_cast<std::uint32_t>(in[14]) << 16) | (static_cast<std::uint32_t>(in[15]) << 24);
 }
 inline std::uint32_t yBits(const std::uint8_t* in) {
-  return (std::uint32_t(in[16]) << 0) | (std::uint32_t(in[17]) << 8) | (std::uint32_t(in[18]) << 16) | (std::uint32_t(in[19]) << 24);
+  return (static_cast<std::uint32_t>(in[16]) << 0) | (static_cast<std::uint32_t>(in[17]) << 8) | (static_cast<std::uint32_t>(in[18]) << 16) | (static_cast<std::uint32_t>(in[19]) << 24);
 }
 inline std::uint32_t widthBits(const std::uint8_t* in) {
-  return (std::uint32_t(in[20]) << 0) | (std::uint32_t(in[21]) << 8) | (std::uint32_t(in[22]) << 16) | (std::uint32_t(in[23]) << 24);
+  return (static_cast<std::uint32_t>(in[20]) << 0) | (static_cast<std::uint32_t>(in[21]) << 8) | (static_cast<std::uint32_t>(in[22]) << 16) | (static_cast<std::uint32_t>(in[23]) << 24);
 }
 inline std::uint32_t heightBits(const std::uint8_t* in) {
-  return (std::uint32_t(in[24]) << 0) | (std::uint32_t(in[25]) << 8) | (std::uint32_t(in[26]) << 16) | (std::uint32_t(in[27]) << 24);
+  return (static_cast<std::uint32_t>(in[24]) << 0) | (static_cast<std::uint32_t>(in[25]) << 8) | (static_cast<std::uint32_t>(in[26]) << 16) | (static_cast<std::uint32_t>(in[27]) << 24);
 }
 inline std::uint32_t removed(const std::uint8_t* in) {
-  return (std::uint32_t(in[28]) << 0) | (std::uint32_t(in[29]) << 8) | (std::uint32_t(in[30]) << 16) | (std::uint32_t(in[31]) << 24);
+  return (static_cast<std::uint32_t>(in[28]) << 0) | (static_cast<std::uint32_t>(in[29]) << 8) | (static_cast<std::uint32_t>(in[30]) << 16) | (static_cast<std::uint32_t>(in[31]) << 24);
 }
 }
 namespace Draw {
@@ -421,52 +421,52 @@ inline void write(std::uint8_t* out, std::uint32_t version, std::uint32_t bytes,
   out[63] = static_cast<std::uint8_t>(runs >> 24);
 }
 inline std::uint32_t version(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t bytes(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 inline std::uint32_t root(const std::uint8_t* in) {
-  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+  return (static_cast<std::uint32_t>(in[8]) << 0) | (static_cast<std::uint32_t>(in[9]) << 8) | (static_cast<std::uint32_t>(in[10]) << 16) | (static_cast<std::uint32_t>(in[11]) << 24);
 }
 inline std::uint32_t serial(const std::uint8_t* in) {
-  return (std::uint32_t(in[12]) << 0) | (std::uint32_t(in[13]) << 8) | (std::uint32_t(in[14]) << 16) | (std::uint32_t(in[15]) << 24);
+  return (static_cast<std::uint32_t>(in[12]) << 0) | (static_cast<std::uint32_t>(in[13]) << 8) | (static_cast<std::uint32_t>(in[14]) << 16) | (static_cast<std::uint32_t>(in[15]) << 24);
 }
 inline std::uint32_t base(const std::uint8_t* in) {
-  return (std::uint32_t(in[16]) << 0) | (std::uint32_t(in[17]) << 8) | (std::uint32_t(in[18]) << 16) | (std::uint32_t(in[19]) << 24);
+  return (static_cast<std::uint32_t>(in[16]) << 0) | (static_cast<std::uint32_t>(in[17]) << 8) | (static_cast<std::uint32_t>(in[18]) << 16) | (static_cast<std::uint32_t>(in[19]) << 24);
 }
 inline std::uint32_t format(const std::uint8_t* in) {
-  return (std::uint32_t(in[20]) << 0) | (std::uint32_t(in[21]) << 8) | (std::uint32_t(in[22]) << 16) | (std::uint32_t(in[23]) << 24);
+  return (static_cast<std::uint32_t>(in[20]) << 0) | (static_cast<std::uint32_t>(in[21]) << 8) | (static_cast<std::uint32_t>(in[22]) << 16) | (static_cast<std::uint32_t>(in[23]) << 24);
 }
 inline std::uint32_t epoch(const std::uint8_t* in) {
-  return (std::uint32_t(in[24]) << 0) | (std::uint32_t(in[25]) << 8) | (std::uint32_t(in[26]) << 16) | (std::uint32_t(in[27]) << 24);
+  return (static_cast<std::uint32_t>(in[24]) << 0) | (static_cast<std::uint32_t>(in[25]) << 8) | (static_cast<std::uint32_t>(in[26]) << 16) | (static_cast<std::uint32_t>(in[27]) << 24);
 }
 inline std::uint32_t widthBits(const std::uint8_t* in) {
-  return (std::uint32_t(in[28]) << 0) | (std::uint32_t(in[29]) << 8) | (std::uint32_t(in[30]) << 16) | (std::uint32_t(in[31]) << 24);
+  return (static_cast<std::uint32_t>(in[28]) << 0) | (static_cast<std::uint32_t>(in[29]) << 8) | (static_cast<std::uint32_t>(in[30]) << 16) | (static_cast<std::uint32_t>(in[31]) << 24);
 }
 inline std::uint32_t heightBits(const std::uint8_t* in) {
-  return (std::uint32_t(in[32]) << 0) | (std::uint32_t(in[33]) << 8) | (std::uint32_t(in[34]) << 16) | (std::uint32_t(in[35]) << 24);
+  return (static_cast<std::uint32_t>(in[32]) << 0) | (static_cast<std::uint32_t>(in[33]) << 8) | (static_cast<std::uint32_t>(in[34]) << 16) | (static_cast<std::uint32_t>(in[35]) << 24);
 }
 inline std::uint32_t physicalWidth(const std::uint8_t* in) {
-  return (std::uint32_t(in[36]) << 0) | (std::uint32_t(in[37]) << 8) | (std::uint32_t(in[38]) << 16) | (std::uint32_t(in[39]) << 24);
+  return (static_cast<std::uint32_t>(in[36]) << 0) | (static_cast<std::uint32_t>(in[37]) << 8) | (static_cast<std::uint32_t>(in[38]) << 16) | (static_cast<std::uint32_t>(in[39]) << 24);
 }
 inline std::uint32_t physicalHeight(const std::uint8_t* in) {
-  return (std::uint32_t(in[40]) << 0) | (std::uint32_t(in[41]) << 8) | (std::uint32_t(in[42]) << 16) | (std::uint32_t(in[43]) << 24);
+  return (static_cast<std::uint32_t>(in[40]) << 0) | (static_cast<std::uint32_t>(in[41]) << 8) | (static_cast<std::uint32_t>(in[42]) << 16) | (static_cast<std::uint32_t>(in[43]) << 24);
 }
 inline std::uint32_t timeLow(const std::uint8_t* in) {
-  return (std::uint32_t(in[44]) << 0) | (std::uint32_t(in[45]) << 8) | (std::uint32_t(in[46]) << 16) | (std::uint32_t(in[47]) << 24);
+  return (static_cast<std::uint32_t>(in[44]) << 0) | (static_cast<std::uint32_t>(in[45]) << 8) | (static_cast<std::uint32_t>(in[46]) << 16) | (static_cast<std::uint32_t>(in[47]) << 24);
 }
 inline std::uint32_t timeHigh(const std::uint8_t* in) {
-  return (std::uint32_t(in[48]) << 0) | (std::uint32_t(in[49]) << 8) | (std::uint32_t(in[50]) << 16) | (std::uint32_t(in[51]) << 24);
+  return (static_cast<std::uint32_t>(in[48]) << 0) | (static_cast<std::uint32_t>(in[49]) << 8) | (static_cast<std::uint32_t>(in[50]) << 16) | (static_cast<std::uint32_t>(in[51]) << 24);
 }
 inline std::uint32_t resources(const std::uint8_t* in) {
-  return (std::uint32_t(in[52]) << 0) | (std::uint32_t(in[53]) << 8) | (std::uint32_t(in[54]) << 16) | (std::uint32_t(in[55]) << 24);
+  return (static_cast<std::uint32_t>(in[52]) << 0) | (static_cast<std::uint32_t>(in[53]) << 8) | (static_cast<std::uint32_t>(in[54]) << 16) | (static_cast<std::uint32_t>(in[55]) << 24);
 }
 inline std::uint32_t commands(const std::uint8_t* in) {
-  return (std::uint32_t(in[56]) << 0) | (std::uint32_t(in[57]) << 8) | (std::uint32_t(in[58]) << 16) | (std::uint32_t(in[59]) << 24);
+  return (static_cast<std::uint32_t>(in[56]) << 0) | (static_cast<std::uint32_t>(in[57]) << 8) | (static_cast<std::uint32_t>(in[58]) << 16) | (static_cast<std::uint32_t>(in[59]) << 24);
 }
 inline std::uint32_t runs(const std::uint8_t* in) {
-  return (std::uint32_t(in[60]) << 0) | (std::uint32_t(in[61]) << 8) | (std::uint32_t(in[62]) << 16) | (std::uint32_t(in[63]) << 24);
+  return (static_cast<std::uint32_t>(in[60]) << 0) | (static_cast<std::uint32_t>(in[61]) << 8) | (static_cast<std::uint32_t>(in[62]) << 16) | (static_cast<std::uint32_t>(in[63]) << 24);
 }
 }
 namespace Range {
@@ -486,13 +486,13 @@ inline void write(std::uint8_t* out, std::uint32_t reference, std::uint32_t star
   out[11] = static_cast<std::uint8_t>(count >> 24);
 }
 inline std::uint32_t reference(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t start(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 inline std::uint32_t count(const std::uint8_t* in) {
-  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+  return (static_cast<std::uint32_t>(in[8]) << 0) | (static_cast<std::uint32_t>(in[9]) << 8) | (static_cast<std::uint32_t>(in[10]) << 16) | (static_cast<std::uint32_t>(in[11]) << 24);
 }
 }
 namespace Batch {
@@ -512,13 +512,13 @@ inline void write(std::uint8_t* out, std::uint32_t version, std::uint32_t bytes,
   out[11] = static_cast<std::uint8_t>(count >> 24);
 }
 inline std::uint32_t version(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t bytes(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 inline std::uint32_t count(const std::uint8_t* in) {
-  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+  return (static_cast<std::uint32_t>(in[8]) << 0) | (static_cast<std::uint32_t>(in[9]) << 8) | (static_cast<std::uint32_t>(in[10]) << 16) | (static_cast<std::uint32_t>(in[11]) << 24);
 }
 }
 namespace Request {
@@ -534,10 +534,10 @@ inline void write(std::uint8_t* out, std::uint32_t id, std::uint32_t key) {
   out[7] = static_cast<std::uint8_t>(key >> 24);
 }
 inline std::uint32_t id(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t key(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 }
 namespace Record {
@@ -565,22 +565,23 @@ inline void write(std::uint8_t* out, std::uint32_t bytes, std::uint32_t kind, st
   out[19] = static_cast<std::uint8_t>(value >> 24);
 }
 inline std::uint32_t bytes(const std::uint8_t* in) {
-  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+  return (static_cast<std::uint32_t>(in[0]) << 0) | (static_cast<std::uint32_t>(in[1]) << 8) | (static_cast<std::uint32_t>(in[2]) << 16) | (static_cast<std::uint32_t>(in[3]) << 24);
 }
 inline std::uint32_t kind(const std::uint8_t* in) {
-  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+  return (static_cast<std::uint32_t>(in[4]) << 0) | (static_cast<std::uint32_t>(in[5]) << 8) | (static_cast<std::uint32_t>(in[6]) << 16) | (static_cast<std::uint32_t>(in[7]) << 24);
 }
 inline std::uint32_t id(const std::uint8_t* in) {
-  return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
+  return (static_cast<std::uint32_t>(in[8]) << 0) | (static_cast<std::uint32_t>(in[9]) << 8) | (static_cast<std::uint32_t>(in[10]) << 16) | (static_cast<std::uint32_t>(in[11]) << 24);
 }
 inline std::uint32_t key(const std::uint8_t* in) {
-  return (std::uint32_t(in[12]) << 0) | (std::uint32_t(in[13]) << 8) | (std::uint32_t(in[14]) << 16) | (std::uint32_t(in[15]) << 24);
+  return (static_cast<std::uint32_t>(in[12]) << 0) | (static_cast<std::uint32_t>(in[13]) << 8) | (static_cast<std::uint32_t>(in[14]) << 16) | (static_cast<std::uint32_t>(in[15]) << 24);
 }
 inline std::uint32_t value(const std::uint8_t* in) {
-  return (std::uint32_t(in[16]) << 0) | (std::uint32_t(in[17]) << 8) | (std::uint32_t(in[18]) << 16) | (std::uint32_t(in[19]) << 24);
+  return (static_cast<std::uint32_t>(in[16]) << 0) | (static_cast<std::uint32_t>(in[17]) << 8) | (static_cast<std::uint32_t>(in[18]) << 16) | (static_cast<std::uint32_t>(in[19]) << 24);
 }
 }
 inline bool validSemanticValue(std::uint32_t tag, std::uint32_t value) {
+  // NOLINTBEGIN(bugprone-branch-clone): one case per schema tag; neighbors often share a value type.
   switch (tag) {
     case 1: return value == Value::Clear || value == Value::Number;
     case 2: return value == Value::Clear || value == Value::String;
@@ -630,5 +631,6 @@ inline bool validSemanticValue(std::uint32_t tag, std::uint32_t value) {
     case 103: return value == Value::Clear || value == Value::Number;
     default: return false;
   }
+  // NOLINTEND(bugprone-branch-clone)
 }
 }  // namespace lc::wire

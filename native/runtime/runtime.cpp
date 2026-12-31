@@ -14,6 +14,9 @@ namespace lc::host {
 void log(Level level, const char* message) { lc_host_log(static_cast<int>(level), message, std::strlen(message)); }
 }  // namespace lc::host
 
+// libc++ and libc++abi look the symbols below up by name and signature.
+// NOLINTBEGIN(bugprone-reserved-identifier, modernize-avoid-variadic-functions): fixed library ABI.
+
 // Called by libc++ hardening/assertions. The format string is reported as-is.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpragma-clang-attribute"
@@ -37,3 +40,4 @@ extern "C" [[noreturn]] void __cxa_pure_virtual() {
   lc::host::log(lc::host::Level::Error, "pure virtual function called");
   __builtin_trap();
 }
+// NOLINTEND(bugprone-reserved-identifier, modernize-avoid-variadic-functions)

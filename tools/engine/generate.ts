@@ -56,14 +56,17 @@ inline void write(std::uint8_t* out, ${fields.map((f) => 'std::uint32_t ' + f).j
     if (field.endsWith('Bits'))
       ts += `  ${field.slice(0, -4)}: (view: DataView, at: number) => view.getFloat32(at + ${4 * i}, true),\n`;
     cpp += `inline std::uint32_t ${field}(const std::uint8_t* in) {
-  return ${[0, 1, 2, 3].map((j) => '(std::uint32_t(in[' + (4 * i + j) + ']) << ' + 8 * j + ')').join(' | ')};
+  return ${[0, 1, 2, 3].map((j) => '(static_cast<std::uint32_t>(in[' + (4 * i + j) + ']) << ' + 8 * j + ')').join(' | ')};
 }
 `;
   }
   ts += '};\n';
   cpp += '}\n';
 }
-cpp += 'inline bool validSemanticValue(std::uint32_t tag, std::uint32_t value) {\n  switch (tag) {\n';
+cpp += `inline bool validSemanticValue(std::uint32_t tag, std::uint32_t value) {
+  // NOLINTBEGIN(bugprone-branch-clone): one case per schema tag; neighbors often share a value type.
+  switch (tag) {
+`;
 
 let fields =
   banner +
@@ -87,7 +90,7 @@ for (const [path, start, scalar, keys] of semantics) {
   }
 }
 fields += '  ] as const;\n}\n';
-cpp += '    default: return false;\n  }\n}\n}  // namespace lc::wire\n';
+cpp += '    default: return false;\n  }\n  // NOLINTEND(bugprone-branch-clone)\n}\n}  // namespace lc::wire\n';
 names += 'default: throw std::runtime_error("Invalid semantic field");\n}\n';
 
 for (const [file, content] of [

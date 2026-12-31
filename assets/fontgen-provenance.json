@@ -1,6 +1,6 @@
 {
   "source": "tools/fontgen/wasm",
-  "sourceSha256": "9fc3ac8a6afe4861c1f8ddd7bb586a89ae1a29ef52647dcc714d34db807eafa6",
+  "sourceSha256": "e643842dd6f9f8a82d3db4eed2e934313d79cac8b59b7d3a9049eb15165c7491",
   "target": "wasm32-wasip1 command, SIMD, bulk memory, exception handling",
   "compiler": "Homebrew clang version 23.1.4",
   "wasiSdk": "wasi-sdk-34",

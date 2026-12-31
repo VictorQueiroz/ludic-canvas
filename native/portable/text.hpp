@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -33,10 +34,13 @@ struct TextRun {
   // Only selection runs retain UTF-16 offsets. Wrapped lines share a boundary:
   // the caret there belongs to the beginning of the next line.
   std::vector<TextLine> lines;
+  TextRun() = default;
+  TextRun(const TextRun &) = delete;
+  TextRun &operator=(const TextRun &) = delete;
   virtual ~TextRun() = default;
   virtual void paint(SkCanvas &, const SkPaint &, const SkPaint &) const = 0;
 
-  std::vector<float> carets() const {
+  [[nodiscard]] std::vector<float> carets() const {
     std::vector<float> result;
     for (const auto &line : lines) {
       result.resize(line.start);
@@ -45,17 +49,17 @@ struct TextRun {
     return result;
   }
 
-  std::vector<TextRect> range(uint32_t start, uint32_t end) const {
+  [[nodiscard]] std::vector<TextRect> range(uint32_t start, uint32_t end) const {
     if (end < start)
       std::swap(start, end);
     std::vector<TextRect> result;
     if (lines.empty())
       return result;
     if (start == end) {
-      for (auto it = lines.rbegin(); it != lines.rend(); ++it)
-        if (start >= it->start) {
-          auto at = std::min<size_t>(start - it->start, it->positions.size() - 1);
-          result.push_back({it->positions[at], it->y, 0, it->height});
+      for (const auto &line : std::views::reverse(lines))
+        if (start >= line.start) {
+          auto at = std::min<size_t>(start - line.start, line.positions.size() - 1);
+          result.push_back({line.positions[at], line.y, 0, line.height});
           break;
         }
       return result;
@@ -89,8 +93,8 @@ public:
     runs_.emplace(++next_, std::move(run));
     return next_;
   }
-  const RunTable &runs() const { return runs_; }
-  RunPtr get(uint32_t id) const {
+  [[nodiscard]] const RunTable &runs() const { return runs_; }
+  [[nodiscard]] RunPtr get(uint32_t id) const {
     auto it = runs_.find(id);
     if (it == runs_.end())
       throw std::runtime_error("Unknown native text run");

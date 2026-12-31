@@ -16,6 +16,9 @@ struct FontOwner {
   FT_Library library = nullptr;
   FT_Face face = nullptr;
   msdfgen::FontHandle* handle = nullptr;
+  FontOwner() = default;
+  FontOwner(const FontOwner&) = delete;
+  FontOwner& operator=(const FontOwner&) = delete;
   ~FontOwner() {
     if (handle) msdfgen::destroyFont(handle);
     if (face) FT_Done_Face(face);
@@ -62,8 +65,9 @@ int main(int argc, char** argv) {
   std::vector<msdf_atlas::GlyphGeometry> glyphs;
   msdf_atlas::FontGeometry geometry(&glyphs);
   // FreeType exposes legacy kern-table pairs. GPOS positioning needs a shaping engine.
+  // NOLINTNEXTLINE(bugprone-signed-bitwise): FreeType macro over its signed face_flags.
   const int loaded = geometry.loadCharset(owner.handle, 1.0, charset, false, FT_HAS_KERNING(owner.face));
-  if (loaded <= 0 || !geometry.getGlyph(msdf_atlas::unicode_t(63))) return fail("Font must provide outline glyphs and a '?' fallback");
+  if (loaded <= 0 || !geometry.getGlyph(static_cast<msdf_atlas::unicode_t>('?'))) return fail("Font must provide outline glyphs and a '?' fallback");
   if (static_cast<std::size_t>(loaded) != charset.size()) {
     std::fprintf(stderr, "Missing codepoints:");
     for (const auto codepoint : charset) if (!geometry.getGlyph(codepoint)) std::fprintf(stderr, " U+%04X", codepoint);
@@ -120,7 +124,7 @@ int main(int argc, char** argv) {
   for (const auto& pair : geometry.getKerning())
     for (const auto left : aliases.at(pair.first.first))
       for (const auto right : aliases.at(pair.first.second)) {
-        if (std::fprintf(pairs, "%s{\"unicode1\":%u,\"unicode2\":%u,\"advance\":%.17g}",
+        if (std::fprintf(pairs, R"(%s{"unicode1":%u,"unicode2":%u,"advance":%.17g})",
             first ? "" : ",", left, right, pair.second) < 0) kerningWritten = false;
         first = false;
       }

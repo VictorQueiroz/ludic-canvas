@@ -1,0 +1,12 @@
+# Test oracle for tools/shaping/compare.ts, built against the system HarfBuzz.
+cmake_minimum_required(VERSION 3.28)
+project(LudicShapingOracle LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/Warnings.cmake")
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
+add_executable(native-shaping native.cpp)
+target_link_libraries(native-shaping PRIVATE PkgConfig::HARFBUZZ)
+lc_strict_warnings(native-shaping)

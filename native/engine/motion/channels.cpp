@@ -59,8 +59,8 @@ bool Channels::commit(std::span<const Change> changes, double time) {
       continue;
     if (!c.id || !c.handle)
       return false;
-    if (auto *frames = std::get_if<KeyframesSpec>(&c.spec->kind)) {
-      for (auto &frame : frames->frames)
+    if (const auto *frames = std::get_if<KeyframesSpec>(&c.spec->kind)) {
+      for (const auto &frame : frames->frames)
         if (frame.value.size() != 1 || !std::isfinite(frame.value[0]) ||
             !(frame.offset >= 0 && frame.offset <= 1))
           return false;
