@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { text } from 'node:stream/consumers';
 import { describe, expect, it } from 'vitest';
-import { planChecks, evaluateChecks } from '../tools/ci/policy.mjs';
+import { planChecks, evaluateChecks, needsWasm } from '../tools/ci/policy.mjs';
 import { get, parseJson } from '../tools/lib/json.ts';
 import { nth } from './support/narrow.ts';
 
@@ -24,6 +24,25 @@ const results = (plan) => ({
 });
 
 describe('CI applicability', () => {
+  it('rebuilds packaged Wasm for build inputs, binaries and unavailable diffs', () => {
+    for (const path of [
+      'native/layout/yoga_bridge.cpp',
+      'native/runtime/runtime.cpp',
+      'tools/fontgen/wasm/workload.cpp',
+      'tools/fontgen/build-wasm.mjs',
+      'cmake/toolchains/fontgen-wasi.cmake',
+      'CMakeLists.txt',
+      'native/engine/check.sh',
+      'tools/ci/check-wasm.sh',
+      '.github/workflows/ci.yml',
+      'assets/layout.wasm',
+      'assets/fontgen.wasm',
+    ])
+      expect(needsWasm(['README.md', path])).toBe(true);
+    expect(needsWasm([])).toBe(true);
+    expect(needsWasm(undefined)).toBe(true);
+    expect(needsWasm(['src/view.ts', 'README.md'])).toBe(false);
+  });
   it('keeps package verification for prose-only changes and explains the exclusions', () => {
     expect(planChecks(['README.md', 'docs/PORTABILITY.md', '.changeset/change.md'])).toMatchObject({
       scope: 'documentation',
@@ -261,6 +280,7 @@ it('selects the full suite when comparison metadata is unavailable', async () =>
     const [result, invalid] = await Promise.all([run('plan'), run('plan', { CI_FULL: 'invalid' })]);
     expect(result.status).toBe(0);
     expect(result.output).toContain('"scope":"full"');
+    expect(result.output).toContain('wasm=true');
     expect(invalid.status).toBe(1);
   });
 });

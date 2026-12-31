@@ -20,5 +20,6 @@ target_link_libraries(lc_layout PRIVATE lc_yoga)
 target_compile_options(lc_layout PRIVATE -flto)
 lc_strict_warnings(lc_layout)
 target_link_options(lc_layout PRIVATE -flto -Wl,--lto-O3 -Wl,--strip-all -Wl,--gc-sections)
+set(LC_ASSET_DIR "${CMAKE_SOURCE_DIR}/assets" CACHE PATH "Destination for packaged Wasm")
 add_custom_command(TARGET lc_layout POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:lc_layout>" "${CMAKE_SOURCE_DIR}/assets/layout.wasm")
+  COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:lc_layout>" "${LC_ASSET_DIR}/layout.wasm")
