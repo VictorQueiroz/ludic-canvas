@@ -181,8 +181,10 @@
   }
 
   /* Hold the first paint for the canvas, but never for long. Links and controls already take focus. */
-  .painting:not(.painted, .unpainted) body {
-    animation: docs-wait 4s step-end;
+  @media (scripting: enabled) and (forced-colors: none) {
+    .painting:not(.painted, .unpainted) body {
+      animation: docs-wait 4s step-end;
+    }
   }
   @keyframes docs-wait {
     from {

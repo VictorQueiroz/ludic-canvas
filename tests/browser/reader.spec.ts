@@ -164,3 +164,25 @@ test('a page embedded after its first paint drops its surroundings', async ({ pa
   await expect(page.locator('body > header')).toBeHidden();
   await expect(page.locator('#game-stage')).toBeVisible();
 });
+
+test('the first paint waits for the canvas under the site security policy', async ({ page }) => {
+  const refused: string[] = [];
+  page.on('console', (message) => {
+    if (/content security policy/i.test(message.text())) refused.push(message.text());
+  });
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/surface-*.js', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  const response = await page.goto(site + '/guide/', { waitUntil: 'commit' });
+  expect(response?.headers()['content-security-policy']).toContain("script-src 'self'");
+  await expect(page.locator('body')).toHaveCSS('opacity', '0');
+  release();
+  await painted(page);
+  await expect(page.locator('body')).toHaveCSS('opacity', '1');
+  expect(refused).toEqual([]);
+});

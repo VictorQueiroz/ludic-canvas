@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import hosting from './vercel.json' with { type: 'json' };
 
 let revision = process.env.VERCEL_GIT_COMMIT_SHA ?? 'unrecorded';
 try {
@@ -10,6 +11,12 @@ try {
 } catch {
   /* Source archives can still build with an explicit unrecorded revision. */
 }
+
+const headers = Object.fromEntries(
+  hosting.headers
+    .filter(({ source }) => source === '/(.*)')
+    .flatMap((rule) => rule.headers.map(({ key, value }) => [key, value])),
+);
 
 export default defineConfig({
   root: 'docs',
@@ -42,4 +49,6 @@ export default defineConfig({
     },
   },
   server: { host: '127.0.0.1' },
+  // Browser tests run under the deployed site's security policy.
+  preview: { headers },
 });
