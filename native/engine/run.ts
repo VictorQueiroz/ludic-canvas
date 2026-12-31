@@ -1,3 +1,4 @@
+import { geometryProbe } from './geometry-probe.ts';
 import { Mutations } from '../../src/runtime/engine/mutations.ts';
 import { Batch, Record } from '../../src/runtime/engine/wire.ts';
 import { interop } from './interop.ts';
@@ -62,3 +63,15 @@ assert.equal(reader.fields(keys).length, Batch.size);
 reader.dispose();
 assert.throws(() => reader.fields(keys));
 assert.equal(data.at(-2), 120);
+if (isMainThread) {
+  const trace = geometryProbe(module);
+  assert.deepEqual(
+    trace.map((sample) => sample.changed),
+    [513, 0, 0, 1, 1, 1, 1, 1, 2],
+  );
+  assert.deepEqual(
+    trace.map((sample) => sample.passes),
+    [1, 1, 1, 2, 3, 4, 5, 6, 7],
+  );
+  console.log('geometry:', trace);
+}

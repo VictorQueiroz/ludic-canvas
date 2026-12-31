@@ -1,4 +1,4 @@
-import { Batch, Request, version as wireVersion } from '../../src/runtime/engine/wire.ts';
+import { Batch, Box, Geometry, Request, version as wireVersion } from '../../src/runtime/engine/wire.ts';
 import { threadInstance } from './instance.ts';
 
 type Bridge = {
@@ -9,13 +9,14 @@ type Bridge = {
   lc_submit(root: number, length: number): number;
   lc_read(root: number, count: number): number;
   lc_result(root: number): number;
+  lc_geometry(root: number, width: number, height: number, scale: number, force: number): number;
   lc_layout(root: number, width: number, height: number, scale: number): number;
   lc_close(root: number): number;
 };
 const word = (n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 
 export function openEngine(module: WebAssembly.Module, version = 1, required = 1) {
-  if (version !== 1 || !word(required) || required & ~29) return;
+  if (version !== 1 || !word(required) || required & ~61) return;
   let api: Bridge;
   let root: number;
   try {
@@ -25,6 +26,7 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
     if (required & 4 && typeof exports.lc_commit !== 'function') return;
     if (required & 8 && typeof exports.lc_read !== 'function') return;
     if (required & 16 && typeof exports.lc_layout !== 'function') return;
+    if (required & 32 && typeof exports.lc_geometry !== 'function') return;
     api = exports as unknown as Bridge;
     root = api.lc_open(version, required) >>> 0;
     if (!root) return;
@@ -47,6 +49,16 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
     ready = false;
   }
   return {
+    geometry(width: number, height: number, scale: number, force = false) {
+      if (!root || !(required & 32)) throw new Error('Geometry unavailable');
+      const start = api.lc_geometry(root, width, height, scale, Number(force)) >>> 0;
+      if (!start) throw new Error('Geometry failed');
+      const header = new DataView(api.memory.buffer, start, Geometry.size);
+      const bytes = Geometry.bytes(header, 0);
+      if (Geometry.version(header, 0) !== wireVersion || bytes !== Geometry.size + Box.size * Geometry.count(header, 0))
+        throw new Error('Invalid geometry');
+      return new DataView(new Uint8Array(api.memory.buffer, start, bytes).slice().buffer);
+    },
     layout(width: number, height: number, scale: number) {
       if (!root || !(required & 16)) throw new Error('Layout unavailable');
       const nodes = api.lc_layout(root, width, height, scale);

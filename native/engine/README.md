@@ -47,11 +47,11 @@ or browser-default qualification.
 
 ## Compatibility and failure behavior
 
-| ABI   | Required mask                                                 | Result                          |
-| ----- | ------------------------------------------------------------- | ------------------------------- |
-| 1     | any subset of 1 (probe), 4 (mutations), 8 (read), 16 (layout) | Explicit root, native or wasm32 |
-| 1     | any other bit                                                 | Unsupported, no root            |
-| Other | any                                                           | Unsupported, no root            |
+| ABI   | Required mask                                                                | Result                          |
+| ----- | ---------------------------------------------------------------------------- | ------------------------------- |
+| 1     | any subset of 1 (probe), 4 (mutations), 8 (read), 16 (layout), 32 (geometry) | Explicit root, native or wasm32 |
+| 1     | any other bit                                                                | Unsupported, no root            |
+| Other | any                                                                          | Unsupported, no root            |
 
 The adapter returns undefined on unsupported initialization so the caller
 can keep using TypeScript. After opening, never retry a submission on a
@@ -186,3 +186,30 @@ took 6.4 ms vs 13.6 ms in a second run. Reference variance alone rules
 out a performance conclusion. Neither sample includes visible presentation
 or qualifies a default change. The reference implementation still rebuilds
 on model changes and scans siblings; large-tree invalidation is separate.
+
+## Changed geometry
+
+Call lc_geometry once for the requested viewport (root, width, height,
+scale, force; 20 scalar input bytes and a four-byte returned pointer).
+The adapter copies the borrowed output before another operation. A
+16-byte Geometry header precedes 32-byte Box records in ascending node
+ID order. Positions are parent-local, in logical points after Yoga's
+pixel-grid rounding. ID zero is the viewport. Replace a row by ID and
+generation, delete tombstones, and use force to reconstruct after loss.
+Full responses include every live row. Keep scrolling and presentation
+transforms separate from layout.
+
+Structural and metric commits dirty layout; other scalar changes reuse
+the existing tree. The native comparison keeps every changed box, without
+consumer filtering. Stable queries bypass Yoga and comparison. Dirty
+queries still rebuild the reference tree on layout mutations and sort a
+snapshot; the byte savings do not establish an end-to-end speedup.
+
+On the 512-child fixture, the initial 81,932-byte commit yielded 513
+boxes in 16,432 bytes. A stable query and a 40-byte opacity update each
+returned just the header without another pass. A 40-byte width edit
+returned 48 bytes. Reparent, remove, ID reuse and metric edits each
+returned one changed row; subtree removal returned two. Each incremental
+state is compared to a forced solve on a second root. Run the engine and
+browser commands above, plus tests/portable-focus.test.tsx for scroll-only
+pointer and focus geometry on the existing portable runtime.

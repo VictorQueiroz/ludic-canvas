@@ -38,6 +38,7 @@ struct Model::Node {
   std::uint32_t parent{};
   bool attached{};
   Field* fields{};
+  std::uint32_t generation{};
 
   static void release(Node* n) {
     while (auto* field = n->fields) {
@@ -80,6 +81,11 @@ Model::Node* Model::find(std::uint32_t id) const noexcept {
   return nullptr;
 }
 
+std::uint32_t Model::generation(std::uint32_t id) const noexcept {
+  auto* node = find(id);
+  return node ? node->generation : 0;
+}
+
 std::uint32_t Model::kind(std::uint32_t id) const noexcept {
   auto* node=find(id);
   return node ? node->kind : 0;
@@ -104,6 +110,7 @@ bool Model::clone(const Model& source) noexcept {
     auto* storage = std::malloc(sizeof(Node));
     if (!storage) return false;
     *tail = new (storage) Node{nullptr,n->id,n->kind,n->parent,n->attached};
+    (*tail)->generation = n->generation;
     for (auto* f = n->fields; f; f = f->next)
       if (!(*tail)->set(f->key, f->bytes())) return false;
     tail = &(*tail)->next;
@@ -118,16 +125,26 @@ bool Model::apply(Bytes batch) noexcept {
   batch = batch.subspan(Batch::size);
   if (count > batch.size() / Record::size) return false;
   Model staged;
+  staged.issued = issued;
+  bool dirty = false;
   if (!staged.clone(*this)) return false;
   for (std::uint32_t i = 0; i < count; ++i) {
     if (batch.size() < Record::size) return false;
     const auto size = Record::bytes(batch.data());
     if (size < Record::size || size > batch.size() || !staged.change(batch.first(size))) return false;
+    const auto op = Record::kind(batch.data());
+    const auto key = Record::key(batch.data());
+    // Topology, text and metric fields affect Yoga. Paint-only updates
+    // still commit, but must not invalidate the cached layout.
+    if (op != Kind::Update || (key >= Style::display && key <= Style::columnGap) ||
+        (key >= Style::fontSize && key <= Style::textWrap) || key == Prop::rich ||
+        key == State::measuredWidth || key == State::measuredHeight) dirty = true;
     batch = batch.subspan(size);
   }
   if (!batch.empty()) return false;
   std::swap(nodes, staged.nodes);
-  ++serial;
+  issued = staged.issued;
+  if (dirty) ++serial;
   return true;
 }
 
@@ -140,10 +157,11 @@ bool Model::change(Bytes record) noexcept {
   if (!id) return false;
   auto* node = find(id);
   if (kind == Kind::Create) {
-    if (node || key < Host::view || key > Host::texts || value || !payload.empty()) return false;
+    if (issued == UINT32_MAX || node || key < Host::view || key > Host::texts || value || !payload.empty()) return false;
     auto* storage = std::malloc(sizeof(Node));
     if (!storage) return false;
     nodes = new (storage) Node{nodes, id, key};
+    nodes->generation = ++issued;
     return true;
   }
   if (!node) return false;

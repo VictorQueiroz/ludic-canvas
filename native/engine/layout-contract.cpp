@@ -87,5 +87,16 @@ int layout_contract() {
   f.add(Kind::Remove, 3);
   calls = 0;
   if (!solve() || tree.node(5) || tree.size() != 4 || calls) return 46;
+  const auto* first = tree.geometry(100, 80, 2, false);
+  if (!first || Geometry::count(first) != 4) return 47;
+  const auto pass = Geometry::passes(first);
+  f.scalar(4, Style::opacity, 0.2);
+  if (!f.apply(model)) return 48;
+  const auto* stable = tree.geometry(100, 80, 2, false);
+  if (!stable || Geometry::passes(stable) != pass || Geometry::count(stable)) return 49;
+  f.scalar(4, Style::left, 17);
+  if (!f.apply(model)) return 50;
+  const auto* sparse = tree.geometry(100, 80, 2, false);
+  if (!sparse || Geometry::count(sparse) != 1 || Box::id(sparse + Geometry::size) != 4) return 51;
   return 0;
 }

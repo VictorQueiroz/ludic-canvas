@@ -16,7 +16,7 @@ thread_local lc::engine::Engine engine;
 }  // namespace
 
 EXPORT(lc_open) uint32_t lc_open(uint32_t version, uint32_t required) {
-  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS | LC_READ | LC_LAYOUT))) return 0;
+  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS | LC_READ | LC_LAYOUT | LC_GEOMETRY))) return 0;
   return engine.create();
 }
 
@@ -87,4 +87,9 @@ EXPORT(lc_layout) uint32_t lc_layout(uint32_t root, float width, float height, f
   auto* tree = engine.layout(root);
   if (!tree || !tree->solve(width,height,scale)) return 0;
   return tree->size();
+}
+
+EXPORT(lc_geometry) const uint8_t* lc_geometry(uint32_t root, float width, float height, float scale, uint32_t force) {
+  auto* tree = engine.layout(root);
+  return tree ? tree->geometry(width,height,scale,force != 0) : nullptr;
 }
