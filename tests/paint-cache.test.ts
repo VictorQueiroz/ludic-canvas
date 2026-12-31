@@ -499,6 +499,18 @@ it.each([
   }
 });
 
+it('draws glyphs that negative spacing carries back into the clip', () => {
+  const { add, root, paint } = surface();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 100 });
+  const style = { fontSize: 14, letterSpacing: -1 } as const;
+  const text = add(region, { children: 'Hello World', style }, { x: 150, y: 10, w: 200, h: 20 }, 'text');
+  const glyphs = () => paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Glyph).length;
+  expect(glyphs()).toBeGreaterThan(0);
+  text.box = { ...text.box, x: 400 };
+  text.repaint();
+  expect(glyphs()).toBe(0);
+});
+
 it('draws the background of a span that reaches into the clip from text outside it', () => {
   const { add, root, paint } = surface();
   const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 200, h: 100 });
