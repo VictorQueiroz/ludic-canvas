@@ -389,3 +389,18 @@ consumer separately checks bundling, opt-out and teardown. Coverage for
 recording, input and platform semantics lives in their browser suites, not
 in the standalone Wasm layout probe. Inspect browser traces and skips there.
 These are deterministic gates, not timing budgets or a hardware baseline.
+
+### Visible input coordinates
+
+Only publish the layer map of the frame actually shown. Range decoding yields
+complete commands, including reused layers. For already-sampled frames,
+presentedLayers composes CSS matrices at presentation, with the same DPR as
+paint. A pending packet, transport acknowledgement or unsampled motion target
+is not presentation. Keep the old map while replacing queued frames. On loss
+publish an empty map so capture cancels instead of falling through to layout.
+
+The root pointer router owns reverse paint order, modal exclusion, ancestor
+clips in each local space, and cancellation at the last valid local point.
+Wheel routing uses the same map. Host coordinates, cursor and capture APIs stay
+in the adapter. The differential probe exercises the range consumer locally,
+not cross-thread presentation timing or a new native event dispatcher.
