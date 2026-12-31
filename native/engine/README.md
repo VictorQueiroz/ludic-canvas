@@ -352,3 +352,15 @@ clips in each local space, and cancellation at the last valid local point.
 Wheel routing uses the same map. Host coordinates, cursor and capture APIs stay
 in the adapter. The differential probe exercises the range consumer locally,
 not cross-thread presentation timing or a new native event dispatcher.
+
+### Scroll ownership
+
+Hit the frontmost eligible region in the visible scene. A native vertical
+region owns the gesture and momentum; a horizontal policy can claim the
+other axis. Nested or obstructed regions that cannot delegate stay on the
+canvas. Do not feed one gesture into both paths. The root updates extents
+before applying reveal/anchor requests, samples the host offset, clamps the
+logical position, and exposes elastic excess only to paint. The driver is
+the mount token: a write from a detached driver must not reach a remount,
+even when the semantic ID is unchanged. A focus request superseded before
+settlement resolves false. No new per-frame host handshake is needed.
