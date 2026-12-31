@@ -40,7 +40,7 @@ export class FrameSignal implements FrameRequests {
   }
   /** Nothing can be drawn. Whatever makes drawing possible again asks for a frame. */
   suspend() {
-    this.#drawing = this.#pending = false;
+    this.#drawing = this.#pending = this.#told = false;
   }
   destroy() {
     this.suspend();
