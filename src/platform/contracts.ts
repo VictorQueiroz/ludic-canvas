@@ -60,8 +60,11 @@ export interface LayoutBackend {
   paddingBottom(node: number): number;
   /** Yoga-resolved bottom margin, including percentages based on the available space before shrink-wrapping. */
   marginBottom?(node: number): number | undefined;
-  /** Optional bulk read: update out in place, fill moved with changed row indices and return their count. */
-  readChangedLayouts?(nodes: Uint32Array, out: Float32Array, moved: Uint32Array): number;
+  /**
+   * Optional bulk read: update out in place, fill moved with changed row indices and return their count.
+   * Undefined leaves every buffer alone and falls back to readLayouts.
+   */
+  readChangedLayouts?(nodes: Uint32Array, out: Float32Array, moved: Uint32Array): number | undefined;
   readLayouts(nodes: Uint32Array, out: Float32Array): void;
 }
 

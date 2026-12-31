@@ -10,6 +10,7 @@ import { AnimatedValue } from '../src/runtime/motion/animated-value.ts';
 import { AnimatedValueSystem } from '../src/runtime/motion/values.ts';
 import { HostNode, type RuntimeContext, type Box } from '../src/runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../src/runtime/paint.ts';
+import { TextBatchHandle } from '../src/runtime/text-batch.ts';
 import type { AnyProps, HostType } from '../src/runtime/types.ts';
 import { present } from '../src/present.ts';
 import { last, nth } from './support/narrow.ts';
@@ -28,10 +29,13 @@ function drawn(commands: number[]) {
   }
   return draws;
 }
+/** A moved coordinate can differ in its last 32-bit digit. */
+const round = (values: readonly number[]) => values.map((value) => Math.round(value * 1e3) / 1e3 + 0);
 /** Moving a box can round its last digits differently from placing it. */
-const bounds = ({ abs }: HostNode) => [abs.x, abs.y, abs.w, abs.h].map((value) => Math.round(value * 1e6) / 1e6 + 0);
+const edges = ({ x, y, w, h }: Box) => [x, y, w, h].map((value) => Math.round(value * 1e6) / 1e6 + 0);
+const bounds = ({ abs }: HostNode) => edges(abs);
 /** An empty clip hides its node wherever it is. */
-const shownClip = ({ clip }: HostNode) => (clip && (clip.w <= 0 || clip.h <= 0) ? 'empty' : clip);
+const shownClip = ({ clip }: HostNode) => (clip && (clip.w <= 0 || clip.h <= 0) ? 'empty' : clip && edges(clip));
 /** Without a cache every paint walks everything. A direct surface has no recording to copy from. */
 function surface(cached: boolean | 'direct' = true, version: 1 | 2 = 1) {
   const painter = new Painter(),
@@ -161,18 +165,19 @@ it('requires contiguous successful submissions and honors declined replay', () =
   expect(painter.walked).toBe(2);
 });
 
-function table(cached: boolean) {
-  const s = surface(cached);
+function table(cached: boolean, layer = false) {
+  const s = surface(cached, layer ? 2 : 1);
   const chrome = s.add(s.root, button());
   s.add(chrome, button());
-  const scroll = s.add(s.root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 200, h: 100 });
+  const panel = layer ? s.add(s.root, { layer }, { x: 0, y: 0, w: 200, h: 100 }) : s.root;
+  const scroll = s.add(panel, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 200, h: 100 });
   scroll.contentHeight = 300;
   const rows = Array.from({ length: 6 }, (_, i) => {
     const row = s.add(scroll, button(), { x: 0, y: 20 * i, w: 200, h: 20 });
     const cell = s.add(row, button('#00ff00'), { x: 80, y: 0, w: 100, h: 20 });
     return { row, cell };
   });
-  return { ...s, scroll, rows };
+  return { ...s, chrome, panel, scroll, rows };
 }
 
 it('matches inline commands, resource slots, visible bounds and hits through retained placement and demotion', () => {
@@ -312,6 +317,185 @@ describe.each([
   });
 });
 
+describe.each([
+  [1, false],
+  [1.25, false],
+  [2, false],
+  [2, true],
+] as const)('rows with text, images and clipped cells at a pixel ratio of %d (in a layer: %s)', (dpr, layer) => {
+  function list(cached: boolean) {
+    const s = surface(cached, layer ? 2 : 1);
+    s.frame.dpr = dpr;
+    const panel = s.add(s.root, { layer }, { x: 13, y: 7, w: 220, h: 200 });
+    const scroll = s.add(panel, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 200, h: 150 });
+    scroll.contentHeight = 1000;
+    const labels = Array.from({ length: 50 }, (_, i) => {
+      const row = s.add(
+        scroll,
+        { ...button(), hoverStyle: { background: '#222222' } },
+        { x: 0, y: i * 20.4, w: 200, h: 20 },
+      );
+      const cell = s.add(row, { style: { overflow: 'hidden' } }, { x: 20, y: 2, w: 60, h: 16 });
+      s.add(row, { src: 'image' }, { x: 2, y: 2, w: 12, h: 12 }, 'image');
+      const style = { fontSize: 11, color: '#ffffff', shadow: i % 7 === 0 };
+      return s.add(cell, { children: `Row number ${i}`, style }, { x: 0, y: 0, w: 120, h: 14 }, 'text');
+    });
+    const decoder = new RetainedLayerDecoder();
+    return (y: number, change?: number) => {
+      scroll.scrollY = y;
+      if (change !== undefined) nth(labels, change).update({ children: 'Changed', style: { fontSize: 11 } });
+      const { visible, hits } = s.paint();
+      const { commands } = decoder.decode(s.batch.frame);
+      return {
+        walked: s.painter.walked,
+        frame: {
+          commands: drawn([...commands]).map(round),
+          visible,
+          hits,
+          boxes: s.painter.visible.map(({ layerBox }) => layerBox && round([layerBox.x, layerBox.y])),
+        },
+      };
+    };
+  }
+  it('are copied while they scroll by whole device pixels', () => {
+    const copied = list(true),
+      full = list(false);
+    const compare = (y: number, change?: number) => {
+      const { walked, frame } = copied(y, change);
+      expect(frame).toEqual(full(y, change).frame);
+      return walked;
+    };
+    compare(0);
+    const step = dpr === 1.25 ? 0.8 : 1 / dpr;
+    for (let i = 1; i < 60; i++) {
+      // The root, the panel and its region, and the four nodes of each row that crosses an edge.
+      expect(compare(i * step * 3)).toBeLessThanOrEqual(3 + 4 * 6);
+    }
+    compare(60 * step * 3, 10);
+    expect(compare(60 * step * 3 + step)).toBeLessThanOrEqual(3 + 4 * 6);
+    // Text and edges land on different parts of a pixel after any other distance.
+    expect(compare(60 * step * 3 + step * 1.3)).toBeGreaterThan(3 + 4 * 6);
+  });
+});
+
+it('copies a resting scroll region with what is around it, and paints it when anything it shows changes', () => {
+  const a = table(true),
+    b = table(false);
+  const paint = () => {
+    const actual = a.paint();
+    expect(actual).toEqual(b.paint());
+    return a.painter.walked;
+  };
+  const chrome = (color: string) => {
+    for (const s of [a, b]) s.chrome.update(button(color));
+  };
+  paint();
+  // The thumb is still visible and fades after a rest.
+  chrome('#111111');
+  expect(paint()).toBeGreaterThan(2);
+  for (const s of [a, b]) s.frame.now += 5000;
+  paint();
+  chrome('#222222');
+  expect(paint()).toBe(2);
+  for (const change of [
+    (s: typeof a) => (s.scroll.scrollY = 30),
+    (s: typeof a) => (s.scroll.overscrollY = 4),
+    (s: typeof a) => (s.scroll.contentHeight = 400),
+  ]) {
+    for (const s of [a, b]) s.frame.now += 5000;
+    paint();
+    expect(paint()).toBe(1);
+    for (const s of [a, b]) change(s);
+    expect(paint()).toBeGreaterThan(1);
+  }
+});
+
+it('walks only the glows that follow the pointer when it moves', () => {
+  const { add, root, batch, frame, paint, painter } = surface();
+  const innerGlow = vi.fn();
+  Object.assign(batch, { innerGlow });
+  const glow = { color: '#ff0000', sigma: 4, floor: 0 };
+  for (let i = 0; i < 5; i++) add(add(root, button()), button());
+  add(root, { style: { innerGlow: { ...glow, x: 1, y: 1 } } });
+  add(root, { style: { innerGlow: { ...glow, followPointer: true } } });
+  paint();
+  innerGlow.mockClear();
+  frame.pointer = [30, 40];
+  paint();
+  expect(painter.walked).toBe(2);
+  expect(innerGlow).toHaveBeenCalledOnce();
+  expect(innerGlow.mock.lastCall?.[6]).toEqual([30, 40, 4, 0]);
+});
+
+it('leaves out native text, batched text and lines outside the clip, but keeps their runs', () => {
+  const { add, root, paint } = surface(false);
+  const provider = new FixedText();
+  root.ctx.nativeText = provider;
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 200, h: 80 });
+  const content = add(region, {}, { x: 0, y: 0, w: 200, h: 1000 });
+  for (let i = 0; i < 10; i++) {
+    const y = i * 100;
+    add(content, { children: 'Row ' + i, style: { fontSize: 10, shadow: true } }, { x: 0, y, w: 100, h: 10 }, 'text');
+    add(content, { from: [0, y + 50], to: [100, y + 60], width: 4 }, undefined, 'line');
+  }
+  const batch = new TextBatchHandle();
+  batch.set({
+    rects: Array.from({ length: 10 }, (_, i) => ({ x: 0, y: i * 100, width: 9, height: 9, color: '#ff0000' })),
+    texts: Array.from({ length: 10 }, (_, i) => ({ x: 0, y: i * 100, height: 9, text: 'Cell ' + i, color: '#ff0000' })),
+  });
+  add(content, { batch, style: { fontSize: 10 } }, { x: 0, y: 0, w: 200, h: 1000 }, 'texts');
+  const count = () => {
+    const { commands } = paint();
+    const ops = commands.filter((_, i) => i % stride === 0);
+    return [DrawOp.TextRun, DrawOp.Line, DrawOp.Rect].map((op) => ops.filter((value) => value === op).length);
+  };
+  // One label with its shadow and one cell, one line and one cell background.
+  expect(count()).toEqual([3, 1, 1]);
+  const runs = provider.runs.size;
+  expect(runs).toBe(20);
+  // Glyphs can reach past their lines, so text just outside either edge is still drawn.
+  content.update({ style: { translateY: -515 } });
+  expect(count()).toEqual([6, 1, 0]);
+  expect(provider.runs.size).toBe(runs);
+});
+
+it('keeps native text whose negative spacing can reach back into the clip', () => {
+  const { add, root, paint } = surface(false);
+  root.ctx.nativeText = new FixedText();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 80 });
+  const runs = (letterSpacing: number) => {
+    const style = { fontSize: 10, letterSpacing };
+    const text = add(region, { children: 'Hello World', style }, { x: 150, y: 0, w: 200, h: 10 }, 'text');
+    const batch = new TextBatchHandle();
+    batch.set({ rects: [], texts: [{ x: 150, y: 0, height: 9, text: 'Hello World', color: '#ff0000' }] });
+    const cells = add(region, { batch, style }, { x: 0, y: 0, w: 200, h: 80 }, 'texts');
+    const count = paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.TextRun).length;
+    for (const node of [text, cells]) region.remove(node);
+    return count;
+  };
+  expect(runs(0)).toBe(0);
+  expect(runs(-1)).toBe(2);
+});
+
+it('keeps batch rectangles that rounding moves into the clip', () => {
+  const { add, root, paint } = surface(false);
+  root.ctx.nativeText = new FixedText();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 80 });
+  const batch = new TextBatchHandle();
+  // Drawn one pixel wide at zero, although the authored one ends 3.9 pixels before the clip.
+  const rect = { y: 0, width: 0.1, height: 2, color: '#ff0000' };
+  batch.set({
+    rects: [
+      { ...rect, x: -0.49 },
+      { ...rect, x: -2 },
+    ],
+    texts: [],
+  });
+  // Scaled about its center, so its origin stays at zero.
+  add(region, { batch, style: { scale: 10, fontSize: 10 } }, { x: 45, y: 36, w: 10, h: 8 }, 'texts');
+  expect(paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Rect)).toHaveLength(1);
+});
+
 it('places a layer again when the hidden box around it moves', () => {
   const [moved, full] = [true, false].map((cached) => {
     const s = surface(cached, 2);
@@ -334,19 +518,22 @@ it.each([
   ['center', -200],
   ['left', 20],
 ] as const)('draws %s-aligned text that shows although its box starts at %d', (textAlign, x) => {
-  const { add, root, paint } = surface();
-  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 24 });
-  const text = add(
-    region,
-    { children: 'Hello', style: { fontSize: 14, textAlign } },
-    { x, y: 0, w: 500, h: 20 },
-    'text',
-  );
-  const glyphs = () => paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Glyph).length;
-  expect(glyphs()).toBeGreaterThan(0);
-  text.box = { ...text.box, x: 700 };
-  text.repaint();
-  expect(glyphs()).toBe(0);
+  for (const op of [DrawOp.Glyph, DrawOp.TextRun]) {
+    const { add, root, paint } = surface();
+    if (op === DrawOp.TextRun) root.ctx.nativeText = new FixedText();
+    const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 24 });
+    const text = add(
+      region,
+      { children: 'Hello', style: { fontSize: 14, textAlign } },
+      { x, y: 0, w: 500, h: 20 },
+      'text',
+    );
+    const drawn = () => paint().commands.filter((value, i) => i % stride === 0 && value === op).length;
+    expect(drawn()).toBeGreaterThan(0);
+    text.box = { ...text.box, x: 700 };
+    text.repaint();
+    expect(drawn()).toBe(0);
+  }
 });
 
 it('draws glyphs that negative spacing carries back into the clip', () => {
@@ -557,92 +744,129 @@ it('does not borrow stale descendants after hiding, reparenting or changing inpu
   check();
 });
 
-it('falls back across nonrecorded passes and protects input when the clip changes', () => {
+it('walks everything inside a region the browser scrolls, and all of it once more when that ends', () => {
   const a = table(true),
     b = table(false);
   expect(a.paint()).toEqual(b.paint());
   for (const s of [a, b]) s.frame.nativeScrolling = new Set([s.scroll]);
   expect(a.paint()).toEqual(b.paint());
-  expect(a.painter.walked).toBe(a.painter.visible.length);
+  // All but the chrome beside the region.
+  expect(a.painter.walked).toBe(a.painter.visible.length - 2);
   for (const s of [a, b]) {
     s.frame.nativeScrolling = undefined;
     s.scroll.update({ style: { overflow: 'hidden', translateY: 10 } });
   }
   expect(a.paint()).toEqual(b.paint());
-  expect(a.painter.walked).toBe(a.painter.visible.length);
+  expect(a.painter.walked).toBe(a.painter.visible.length - 2);
 });
 
-for (let seed = 1; seed <= 12; seed++)
-  it('matches complete traversal over 60 mutations: seed ' + seed, () => {
-    let state = seed;
-    const roll = (n: number) => {
-      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-      return Math.floor((state / 2 ** 32) * n);
-    };
-    const a = table(true),
-      b = table(false);
-    for (let i = 0; i < 60; i++) {
-      const which = roll(6),
-        op = roll(15),
-        v = roll(90),
-        on = v % 2 === 1;
-      for (const s of [a, b]) {
-        const { row, cell } = nth(s.rows, which);
-        switch (op) {
-          case 0:
-            s.scroll.scrollY = v;
-            break;
-          case 1:
-            row.hidden = !row.hidden;
-            break;
-          case 2:
-            cell.focused = on;
-            break;
-          case 3:
-            row.hovered = on;
-            break;
-          case 4:
-            cell.pressed = on;
-            break;
-          case 5:
-            cell.update({ ...button(on ? '#334455' : '#006633'), disabled: on });
-            break;
-          case 6:
-            row.update({ ...row.props, pointerEvents: on ? 'none' : 'auto', zIndex: v });
-            break;
-          case 7:
-            cell.update({ style: { background: '#77aa88', scale: v / 60, opacity: v / 90 }, transition: 100 });
-            break;
-          case 8:
-            row.update({ style: { overflow: on ? 'hidden' : 'visible', background: '#2299aa', translateX: v - 10 } });
-            break;
-          case 9:
-            s.frame.reducedMotion = on;
-            break;
-          case 10:
-            s.frame.dpr = on ? 1 : 1.25;
-            break;
-          case 11:
-            s.scroll.append(row);
-            break;
-          case 12:
-            row.update({ ...button(), hoverStyle: { glow: { color: '#335588' } } });
-            break;
-          case 13:
-            cell.update({ ...button(), fill: v / 90 });
-            break;
-          case 14:
-            s.frame.focusRing = on ? '#ddaa88' : '#99bbcc';
-            break;
+it('copies the unchanged siblings in a layer until the layer itself changes', () => {
+  const a = table(true, true),
+    b = table(false, true);
+  const change = (update: (s: typeof a) => void) => {
+    for (const s of [a, b]) update(s);
+    const { quads: _seen, ...copied } = a.paint();
+    const { quads: _expected, ...walked } = b.paint();
+    expect(copied).toEqual(walked);
+    return a.painter.walked;
+  };
+  const everything = change(() => {});
+  // The root, the panel, its region, the row and its cell.
+  expect(change((s) => nth(s.rows, 1).cell.update(button('#123456')))).toBe(5);
+  expect(change((s) => nth(s.rows, 1).cell.update(button('#654321')))).toBe(5);
+  for (const style of [
+    { translateX: 3 },
+    { translateX: 3, opacity: 0.5 },
+    { scale: 1.5 },
+    { overflow: 'hidden' as const },
+  ])
+    expect(change((s) => s.panel.update({ layer: true, style }))).toBeGreaterThan(everything / 2);
+});
+
+for (const layer of [false, true])
+  for (let seed = 1; seed <= 12; seed++)
+    it(`matches complete traversal over 60 mutations${layer ? ' in a layer' : ''}: seed ${seed}`, () => {
+      let state = seed;
+      const roll = (n: number) => {
+        state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+        return Math.floor((state / 2 ** 32) * n);
+      };
+      const a = table(true, layer),
+        b = table(false, layer);
+      const decoders = [new RetainedLayerDecoder(), new RetainedLayerDecoder()];
+      for (let i = 0; i < 60; i++) {
+        const which = roll(6),
+          op = roll(layer ? 18 : 16),
+          v = roll(90),
+          on = v % 2 === 1;
+        for (const s of [a, b]) {
+          const { row, cell } = nth(s.rows, which);
+          switch (op) {
+            case 0:
+              s.scroll.scrollY = v;
+              break;
+            case 1:
+              row.hidden = !row.hidden;
+              break;
+            case 2:
+              cell.focused = on;
+              break;
+            case 3:
+              row.hovered = on;
+              break;
+            case 4:
+              cell.pressed = on;
+              break;
+            case 5:
+              cell.update({ ...button(on ? '#334455' : '#006633'), disabled: on });
+              break;
+            case 6:
+              row.update({ ...row.props, pointerEvents: on ? 'none' : 'auto', zIndex: v });
+              break;
+            case 7:
+              cell.update({ style: { background: '#77aa88', scale: v / 60, opacity: v / 90 }, transition: 100 });
+              break;
+            case 8:
+              row.update({ style: { overflow: on ? 'hidden' : 'visible', background: '#2299aa', translateX: v - 10 } });
+              break;
+            case 9:
+              s.frame.reducedMotion = on;
+              break;
+            case 10:
+              s.frame.dpr = on ? 1 : 1.25;
+              break;
+            case 11:
+              s.scroll.append(row);
+              break;
+            case 12:
+              row.update({ ...button(), hoverStyle: { glow: { color: '#335588' } } });
+              break;
+            case 13:
+              cell.update({ ...button(), fill: v / 90 });
+              break;
+            case 14:
+              s.frame.focusRing = on ? '#ddaa88' : '#99bbcc';
+              break;
+            case 15:
+              s.frame.nativeScrolling = on ? new Set([s.scroll]) : undefined;
+              break;
+            case 16:
+              s.panel.update({ layer: true, style: { translateX: v, opacity: on ? 1 : 0.5 } });
+              break;
+            case 17:
+              row.update({ ...button(), layer: on });
+              break;
+          }
         }
+        const results = [a, b].map((s, side) => {
+          const { quads: _quads, ...result } = s.paint();
+          // Whether a whole layer was left out as unchanged also depends on commands that draw nothing.
+          const { commands, resources } = nth(decoders, side).decode(s.batch.frame);
+          return { ...result, commands: drawn([...commands]).map(round), resources };
+        });
+        expect(results[0], 'iteration ' + i).toEqual(results[1]);
       }
-      const [{ quads: _seen, ...copied }, { quads: _expected, ...walked }] = [a.paint(), b.paint()];
-      expect({ ...copied, commands: drawn(copied.commands) }, 'iteration ' + i).toEqual({
-        ...walked,
-        commands: drawn(walked.commands),
-      });
-    }
-  });
+    });
 
 it('resumes replay once focus, press and hover settle at ordinary frame intervals', () => {
   function scene(cached: boolean) {
@@ -809,9 +1033,10 @@ it('reuses atlas shaping and stable wrapper geometry targets while rebuilding cl
     a.scroll.scrollY = b.scroll.scrollY = offset;
     expect(a.paint()).toEqual(b.paint());
     expect(a.painter.hitList).toEqual([a.scroll, a.row, a.toggle, a.child]);
+    if (offset) expect(targets).not.toHaveBeenCalled();
+    targets.mockClear();
   }
   expect(shape).toHaveBeenCalledTimes(1);
-  expect(targets).toHaveBeenCalledTimes(5);
 });
 
 it('paints selected newlines on blank rows and extends a selection across wraps', () => {
@@ -1142,7 +1367,7 @@ it('keeps a retained branch live across fractional step boundaries and reuses it
     expect(painter.walked).toBe(4);
   }
   const final = paint(1024.2);
-  expect(painter.walked).toBe(2);
+  expect(painter.walked).toBe(1);
   expect(paint(1100)).toEqual(final);
 });
 

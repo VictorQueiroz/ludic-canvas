@@ -169,29 +169,58 @@ Engine::Engine() {
     auto *const node = found->second->node(static_cast<uint32_t>(args[1].asNumber()));
     return jsi::Value(static_cast<double>(YGNodeLayoutGetMargin(node, YGEdgeBottom)));
   });
-  bind("readLayouts", 3, [this](auto &rt, const auto &, const auto *args, size_t) {
+  // With a third array, also lists the rows whose box differs from the one passed in, and returns their count.
+  const auto readLayouts = [this](jsi::Runtime &rt, const jsi::Value *args, bool changedOnly) {
     auto found = layouts_.find(static_cast<uint32_t>(args[0].asNumber()));
     if (found == layouts_.end())
       throw jsi::JSError(rt, "Invalid layout context");
     auto handles = args[1].asObject(rt), boxes = args[2].asObject(rt);
     auto in = handles.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt),
          out = boxes.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-    const size_t n = handles.getProperty(rt, "length").asNumber(),
-                 inputOffset = handles.getProperty(rt, "byteOffset").asNumber(),
-                 outputOffset = boxes.getProperty(rt, "byteOffset").asNumber();
+    const auto size = [&rt](const jsi::Object &array, const char *name) {
+      return static_cast<size_t>(array.getProperty(rt, name).asNumber());
+    };
+    const size_t n = size(handles, "length"), inputOffset = size(handles, "byteOffset"),
+                 outputOffset = size(boxes, "byteOffset");
+    uint8_t *moved = nullptr;
+    if (changedOnly) {
+      auto rows = args[3].asObject(rt);
+      auto buffer = rows.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
+      const size_t offset = size(rows, "byteOffset");
+      if (n > 1000000 || offset > buffer.size(rt) || n * 4 > buffer.size(rt) - offset)
+        throw jsi::JSError(rt, "Invalid layout buffer");
+      moved = buffer.data(rt) + offset;
+    }
     if (n > 1000000 || inputOffset > in.size(rt) || n * 4 > in.size(rt) - inputOffset ||
         outputOffset > out.size(rt) || n * 16 > out.size(rt) - outputOffset)
       throw jsi::JSError(rt, "Invalid layout buffer");
+    size_t count = 0;
     for (size_t i = 0; i < n; ++i) {
       uint32_t handle = 0;
       std::memcpy(&handle, in.data(rt) + inputOffset + i * 4, 4);
       auto *node = found->second->node(handle);
       const std::array<float, 4> result{YGNodeLayoutGetLeft(node), YGNodeLayoutGetTop(node),
                                         YGNodeLayoutGetWidth(node), YGNodeLayoutGetHeight(node)};
-      std::memcpy(out.data(rt) + outputOffset + i * 16, result.data(), sizeof(result));
+      auto *const box = out.data(rt) + outputOffset + i * 16;
+      if (moved != nullptr) {
+        std::array<float, 4> last{};
+        std::memcpy(last.data(), box, sizeof(last));
+        if (last != result) {
+          const auto row = static_cast<uint32_t>(i);
+          std::memcpy(moved + count++ * 4, &row, sizeof(row));
+        }
+      }
+      std::memcpy(box, result.data(), sizeof(result));
       YGNodeSetHasNewLayout(node, false);
     }
+    return count;
+  };
+  bind("readLayouts", 3, [readLayouts](auto &rt, const auto &, const auto *args, size_t) {
+    readLayouts(rt, args, false);
     return jsi::Value::undefined();
+  });
+  bind("readChangedLayouts", 4, [readLayouts](auto &rt, const auto &, const auto *args, size_t) {
+    return jsi::Value(static_cast<double>(readLayouts(rt, args, true)));
   });
   evaluate(R"JS(
 globalThis.performance = { now: () => __ludicNative.now() };

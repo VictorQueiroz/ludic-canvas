@@ -444,6 +444,8 @@ export class HostNode {
   /** An opened layer owns the submitted local-to-surface transform, including on replay. */
   layerMatrix: import('../platform/layer-geometry.ts').LayerTransform | undefined;
   layerBox: Box | undefined;
+  /** The space this node's own layer had when last painted. */
+  declare paintedLayer?: import('./presence/origin.ts').PaintedLayer;
   declare strokeBounds?: Box;
   /** Final inherited opacity shared with native editors. */
   paintedOpacity = 1;

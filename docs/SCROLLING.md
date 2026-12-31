@@ -12,7 +12,8 @@ zero. Commands before the first layout are queued; teardown disconnects the hand
 and clears pending commands. A detached handle may be attached to a new region.
 
 `getSnapshot()` returns a cached immutable object with `connected`, `mode`, `offset`,
-`viewportWidth`, `viewportHeight`, `contentHeight` and `maxOffset`. Values are local
+`viewportWidth`, `viewportHeight`, `contentHeight` and `maxOffset`. While a host scrolls
+the region natively, `region` is the id the host received with its geometry. Values are local
 CSS pixels before visual transforms, independent of DPR. Resizing, wheel, touch,
 focus reveal and programmatic commands all use the same layout and clamping.
 

@@ -331,3 +331,26 @@ it('retains loop signatures through replay, but not through rejected or absent l
   expect(start).toHaveBeenCalledTimes(3);
   r.dispose();
 });
+
+it('sends unchanged layers from buffers it already has, whether they are copied or painted again', () => {
+  const buffers = new Set<ArrayBufferLike>();
+  const sent: number[][] = [];
+  const renderer = new CommandRenderer(
+    (frame) => {
+      buffers.add(frame.commands.buffer);
+      sent.push(ops(frame));
+    },
+    { version: 2 },
+  );
+  for (let i = 0; i < 20; i++) {
+    renderer.begin(30, 40, i);
+    const recording = present(renderer.recording, 'recording');
+    if (i % 3 === 0) scene(renderer);
+    else expect(recording.replay(0, 6 * stride)).toBe(true);
+    renderer.rect(i, 0, 1, 1, white);
+    renderer.end();
+  }
+  expect(sent[0]).toHaveLength(7);
+  for (const frame of sent.slice(1)) expect(frame).toEqual([DrawOp.LayerReuse, DrawOp.Rect]);
+  expect(buffers.size).toBe(2);
+});

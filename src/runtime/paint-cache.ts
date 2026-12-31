@@ -1,6 +1,8 @@
 import { present } from '../present.ts';
 import type { Recording, RenderContext, TextureResource } from '../platform/contracts.ts';
+import { intersect, layerBounds } from '../platform/layer-geometry.ts';
 import type { Box, HostNode } from './nodes.ts';
+import type { PaintedLayer } from './presence/origin.ts';
 import type { PaintFrame } from './paint.ts';
 
 interface Position {
@@ -41,7 +43,7 @@ interface Snapshot extends Lists {
 }
 interface Space {
   armed: boolean;
-  layer?: object | undefined;
+  layer?: PaintedLayer | undefined;
   x: number;
   y: number;
   opacity: number;
@@ -100,15 +102,42 @@ function outside(clip: Box, { left, top, right, bottom }: Extent, dx: number, dy
     bottom + dy <= clip.y - margin
   );
 }
+function inside(clip: Box | undefined, { left, top, right, bottom }: Extent, dx: number, dy: number) {
+  return (
+    !clip ||
+    (left + dx >= clip.x && top + dy >= clip.y && right + dx <= clip.x + clip.w && bottom + dy <= clip.y + clip.h)
+  );
+}
+/** The clip input uses for a node painted in the layer with this clip. */
+function surfaceClip(layer: PaintedLayer | undefined, clip: Box | undefined) {
+  const own = layer && clip ? layerBounds(layer.matrix, clip) : clip;
+  return layer?.clip ? (own ? intersect(layer.clip, own) : layer.clip) : own;
+}
+/** The whole device pixels in a distance, if it is a number of them. */
+function wholePixels(distance: number, dpr: number) {
+  const pixels = Math.round(distance * dpr);
+  return Math.abs(distance * dpr - pixels) < 1e-6 ? pixels : undefined;
+}
 /** How far a node draws beyond its box, apart from its text and children. */
-function reach({ type, props, hitLayer }: HostNode, scale: number) {
+function reach({ type, props, hitLayer }: HostNode, scale: number, layer: number | undefined) {
   const { style, hoverStyle, pressStyle } = props;
   // These are placed or sized by more than the box.
-  if (hitLayer !== undefined || type === 'texts' || type === 'line' || style?.corners || style?.edges) return Infinity;
+  if (hitLayer !== layer || type === 'texts' || type === 'line' || style?.corners || style?.edges) return Infinity;
   if (hoverStyle?.glow || (pressStyle && 'glow' in pressStyle)) return Infinity;
   const glow = style?.glow;
   return glow ? ((glow.spread ?? 24) + Math.abs(glow.offsetY ?? 0)) * scale : 0;
 }
+
+const scrolled = (node: HostNode, frame: PaintFrame) => [
+  !!frame.nativeScrolling?.has(node),
+  node.scrollY,
+  node.overscrollY,
+  node.scrollDriver?.elasticOffset?.(node.scrollY),
+  node.scrollDriver,
+  node.contentHeight,
+  node.anchorShift,
+  node.thumb?.rested,
+];
 
 function changing(node: HostNode) {
   return (
@@ -120,42 +149,10 @@ function changing(node: HostNode) {
   );
 }
 
-// Allow only translations that preserve the exact Float32 command coordinates.
-// Internal clips, glyph overhang, focus rings and effects need a fresh culling pass.
-function canMove(nodes: HostNode[], start: number, count: number, clip: Box | undefined, dx: number, dy: number) {
-  if (!clip || !count || !Number.isInteger(dx) || !Number.isInteger(dy)) return false;
-  for (let i = start; i < start + count; i++) {
-    const n = nodes[i];
-    if (!n) return false;
-    const s = n.props.style;
-    if (
-      n.hitLayer !== undefined ||
-      n.type !== 'view' ||
-      n.ctx.timelines?.values(n) ||
-      s?.overflow === 'hidden' ||
-      s?.glow ||
-      s?.innerGlow ||
-      s?.edges ||
-      n.focusT ||
-      s?.scale !== undefined ||
-      n.props.hoverStyle ||
-      n.props.pressStyle ||
-      s?.translateX ||
-      s?.translateY
-    )
-      return false;
-    const { x, y, w, h } = n.abs;
-    if (![x, y, x + dx, y + dy, n.box.x, n.box.y].every((v) => Number.isInteger(v) && Math.abs(v) < 2 ** 23))
-      return false;
-    if (
-      Math.min(x, x + dx) < clip.x ||
-      Math.min(y, y + dy) < clip.y ||
-      Math.max(x, x + dx) + w > clip.x + clip.w ||
-      Math.max(y, y + dy) + h > clip.y + clip.h
-    )
-      return false;
-  }
-  return true;
+/** Whether a node in a moved branch draws the same, only elsewhere. */
+function movable(node: HostNode) {
+  // A focus ring reaches outside the extent.
+  return !node.focusT && !node.ctx.timelines?.values(node);
 }
 
 /**
@@ -170,6 +167,7 @@ export class PaintCache {
     this.#surface = surface;
   }
   readonly #spans = new WeakMap<HostNode, Span>();
+  readonly #regions = new Map<HostNode, readonly unknown[]>();
   #last?: Snapshot;
   #source?: Snapshot;
   #current!: Snapshot;
@@ -204,8 +202,12 @@ export class PaintCache {
     this.#last = this.#source = undefined;
     this.#pending = [];
     this.#read = 0;
+    for (const [node, shown] of this.#regions) {
+      if (!node.unmounted && scrolled(node, frame).every((value, i) => value === shown[i])) continue;
+      this.#regions.delete(node);
+      if (!node.unmounted) node.repaint();
+    }
     const recording = frame.batch.recording;
-    if (frame.nativeScrolling?.size) return false;
     this.#frame = frame;
     const inputs = [
       frame.dpr,
@@ -222,7 +224,6 @@ export class PaintCache {
       frame.fonts,
       ...frame.fonts.all(),
     ];
-    if (frame.batch.innerGlow) inputs.push(frame.pointer?.[0], frame.pointer?.[1]);
     if (
       last &&
       last.batch === frame.batch &&
@@ -311,6 +312,14 @@ export class PaintCache {
     include(this.#walk.extent, x - around, y - around, x + width + around, y + height + around);
   }
 
+  /** The node being painted hands its content to the browser: what is inside it holds no commands to copy. */
+  detach() {
+    this.#busy = true;
+    this.#changing++;
+    this.#walk.previous = undefined;
+    this.#walk.children = {};
+  }
+
   markChanging() {
     this.#changing++;
     this.#busy = true;
@@ -323,6 +332,8 @@ export class PaintCache {
     // Re-read them on traversal, but let the root retain a fully idle frame.
     const style = node.props.style;
     if (changing(node)) this.markChanging();
+    // The pointer moves without a commit.
+    else if (style?.innerGlow?.followPointer && this.#frame.batch.innerGlow) this.#changing++;
     else if (node.type === 'line') {
       // Lines depend on the parent box; never replay them in a moved subtree.
       this.#changing++;
@@ -331,7 +342,7 @@ export class PaintCache {
         (this.#current.lines ??= []).push({ node, x: from[0], y: from[1], u: to[0], v: to[1] });
     } else if (
       this.#current.visible.length === walk.now.visible ||
-      style?.overflow === 'scroll' ||
+      (style?.overflow === 'scroll' && !this.#rests(node)) ||
       typeof style?.opacity === 'object' ||
       typeof style?.translateX === 'object' ||
       typeof style?.translateY === 'object' ||
@@ -344,14 +355,23 @@ export class PaintCache {
     span.still = this.#changing === walk.changing;
     span.length = offset(this.#position(), walk.now, -1);
     const { extent } = walk;
-    const { x, y, w, h } = node.abs;
+    const { layer } = span.space;
+    const { x, y, w, h } = node.layerBox ?? node.abs;
     // What lies outside a clipping node's own box is never drawn.
     if (style?.overflow === 'hidden' || style?.overflow === 'scroll') Object.assign(extent, nothing());
-    const around = reach(node, node.paintedScale);
+    const around = reach(node, node.paintedScale, layer?.id);
     include(extent, x - around, y - around, x + w + around, y + h + around);
     const parent = present(walk.parent, 'enclosing walk');
     include(parent.extent, extent.left, extent.top, extent.right, extent.bottom);
     this.#walk = parent;
+  }
+
+  /** Scrolling does not go through React. Remember what the region shows, unless its thumb is about to fade. */
+  #rests(node: HostNode) {
+    const { thumb } = node;
+    if (thumb?.visible && thumb.rested !== undefined) return false;
+    this.#regions.set(node, scrolled(node, this.#frame));
+    return true;
   }
 
   image(src: string, width: number, height: number) {
@@ -386,22 +406,37 @@ export class PaintCache {
     const moved = dx !== 0 || dy !== 0;
     const { clip } = next;
     const { extent } = span;
+    const { layer } = next;
+    const { dpr, disableCulling } = this.#frame;
     // Nothing to copy but the nodes themselves, wherever they are.
-    const blank = !this.#frame.disableCulling && hidden(old.clip, extent, 0, 0) && hidden(clip, extent, dx, dy);
+    const blank =
+      !disableCulling &&
+      ((hidden(old.clip, extent, 0, 0) && hidden(clip, extent, dx, dy)) ||
+        (hidden(layer?.cull, extent, 0, 0) && hidden(layer?.cull, extent, dx, dy)));
     const clipMoved = !sameClip(old.clip, clip);
     if (!blank && (!current.recording || clipMoved)) return false;
+    // Whole pixels keep every edge that was rounded to one. Adding them to a recorded 32-bit
+    // coordinate rounds it at most once for each doubling of the coordinate, so errors do not add up.
+    const [mx, my] = [wholePixels(dx, dpr), wholePixels(dy, dpr)];
     if (
       moved &&
       !blank &&
-      (next.scale !== 1 ||
-        this.#frame.dpr !== 1 ||
-        !canMove(last.visible, from.visible, length.visible, next.clip, dx, dy))
+      (mx === undefined ||
+        my === undefined ||
+        // What crosses an edge may gain or lose primitives.
+        ![clip, layer?.cull].every((edge) => inside(edge, extent, 0, 0) && inside(edge, extent, dx, dy)))
     )
       return false;
-    // A layer inside has a transform of its own, even where nothing of it shows.
+    const oldClip = surfaceClip(layer, old.clip),
+      nextClip = surfaceClip(layer, clip);
     if (moved)
-      for (let i = from.visible; i < from.visible + length.visible; i++)
-        if (last.visible[i]?.hitLayer !== undefined) return false;
+      for (let i = from.visible; i < from.visible + length.visible; i++) {
+        const node = last.visible[i];
+        // A layer inside has a transform of its own, even where nothing of it shows.
+        if (!node || node.hitLayer !== layer?.id) return false;
+        // The clip around this layer may already have cut a clip inside.
+        if (!blank && (!movable(node) || (layer?.clip && !sameClip(node.clip, oldClip)))) return false;
+      }
     if (length.images) {
       if (this.#read < this.#pending.length) return false;
       for (let i = from.images; i < from.images + length.images; i++) {
@@ -414,20 +449,39 @@ export class PaintCache {
     const { recording } = current;
     const position = recording?.position ?? 0;
     const end = from.commands + length.commands;
-    if (!blank && !(moved ? recording?.replayMoved(from.commands, end, dx, dy) : recording?.replay(from.commands, end)))
+    if (
+      !blank &&
+      !(moved
+        ? recording?.replayMoved(
+            from.commands,
+            end,
+            mx ?? 0,
+            my ?? 0,
+            clip && [clip.x * dpr, clip.y * dpr, clip.w * dpr, clip.h * dpr],
+          )
+        : recording?.replay(from.commands, end))
+    )
       return false;
     for (let i = from.visible; i < from.visible + length.visible; i++) {
       const node = present(last.visible[i], 'recorded node');
       if (moved) {
-        node.abs = { ...node.abs, x: node.abs.x + dx, y: node.abs.y + dy };
+        const box = node.layerBox ?? node.abs;
+        const next = { ...box, x: box.x + dx, y: box.y + dy };
+        if (layer) node.layerBox = next;
+        node.abs = layer ? layerBounds(layer.matrix, next) : next;
         if (node.shownOrigin) {
           if (node.shownLayout) this.#surface.stage(node);
           node.shownOrigin.x += dx;
           node.shownOrigin.y += dy;
         }
       }
-      // A clip of the branch's own is empty here, wherever it moves.
-      if (!node.clip || sameClip(node.clip, old.clip)) node.clip = clip;
+      if (moved || clipMoved) {
+        if (!node.clip || sameClip(node.clip, oldClip)) node.clip = nextClip;
+        else {
+          const [a, b, c, d] = layer?.matrix ?? [1, 0, 0, 1];
+          node.clip = { ...node.clip, x: node.clip.x + a * dx + c * dy, y: node.clip.y + b * dx + d * dy };
+        }
+      }
       current.visible.push(node);
     }
     for (let i = from.hits; i < from.hits + length.hits; i++) current.hits.push(present(last.hits[i], 'recorded hit'));

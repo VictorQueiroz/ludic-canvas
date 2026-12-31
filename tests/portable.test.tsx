@@ -1588,8 +1588,9 @@ it('focus reveals an offscreen item through its attached host driver', async () 
   const { NativeScrollPresentation } = await import('../src/platform/native-scroll.ts');
   const owned = await services();
   let offset = 0;
+  const regions: (number | undefined)[] = [];
   const presentation = new NativeScrollPresentation(
-    () => {},
+    ([id]) => regions.push(id),
     () => offset,
     (_id, value) => {
       offset = value;
@@ -1606,7 +1607,7 @@ it('focus reveals an offscreen item through its attached host driver', async () 
   await settle();
   ui.frame();
   ui.frame();
-  expect(handle.getSnapshot().mode).toBe('native');
+  expect(handle.getSnapshot()).toMatchObject({ mode: 'native', region: regions.at(-1) });
   expect(ui.focus('last')).toBe(true);
   ui.frame();
   expect(offset).toBe(330);
