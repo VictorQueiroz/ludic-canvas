@@ -1,5 +1,19 @@
 # Session handoff — 2026-12-31
 
+## 2026-12-31 Published 0.16.0
+
+npm `latest` is 0.16.0. Its tag and `gitHead` are `15108ef6994638fa5dcefdec7f7facb2efbd390b`.
+The release verifier passed for the tag, registry metadata, tarball integrity
+(1,214,578 bytes) and the standalone survey, which now pins this version.
+
+Rollback was rehearsed in a clean copy of the survey: 0.16.0, back to the previous 0.10.2
+lock, then 0.16.0 again. Each step ran `npm ci` and a production build. Both 0.16.0 builds
+had the same JavaScript checksum. This covers installing and building, not browser behavior.
+
+The website still shows 0.15.0, from commit `dc41e37`. Its deployment job stops at the Vercel
+sign-in until the team adds the policy described in [RELEASING.md](RELEASING.md). The live
+site has not been checked against 0.16.0.
+
 ## 2026-12-31 UTF-8 documents
 
 `createDocument` owns long text as UTF-8 rows ([guide](guide/index.html#virtualization),
