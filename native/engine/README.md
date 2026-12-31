@@ -416,3 +416,19 @@ logical position, and exposes elastic excess only to paint. The driver is
 the mount token: a write from a detached driver must not reach a remount,
 even when the semantic ID is unchanged. A focus request superseded before
 settlement resolves false. No new per-frame host handshake is needed.
+
+### Native accessibility updates
+
+Rebuild the experimental host and JS together. The surface owns its semantic
+tree. The first batch starts with SemanticReset. Insert assigns a final flat
+index (not a parent), Update carries one generated scalar slot, and Remove
+retires an identity. Parent is a separate field. Text is length-delimited
+UTF-16; edit callbacks, composition and accessibility elements stay with the
+adapter. Unchanged fields do not cross the bridge. Failed sends, host edit
+invalidation and reentrant editor events force a fresh tree.
+
+The macOS adapter applies a batch before reconciling platform objects. That
+last reconciliation still walks the tree. This is not an incremental AppKit
+layout claim. Run the host test on macOS and separately verify VoiceOver
+focus, announcements and IME composition; Chrome and a Linux decoder check
+cannot establish those outcomes.

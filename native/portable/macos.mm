@@ -18,7 +18,103 @@
 #include <cstring>
 #include <iostream>
 
+#include "semantic-delta.hpp"
 using namespace lc;
+struct SemanticField {
+  NSString *group;
+  NSString *name;
+};
+static SemanticField semanticField(uint32_t tag) {
+#include "semantic-fields.inc"
+}
+
+static id semanticValue(uint32_t type, std::span<const uint8_t> data) {
+  using namespace lc::wire;
+  switch (type) {
+    case Value::String: {
+      // A boolean record can leave the next UTF-16 payload unaligned.
+      std::vector<unichar> text(data.size() / 2);
+      if (text.empty()) return @"";
+      std::memcpy(text.data(), data.data(), data.size());
+      return [[NSString alloc] initWithCharacters:text.data() length:text.size()];
+    }
+    case Value::Boolean: return @(bool(data.front()));
+    case Value::Number: {
+      double number;
+      std::memcpy(&number, data.data(), sizeof number);
+      if (!std::isfinite(number)) throw std::runtime_error("Invalid semantic number");
+      return @(number);
+    }
+    default: return nil;
+  }
+}
+
+// Stage changes separately. Even a malformed final record must not mutate
+// an existing editor or accessibility dictionary.
+NSArray *applySemanticDelta(NSArray *prior, std::span<const uint8_t> packet) {
+  using namespace lc::wire;
+  NSMutableDictionary<NSNumber *, NSDictionary *> *rows = [NSMutableDictionary dictionary];
+  NSMutableDictionary<NSNumber *, NSNumber *> *positions = [NSMutableDictionary dictionary];
+  for (NSDictionary *row in prior) {
+    positions[row[@"key"]] = @(positions.count);
+    rows[row[@"key"]] = row;
+  }
+  NSMutableDictionary<NSNumber *, NSMutableDictionary *> *changed = [NSMutableDictionary dictionary];
+  readSemanticDelta(packet, [&](auto kind, auto node, auto key, auto type, auto payload) {
+    NSNumber *identifier = @(node);
+    if (kind == Kind::SemanticReset) {
+      [rows removeAllObjects];
+      [positions removeAllObjects];
+    } else if (kind == Kind::Remove) {
+      [changed removeObjectForKey:identifier];
+      [rows removeObjectForKey:identifier];
+      [positions removeObjectForKey:identifier];
+    } else if (kind == Kind::Insert) {
+      positions[identifier] = @(key);
+      if (!rows[identifier]) rows[identifier] = @{@"key": identifier};
+    } else {
+      if (!rows[identifier]) throw std::runtime_error("Unknown semantic node");
+      auto field = semanticField(key);
+      id value = semanticValue(type, payload);
+      NSMutableDictionary *row = changed[identifier];
+      if (!row) {
+        row = [rows[identifier] mutableCopy];
+        changed[identifier] = row;
+      }
+      if (!field.group.length) {
+        row[field.name] = value;
+      } else if ([field.group isEqual:@"clip"]) {
+        NSMutableDictionary *clip = [row[@"clip"] mutableCopy] ?: [NSMutableDictionary dictionary];
+        clip[field.name] = value;
+        row[@"clip"] = clip.count ? clip : nil;
+      } else {
+        NSMutableDictionary *editor = [row[@"editor"] mutableCopy] ?: [NSMutableDictionary dictionary];
+        if ([field.group isEqual:@"editor.textStyle"]) {
+          NSMutableDictionary *style = [editor[@"textStyle"] mutableCopy] ?: [NSMutableDictionary dictionary];
+          style[field.name] = value;
+          editor[@"textStyle"] = style.count ? style : nil;
+        } else if ([field.group isEqual:@"editor.foreground"]) {
+          NSMutableArray *rgba = [editor[@"foreground"] mutableCopy] ?: [@[@0,@0,@0,@0] mutableCopy];
+          if (value) rgba[field.name.integerValue] = value;
+          editor[@"foreground"] = value ? rgba : nil;
+        } else editor[field.name] = value;
+        row[@"editor"] = editor.count ? editor : nil;
+      }
+      rows[identifier] = row;
+    }
+  });
+  NSMutableArray *result = [NSMutableArray arrayWithCapacity:rows.count];
+  for (NSUInteger i = 0; i < rows.count; ++i) [result addObject:NSNull.null];
+  for (NSNumber *key in rows) {
+    const auto i = positions[key].unsignedIntegerValue;
+    if (i >= rows.count || result[i] != NSNull.null || !rows[key][@"role"])
+      throw std::runtime_error("Invalid semantic order");
+    result[i] = rows[key];
+  }
+  return result;
+}
+
+
 static uint32_t checkedUnsigned(double value) {
   if (!std::isfinite(value) || value < 0 || value > UINT32_MAX || std::floor(value) != value)
     throw std::runtime_error("Invalid draw offset, length or resource handle");
@@ -868,12 +964,10 @@ int main(int argc, const char **argv) {
           return jsi::Value::undefined();
         });
         engine.bind("semantics", 2, [&](auto &rt, const auto &, const auto *args, size_t) {
-          auto json = args[1].asString(rt).utf8(rt);
-          NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
-          NSArray *nodes = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-          if (![nodes isKindOfClass:NSArray.class])
-            throw std::runtime_error("Invalid semantic tree");
-          [view(args[0]) sync:nodes];
+          auto buffer = args[1].asObject(rt).getArrayBuffer(rt);
+          auto v = view(args[0]);
+          auto nodes = applySemanticDelta(v.semantics, {buffer.data(rt), buffer.size(rt)});
+          [v sync:nodes];
           return jsi::Value::undefined();
         });
         engine.bind("focus", 2, [&](auto &, const auto &, const auto *args, size_t) {

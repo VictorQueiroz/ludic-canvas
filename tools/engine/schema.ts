@@ -39,7 +39,7 @@ export const layouts = {
   Request: ['id', 'key'],
   Record: ['bytes', 'kind', 'id', 'key', 'value'],
 };
-export const kinds = { Create: 1, Insert: 2, Update: 3, Text: 4, Remove: 5, Resource: 6 };
+export const kinds = { Create: 1, Insert: 2, Update: 3, Text: 4, Remove: 5, Resource: 6, SemanticReset: 7 };
 export const values = { Clear: 0, String: 1, Number: 2, Boolean: 3 };
 export const hosts = { view: 1, text: 2, image: 3, line: 4, rects: 5, texts: 6 };
 export const styles = {
@@ -137,3 +137,30 @@ export const state = {
 };
 export const phases = { started: 1, interrupted: 2, completed: 3 };
 export const actions = { spring: 1, snap: 2, stop: 3 };
+
+// Ordered transport slots. Append within each group; never reuse a tag.
+export const semantics = [
+  ['', 1, 'Number', 'parent'],
+  ['', 2, 'String', 'id role label'],
+  ['', 5, 'Number', 'x y width height opacity'],
+  ['', 10, 'Boolean', 'disabled hidden'],
+  ['', 12, 'Number', 'tabIndex'],
+  ['', 13, 'Boolean', 'checked selected expanded'],
+  ['', 16, 'Number', 'valueMin valueMax valueNow'],
+  ['', 19, 'String', 'valueText'],
+  ['', 20, 'Boolean', 'modal'],
+  ['clip', 40, 'Number', 'x y w h'],
+  ['editor', 60, 'String', 'value'],
+  ['editor', 61, 'Boolean', 'multiline'],
+  ['editor', 62, 'String', 'placeholder'],
+  ['editor', 63, 'Boolean', 'readOnly'],
+  ['editor', 64, 'Number', 'maxLength'],
+  ['editor', 65, 'String', 'type inputMode autoComplete'],
+  ['editor', 68, 'Boolean', 'spellCheck'],
+  ['editor', 69, 'String', 'dir error'],
+  ['editor.textStyle', 80, 'String', 'fontFamily'],
+  ['editor.textStyle', 81, 'Number', 'fontSize lineHeight letterSpacing'],
+  ['editor.textStyle', 84, 'String', 'color textAlign'],
+  ['editor.textStyle', 86, 'Number', 'padding'],
+  ['editor.foreground', 100, 'Number', '0 1 2 3'],
+] as const;
