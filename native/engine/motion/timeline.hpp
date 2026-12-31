@@ -44,7 +44,7 @@ private:
   double duration{}, position{}, anchor{}, time{}, speed = 1;
   int direction = 1;
   unsigned sequence{};
-  bool active{}, playing{};
+  bool active{}, playing{}, finished{};
   double at(double clock) const;
 };
 } // namespace lc::engine::motion
