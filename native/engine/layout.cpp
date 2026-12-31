@@ -3,6 +3,8 @@
 #include "../layout/style.hpp"
 
 #include <bit>
+#include <charconv>
+#include <memory>
 #include <cmath>
 #include <cstdlib>
 #include <new>
@@ -39,25 +41,22 @@ float percent(Bytes field) {
   if (field.size() < Record::size + 4 || Record::kind(field.data()) != Kind::Update ||
       Record::value(field.data()) != Value::String || field[field.size() - 2] != '%' || field.back())
     return YGUndefined;
-  double sign = 1, result = 0, fraction = 0;
-  bool digits = false;
+  // Convert UTF-16 decimal syntax without depending on the process locale.
+  const auto length = (field.size() - Record::size) / 2 - 1;
+  std::unique_ptr<char[]> text(new (std::nothrow) char[length]);
+  if (!text) return YGUndefined;
   for (auto i = Record::size; i < field.size() - 2; i += 2) {
-    const auto c = field[i];
-    if (field[i + 1]) return YGUndefined;
-    if (i == Record::size && c == '-')
-      sign = -1;
-    else if (!fraction && c == '.')
-      fraction = 1;
-    else if (c >= '0' && c <= '9') {
-      digits = true;
-      if (fraction)
-        result += (c - '0') / (fraction *= 10);
-      else
-        result = result * 10 + (c - '0');
-    } else
-      return YGUndefined;
+    if (field[i + 1] || field[i] > 127) return YGUndefined;
+    text[(i - Record::size) / 2] = static_cast<char>(field[i]);
   }
-  return digits && result < 3.4e38 ? static_cast<float>(sign * result) : YGUndefined;
+  const auto* first = text.get();
+  const auto* end = first + length;
+  if (*first == '+' && length > 1 && first[1] != '-') ++first;  // from_chars only accepts a leading minus
+  double value{};
+  const auto result = std::from_chars(first, end, value);
+  if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value) ||
+      std::abs(value) > std::numeric_limits<float>::max()) return YGUndefined;
+  return static_cast<float>(value);
 }
 
 void configure(YGNodeRef node, const Model& model, unsigned id) {
