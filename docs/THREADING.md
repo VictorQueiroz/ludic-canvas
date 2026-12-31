@@ -1,4 +1,4 @@
-# Multi-threaded rendering: design and measurements
+# Threaded rendering: a retained compositor in C++23
 
 **Status: proposed. Nothing here is implemented in the package, and no phase
 starts before the maintainer approves this document.** Tracker:
@@ -6,236 +6,319 @@ starts before the maintainer approves this document.** Tracker:
 
 ## Recommendation
 
-**Do not make threading the default.** The measurements do not support it:
+**Build one retained compositor in C++23 and run it off the main thread, on
+macOS, Linux, Windows and the web.** The main thread keeps React, Yoga, text
+measurement, text fields and accessibility. It sends layers and the motion that
+starts with them. The compositor keeps the layers, runs springs and scrolling on
+its own clock, and draws.
 
-1. Moving only the drawing to a worker takes no measurable work off the page.
-   React, layout, text and preparing the draw list are nearly all of the cost.
-   Sending WebGL calls is about 0.4 ms of it. In exchange, the
-   drawing can appear one frame later than the page around it.
-2. Moving the whole application to a worker does help, in one case: it keeps
-   animating while the page is busy. It delays input by up to a frame, doubles
-   the download, and loses text editing, accessibility and native scrolling
-   unless they are rebuilt across threads.
-3. Shared memory was no faster than transferred buffers. It needs special
-   response headers that break many embedded pages.
-4. The largest gain needs no threads. Letting several roots share one context
-   removes a real failure, where roots go blank, and most of the startup time.
+The prototype supports this:
 
-So the proposed order is:
+1. **Motion survives a blocked main thread.** During a block of one second,
+   today's renderer stopped for 1010 ms in Chrome. The compositor's longest gap
+   was 19 ms. In WebKit it was 41 ms, or 24 ms with a timer of its own.
+2. **The same code draws everywhere.** The native build on macOS matched
+   Chrome's pixels exactly at four moments of a moving scene.
+3. **Shared memory is not needed.** Transferred buffers were as smooth in every
+   test. It stays an optional transport.
+4. **Text fields can stay exactly in place,** if the browser moves the field and
+   the pixels under it together. Every other method we tried was sometimes one
+   or two frames off.
 
-| Phase | Work                                                    | Default      | Issue                                                                              |
-| ----- | ------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------- |
-| 1     | Several roots share one context, fonts and frame loop   | Opt-in       | [#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309)                   |
-| 2     | Immutable frame and render executor in C++23, on native | Inline       | [#310](https://github.com/VictorQueiroz/ludic-canvas/issues/310)                   |
-| 3     | A whole application in a worker                         | Opt-in       | [#311](https://github.com/VictorQueiroz/ludic-canvas/issues/311)                   |
-| 4     | Editing, accessibility and scrolling for phase 3        | Undecided    | [#312](https://github.com/VictorQueiroz/ludic-canvas/issues/312)                   |
-| –     | Change the default, or add shared memory                | Not proposed | Evidence stays in [#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275) |
+It also has limits that no design can remove:
 
-Each phase ships and reverts on its own. Phases 1, 2 and 3 do not depend on
-each other. Phase 4 needs phase 3.
+- **Browsers deliver input to the page's thread.** While that thread is blocked,
+  running motion continues, but a new press, key or drag waits. Only the
+  browser's own scrolling still responds, so scrolling keeps using it.
+- **It is not faster for ordinary updates.** React, layout and text cost the
+  same as before. A typed character reaches the canvas about 3 ms later at the
+  median, and up to one frame later at worst.
+
+## Architecture
+
+```text
+Main thread                               Compositor thread
+React → Yoga → text → layers + motion ──▶ retained layers
+Text fields, accessibility, input         springs and scrolling, own clock
+       ▲                                  batching → GLES 3 / WebGL 2
+       └── settled and interrupted ───────┘
+```
+
+| Part                 | Web                                        | Native                                                 |
+| -------------------- | ------------------------------------------ | ------------------------------------------------------ |
+| Compositor core      | C++23 as WebAssembly in a dedicated worker | The same C++23 on a `std::thread`                      |
+| Graphics             | WebGL 2 on an `OffscreenCanvas`            | OpenGL ES 3: ANGLE on macOS and Windows, Mesa on Linux |
+| Shaders              | The ones the package ships today           | The same source                                        |
+| Transport            | Transferred buffers, or shared memory      | A mailbox in memory                                    |
+| Clock                | The worker's animation frames, or a timer  | The display, with a timer as fallback                  |
+| Without a compositor | Today's renderer on the page's thread      | The same core, called inline                           |
+
+**What crosses.** The layer format already exists: version 2 of the
+[retained layer protocol](PORTABILITY.md#retained-layer-protocol), with motion.
+An unchanged layer is a reference, so a commit during motion was 4.7 KB here,
+against 931 KB for the first frame.
+
+**Motion is exact, not streamed.** Springs and decay are closed formulas. Given
+the same start time, the compositor, the main thread and a browser animation
+compute the same position at any moment. Even the bounce at the end of a list
+starts at a calculated time, not at the first frame that notices it. So the main
+thread always knows where a layer is, for hit testing and accessibility, without
+asking.
+
+**One thread per graphics context.** Only the compositor touches it. There is no
+global active root: each root owns its compositor.
 
 ## What was measured
 
-The [prototype](../tests/benchmarks/threading) is outside the published
-package. It runs the same React application four ways:
+The [prototype](../tests/benchmarks/threading/compositor) is outside the
+published package. A 300-row list coasts while 24 cards and a text field follow
+springs, on a 2000 × 1400 canvas. `Today` is the current renderer on the page's
+thread. The [raw results](qualification/threading) hold these figures, except
+where a line says that a check was made by hand.
 
-| Mode     | On the page                           | In the worker                  |
-| -------- | ------------------------------------- | ------------------------------ |
-| `page`   | Everything, as today                  | Nothing                        |
-| `replay` | React, layout, text, draw list        | Draws a transferred copy       |
-| `shared` | The same                              | Draws from shared memory       |
-| `worker` | Sends one message per simulated input | The application and everything |
+Measured on an Apple M3 with 8 cores and 8 GB, in headless Chrome 159 and
+Playwright's WebKit 27.2, three runs each. Linux and Windows ran on GitHub's
+machines, which have no graphics card.
 
-Two workloads redraw on every frame: `telemetry` changes 240 text cells, and
-`scroll` moves a list of 300 rows. The canvas is 2000 × 1400 pixels. Results
-are from an Apple M3 with 8 cores and 8 GB, in headless Chrome 159 and
-Playwright's WebKit 27.2. They are medians of each run's 60 frames, then of
-three runs in Chrome. WebKit had two, and the summary takes the higher one.
+### Motion with the main thread blocked
 
-[Raw results](qualification/threading) hold two complete acquisitions. The
-tables show the second. In the first, the `shared` mode's page could overwrite a
-frame while the worker copied it, so ignore its `shared` rows. The other modes
-did not change between the two, and serve as a check on how much results vary.
+Time between submitted frames over two seconds, in milliseconds. 60 Hz is 16.7.
+"Longest" is the worst gap in three runs.
 
-### Frame time and input delay, in Chrome
+| Browser | Main thread                | Renderer           | 95th percentile | Longest |
+| ------- | -------------------------- | ------------------ | --------------: | ------: |
+| Chrome  | Free                       | Today              |            17.9 |      19 |
+|         |                            | Compositor         |            18.3 |      19 |
+|         | Blocked 40 of every 100 ms | Today              |            49.5 |      56 |
+|         |                            | Compositor         |            17.8 |      19 |
+|         | Blocked once for 1000 ms   | Today              |            18.0 |    1010 |
+|         |                            | Compositor         |            18.2 |      19 |
+|         |                            | With shared memory |            17.9 |      19 |
+| WebKit  | Free                       | Today              |            18.0 |      28 |
+|         |                            | Compositor         |            21.7 |      22 |
+|         | Blocked 40 of every 100 ms | Today              |            52.5 |      58 |
+|         |                            | Compositor         |            21.8 |      22 |
+|         | Blocked once for 1000 ms   | Today              |            18.0 |    1014 |
+|         |                            | Compositor         |            21.8 |      41 |
+|         |                            | With shared memory |            21.8 |      22 |
+|         |                            | With a timer       |            21.9 |      24 |
 
-Milliseconds. "Delay" is from the input until the frame's WebGL calls have been
-sent. "Gap" is the time between drawn frames at the 95th percentile; 60 Hz is
-16.7.
+- **WebKit gives workers about 51 animation frames a second,** not 60. A timer
+  brought it to 60 submissions. Whether each one reaches the screen needs a real
+  display.
+- The page committed new frames about ten times a second during the motion. That
+  did not disturb it.
 
-| Condition, `telemetry`               | Mode     | Page work | Worker work | Delay | Gap p95 |
-| ------------------------------------ | -------- | --------: | ----------: | ----: | ------: |
-| Quiet                                | `page`   |       3.3 |           – |   3.3 |    18.4 |
-|                                      | `replay` |       3.3 |         0.4 |   3.6 |    18.0 |
-|                                      | `shared` |       3.3 |         0.4 |   3.7 |    18.1 |
-|                                      | `worker` |       0.0 |         3.3 |  20.0 |    18.5 |
-| Page blocked 40 of every 100 ms      | `page`   |       3.1 |           – |   3.1 |    52.5 |
-|                                      | `replay` |       3.4 |         0.4 |   3.8 |    53.4 |
-|                                      | `shared` |       3.1 |         0.4 |   3.5 |    51.6 |
-|                                      | `worker` |       0.0 |         3.2 |  19.3 |    36.2 |
-| The same, application animates alone | `page`   |       3.2 |           – |     – |    51.2 |
-|                                      | `replay` |       3.3 |         0.4 |     – |    52.1 |
-|                                      | `shared` |       3.1 |         0.4 |     – |    53.3 |
-|                                      | `worker` |         – |         3.2 |     – |    19.0 |
-| Every core busy                      | `page`   |       3.0 |           – |   3.0 |    18.9 |
-|                                      | `replay` |       2.9 |         0.5 |   4.2 |    23.0 |
-|                                      | `shared` |       2.9 |         0.6 |   4.2 |    22.8 |
-|                                      | `worker` |       0.0 |         3.1 |  20.3 |    19.2 |
+### The same code as a native program
 
-The `worker` delay includes waiting for the worker's next animation frame.
-Drawing as soon as a message arrives would shorten it, at the risk of drawing
-twice in one refresh. A blocked page also cannot receive input, so no mode
-improves the real delay in that case; the delay here starts when the page
-handles the input.
+The main thread was busy for 40 of every 100 ms, then for one second. A separate
+input thread sent scroll events straight to the compositor.
 
-WebKit agrees on a quiet machine and with a blocked page: when animating alone,
-`worker` had gaps of 21 ms against 54 ms for `page`. With every core busy its
-results varied too much to rank the modes. For `telemetry`, gaps were 87 ms for
-`page` and 103 ms for `worker` in one acquisition, and 172 ms and 289 ms in the
-other. No worker mode helped `telemetry` there.
+| Machine                | Graphics                          | Median gap | 95th percentile |   Longest | Input to drawn, median |
+| ---------------------- | --------------------------------- | ---------: | --------------: | --------: | ---------------------: |
+| Apple M3, macOS 27.2   | ANGLE on Metal                    |    16.7 ms |         22.3 ms |   24.0 ms |                11.9 ms |
+| GitHub, Ubuntu 24.04   | Mesa, in software                 |    15.1 ms |         17.4 ms |   22.7 ms |                20.6 ms |
+| GitHub, Windows Server | ANGLE on Direct3D 11, in software |  No result |       No result | No result |              No result |
 
-### What the screen shows
+- **Pixels.** macOS matched Chrome on the same machine exactly: none of 11.2
+  million color values differed, at rest or at three moments of the motion. On
+  Linux the two sides use different software renderers. They differed by at most
+  12 of 255.
+- **Windows** drew the same scene as macOS, with at most 2 of 255 between them.
+  That check was made by hand, with identical input files.
+  Against Chromium on the same machine, three moments differed by at most 9. The
+  last had larger differences, up to 242, and the cause is not known.
+  Microsoft's software renderer drew only 3 frames in 4 seconds, so there is no
+  timing result for Windows.
+- **Not every copy of ANGLE works.** The one inside Firefox accepted every call on
+  Windows and returned an empty picture. The result above uses Electron's.
+- **Against today's renderer,** 195 of 11.2 million values differ, leaving out a
+  scrollbar that the prototype does not draw.
+- The thread, address and undefined-behavior sanitizers found nothing on
+  macOS, in runs made by hand.
+- macOS used the copy of ANGLE inside the system's WebKit. That is fine for an
+  experiment, but a product must ship its own.
+- These programs draw offscreen. There is no window, display timing or platform
+  text field in this evidence.
 
-Chrome's screen recording compared a number drawn in the canvas with the same
-number set as ordinary page content in the same frame.
+### Text fields over moving content
 
-Recorded frames in which the canvas was one frame behind:
+A text field is a real DOM element above the canvas. Recordings compared a
+marker drawn by the compositor with one in the element, in the same image. The
+field moves at up to about 2000 pixels a second, so one frame is up to 32 pixels.
 
-| Mode     | First acquisition | Second acquisition |
-| -------- | ----------------: | -----------------: |
-| `page`   |          0 of 120 |           0 of 120 |
-| `replay` |        119 of 120 |         119 of 120 |
-| `shared` |         Not valid |           2 of 121 |
-| `worker` |         12 of 119 |         117 of 118 |
+Distance between the two at the 95th percentile, in CSS pixels. The range covers
+all runs, three in Chrome and two in WebKit.
 
-So a worker's drawing is sometimes in step and sometimes a frame late, and one
-run does not predict the next. Each mode was recorded once per acquisition, so
-this does not show that `shared` is reliably in step. Nothing in the browser
-lets the page require it, except drawing on the page.
+| How the field follows                                   | Chrome, free | Chrome, blocked | WebKit, free | WebKit, blocked |
+| ------------------------------------------------------- | -----------: | --------------: | -----------: | --------------: |
+| The compositor reports positions                        |         4–20 |         374–382 |        35–42 |         353–387 |
+| The page computes the same motion every frame           |         1–32 |         373–376 |        12–37 |         360–365 |
+| A browser animation of the same motion                  |        31–32 |              32 |        31–74 |           40–47 |
+| **The browser moves the field and its pixels together** |            1 |               1 |            1 |               1 |
 
-One frame is visible: DOM editors, native scrolling and any HTML placed over
-the canvas would move before the drawing they belong to. The recorder samples
-the composited page, not the display, so this is not a measurement of light
-leaving the screen.
+- The first two stop when the page stops.
+- A browser animation keeps moving, but it and the worker's canvas reach the
+  screen through different paths. They were zero to two frames apart, and it
+  changed between runs. Predicting ahead by one frame fixed some runs and
+  doubled the error in others, so it is not a solution.
+- Giving the field's layer a surface of its own removes the question. Its pixels
+  and the element share one parent, and the browser moves that parent.
 
-Pixels: `worker` matched `page` exactly. `replay` and `shared` differed by at
-most 2 of 255 in fewer than 400 color values, from rounding commands to 32-bit
-floats.
+WebKit was read from 25-per-second video, which is less sharp than Chrome's
+recorder. The prototype sets up the separate surface before the motion starts;
+doing that at the moment a spring begins is not tested.
 
-### Startup, memory and download
+### Editing and accessibility
 
-| Chrome, `telemetry`, ms  | `page` | `replay` | `shared` | `worker` |
-| ------------------------ | -----: | -------: | -------: | -------: |
-| Startup, quiet           |     23 |       52 |       50 |       41 |
-| Startup, every core busy |     83 |       98 |      329 |      191 |
+In both browsers, the compositor gave the same results as today's renderer:
 
-- **Download.** The prototype's page bundle is 130 KB compressed, and the
-  worker's is another 126 KB because it holds the application, React and the
-  library again. A worker that only draws needs about 9 KB. Fonts and
-  `layout.wasm` are the same files either way.
-- **Memory is inconclusive.** Chrome reported 23 MB for `page`, 15 MB for
-  `replay` and 14 MB for `worker`. One sample each, without GPU memory, does
-  not show that workers save memory.
+- Typing into the field while it moved kept the text, the caret position and the
+  focus.
+- Keys pressed during a 600 ms block arrived in order afterwards.
+- Composition input into the moving field worked in Chrome. WebKit's was not
+  tested, because the test tool cannot send it.
+- All 326 accessibility nodes were present, with an identical tree. After a
+  coast, a row's position matched to 0.02 pixels.
 
-### Several roots on one page
+| Key press to…                          | Today, median / worst | Compositor, median / worst |
+| -------------------------------------- | --------------------: | -------------------------: |
+| The character in the field             |          0.1 / 0.6 ms |               0.1 / 0.1 ms |
+| Canvas text that depends on it, Chrome |            12 / 26 ms |                 15 / 43 ms |
+| The same, WebKit                       |            11 / 14 ms |                 15 / 33 ms |
 
-`Separate` is today's behavior. `Shared` uses one context, font texture and
-layout module, and copies each finished picture to that root's own canvas.
+Each has nine key presses, so read them as an indication. While content moves,
+the page refreshes accessibility positions ten times a second. During a block
+they are out of date until it ends. No screen reader was tested.
 
-| Roots | Mode     | Startup, Chrome / WebKit | Frame for all, Chrome / WebKit | Font textures | Blank roots |
-| ----: | -------- | -----------------------: | -----------------------------: | ------------: | ----------: |
-|     8 | Separate |             155 / 183 ms |                   20.8 / 22 ms |          8 MB |           0 |
-|     8 | Shared   |               24 / 30 ms |                   22.8 / 35 ms |          1 MB |           0 |
-|    20 | Separate |             456 / 435 ms |                   60.4 / 52 ms |         20 MB |       **4** |
-|    20 | Shared   |               43 / 71 ms |                   57.0 / 77 ms |          1 MB |           0 |
+### The browser's own scrolling
 
-Both browsers keep at most 16 contexts here and drop the oldest without asking.
-Every root redrew on every frame, which is the worst case. Across both
-acquisitions the copy cost at most 0.3 ms per root in Chrome, and 1.3 to 2.3 ms
-in WebKit. Roots that are idle do not pay it.
+The browser scrolled ordinary elements holding tiles that a worker had drawn,
+with a text field among them. A smooth scroll of 1800 pixels began just before a
+one-second block, in Chrome:
 
-When one of four roots threw, the other three kept drawing. When the shared
-context was lost, all four stopped together, and creating a replacement took
-9 ms in Chrome and 15 ms in WebKit.
+| Tiles drawn ahead | Memory | Page    | Longest gap | Empty area seen      |
+| ----------------- | -----: | ------- | ----------: | -------------------- |
+| 6, of 300 pixels  |  13 MB | Free    |       17 ms | None                 |
+| 6                 |  13 MB | Blocked |       50 ms | All of it, at 250 ms |
+| 12                |  25 MB | Blocked |       33 ms | None                 |
+
+The field stayed within 0.2 pixels of the tiles throughout. So native scrolling
+works during a block exactly as far as tiles are ready. Today's limit for them is
+16 MB per region.
+
+This used a scroll that the page started. Chrome's test interface sends wheel
+events through the page's thread, even over a plain list, so a person's wheel or
+finger during a block is **not measured here**.
+
+### Cost
+
+- **Download:** 37 KB for the WebAssembly and 2 KB for the worker, compressed.
+  The prototype does not draw images, lines, glows or backdrop effects yet, so
+  the real module will be larger. Today's renderer must stay as the fallback, so
+  this is added, not exchanged.
+- **Startup:** 50 ms against 42 ms today in Chrome, and 57 ms against 45 ms in
+  WebKit.
+- **Memory:** not measured in total.
+
+### On machines without a graphics card
+
+GitHub's machines draw in software, a few frames a second. That is no guide to
+real hardware, but the comparison still holds. Chromium 156, 95th percentile:
+
+| Machine | Main thread              |   Today | Compositor |
+| ------- | ------------------------ | ------: | ---------: |
+| Linux   | Free                     |  270 ms |     316 ms |
+|         | Blocked once for 1000 ms | 1232 ms |     302 ms |
+| Windows | Free                     |  159 ms |     172 ms |
+|         | Blocked once for 1000 ms | 1159 ms |     174 ms |
+
+- A field and its pixels moved together stayed within 1.1 pixels on both.
+- Input suffers when drawing is this slow. On Linux, a key took up to 257 ms to
+  reach the canvas through the compositor, against 15 ms today. Phase 2 must
+  decide whether to prefer today's renderer when there is no graphics card.
+- **Firefox on Windows** needed about 1.3 seconds for each frame, with either
+  renderer. Typing, accessibility and pixels matched, but motion says nothing.
+- **Firefox on Linux** gave the page no WebGL, and **WebKit on Linux** gave the
+  worker none. So neither has a result, and WebKit shows that a page can have
+  WebGL when a worker does not. The fallback must ask the worker, not the page.
+- The scrolling recording saw no motion on Windows. That test has results for
+  macOS and Linux only.
 
 ### Limits of this evidence
 
-One machine, two engines, no Firefox, no phone, and no visible window. The input
-is simulated by the page. GPU time is not measured. The scene has text,
-rectangles and borders only. Issue
-[#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275) stays open for
-presentation on real displays, and
-[#278](https://github.com/VictorQueiroz/ludic-canvas/issues/278) for matched
-hardware. A slow phone, where 4 ms becomes 20 ms, could change the value of
-phase 3. It would not change the result for `replay`, because the page would
-keep the same share of the work.
+One Mac, headless browsers, no phone, no high-refresh screen and no window. Frame
+gaps are submissions, not light leaving a display. That comparison stays in
+[#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275). The scene has
+text, rectangles, borders, clips and springs on position and opacity. The
+prototype fades a layer by fading each shape in it, which is wrong where shapes
+overlap.
 
 ## Answers
 
 ### Is it faster?
 
-Not in general. `replay` and `shared` take no work off the page, and add delay
-and startup time. `worker` is better only for motion while the page is blocked, and
-worse for input, startup and download. See the tables above.
+Smoother, not faster. It removes stalls from motion. It adds 8 to 13 ms to
+startup and up to a frame between an edit and the canvas. Page work is the same.
 
-### What stays on the page's thread, and how does it stay in step?
+An earlier experiment measured the alternatives. A worker that only replays
+drawing took no time off the page: about 3.3 ms per frame remained, because
+React, layout and text are the cost. A whole application in a worker stayed
+smooth, but lost text fields, accessibility and native scrolling. Those results
+are still in the [raw data](qualification/threading), in the files without
+`compositor` in their names. Run 1's `shared` rows there are invalid, because a
+frame could be overwritten while it was read. With every core busy, a drawing
+worker's gaps rose from 19 to 23 ms in Chrome. The compositor was not tested
+under that load.
 
-**Phases 1 and 2 on the web:** everything stays, so nothing can drift apart.
+### What stays on the main thread, and how does it stay in step?
 
-**Phase 3:** the page keeps a small controller for the canvas element, its size
-and pointer events. The rest runs in the worker. DOM editors, accessible
-controls, selection and native scrolling are not available, because each needs
-an answer during a DOM event:
+React, Yoga, text, text fields, accessibility and input. Three rules keep them in
+step with the compositor:
 
-- `preventDefault`, pointer capture and focus are decided while the event is
-  dispatched (`src/runtime/input.ts`). A page cannot wait for a worker there.
-- Controlled text fields expect React to commit before the DOM value is
-  compared (`src/runtime/editing.ts`).
-- Native scroll regions draw missing tiles and copy them in the same task
-  (`src/browser/native-scroll.ts`). Through a worker, a fast scroll would show
-  empty tiles.
+1. **Motion has one description.** Both sides compute positions from the same
+   formula and start time. Interrupting a spring starts the next one from the
+   computed position and speed.
+2. **A layer with a text field gets its own surface** while it moves, and the
+   browser moves both. Content drawn above the field has the same limit as
+   today: the element is on top.
+3. **Scroll regions use the browser's scroller** over tiles that the compositor
+   draws. Without that, a region scrolls in the canvas: a coast continues during
+   a block, but dragging waits for the page.
 
-Phase 4 would replace those answers with versioned messages and the last known
-interactive areas. That is the most expensive part of the plan, and the reason
-it is separate.
+`preventDefault`, focus and pointer capture do not change, because input stays on
+the page's thread.
 
 ### Who owns Yoga and text measurement?
 
-The thread that runs React. `measureText`, `onLayout` and Yoga's measure
-callbacks need answers at once, and `ui.measureText()` is public and
-synchronous. Splitting them from React would need either a blocking wait, which
-browsers forbid on the page, or a breaking change. Helper threads for layout or
-text are therefore rejected until a profile shows one very large layout as the
-problem.
+The thread that runs React. `measureText`, `onLayout` and Yoga's callbacks need
+answers at once.
 
 ### What if the application supplies its own WebGL context?
 
-It stays on the page and keeps today's path. A WebGL context cannot move
-between threads, and the interface has to draw between the application's own
-passes. Asking for a worker together with a context is an error, not a silent
-fallback.
+That root keeps today's renderer. A context cannot move between threads, and the
+interface must draw between the application's own passes. Asking for the
+compositor together with a context is an error, not a silent fallback.
 
-### One worker pool per page or per application? What about a crash?
+### One worker per page or per application? What about a crash?
 
-No pool. A pool suits many small jobs, and here there is one long-lived owner
-per graphics context. Phase 3 uses one worker per application, so an error or
-an endless loop stops only that application. Applications that trust each other
-can share a worker, the way roots share a host in phase 1.
+One compositor per root. A worker that fails or stops answering is replaced, with
+a fresh canvas, because a transferred one cannot be taken back. All state is on
+the main thread, so the next commit restores the picture with full layers. After
+two failures the root uses today's renderer and reports why. A lost context is
+handled the same way, without a new worker. The prototype does not test recovery.
 
-The page notices `error` and `messageerror` events and a missed heartbeat. It
-then ends the worker, creates a fresh canvas, because a transferred one cannot
-be taken back, and starts again. After two failures it reports the error and
-stops. State inside the worker is lost unless the application saves it.
+A slow or failing application cannot stop another one's motion, but workers do
+share the graphics card. Sharing one context between roots stays useful for pages
+with many roots, where browsers drop contexts beyond 16. It moves later, as
+[#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309).
 
-### How are workers and Wasm packaged under strict security policies?
+### How are workers and WebAssembly packaged under strict security policies?
 
-As files next to the module that uses them, loaded with
-`new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })`. The
-motion compositor already ships this way. No blob or inline workers. A page
-needs `worker-src` and `script-src` for its own origin, `connect-src` for the
-Wasm and fonts, and `'wasm-unsafe-eval'`, which layout already needs. A bundler
-must see the application's worker entry, so the application writes that file.
-Strict-policy tests are part of phase 3; this prototype did not run under one.
+As files next to the module that uses them, loaded by URL, never from a blob. A
+page needs `worker-src` and `script-src` for its own origin, `connect-src` for
+the module, and `'wasm-unsafe-eval'`, which layout already needs. The module is
+not threaded, so it never needs isolation headers. Phase 2 tests a strict policy.
 
 ### Which browsers support each mode?
 
@@ -247,114 +330,102 @@ First versions, from
 | WebGL on `OffscreenCanvas` in a worker    |     69 |     105 |             17 |
 | Animation frames in a worker              |     69 |      99 |           16.4 |
 | Module workers                            |     80 |     114 |             15 |
-| **Worker mode**, all of the above         | **80** | **114** |         **17** |
-| Shared Wasm memory, with isolation        |     74 |      78 |           15.2 |
+| **Compositor**, all of the above          | **80** | **114** |         **17** |
+| Shared memory, with isolation             |     74 |      78 |           15.2 |
 | Isolation with `credentialless` embedding |     96 |     119 |  Not supported |
 
-Worker mode falls back to the page. Shared memory would fall back to worker
-mode. Safari has no `credentialless`, so isolation there requires every
-embedded resource to opt in. That is a cost for the application, not only for
-this library. The prototype confirmed that `replay` and `worker` run without
-isolation.
+Older browsers keep today's renderer. The root reports the mode it chose and why.
+Smooth motion was measured in Chrome and WebKit. Firefox ran the compositor, but
+only on a machine too slow to judge it.
 
 ### What must move from TypeScript to C++, and in what order?
 
-For the web, nothing: all four modes ran with today's TypeScript renderer. The
-C++ work serves the native host, in this order:
+1. Layer decoding, springs, scrolling and batching: the compositor core. Spring
+   sampling is already C++ and is used unchanged.
+2. The remaining drawing: images, lines, glows, backdrop effects and group
+   opacity.
+3. Nothing else is required. The painter stays in TypeScript on React's thread
+   unless [#134](https://github.com/VictorQueiroz/ludic-canvas/issues/134) finds
+   a gain in moving it.
 
-1. The frame and executor contract, with an inline executor.
-2. The `std::thread` executor for Skia.
-3. The painter, only if [#134](https://github.com/VictorQueiroz/ludic-canvas/issues/134)
-   finds a gain in moving it. React's thread keeps it until then.
+## Native hosts
 
-The [C++23 mailbox](../tests/benchmarks/threading/executor) in the prototype
-shows the boundary works. The producer never waits, the newest frame wins, and
-a frame being drawn is never written. The same header passed 20,000 frames on
-`std::thread`, under the thread sanitizer, and as WebAssembly in two Node
-threads over shared memory. Publishing a 190 KB frame took about 4 µs. The
-module is 1.2 KB compressed. Only the way a thread sleeps differs by platform:
-the C++ library's version did not link for WebAssembly without its runtime, so
-the platform supplies it.
+Today's experimental host is macOS only. It runs JavaScript on the thread that
+owns the window and draws with Skia. To meet the goal, it changes in two ways:
 
-## Design rules
+- **JavaScript leaves the window's thread.** That thread then stays free for
+  platform text fields, accessibility and input, which it can send straight to
+  the compositor. This is what makes native better than the web here: dragging
+  also works while the application is busy.
+- **The compositor replaces Skia** for what the shared shaders cover. Skia
+  remains until images and effects match.
 
-- **Jobs and messages.** A commit produces an immutable frame with a root, a
-  generation and a sequence number. Command buffers are borrowed today
-  (`src/platform/commands.ts`), so handing one over always means a copy or a
-  change of owner.
-- **One thread per context.** Only the executor touches it.
-- **The newest frame wins,** with at most one waiting. A queue would only add
-  delay. Retained lists (version 2) depend on the previous frame, so they
-  cannot be dropped; asynchronous executors use complete lists (version 1).
-- **Resources travel as messages** with an id, a revision and an explicit
-  release, ordered with frames. A texture handle means nothing on another
-  thread.
-- **No global active root.** A shared host is an object the application creates
-  and passes in.
-- **The mode is chosen once, at startup,** and reported with a reason, like the
-  motion compositor's `threaded` field. A probe runs before the canvas is given
-  away.
-- **Presentation is not submission.** A worker reports that it sent a frame,
-  never that a person saw it.
+Linux and Windows need a window, input, text fields and accessibility of their
+own. The compositor is the small part of that work. Keeping a platform text field
+in step with moving content on a native host is **not measured**. It needs a
+real window, and it is the first thing phase 4 must prove.
 
-### Shared host, phase 1
+## Phases
 
-The application creates the host and passes it to each `createUI` call. The host
-owns the context, shaders, font textures, layout module and one frame loop.
-Each root keeps its canvas, viewport, clip, input, focus, React tree and error
-handler. The context draws one root at a time, and the finished picture is
-handed to that root's canvas.
+Each ships alone and can be reverted alone. Today's renderer stays the default
+through phase 4.
 
-- **Context loss** affects every root at once. The host stops drawing, recovers
-  once, and redraws all of them.
-- **An application that throws** stops its own root. Its last picture stays, and
-  the others continue.
-- **A slow application** delays the others, because they share a thread. The
-  host reports which root used the time. Real isolation needs phase 3.
-- **Cost.** The copy makes a shared host the wrong choice for one root, or for a
-  few roots that always redraw in WebKit. That is why it is opt-in.
+| Phase | Work                                                              | Default                          | Issue                                                                                                                              |
+| ----- | ----------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | The compositor core in C++23, tested on macOS, Linux and Windows  | Not used by the package          | [#310](https://github.com/VictorQueiroz/ludic-canvas/issues/310)                                                                   |
+| 2     | The web compositor in a worker, for layers without text fields    | Opt-in                           | [#317](https://github.com/VictorQueiroz/ludic-canvas/issues/317)                                                                   |
+| 3     | Text fields and native scrolling with the compositor              | Part of the same option          | [#318](https://github.com/VictorQueiroz/ludic-canvas/issues/318)                                                                   |
+| 4     | Native hosts: macOS first, then Linux and Windows                 | Experimental, as today           | [#319](https://github.com/VictorQueiroz/ludic-canvas/issues/319)                                                                   |
+| 5     | Make it the default on the web, with today's renderer as fallback | Needs evidence from real devices | [#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275), [#137](https://github.com/VictorQueiroz/ludic-canvas/issues/137) |
+| Later | Several roots share one context                                   | Opt-in                           | [#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309)                                                                   |
+
+Phases 2 and 4 need phase 1. Phase 3 needs phase 2. Shared memory is an optional
+step inside phase 2.
 
 ## Rejected alternatives
 
-| Alternative                                       | Why not                                                                                     |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Worker mode as the default                        | Loses editing, accessibility and native scrolling, and delays input                         |
-| A worker that only draws                          | No page time saved, can be a frame late, no backdrop blur or inner glow in the command list |
-| Shared memory                                     | Same speed as transferred buffers in this test, and needs isolation headers                 |
-| Threaded Wasm for layout or text                  | Answers are needed synchronously, and the page may not block                                |
-| One worker pool per page                          | There are no small independent jobs to share                                                |
-| One canvas over the whole page for all roots      | Breaks stacking with the page's HTML, and scrolling between roots                           |
-| Moving the renderer to C++ before the first phase | Adds a large change to a path that is not the bottleneck                                    |
+| Alternative                              | Why not                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| A worker that only replays drawing       | Takes no work off the page, and stops when the page stops                               |
+| The whole application in a worker (#311) | Loses text fields, accessibility and native scrolling, which #312 would have to rebuild |
+| Skia everywhere                          | Its web build is a 3 MB download, compressed, and the pictures would change             |
+| WebGPU everywhere                        | Missing or new in many browsers. The core can gain it later behind the same small layer |
+| A different renderer on each platform    | Today's situation. Every effect is written twice and drifts apart                       |
+| Shared memory as the base                | No smoother here, and needs headers that break embedded content                         |
+| Threaded WebAssembly                     | Needs shared memory, and nothing here waits for more cores                              |
+| Browser animations for all layers        | One surface per layer costs memory, and native hosts would need a second implementation |
 
 ## Risks
 
-- **Two hosting models.** Phase 3 adds a second way to start an application, with
-  fewer features. If few applications need it, it is a cost without a return.
-- **Shared failure.** Phase 1 turns one lost context into a pause for every root.
-- **WebKit memory.** CI already loses WebKit contexts
-  ([#306](https://github.com/VictorQueiroz/ludic-canvas/issues/306)). One shared
-  context may help; that is not tested.
-- **Silent downgrades.** A fallback that nobody notices hides problems, so every
-  mode reports what it chose and why.
+- **Two renderers on the web** until the default changes. Phase 1 starts with
+  tests that compare pixels between them.
+- **A field's own surface** costs memory and a handover at the start of motion.
+  A visible flash there would be worse than a one-frame lag.
+- **WebKit** gives workers uneven frames, and its CI already runs out of
+  graphics memory ([#306](https://github.com/VictorQueiroz/ludic-canvas/issues/306)).
+- **ANGLE** adds a large dependency to macOS and Windows builds.
+- **Silent fallback** hides problems, so every root reports its mode and reason.
 
 ## Decisions needed
 
-| #   | Decision                                     | Recommendation                                                      |
-| --- | -------------------------------------------- | ------------------------------------------------------------------- |
-| 1   | Should worker rendering become the default?  | No. Keep one thread as the default                                  |
-| 2   | Start with the shared host (phase 1)?        | Yes. It fixes roots going blank and has the largest measured gain   |
-| 3   | Build the C++ executor for native (phase 2)? | Yes, with the inline executor as default until measured on the host |
-| 4   | Build the worker host (phase 3)?             | Only with a real application that needs it. Otherwise wait          |
-| 5   | Pursue shared memory?                        | No. Reopen if a profile shows copying as the cost                   |
-| 6   | Drop the worker that only draws?             | Yes                                                                 |
+| #   | Decision                                                     | Recommendation                                              |
+| --- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| 1   | Build the retained C++ compositor as described?              | Yes, starting with phase 1                                  |
+| 2   | OpenGL ES through ANGLE and Mesa as the one graphics layer?  | Yes. It keeps today's shaders and matched pixels exactly    |
+| 3   | Move text fields and their pixels together, on own surfaces? | Yes. It was the only method that stayed in place every time |
+| 4   | Accept that a blocked web page cannot take new canvas input? | Yes. Use the browser's scrolling where that matters         |
+| 5   | When may it become the web default?                          | After phase 3, with evidence from real phones and displays  |
+| 6   | Replace Skia in the native host?                             | Yes, once images and effects match                          |
 
 ## Repeat the measurements
 
 ```sh
-node tests/benchmarks/threading/measure.ts chrome results.json
-node tests/benchmarks/threading/measure.ts webkit results.json 2
-node tests/benchmarks/threading/executor/check.ts
+node tests/benchmarks/threading/compositor/measure.ts chrome results.json 3 motion
+node tests/benchmarks/threading/compositor/measure.ts chrome results.json 3 fields
+node tests/benchmarks/threading/compositor/measure.ts chrome results.json 3 rest
 ```
 
-The first two take about three minutes each and need a quiet machine. The third
-needs LLVM and a WASI library with threads; its header names the variables.
+Each takes about a minute, adds to the same file and needs a quiet machine. The
+build needs LLVM and a WASI library; [build.ts](../tests/benchmarks/threading/compositor/build.ts)
+names the variables. Set `EGL` to an OpenGL ES library to include the native
+program.

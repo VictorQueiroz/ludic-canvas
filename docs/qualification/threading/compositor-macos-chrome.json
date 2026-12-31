@@ -1,0 +1,955 @@
+{
+  "recordedAt": "2026-12-31T22:44:15.771Z",
+  "environment": {
+    "browser": "chrome 159.0.8154.113",
+    "headless": true,
+    "cpu": "Apple M3",
+    "cores": 8,
+    "os": "darwin 27.2.0"
+  },
+  "motion": [
+    {
+      "condition": "quiet",
+      "variant": "page",
+      "frames": 121,
+      "gap": {
+        "p50": 16.65,
+        "p95": 17.87,
+        "max": 18.77,
+        "n": 360
+      },
+      "longestGapPerRun": [18.74, 18.77, 18.37],
+      "drawMs": {
+        "p50": 1.67,
+        "p95": 2.5,
+        "max": 7.55,
+        "n": 363
+      },
+      "startup": 43.68
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor",
+      "frames": 120,
+      "gap": {
+        "p50": 16.72,
+        "p95": 18.32,
+        "max": 18.99,
+        "n": 358
+      },
+      "longestGapPerRun": [18.99, 18.97, 18.56],
+      "drawMs": {
+        "p50": 0.83,
+        "p95": 1.69,
+        "max": 1.91,
+        "n": 361
+      },
+      "startup": 51.1
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor, shared memory",
+      "frames": 121,
+      "gap": {
+        "p50": 16.71,
+        "p95": 17.98,
+        "max": 19.36,
+        "n": 359
+      },
+      "longestGapPerRun": [18.53, 18.42, 19.36],
+      "drawMs": {
+        "p50": 0.85,
+        "p95": 1.69,
+        "max": 1.94,
+        "n": 362
+      },
+      "startup": 51.05
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "page",
+      "frames": 109,
+      "gap": {
+        "p50": 16.66,
+        "p95": 49.46,
+        "max": 55.88,
+        "n": 324
+      },
+      "longestGapPerRun": [55.88, 53.67, 54.29],
+      "drawMs": {
+        "p50": 0.93,
+        "p95": 1.93,
+        "max": 7.57,
+        "n": 327
+      },
+      "startup": 42.02
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor",
+      "frames": 121,
+      "gap": {
+        "p50": 16.68,
+        "p95": 17.82,
+        "max": 18.54,
+        "n": 359
+      },
+      "longestGapPerRun": [18.28, 18.54, 18.51],
+      "drawMs": {
+        "p50": 0.25,
+        "p95": 0.36,
+        "max": 0.9,
+        "n": 362
+      },
+      "startup": 50.27
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor, shared memory",
+      "frames": 121,
+      "gap": {
+        "p50": 16.68,
+        "p95": 17.91,
+        "max": 18.7,
+        "n": 360
+      },
+      "longestGapPerRun": [18.04, 18.66, 18.7],
+      "drawMs": {
+        "p50": 0.25,
+        "p95": 0.36,
+        "max": 0.91,
+        "n": 363
+      },
+      "startup": 50.38
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "page",
+      "frames": 63,
+      "gap": {
+        "p50": 16.66,
+        "p95": 17.99,
+        "max": 1009.76,
+        "n": 186
+      },
+      "longestGapPerRun": [1007.95, 1004.7, 1009.76],
+      "drawMs": {
+        "p50": 1.62,
+        "p95": 2.86,
+        "max": 7.31,
+        "n": 189
+      },
+      "startup": 41.95
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "compositor",
+      "frames": 120,
+      "gap": {
+        "p50": 16.67,
+        "p95": 18.16,
+        "max": 18.7,
+        "n": 358
+      },
+      "longestGapPerRun": [18.6, 18.7, 18.52],
+      "drawMs": {
+        "p50": 0.26,
+        "p95": 1.3,
+        "max": 1.62,
+        "n": 361
+      },
+      "startup": 49.88
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "compositor, shared memory",
+      "frames": 121,
+      "gap": {
+        "p50": 16.67,
+        "p95": 17.93,
+        "max": 18.72,
+        "n": 359
+      },
+      "longestGapPerRun": [18.42, 18.72, 18.55],
+      "drawMs": {
+        "p50": 0.27,
+        "p95": 1.36,
+        "max": 1.51,
+        "n": 362
+      },
+      "startup": 51.65
+    }
+  ],
+  "commits": {
+    "ms": {
+      "p50": 1.55,
+      "p95": 10.35,
+      "max": 11.49,
+      "n": 311
+    },
+    "bytes": {
+      "p50": 4704,
+      "p95": 4704,
+      "max": 4704,
+      "n": 311
+    }
+  },
+  "undrawnCommands": 0,
+  "textFields": [
+    {
+      "follow": "report",
+      "condition": "quiet",
+      "images": 134,
+      "spring": {
+        "positions": 40,
+        "apart": {
+          "p50": 1.07,
+          "p95": 14.48,
+          "max": 19.1,
+          "n": 43
+        },
+        "exact": 20,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 89,
+        "apart": {
+          "p50": 1.47,
+          "p95": 4.53,
+          "max": 6.53,
+          "n": 88
+        },
+        "exact": 35,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "page blocked for all of the motion",
+      "images": 134,
+      "spring": {
+        "positions": 38,
+        "apart": {
+          "p50": 359.56,
+          "p95": 376.93,
+          "max": 378.02,
+          "n": 45
+        },
+        "exact": 4,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 96,
+        "apart": {
+          "p50": 153.37,
+          "p95": 200.63,
+          "max": 202.43,
+          "n": 96
+        },
+        "exact": 9,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "quiet",
+      "images": 135,
+      "spring": {
+        "positions": 40,
+        "apart": {
+          "p50": 2.64,
+          "p95": 31.8,
+          "max": 32.6,
+          "n": 44
+        },
+        "exact": 10,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 91,
+        "apart": {
+          "p50": 2.03,
+          "p95": 6.93,
+          "max": 10.03,
+          "n": 90
+        },
+        "exact": 23,
+        "atRest": 0.09
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "page blocked for all of the motion",
+      "images": 135,
+      "spring": {
+        "positions": 40,
+        "apart": {
+          "p50": 355.29,
+          "p95": 373.07,
+          "max": 374.12,
+          "n": 45
+        },
+        "exact": 5,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 95,
+        "apart": {
+          "p50": 143.37,
+          "p95": 196.34,
+          "max": 199.36,
+          "n": 95
+        },
+        "exact": 12,
+        "atRest": 0.1
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "quiet",
+      "images": 124,
+      "spring": {
+        "positions": 36,
+        "apart": {
+          "p50": 1.53,
+          "p95": 31.06,
+          "max": 31.66,
+          "n": 40
+        },
+        "exact": 13,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 82,
+        "apart": {
+          "p50": 1.09,
+          "p95": 6.47,
+          "max": 8.55,
+          "n": 81
+        },
+        "exact": 33,
+        "atRest": 0.48
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "page blocked for all of the motion",
+      "images": 134,
+      "spring": {
+        "positions": 40,
+        "apart": {
+          "p50": 1.59,
+          "p95": 31.69,
+          "max": 32.37,
+          "n": 44
+        },
+        "exact": 11,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 90,
+        "apart": {
+          "p50": 1.79,
+          "p95": 6.53,
+          "max": 7.47,
+          "n": 89
+        },
+        "exact": 26,
+        "atRest": 0.26
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "quiet",
+      "images": 124,
+      "spring": {
+        "positions": 38,
+        "apart": {
+          "p50": 0.5,
+          "p95": 0.96,
+          "max": 1.11,
+          "n": 49
+        },
+        "exact": 48,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "page blocked for all of the motion",
+      "images": 134,
+      "spring": {
+        "positions": 39,
+        "apart": {
+          "p50": 0.56,
+          "p95": 1.07,
+          "max": 1.08,
+          "n": 44
+        },
+        "exact": 39,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "quiet",
+      "images": 123,
+      "spring": {
+        "positions": 34,
+        "apart": {
+          "p50": 0.5,
+          "p95": 20.37,
+          "max": 32.41,
+          "n": 38
+        },
+        "exact": 32,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 81,
+        "apart": {
+          "p50": 0.09,
+          "p95": 4,
+          "max": 6.53,
+          "n": 80
+        },
+        "exact": 70,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "page blocked for all of the motion",
+      "images": 135,
+      "spring": {
+        "positions": 40,
+        "apart": {
+          "p50": 356.41,
+          "p95": 374.18,
+          "max": 375.19,
+          "n": 45
+        },
+        "exact": 5,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 97,
+        "apart": {
+          "p50": 143.57,
+          "p95": 195.18,
+          "max": 198.43,
+          "n": 97
+        },
+        "exact": 11,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "quiet",
+      "images": 134,
+      "spring": {
+        "positions": 38,
+        "apart": {
+          "p50": 0.44,
+          "p95": 0.83,
+          "max": 2.09,
+          "n": 43
+        },
+        "exact": 42,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 93,
+        "apart": {
+          "p50": 0.06,
+          "p95": 0.45,
+          "max": 7.53,
+          "n": 93
+        },
+        "exact": 91,
+        "atRest": 0.45
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "page blocked for all of the motion",
+      "images": 134,
+      "spring": {
+        "positions": 37,
+        "apart": {
+          "p50": 358.02,
+          "p95": 375.55,
+          "max": 376.74,
+          "n": 44
+        },
+        "exact": 4,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 95,
+        "apart": {
+          "p50": 147.49,
+          "p95": 196.31,
+          "max": 199.36,
+          "n": 95
+        },
+        "exact": 11,
+        "atRest": 0.23
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "quiet",
+      "images": 124,
+      "spring": {
+        "positions": 36,
+        "apart": {
+          "p50": 1.34,
+          "p95": 31.61,
+          "max": 32.64,
+          "n": 38
+        },
+        "exact": 14,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 80,
+        "apart": {
+          "p50": 1.09,
+          "p95": 6.56,
+          "max": 7.47,
+          "n": 79
+        },
+        "exact": 34,
+        "atRest": 0.45
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "page blocked for all of the motion",
+      "images": 135,
+      "spring": {
+        "positions": 41,
+        "apart": {
+          "p50": 3.25,
+          "p95": 32.17,
+          "max": 32.74,
+          "n": 44
+        },
+        "exact": 8,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 91,
+        "apart": {
+          "p50": 1.97,
+          "p95": 7.03,
+          "max": 9.06,
+          "n": 90
+        },
+        "exact": 24,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "quiet",
+      "images": 135,
+      "spring": {
+        "positions": 37,
+        "apart": {
+          "p50": 0.5,
+          "p95": 1,
+          "max": 1.07,
+          "n": 47
+        },
+        "exact": 44,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "page blocked for all of the motion",
+      "images": 129,
+      "spring": {
+        "positions": 40,
+        "apart": {
+          "p50": 0.5,
+          "p95": 1,
+          "max": 1.07,
+          "n": 47
+        },
+        "exact": 44,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "quiet",
+      "images": 122,
+      "spring": {
+        "positions": 36,
+        "apart": {
+          "p50": 0.5,
+          "p95": 4.48,
+          "max": 19.5,
+          "n": 40
+        },
+        "exact": 36,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 85,
+        "apart": {
+          "p50": 0.08,
+          "p95": 2.2,
+          "max": 6.53,
+          "n": 84
+        },
+        "exact": 75,
+        "atRest": 0.45
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "page blocked for all of the motion",
+      "images": 133,
+      "spring": {
+        "positions": 38,
+        "apart": {
+          "p50": 364.54,
+          "p95": 381.65,
+          "max": 382.76,
+          "n": 47
+        },
+        "exact": 4,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 93,
+        "apart": {
+          "p50": 146.51,
+          "p95": 199.42,
+          "max": 200.47,
+          "n": 93
+        },
+        "exact": 9,
+        "atRest": 0.1
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "quiet",
+      "images": 134,
+      "spring": {
+        "positions": 38,
+        "apart": {
+          "p50": 0.47,
+          "p95": 0.76,
+          "max": 2.12,
+          "n": 43
+        },
+        "exact": 42,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 90,
+        "apart": {
+          "p50": 0.06,
+          "p95": 0.43,
+          "max": 7.62,
+          "n": 89
+        },
+        "exact": 87,
+        "atRest": 0.45
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "page blocked for all of the motion",
+      "images": 133,
+      "spring": {
+        "positions": 40,
+        "apart": {
+          "p50": 355.76,
+          "p95": 373.53,
+          "max": 374.51,
+          "n": 45
+        },
+        "exact": 5,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 95,
+        "apart": {
+          "p50": 149.5,
+          "p95": 196.31,
+          "max": 199.36,
+          "n": 94
+        },
+        "exact": 10,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "quiet",
+      "images": 123,
+      "spring": {
+        "positions": 38,
+        "apart": {
+          "p50": 1.56,
+          "p95": 31.17,
+          "max": 31.66,
+          "n": 40
+        },
+        "exact": 12,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 86,
+        "apart": {
+          "p50": 1.21,
+          "p95": 6.59,
+          "max": 7.77,
+          "n": 85
+        },
+        "exact": 35,
+        "atRest": 0.45
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "page blocked for all of the motion",
+      "images": 128,
+      "spring": {
+        "positions": 38,
+        "apart": {
+          "p50": 1.59,
+          "p95": 31.65,
+          "max": 32.78,
+          "n": 43
+        },
+        "exact": 10,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 92,
+        "apart": {
+          "p50": 1.59,
+          "p95": 6.53,
+          "max": 7.11,
+          "n": 91
+        },
+        "exact": 26,
+        "atRest": 0.45
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "quiet",
+      "images": 134,
+      "spring": {
+        "positions": 36,
+        "apart": {
+          "p50": 0.5,
+          "p95": 0.99,
+          "max": 1.11,
+          "n": 48
+        },
+        "exact": 46,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "page blocked for all of the motion",
+      "images": 135,
+      "spring": {
+        "positions": 36,
+        "apart": {
+          "p50": 0.5,
+          "p95": 0.97,
+          "max": 1.07,
+          "n": 45
+        },
+        "exact": 44,
+        "atRest": 0.06
+      }
+    }
+  ],
+  "editing": {
+    "today": {
+      "value": "movinXYZg",
+      "caret": 8,
+      "focused": true,
+      "afterBlockedTyping": "movinXYZ123g",
+      "composed": "movinXYZ123g日本",
+      "keyToElement": {
+        "p50": 0.06,
+        "p95": 0.57,
+        "max": 0.57,
+        "n": 9
+      },
+      "keyToCanvas": {
+        "p50": 12.19,
+        "p95": 26.19,
+        "max": 26.19,
+        "n": 9
+      }
+    },
+    "compositor": {
+      "value": "movinXYZg",
+      "caret": 8,
+      "focused": true,
+      "afterBlockedTyping": "movinXYZ123g",
+      "composed": "movinXYZ123g日本",
+      "keyToElement": {
+        "p50": 0.06,
+        "p95": 0.13,
+        "max": 0.13,
+        "n": 9
+      },
+      "keyToCanvas": {
+        "p50": 15.23,
+        "p95": 42.62,
+        "max": 42.62,
+        "n": 9
+      }
+    }
+  },
+  "accessibility": {
+    "nodes": [326, 326],
+    "sameTree": true,
+    "row50": [
+      {
+        "x": 32,
+        "y": 274.078125,
+        "width": 435,
+        "height": 20
+      },
+      {
+        "x": 32,
+        "y": 274.078125,
+        "width": 435,
+        "height": 20
+      }
+    ]
+  },
+  "nativeScrolling": [
+    {
+      "tiles": 6,
+      "megabytes": 12.63,
+      "blockedFor": 0,
+      "positionsShown": 42,
+      "gap": {
+        "p50": 16.67,
+        "p95": 16.67,
+        "max": 16.67,
+        "n": 41
+      },
+      "scrolled": 1800,
+      "worstBarePixels": 0,
+      "fieldApart": {
+        "p50": 0.06,
+        "p95": 0.12,
+        "max": 0.12,
+        "n": 7
+      }
+    },
+    {
+      "tiles": 6,
+      "megabytes": 12.63,
+      "blockedFor": 1000,
+      "positionsShown": 34,
+      "gap": {
+        "p50": 16.67,
+        "p95": 33.33,
+        "max": 50,
+        "n": 33
+      },
+      "scrolled": 1800,
+      "firstBareAfterMs": 249.99,
+      "worstBarePixels": 600,
+      "fieldApart": {
+        "p50": 0.06,
+        "p95": 0.12,
+        "max": 0.12,
+        "n": 7
+      }
+    },
+    {
+      "tiles": 12,
+      "megabytes": 25.27,
+      "blockedFor": 1000,
+      "positionsShown": 42,
+      "gap": {
+        "p50": 16.67,
+        "p95": 16.67,
+        "max": 33.33,
+        "n": 41
+      },
+      "scrolled": 1800,
+      "worstBarePixels": 0,
+      "fieldApart": {
+        "p50": 0.06,
+        "p95": 0.12,
+        "max": 0.12,
+        "n": 7
+      }
+    }
+  ],
+  "pictures": {
+    "compositorAgainstToday": {
+      "channels": 195,
+      "largest": 99,
+      "of": 11200000,
+      "box": [0, 0.5, 133, 482.5]
+    },
+    "nativeAgainstBrowser": [
+      {
+        "channels": 0,
+        "largest": 0,
+        "of": 11200000
+      },
+      {
+        "channels": 0,
+        "largest": 0,
+        "of": 11200000
+      },
+      {
+        "channels": 0,
+        "largest": 0,
+        "of": 11200000
+      },
+      {
+        "channels": 0,
+        "largest": 0,
+        "of": 11200000
+      }
+    ]
+  },
+  "nativeHost": {
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Version 27.2.1 (Build 26B131))",
+    "frames": 180,
+    "gapP50": 16.66,
+    "gapP95": 22.31,
+    "gapMax": 24,
+    "drawP50": 0.192,
+    "drawP95": 0.621,
+    "inputs": 134,
+    "inputToDrawnP50": 11.86,
+    "inputToDrawnP95": 20.84
+  },
+  "sizes": {
+    "wasm": {
+      "bytes": 77000,
+      "gzip": 37230
+    },
+    "worker.js": {
+      "bytes": 5044,
+      "gzip": 2214
+    }
+  }
+}
