@@ -1,5 +1,23 @@
 # ludic-canvas
 
+## 0.15.0
+
+### Minor Changes
+
+- 398b7fa: Add `ui.frames` to browser roots created with `autoStart: false`. `subscribe()` reports when the next frame would differ from the last one, so an application can stop drawing while nothing changes. `request()` asks for a frame after a change the root cannot see.
+
+  Content outside its scroll region or clip is no longer walked on each frame, so scrolling a long page costs about as much as drawing the visible part of it.
+
+- dbca699: Add `scrollAxis="horizontal"` to `ScrollArea` and scrolling Views. A horizontal region scrolls with the wheel, touch, keyboard and focus, also inside a vertical region. Scroll snapshots now include `axis` and `contentWidth`.
+- feaffc7: Add `spans` to atlas `Text`. A span restyles a range of the text with its own color, face, size, spacing, weight, decoration or background, while the whole paragraph shares one set of line breaks, one baseline and one selection.
+
+  `textWrap: 'normal'` now breaks around em dashes and after en dashes. It no longer breaks after a hyphen that starts a word or comes before a digit, so options and negative numbers stay whole.
+
+### Patch Changes
+
+- dadf2d9: New projects from `ludic-canvas init` use Vite 8.3.8, which fixes a critical vulnerability in development servers exposed to a network (GHSA-p4f5-76q4-ffq7). Update `vite` to 8.3.8 or later in existing projects.
+- 398b7fa: Rebuild the optional Wasm commit mirror with direct member initialization in its spring sampler. Results are unchanged.
+
 ## 0.14.0
 
 ### Minor Changes
