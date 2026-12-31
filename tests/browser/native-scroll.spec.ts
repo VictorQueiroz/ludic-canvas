@@ -38,6 +38,8 @@ const scrollTo = (page: Page, offset: number) =>
 test.beforeEach(async ({ page }) => {
   await page.goto('http://127.0.0.1:6174/native-scroll/');
   await expect(page.locator('#scroll-status')).toContainText('Ready.');
+  // The first paint and the longer status both move the page, which would look like scrolling.
+  await expect(page.locator('html.painted:not([data-stale])')).toBeAttached();
 });
 
 test('native scrolling moves actual painted tiles without another application paint', async ({ page }) => {
