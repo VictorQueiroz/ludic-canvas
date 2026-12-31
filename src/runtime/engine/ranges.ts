@@ -89,6 +89,22 @@ function encode(root: number, next: Recording, previous?: Recording) {
   return bytes;
 }
 
+export function validateVisual(input: DrawFrame, epoch: number) {
+  if (input.animations?.length || input.bindings?.length || input.timelines?.length)
+    throw new Error('Ordered transactions require a separate delivery path');
+  if (!word(epoch)) throw new Error('Invalid recording generation');
+  if (
+    !word(input.physicalWidth) ||
+    !word(input.physicalHeight) ||
+    !Number.isFinite(input.time) ||
+    !Number.isFinite(Math.fround(input.width)) ||
+    !Number.isFinite(Math.fround(input.height)) ||
+    input.width < 0 ||
+    input.height < 0
+  )
+    throw new Error('Invalid display size or clock');
+}
+
 // Local LayerReuse records follow every produced frame. Transport ranges,
 // by contrast, can only refer to an acknowledged complete recording.
 export class RangeWriter {
@@ -112,19 +128,8 @@ export class RangeWriter {
     }
   }
   stage(input: DrawFrame, epoch: number, resources: ReadonlyMap<TextureResource, number>) {
-    if (input.animations?.length || input.bindings?.length || input.timelines?.length)
-      throw new Error('Ordered transactions require a separate delivery path');
-    if (!word(epoch) || !word(this.#serial + 1)) throw new Error('Invalid recording generation');
-    if (
-      !word(input.physicalWidth) ||
-      !word(input.physicalHeight) ||
-      !Number.isFinite(input.time) ||
-      !Number.isFinite(Math.fround(input.width)) ||
-      !Number.isFinite(Math.fround(input.height)) ||
-      input.width < 0 ||
-      input.height < 0
-    )
-      throw new Error('Invalid display size or clock');
+    validateVisual(input, epoch);
+    if (!word(this.#serial + 1)) throw new Error('Exhausted recording generations');
     const frame = this.#expand.decode(input);
     const tokens = frame.resources.map((resource) => {
       const token = resources.get(resource);

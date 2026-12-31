@@ -35,3 +35,13 @@ test('retained resources respect budgets, invalidation and sibling lifetimes', a
   expect(metrics).toMatchObject({ peak: 32, bytes: 0, fallbacks: 1 });
   expect(metrics.evictions).toBe(metrics.uploads);
 });
+test('stalled consumer retains order with at most three live recordings', async ({ page }) => {
+  await page.goto('/tests/browser/');
+  const result = await page.evaluate(async () => {
+    const path = '/tests/support/mailbox-probe.ts';
+    return (await import(path)).mailboxProbe(88);
+  });
+  console.log('stalled consumer', result);
+  expect(result.delivered).toBe(1024);
+  expect(result.peak).toBe(3);
+});

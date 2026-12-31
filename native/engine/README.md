@@ -321,3 +321,19 @@ Vitest on motion/timeline, host-timelines, layout-move, presence and
 row-transitions for the TypeScript controls and keyed interaction rules.
 No native ownership of detached React effects is implied. Unbounded schedules
 and vector tracks stay local.
+
+### Snapshot backpressure
+
+SnapshotMailbox accepts complete visual layers, an immutable resource lease
+and optional independent ordered bytes in one offer. Its caller chooses the
+ordered byte limit. On backpressure the caller retains ownership and retries
+the same transaction; no frames are scheduled here. One pending visual can
+replace another. Only dispatch encodes ranges, after the previous flight has
+been acknowledged as reusable (not necessarily displayed). Reject only an
+atomic batch that has applied nothing. This forces a full repaint with ordered
+records replayed before newer ones. Stop the consumer before closing the queue.
+
+The stalled consumer in range-pixels.spec.ts (seed 88, installed Chrome)
+delivered 1,024 ordered records despite 933 visual replacements and 21
+rejections. Peak ownership was three leases (base, active, pending) plus
+at most 32 ordered bytes. This bounds count, not arbitrary input frame size.
