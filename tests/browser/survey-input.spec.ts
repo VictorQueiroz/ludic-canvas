@@ -12,6 +12,8 @@ test('movement stops when focus leaves the survey before keyup', async ({ page }
       return game.read().speed;
     });
   expect(await speed()).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Pause survey', exact: true }).focus();
+  expect(await speed()).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Outside' }).focus();
   await page.keyboard.up('w');
   expect(await speed()).toBe(0);
