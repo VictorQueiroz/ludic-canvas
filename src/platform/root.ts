@@ -4,6 +4,7 @@ import type { PlatformMotion } from '../runtime/types.ts';
 import { createElement } from 'react';
 import { UIRootContext } from '../context.ts';
 import type { FontBook } from '../gfx/font.ts';
+import { HostedTransitions } from '../runtime/motion/hosted-transitions.ts';
 import { HostedBlends } from '../runtime/motion/hosted-blends.ts';
 import { UiRuntime } from '../runtime/runtime.ts';
 import type { ImageProvider, LayoutBackend, RenderContext } from './contracts.ts';
@@ -142,6 +143,15 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
   runtime.ctx.scrollPlaced = input.scrollPlaced;
   if (retaining) runtime.input.onActivity = () => runtime.ctx.invalidate();
   if (renderer.animate && renderer.blend && !options.presentation) runtime.blends = new HostedBlends();
+  if (
+    renderer.openLayer &&
+    renderer.closeLayer &&
+    renderer.animate &&
+    renderer.patch &&
+    host.presentedTransforms &&
+    !options.presentation
+  )
+    runtime.transitions = new HostedTransitions();
   const timelines =
     renderer.timeline && renderer.openLayer && renderer.closeLayer && host.presentedTransforms
       ? runtime.ctx.timelines
@@ -172,10 +182,13 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
           },
         }
       : {}),
-    ...(runtime.blends
+    ...(runtime.blends || runtime.transitions
       ? {
           animationEvent(event: import('./contracts.ts').LayerAnimationEvent) {
-            if (!destroyed) runtime.blends!.event(event);
+            if (!destroyed) {
+              runtime.blends?.event(event);
+              runtime.transitions?.event(event);
+            }
           },
         }
       : {}),
