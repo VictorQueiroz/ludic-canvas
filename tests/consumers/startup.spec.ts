@@ -242,6 +242,10 @@ for (const kind of ['first-interface', 'canvas2d', 'three', 'kestrel-survey']) {
     manifest.dependencies['ludic-canvas'] = artifact;
     await writeFile(join(project, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
     npm(['install', '--no-audit', '--no-fund'], project);
+    if (kind === 'first-interface' && identity.kind === 'packed') {
+      for (const name of ['study', 'recovery'])
+        await cp(join(root, 'docs', name + '.ts'), join(project, 'src', name + '.ts'));
+    }
     const lock = JSON.parse(await readFile(join(project, 'package-lock.json'), 'utf8'));
     expect(lock.packages['node_modules/ludic-canvas'].integrity).toBe(identity.integrity);
     await serve(project, 'dev', (url) => check(page, url, kind));
