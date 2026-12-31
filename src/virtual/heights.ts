@@ -97,6 +97,7 @@ export class Heights {
     if (align === 'start') return top;
     if (align === 'end') return end;
     if (align === 'center') return (top + end) / 2;
+    if (top <= offset && offset <= end) return offset;
     return top < offset ? top : end > offset ? end : offset;
   }
 }

@@ -91,7 +91,9 @@ qualification remains recorded separately in [QUALIFICATION_RESULTS.md](QUALIFIC
 ## Measured reading content
 
 Use `VirtualFlow` for articles, transcripts or logs. It is a vertical **list**, not a
-listbox. Mounted list items expose their one-based position and total count.
+listbox. The browser accessibility tree and portable semantic nodes expose
+`list` and `listitem` roles, with the one-based position and total count on each
+mounted item. The macOS host does not yet map these roles or collection metadata.
 Buttons and editors inside rows own their focus and interaction. A focused or
 pointer-held descendant keeps its row mounted while its key survives. There is
 no selection model, roving tab stop or navigation through unmounted controls.

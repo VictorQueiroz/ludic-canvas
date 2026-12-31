@@ -27,7 +27,14 @@ import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
 import { advanceSeek } from '../platform/scroll-steps.ts';
-import { updateScroll, prepareScroll, finishScrollFrame, hasPendingScroll, stepOverscroll } from '../scroll.ts';
+import {
+  updateScroll,
+  prepareScroll,
+  finishScrollFrame,
+  hasMeasuredWindow,
+  hasPendingScroll,
+  stepOverscroll,
+} from '../scroll.ts';
 import type { ScrollPresentation } from './presentation.ts';
 
 export class UiRuntime {
@@ -333,7 +340,7 @@ export class UiRuntime {
         // Keep the ordinary feedback budget and bound recursive list creation.
         settlementLimit = Math.max(settlementLimit, Math.min(16, this.#windowDepth + 2));
         // Measured windows can need several rounds to fill an overestimated viewport.
-        if (this.#scrollNodes.some((n) => n.props.role === 'list' && n.props.scrollHandle)) settlementLimit = 16;
+        if (this.#scrollNodes.some(hasMeasuredWindow)) settlementLimit = 16;
         this.#readback.update(this.#layout, this.#nodes, changed);
         this.#layoutVersion++;
         // A failed calculation or read must be retried even at the same viewport size.

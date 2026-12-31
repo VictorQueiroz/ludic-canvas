@@ -49,8 +49,12 @@ export interface ScrollHandle {
   scrollTo(offset: number): void;
   scrollBy(delta: number): void;
 }
+/** @internal Only measured windows need extra layout passes. */
+export function hasMeasuredWindow(node: HostNode) {
+  return !!(node.props.scrollHandle && stores.get(node.props.scrollHandle)?.window);
+}
 interface MeasuredWindow {
-  measure(node: HostNode, offset: number, pending?: number): { height: number; offset: number };
+  measure(node: HostNode, offset: number, pending?: number, reveal?: object): { height: number; offset: number };
   publish(node: HostNode): (() => void) | undefined;
 }
 /** @internal The committed window participates in the root's pre-paint layout loop. */
@@ -69,6 +73,7 @@ interface Store {
   frameListeners: Set<() => void>;
   node?: HostNode;
   pending?: number;
+  reveal?: object;
   restore?: { from: number; to: number };
 }
 const stores = new WeakMap<ScrollHandle, Store>();
@@ -101,6 +106,7 @@ export function createScrollHandle(): ScrollHandle {
     },
     scrollTo(offset: number) {
       finite(offset);
+      state.reveal = undefined;
       state.pending = offset;
       state.restore = undefined;
     },
@@ -108,6 +114,7 @@ export function createScrollHandle(): ScrollHandle {
       finite(delta);
       const offset = scrollTarget(handle) + delta;
       finite(offset);
+      state.reveal = undefined;
       state.pending = offset;
     },
   });
@@ -240,7 +247,7 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   const live = state?.window
     ? (node.hiddenScrollOffset ?? node.scrollDriver?.getOffset() ?? node.scrollY)
     : node.scrollY;
-  const measured = state?.window?.measure(node, live, state.pending);
+  const measured = state?.window?.measure(node, live, state.pending, state.reveal);
   if (measured) {
     node.contentHeight = measured.height;
     if (state?.pending !== undefined) state.pending = measured.offset;
@@ -256,10 +263,17 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
   const viewport = viewportOf(node);
   node.scrollDriver?.setExtent(node.contentHeight, viewport);
-  if (measured && state?.pending === undefined && node.hiddenScrollOffset === undefined && measured.offset !== live) {
+  // A shrinking range can move the viewport even when its logical anchor hasn't changed.
+  const clamped = live > maxOffset && (node.scrollSnapshot?.maxOffset ?? 0) > maxOffset;
+  if (
+    measured &&
+    state?.pending === undefined &&
+    node.hiddenScrollOffset === undefined &&
+    (measured.offset !== live || clamped)
+  ) {
     // Rebase, don't issue a command: a command would cancel a seek or finger coast.
     node.scrollY = Math.max(0, Math.min(measured.offset, maxOffset));
-    node.scrollDriver?.setOffset(node.scrollY);
+    if (measured.offset !== live) node.scrollDriver?.setOffset(node.scrollY);
     const shift = (node.scrollDriver?.getOffset() ?? node.scrollY) - live;
     node.flowShift = (node.flowShift ?? 0) + shift;
     if (node.scrollSeek) {
@@ -284,6 +298,7 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   if (state?.pending !== undefined) {
     setScrollPosition(node, state.pending);
     state.pending = undefined;
+    state.reveal = undefined;
   }
   if (node.scrollDriver) node.scrollY = node.scrollDriver.getOffset();
   node.scrollY = Math.max(0, Math.min(node.scrollY, maxOffset));
@@ -646,6 +661,7 @@ export function detachScroll(handle: ScrollHandle | undefined, node: HostNode) {
   state.node = undefined;
   state.restore = undefined;
   state.pending = undefined;
+  state.reveal = undefined;
   if (!state.snapshot.connected) return;
   state.snapshot = empty();
   emit(state, node);
@@ -659,10 +675,22 @@ export function observeScrollFrames(handle: ScrollHandle, listener: () => void):
     state.frameListeners.delete(listener);
   };
 }
+// Keep the reveal identity with the pending command, independent of React effect
+// reattachment. A later pixel command supersedes it even at the same offset.
+export function queueWindowJump(handle: ScrollHandle, offset: number, reveal: object) {
+  handle.scrollTo(offset);
+  present(stores.get(handle), 'scroll handle').reveal = reveal;
+}
 /** @internal Include unflushed commands when computing a subsequent reveal. */
 export function scrollTarget(handle: ScrollHandle): number {
   const state = stores.get(handle);
-  return state?.pending ?? state?.node?.hiddenScrollOffset ?? state?.node?.scrollY ?? handle.getSnapshot().offset;
+  return (
+    state?.pending ??
+    state?.node?.hiddenScrollOffset ??
+    (state?.window && state.node?.scrollDriver?.getOffset()) ??
+    state?.node?.scrollY ??
+    handle.getSnapshot().offset
+  );
 }
 /** @internal */
 export function hasPendingScroll(handle: ScrollHandle): boolean {

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { ScrollAreaProps } from './controls.tsx';
 import { View } from './primitives.ts';
 import type { HostNode } from './runtime/nodes.ts';
-import { attachWindow, createScrollHandle, scrollTarget, type ScrollHandle } from './scroll.ts';
+import { attachWindow, createScrollHandle, queueWindowJump, scrollTarget, type ScrollHandle } from './scroll.ts';
 import { Heights } from './virtual/heights.ts';
 import { itemAt } from './virtual/items.ts';
 import type { VirtualItemKey, ScrollAlignment } from './virtual-list.tsx';
@@ -56,7 +56,7 @@ interface Jump {
   key: VirtualItemKey;
   align: ScrollAlignment;
   from: number;
-  requested: number;
+  handle: VirtualFlowHandle;
 }
 interface Geometry {
   index: Heights;
@@ -106,15 +106,18 @@ export function VirtualFlow<T>({
   // Keep surviving mounted keys through a data commit. The pre-paint pass computes
   // their new window from the live (possibly browser-owned) offset, not a snapshot.
   const [mounted, setMounted] = useState<VirtualItemKey[]>([]);
-  function request(i: number, align: ScrollAlignment, viewport: number, from: number) {
+  function request(i: number, align: ScrollAlignment, viewport: number, from: number, queue = false) {
     const key = itemAt(index.keys, i);
     const requested = index.align(i, viewport, from, align);
-    jump.current = { key, align, from, requested };
+    jump.current = { key, align, from, handle };
+    if (queue) queueWindowJump(scroll, requested, jump.current);
     return requested;
   }
   useLayoutEffect(() => {
+    if (jump.current?.handle !== handle) jump.current = undefined;
     const detach = attachWindow(scroll, {
-      measure(node, offset, pending) {
+      measure(node, offset, pending, reveal) {
+        if (pending !== undefined && reveal !== jump.current) jump.current = undefined;
         const prior = previous.current;
         const anchor = prior?.index.anchor(offset, index);
         const width = node.box.w,
@@ -126,7 +129,6 @@ export function VirtualFlow<T>({
           if (!('box' in row) || row.unmounted || !row.props.positionInSet) continue;
           index.measure(row.props.positionInSet - 1, row.box.h);
         }
-        if (pending !== undefined && pending !== jump.current?.requested) jump.current = undefined;
         const target = jump.current;
         const i = target && index.positions.get(target.key);
         let next = pending ?? offset;
@@ -183,7 +185,7 @@ export function VirtualFlow<T>({
         const state = scroll.getSnapshot();
         if (!state.connected || state.viewportHeight <= 0 || !Number.isSafeInteger(i) || i < 0 || i >= items.length)
           return false;
-        scroll.scrollTo(request(i, align, state.viewportHeight, scrollTarget(scroll)));
+        request(i, align, state.viewportHeight, scrollTarget(scroll), true);
         return true;
       },
       scrollToKey(key, align) {
