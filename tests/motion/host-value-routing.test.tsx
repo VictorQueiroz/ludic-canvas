@@ -1,5 +1,5 @@
 import { StrictMode, useLayoutEffect, createRef, useState } from 'react';
-import { expect, test, vi } from 'vitest';
+import { expect, test, vi, onTestFinished } from 'vitest';
 import {
   createHeadlessHost,
   defaultPlatformMotion,
@@ -513,5 +513,285 @@ test.each([
     }
   } finally {
     ui.destroy();
+  }
+});
+
+test('an entrance approaches a moving hosted target and uses root timing defaults', async ({ onTestFinished }) => {
+  const { ui, present, clock } = fixture();
+  onTestFinished(ui.destroy);
+  ui.setMotion({ ...defaultPlatformMotion, duration: 1000 });
+  const ref = createRef<NodeHandle>();
+  let alpha!: ReturnType<typeof useAnimatedValue>;
+  let x!: ReturnType<typeof useAnimatedValue>;
+  function Panel() {
+    alpha = useAnimatedValue(1);
+    x = useAnimatedValue(0);
+    return (
+      <View ref={ref} enter={{ opacity: 0, animation: linear }} style={{ ...style, opacity: alpha, translateX: x }} />
+    );
+  }
+  ui.render(<Panel />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  void alpha.animateTo(0.5, linear);
+  void x.animateTo(100, { ...linear, duration: 'platform' });
+  present(99);
+  ui.frame();
+  expect.soft(present(99)[8]).toBeCloseTo(0.505 * 0.99);
+  clock.set(100);
+  ui.frame();
+  expect(present(100)[8]).toBeCloseTo(0.5);
+  expect(present(250)[9]).toBeCloseTo(50);
+});
+
+test.each(['scale', 'scaleX'] as const)(
+  'an independent axis reaches its own target during a %s entrance',
+  async (channel) => {
+    const { ui, present, clock } = fixture();
+    const ref = createRef<NodeHandle>();
+    function Panel() {
+      const scale = useAnimatedValue(2);
+      const scaleX = useAnimatedValue(3);
+      return <View ref={ref} enter={{ [channel]: 0, animation: linear }} style={{ ...style, scale, scaleX }} />;
+    }
+    ui.render(<Panel />);
+    await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+    ui.frame();
+    present(0);
+    for (const time of [99, 100]) {
+      clock.set(time);
+      ui.frame();
+      const frame = present(time);
+      expect(frame[11]).toBeCloseTo((3 * time) / 100);
+      expect(frame[12]).toBeCloseTo(channel === 'scale' ? (2 * time) / 100 : 2);
+    }
+    ui.destroy();
+  },
+);
+
+test('a new expression samples its running input before the first entrance frame', async ({ onTestFinished }) => {
+  const { ui, present } = fixture();
+  onTestFinished(ui.destroy);
+  let source!: ReturnType<typeof useAnimatedValue>;
+  let show!: () => void;
+  const ref = createRef<NodeHandle>();
+  function App() {
+    source = useAnimatedValue(0);
+    const [visible, set] = useState(false);
+    show = () => set(true);
+    return visible ? (
+      <View
+        key="new"
+        ref={ref}
+        style={{ ...style, translateX: source.linear(2) }}
+        enter={{ translateX: 0, animation: linear }}
+      />
+    ) : (
+      <View key="old" style={{ ...style, translateX: source }} />
+    );
+  }
+  ui.render(<App />);
+  await vi.waitFor(() => expect(show).toBeDefined(), { interval: 2 });
+  ui.frame();
+  void source.animateTo(100, linear);
+  present(50);
+  show();
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect(present(50)[9]).toBeCloseTo(0);
+  present(51);
+  ui.frame();
+  expect(present(51)[9]).toBeCloseTo(2.04);
+});
+test('an interrupted axis entrance retires in layer units', async () => {
+  // Exercise the internal presence channel set without widening public Enter.
+  const entrance = { scaleX: 0, animation: linear };
+  const { ui, present, clock } = fixture();
+  const ref = createRef<NodeHandle>();
+  function Control() {
+    const scale = useAnimatedValue(2);
+    const horizontal = useAnimatedValue(3);
+    return (
+      <View
+        ref={ref}
+        enter={entrance}
+        exit={{ opacity: 0, animation: linear }}
+        style={{ ...style, scale, scaleX: horizontal }}
+      />
+    );
+  }
+  ui.render(<Control />);
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  clock.set(50);
+  ui.frame();
+  expect([...present(50).slice(11, 13)]).toEqual([1.5, 2]);
+  ui.render(null);
+  await vi.waitFor(() => expect(ref.current).toBeNull(), { interval: 2 });
+  ui.frame();
+  expect([...present(50).slice(11, 13)]).toEqual([1.5, 2]);
+  ui.destroy();
+});
+
+test.each([true, false])('uniform numeric handoff keeps the accepted axes, autoreverse: %s', async (reverse) => {
+  const { ui, present, clock } = fixture();
+  onTestFinished(ui.destroy);
+  let changed = false;
+  function Card({ numeric = false }) {
+    useLayoutEffect(() => {
+      changed = numeric;
+    }, [numeric]);
+    const uniform = useAnimatedValue(reverse ? 2 : -1);
+    const axis = useAnimatedValue(3);
+    return (
+      <View
+        layer
+        transition={reverse ? { ...linear, autoreverse: true, repeat: 1 } : linear}
+        style={{ ...style, scale: numeric ? (reverse ? 4 : 1) : uniform, ...(reverse ? { scaleX: axis } : {}) }}
+      />
+    );
+  }
+  const origin = reverse ? [3, 2] : [0, 0];
+  ui.render(<Card />);
+  await vi.waitFor(
+    () => {
+      ui.frame();
+      expect([...present(0).slice(11, 13)]).toEqual(origin);
+    },
+    { interval: 2 },
+  );
+  ui.render(<Card numeric />);
+  await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
+  for (const time of [0, 50, 100, 150, 200, 250]) {
+    if (time === 250) ui.setReducedMotion(true);
+    clock.set(time);
+    ui.frame();
+    const p = reverse ? Math.max(0, 1 - Math.abs(1 - time / 100)) : Math.min(1, time / 100);
+    // A zero-scale local layer is culled; it must grow from zero, not one.
+    if (!reverse && time === 0) {
+      expect(present(time)).toHaveLength(0);
+      continue;
+    }
+    expect([...present(time).slice(11, 13)]).toEqual(reverse ? [3 * (1 + 3 * p), 2 + 2 * p] : [p, p]);
+  }
+});
+
+test.each(['scaleX', 'scaleY'] as const)(
+  'preserves independent %s when both collapsed bindings become numeric',
+  async (key) => {
+    const { ui, present, clock } = fixture();
+    onTestFinished(ui.destroy);
+    let changed = false;
+    function Card({ numeric = false }) {
+      useLayoutEffect(() => {
+        changed = numeric;
+      }, [numeric]);
+      const uniform = useAnimatedValue(-1);
+      const axis = useAnimatedValue(3);
+      return (
+        <View
+          layer
+          transition={{ scale: linear, [key]: linear, [key === 'scaleX' ? 'scaleY' : 'scaleX']: 0 }}
+          style={{ ...style, scale: numeric ? 1 : uniform, [key]: numeric ? 1 : axis }}
+        />
+      );
+    }
+    const axes = (p: number) => (key === 'scaleX' ? [3 - 2 * p, p] : [p, 3 - 2 * p]);
+    ui.render(<Card />);
+    await vi.waitFor(
+      () => {
+        ui.frame();
+        expect([...present(0).slice(11, 13)]).toEqual(axes(0));
+      },
+      { interval: 2 },
+    );
+    ui.render(<Card numeric />);
+    await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
+    for (const time of [0, 50, 100, 150]) {
+      clock.set(time);
+      ui.frame();
+      if (time === 0) expect(present(time)).toHaveLength(0);
+      else expect([...present(time).slice(11, 13)]).toEqual(axes(Math.min(1, time / 100)));
+    }
+  },
+);
+
+test.each([false, true])(
+  'a numeric uniform handoff composes with the running entrance, retarget: %s',
+  async (retarget) => {
+    const { ui, present, clock } = fixture();
+    onTestFinished(ui.destroy);
+    const enter = { scale: 0, animation: linear };
+    let mounted = false,
+      changed = 0;
+    function Card({ numeric = 0 }) {
+      useLayoutEffect(() => {
+        mounted = true;
+        changed = numeric;
+      }, [numeric]);
+      const uniform = useAnimatedValue(2);
+      const axis = useAnimatedValue(3);
+      return (
+        <View layer enter={enter} transition={linear} style={{ ...style, scale: numeric || uniform, scaleX: axis }} />
+      );
+    }
+    ui.render(<Card />);
+    await vi.waitFor(() => expect(mounted).toBe(true), { interval: 2 });
+    ui.frame();
+    present(0);
+    clock.set(50);
+    ui.frame();
+    expect([...present(50).slice(11, 13)]).toEqual([1.5, 1]);
+    ui.render(<Card numeric={4} />);
+    await vi.waitFor(() => expect(changed).toBe(4), { interval: 2 });
+    for (const t of [50, 75, 99, 100, 101, 150]) {
+      clock.set(t);
+      ui.frame();
+      if (retarget && t === 75) {
+        expect(present(75)[11]).toBeCloseTo(3.9375);
+        ui.render(<Card numeric={6} />);
+        await vi.waitFor(() => expect(changed).toBe(6), { interval: 2 });
+        ui.frame();
+      }
+      const frame = present(t);
+      if (retarget && t >= 75) {
+        const p = (t - 75) / 100;
+        expect(frame[11]).toBeCloseTo(3 * (1.75 + 4.25 * p) * Math.min(1, t / 100));
+        expect(frame[12]).toBeCloseTo((2.5 + 3.5 * p) * Math.min(1, t / 100));
+        continue;
+      }
+      const p = (t - 50) / 100;
+      expect(frame[11]).toBeCloseTo(3 * (1 + 3 * p) * Math.min(1, t / 100));
+      expect(frame[12]).toBeCloseTo((2 + 2 * p) * Math.min(1, t / 100));
+    }
+  },
+);
+
+test('ownership alone animates an independent multiplier when the scalar is unchanged', async () => {
+  const { ui, present, clock } = fixture();
+  onTestFinished(ui.destroy);
+  let value = false;
+  function Card({ numeric = false }) {
+    useLayoutEffect(() => {
+      value = numeric;
+    }, [numeric]);
+    const uniform = useAnimatedValue(2);
+    const axis = useAnimatedValue(3);
+    return <View layer transition={linear} style={{ ...style, scale: numeric ? 2 : uniform, scaleX: axis }} />;
+  }
+  ui.render(<Card />);
+  await vi.waitFor(
+    () => {
+      ui.frame();
+      expect([...present(0).slice(11, 13)]).toEqual([3, 2]);
+    },
+    { interval: 2 },
+  );
+  ui.render(<Card numeric />);
+  await vi.waitFor(() => expect(value).toBe(true), { interval: 2 });
+  for (const t of [0, 50, 100, 150]) {
+    clock.set(t);
+    ui.frame();
+    expect([...present(t).slice(11, 13)]).toEqual([3 + 3 * Math.min(1, t / 100), 2]);
   }
 });

@@ -1,4 +1,6 @@
-import { sampleTween, settledTween, type Tween } from './channel.ts';
+import { evaluateExpression } from '../../motion/expression.ts';
+import { withDefaults } from './transition-spec.ts';
+import { settledTween, type Tween } from './channel.ts';
 import type { HostNode } from '../nodes.ts';
 import type { LayerSpace } from '../presence/origin.ts';
 import type { TimelineRegistry } from '../timelines.ts';
@@ -15,29 +17,34 @@ import type { ViewStyle } from '../types.ts';
 type Link = Extract<AnimatedValueBinding, { layer: number }>;
 type Sample = {
   link: Link;
-  factorClock?: { uniform: Tween; from: number };
+  independent?: boolean;
+  factorClock?: Tween;
   key: 'opacity' | 'translateX' | 'translateY' | 'scale' | 'scaleX' | 'scaleY' | 'rotate';
 };
 
-function restorePose(pose: NonNullable<HostNode['shown']>, links: Sample[], samples: ReadonlyMap<number, number>) {
+type LayerSamples = { links: Sample[]; x: number; y: number };
+
+function restorePose(
+  pose: NonNullable<HostNode['shown']>,
+  accepted: LayerSamples,
+  samples: ReadonlyMap<number, number>,
+) {
   // A bound axis can override (rather than multiply) a bound uniform
   // scale. Reconstruct the two accepted products before freezing them.
-  let x = pose.scale * pose.scaleX,
-    y = pose.scale * pose.scaleY;
-  let axes = false;
-  for (const { link, key } of links) {
+  // A suppressed binding may have been locally normalized before submission.
+  // Keep its accepted layer units, not a recomposed model approximation.
+  let { x, y } = accepted;
+  for (const { link, key } of accepted.links) {
     const value = samples.get(link.handle);
     if (value === undefined) continue;
     if (key === 'scale') pose.scale = value;
     if (link.channel === 'scaleX') {
       x = Math.max(0, value * link.factor);
-      axes = true;
     } else if (link.channel === 'scaleY') {
       y = Math.max(0, value * link.factor);
-      axes = true;
     } else pose[key] = value;
   }
-  if (axes) {
+  if (pose.scale * pose.scaleX !== x || pose.scale * pose.scaleY !== y) {
     if (pose.scale <= 0) pose.scale = 1;
     pose.scaleX = x / pose.scale;
     pose.scaleY = y / pose.scale;
@@ -48,17 +55,17 @@ function restorePose(pose: NonNullable<HostNode['shown']>, links: Sample[], samp
  * hook or inline expression must not, by itself, create a host resource. */
 export class HostedValues extends AnimatedValueSystem {
   #next = 0;
-  #accepted = new Map<number, Sample[]>();
-  #staged = new Map<number, Sample[]>();
+  #accepted = new Map<number, LayerSamples>();
+  #staged = new Map<number, LayerSamples>();
 
   // Use the accepted links, not a pending React style or the hook mirror.
   // A departing ancestor's layer is also the coordinate basis for child exits.
   capture(node: HostNode, samples: ReadonlyMap<number, number>) {
     const pose = node.shown;
-    const links = this.#accepted.get(node.id);
-    if (pose && links) restorePose(pose, links, samples);
+    const accepted = this.#accepted.get(node.id);
+    if (pose && accepted) restorePose(pose, accepted, samples);
     for (let space: LayerSpace | undefined = node.shownOrigin?.space; space; space = space.parent) {
-      for (const { link } of this.#accepted.get(space.id) ?? []) {
+      for (const { link } of this.#accepted.get(space.id)?.links ?? []) {
         const value = samples.get(link.handle);
         if (value !== undefined) {
           const product = value * link.factor;
@@ -81,7 +88,9 @@ export class HostedValues extends AnimatedValueSystem {
   override command(command: AnimatedValueCommand) {
     if (command.op === 'create' || command.op === 'derive') return;
     if (!this.#live.has(command.handle)) throw new Error('Cannot animate before mounting');
-    super.command(command);
+    super.command(
+      command.op === 'animate' ? { ...command, spec: withDefaults(command.spec, this.defaults()) } : command,
+    );
   }
   // A removed hook stops receiving reports immediately, but its accepted
   // layer can still be replayed until the renderer takes a replacement.
@@ -118,27 +127,52 @@ export class HostedValues extends AnimatedValueSystem {
   #samples?: ReadonlyMap<number, number>;
   // Ordinary retained frames never need a round trip. Share one readback
   // across local takeovers during the same submission.
-  sample(node: HostNode, handle: number) {
+  sample(node: HostNode, source: AnimatedNode): number | undefined {
     this.#samples ??= node.ctx.presentedValues?.();
-    return this.#samples?.get(handle);
+    const current = this.#samples?.get(source.handle);
+    if (current !== undefined || !(source instanceof DerivedValue)) return current;
+    // Inline derivations may not be registered until this frame is bound.
+    const input = this.sample(node, source.input);
+    return input === undefined ? undefined : evaluateExpression(source.steps, input).value;
   }
   // Division cannot express an independent axis against a collapsed
   // uniform scale. Tween that axis in layer units until it reaches zero.
+  readonly uniformOrigins = new WeakSet<Tween>();
   readonly absoluteAxes = new WeakSet<Tween>();
   handoff(node: HostNode, style: ViewStyle, now: number) {
-    const links = this.#accepted.get(node.id);
-    if (!links || !node.shown || !links.some(({ key }) => !(style[key] instanceof AnimatedNode))) return;
+    const accepted = this.#accepted.get(node.id);
+    if (!accepted || !node.shown || !accepted.links.some(({ key }) => !(style[key] instanceof AnimatedNode))) return;
     this.#samples ??= node.ctx.presentedValues?.();
     if (!this.#samples) return;
     const pose = { ...node.shown };
-    restorePose(pose, links, this.#samples);
-    for (const { key } of links) {
+    restorePose(pose, accepted, this.#samples);
+    for (const { key, link } of accepted.links) {
       if (style[key] instanceof AnimatedNode) continue;
-      const origin = settledTween([pose[key]], now);
+      // A collapsed uniform is normalized to one for pose decomposition.
+      // Its two zero multipliers are not separate bindings to hand off.
+      const collapsed = key === 'scale' && (this.#samples.get(link.handle) ?? 1) <= 0;
+      if (
+        collapsed &&
+        accepted.links.some(
+          ({ key }) => (key === 'scaleX' || key === 'scaleY') && !(style[key] instanceof AnimatedNode),
+        )
+      ) {
+        // Zero cannot represent an independent nonzero axis. Keep the
+        // normalized basis and seed both products, including the unbound
+        // sibling which must still grow from zero.
+        node.tweens.set('scale', settledTween([1], now));
+        for (const axis of ['scaleX', 'scaleY'] as const) {
+          const seed = settledTween([pose[axis]], now);
+          if (!accepted.links.some((sample) => sample.key === axis)) this.uniformOrigins.add(seed);
+          node.tweens.set(axis, seed);
+        }
+        continue;
+      }
+      const origin = settledTween([collapsed ? 0 : pose[key]], now);
       if (
         (key === 'scaleX' || key === 'scaleY') &&
         style.scale instanceof AnimatedNode &&
-        (this.#samples.get(style.scale.handle) ?? style.scale.value) <= 0
+        (this.sample(node, style.scale) ?? style.scale.value) <= 0
       )
         this.absoluteAxes.add(origin);
       node.tweens.set(key, origin);
@@ -190,19 +224,21 @@ export class HostedValues extends AnimatedValueSystem {
   bind(
     batch: RenderContext,
     node: HostNode,
-    now: number,
-    defaults: Parameters<typeof sampleTween>[2],
+    sampleFactor: (source: Tween | undefined) => { clock: Tween; value: number },
     style: ViewStyle,
     length: number,
     alpha: number,
     scale: number,
     axes: Pick<NonNullable<HostNode['shown']>, 'scaleX' | 'scaleY'>,
+    x: number,
+    y: number,
     timeline: ReturnType<TimelineRegistry['values']>,
+    baseScale: number,
     controlled?: ReadonlySet<string>,
   ) {
     const layer = node.id;
     const links: Sample[] = [];
-    this.#staged.set(layer, links);
+    this.#staged.set(layer, { links, x, y });
     const channel = (
       source: number | AnimatedNode | undefined,
       key: Extract<AnimatedValueBinding, { layer: number }>['channel'],
@@ -214,7 +250,7 @@ export class HostedValues extends AnimatedValueSystem {
       this.#require(source);
       if (controlled?.has(property)) return;
       const link = { layer, channel: key, handle: source.handle, factor };
-      links.push({ link, key: property, factorClock });
+      links.push({ link, key: property, factorClock, independent: style.scale instanceof AnimatedNode });
       batch.bind!(link);
     };
     // A timeline may still run locally (unsupported track or capability).
@@ -226,17 +262,26 @@ export class HostedValues extends AnimatedValueSystem {
     for (const key of ['scaleX', 'scaleY'] as const) {
       const axis = style[key];
       if (axis instanceof AnimatedNode) {
-        let factor = timeline?.scale ?? (style.scale instanceof AnimatedNode && !controlled?.has('scale') ? 1 : scale);
-        const uniform = node.tweens.get('scale');
-        let clock: Sample['factorClock'];
-        if (uniform?.spec && timeline?.scale === undefined && !controlled?.has('scale')) {
-          // When a uniform binding becomes numeric, an independently bound
-          // axis starts at its own accepted multiplier, not the old uniform
-          // value. Follow the same clock without restarting it each paint.
-          const prior = this.#accepted.get(layer)?.find((sample) => sample.key === key);
-          if (prior) {
-            clock = prior.factorClock?.uniform === uniform ? prior.factorClock : { uniform, from: prior.link.factor };
-            factor = sampleTween({ ...uniform, from: [clock.from] }, now, defaults).value[0]!;
+        let factor = timeline?.scale ?? scale;
+        if (timeline?.scale === undefined && style.scale instanceof AnimatedNode) {
+          // The independent binding already supplies its full axis target.
+          // Apply only the fraction contributed by local presence.
+          factor = 1;
+          if (controlled?.has('scale')) {
+            const target = this.sample(node, style.scale) ?? style.scale.value;
+            if (target > 0) factor = scale / target;
+          }
+        }
+        let clock: Tween | undefined;
+        if (timeline?.scale === undefined && !(style.scale instanceof AnimatedNode)) {
+          const prior = this.#accepted.get(layer)?.links.find((sample) => sample.key === key);
+          if (prior?.independent || prior?.factorClock) {
+            // Ownership changes the multiplier from one to the numeric
+            // target even when the uniform scalar itself has not moved.
+            const next = sampleFactor(prior.factorClock);
+            clock = next.clock;
+            const fraction = controlled?.has('scale') && baseScale > 0 ? scale / baseScale : 1;
+            factor = next.value * fraction;
           }
         }
         channel(axis, key, Math.max(0, factor), key, clock);
