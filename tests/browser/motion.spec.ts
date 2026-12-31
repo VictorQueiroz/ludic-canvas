@@ -19,6 +19,22 @@ function pixel(page: Page, x: number) {
 for (const threaded of [false, true]) {
   test(`motion compositor seeks, resizes and plays (${threaded ? 'worker' : 'local'})`, async ({ page }) => {
     if (!threaded) await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
+    await page.addInitScript(() => {
+      if (typeof Worker !== 'function') return;
+      const send = Worker.prototype.postMessage;
+      const Base = Worker;
+      window.Worker = class extends Base {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          performance.mark('worker-created');
+          this.addEventListener('message', () => performance.mark('ready'), { once: true });
+        }
+      };
+      Base.prototype.postMessage = function (message, options) {
+        send.call(this, message, options as StructuredSerializeOptions);
+        if (message.type === 'start') performance.mark('surface-posted');
+      };
+    });
     await page.goto('/tests/browser/motion/');
     await page.waitForFunction(() => window.player !== undefined, undefined, { timeout: 5000 });
     await expect.poll(() => pixel(page, 60)).toEqual([128, 0, 128, 255]);
@@ -31,6 +47,14 @@ for (const threaded of [false, true]) {
       ),
     );
     expect(await page.evaluate(() => window.player.threaded)).toBe(supported);
+    if (supported)
+      console.log(
+        'worker timings',
+        await page.evaluate(() => ({
+          startup: performance.measure('startup', 'worker-created', 'ready').duration,
+          post: performance.measure('post', 'ready', 'surface-posted').duration,
+        })),
+      );
     await page.evaluate(() => {
       window.player.resize(240, 120, 2);
       window.player.seek(0);
@@ -47,3 +71,55 @@ for (const threaded of [false, true]) {
     });
   });
 }
+
+for (const owned of [true, false]) {
+  test('recover after canvas transfer: ' + (owned ? 'library' : 'application'), async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Exercise Chromium transfer failure');
+    await page.addInitScript(() => {
+      const original = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, transfer) {
+        if (message.type === 'start') {
+          document.body.dataset.handoff = 'failed';
+          const canvas = document.querySelector('canvas')!;
+          canvas.className = 'player';
+          canvas.style.width = '100px';
+          canvas.style.height = '50px';
+          throw new Error('Injected handoff failure');
+        }
+        return original.call(this, message, transfer as StructuredSerializeOptions);
+      };
+    });
+    await page.goto('/tests/browser/motion/' + (owned ? '?owned' : ''));
+    await expect(page.locator('body')).toHaveAttribute('data-handoff', 'failed');
+    await expect(page.locator('canvas')).toHaveClass('player');
+    await expect(page.locator('canvas')).toHaveCSS('width', '100px');
+    await expect(page.locator('canvas')).toHaveCSS('height', '50px');
+    await expect.poll(() => pixel(page, 60)).toEqual([128, 0, 128, 255]);
+    expect(await page.evaluate(() => window.player.threaded)).toBe(false);
+    await expect(page.locator('canvas')).toHaveCount(1);
+    await page.evaluate(() => window.player.destroy());
+    await expect(page.locator('canvas')).toHaveCount(owned ? 0 : 1);
+  });
+}
+
+test('isolated worker reaches the requested pose without shared memory', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Exercise Chromium isolation');
+  await page.route(
+    (url) => url.pathname === '/tests/browser/motion/' || url.pathname.includes('/motion-worker.'),
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: {
+          ...response.headers(),
+          'cross-origin-opener-policy': 'same-origin',
+          'cross-origin-embedder-policy': 'require-corp',
+        },
+      });
+    },
+  );
+  await page.goto('/tests/browser/motion/');
+  await expect.poll(() => pixel(page, 60)).toEqual([128, 0, 128, 255]);
+  expect(await page.evaluate(() => [crossOriginIsolated, window.player.threaded])).toEqual([true, true]);
+  await page.evaluate(() => window.player.destroy());
+});

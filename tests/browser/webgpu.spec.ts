@@ -77,7 +77,9 @@ test('automatic selection upgrades dedicated canvas scrolling and falls back bef
       document.body.append(canvas);
       const ui = await createUI({ canvas, context, renderer: 'auto', scrollMode: 'canvas', autoStart: false });
       try {
-        return canvas.getContext('webgpu') ? 'webgpu' : canvas.getContext('webgl2') ? 'webgl2' : 'webgl1';
+        const actual = canvas.getContext('webgpu') ? 'webgpu' : canvas.getContext('webgl2') ? 'webgl2' : 'webgl1';
+        if (actual !== ui.rendererInfo.backend) throw new Error('Renderer mismatch');
+        return ui.rendererInfo;
       } finally {
         ui.destroy();
         canvas.remove();
@@ -91,14 +93,19 @@ test('automatic selection upgrades dedicated canvas scrolling and falls back bef
       value: {
         async requestAdapter() {
           attempts++;
-          throw new Error('denied');
+          throw new DOMException('denied', 'NotAllowedError');
         },
       },
     });
     const fallback = await render();
     return { first, second, fallback, attempts };
   });
-  expect(results).toEqual({ first: 'webgpu', second: 'webgl1', fallback: 'webgl2', attempts: 1 });
+  expect(results).toMatchObject({
+    first: { backend: 'webgpu', skipped: [] },
+    second: { backend: 'webgl1', skipped: ['webgpu:supplied-context', 'webgl2:supplied-context'] },
+    fallback: { backend: 'webgl2', features: ['vertex-arrays', 'instancing'], skipped: ['webgpu:NotAllowedError'] },
+    attempts: 1,
+  });
 });
 
 test('cancelling automatic adapter selection never claims the canvas', async ({ page }, info) => {
@@ -137,4 +144,38 @@ test('cancelling automatic adapter selection never claims the canvas', async ({ 
     return { name, count };
   });
   expect(result).toEqual({ name: 'AbortError', count: 0 });
+});
+test('automatic selection propagates operational device failure without claiming the canvas', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'chromium', 'Desktop renderer selection');
+  await page.goto('/tests/browser/');
+  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const failure = new Error('device allocation failed');
+    Object.defineProperty(navigator, 'gpu', {
+      value: {
+        requestAdapter: async () => ({
+          features: new Set(),
+          requestDevice: async () => {
+            throw failure;
+          },
+        }),
+      },
+    });
+    const { createUI } = (window as any).contract;
+    const error = await createUI({ canvas, renderer: 'auto', scrollMode: 'canvas', autoStart: false }).then(
+      (root: any) => {
+        root.destroy();
+        return false;
+      },
+      (e: unknown) => e === failure,
+    );
+    const available = !!canvas.getContext('webgl');
+    canvas.remove();
+    return { error, available };
+  });
+  expect(result).toEqual({ error: true, available: true });
 });
