@@ -1,5 +1,6 @@
 import type { HostedTransitions } from './motion/hosted-transitions.ts';
 import { HostedValues } from './motion/hosted-values.ts';
+import { commitMirror, type MirroredLayout } from './engine/mirror.ts';
 import { drawTime } from './motion/effects.ts';
 import { MotionPreferences } from './motion-preferences.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
@@ -94,6 +95,8 @@ export class UiRuntime {
       onError: options.onError,
       nativeScrollSupported: Boolean(options.presentation),
     };
+    const mirror = (options.layout as MirroredLayout)[commitMirror];
+    if (mirror) this.ctx.commits = mirror;
     this.#root = createUiRoot(this.ctx);
     try {
       this.input = options.input(this.#painter, (callback) => this.#root.flushSync(callback));

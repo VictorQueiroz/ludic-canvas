@@ -213,3 +213,18 @@ returned one changed row; subtree removal returned two. Each incremental
 state is compared to a forced solve on a second root. Run the engine and
 browser commands above, plus tests/portable-focus.test.tsx for scroll-only
 pointer and focus geometry on the existing portable runtime.
+
+## Virtual window settlement
+
+The optional layout backend capability commitMirror lets a portable root
+publish commits during settlement. Keep the existing TypeScript subscription
+loop as the only owner of command publication. It bounds both feedback and
+layout; the mirror must not issue another paint to finish a jump.
+
+The browser probe renders 2,000 keyed items. Its initial, distant focus,
+anchor insertion, subscriber redirect, shrink and empty frames took
+2/1/1/2/1/1 portable layout passes respectively, with offsets
+0/29920/29940/400/0/0. Focus stayed with key 1500 during insertion.
+The probe queries shadow geometry after each requesting frame. Visibility
+and focus use the portable renderer, not a native renderer. See also
+tests/scroll-settlement.test.tsx for exhaustion and next-frame recovery.
