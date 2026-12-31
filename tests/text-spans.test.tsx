@@ -89,7 +89,7 @@ describe('text spans in layout', () => {
       1,
     );
     expect(flat?.shape.map(({ start, end, pads }) => [start, end, pads])).toEqual([
-      [0, 2, [{ end: 6, room: 2 }]],
+      [0, 2, [{ end: 6, room: 2, order: 0 }]],
       [2, 4, undefined],
       [4, 6, undefined],
     ]);
@@ -237,6 +237,17 @@ describe('span padding beside characters that are not drawn', () => {
     const marker = { start: 0, end: 2, style: { color: '#ff0000' } };
     const { shaped } = shape('**a**', [outer, marker], 100, { rich: true });
     expect(shaped.runs).toMatchObject([{ lead: 4, tail: 4 }]);
+  });
+  it('comes from the last span that sets it at an edge', () => {
+    const pad = (start: number, end: number, paddingX: number) => ({ start, end, style: { paddingX } });
+    const extra = (...spans: TextSpan[]) =>
+      shape('abcd', spans, 100).shaped.width - shape('abcd', [], 100).shaped.width;
+    expect(extra(pad(0, 2, 4), pad(0, 2, 2))).toBe(4);
+    expect(extra(pad(0, 2, 4), pad(0, 2, 0))).toBe(0);
+    expect(extra(pad(0, 4, 4), pad(1, 2, 3))).toBe(14);
+    expect(extra(pad(1, 2, 3), pad(0, 4, 4))).toBe(8);
+    // The earlier span keeps its far edge.
+    expect(extra(pad(0, 3, 4), pad(0, 2, 1))).toBe(6);
   });
   it('takes no room when the span draws nothing', () => {
     const { shaped } = shape('ab\u200b', [{ start: 2, end: 3, style: { paddingX: 4 } }], 100);
