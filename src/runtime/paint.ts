@@ -44,6 +44,8 @@ import { retarget, settledTween, sampleTween } from './motion/channel.ts';
 
 type StatePaint = (key: 'background' | 'borderColor' | 'color' | 'tint', c: Rgba, alpha?: number) => Rgba;
 export interface PaintFrame {
+  /** Differential checks only: preserve scissors but submit every primitive. */
+  disableCulling?: boolean;
   blends?: import('./motion/hosted-blends.ts').HostedBlends;
   batch: RenderContext;
   textures: ImageProvider;
@@ -344,6 +346,7 @@ export class Painter {
   // ── Traversal ──────────────────────────────────────────────────────────────
 
   #overlaps(clip: Box | undefined, left: number, top: number, right: number, bottom: number) {
+    if (this.#f.disableCulling) return true;
     const inherited = this.#layer?.cull;
     if (!clip && !inherited) return true;
     // Scissors round outward by up to a physical pixel. The distance-field
