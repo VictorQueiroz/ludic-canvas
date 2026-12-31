@@ -67,6 +67,19 @@ test('only an explicit shaping request loads extra code and a font', async ({ pa
     }
     const cold = trace(),
       warm = Array.from({ length: 20 }, trace).sort((a, b) => a - b)[9];
+    const wrap = provider.shape('AB', style, 1, 0);
+    const first = provider.range(wrap.id, 0, 1)[0]!;
+    const second = provider.range(wrap.id, 1, 2)[0]!;
+    const caret = provider.range(wrap.id, 1, 1)[0]!;
+    if (
+      first[2] !== provider.glyphs(wrap.id)[0]!.advance ||
+      first[1] !== 0 ||
+      second[1] !== first[3] ||
+      caret[1] !== second[1] ||
+      caret[2] !== 0
+    )
+      throw new Error('Soft wrap geometry');
+    provider.release(wrap.id);
     const narrow = provider.shape('long words wrap', style, 60, 0);
     const wide = provider.shape('long words wrap', style, Infinity, 0);
     const scaled = provider.shape('long words wrap', { ...style, size: 40 }, Infinity, 0);
