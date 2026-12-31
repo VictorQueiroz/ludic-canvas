@@ -120,3 +120,26 @@ export function scaled<V>(spec: AnimationSpec<V>, scale: number): AnimationSpec<
     speed: (spec.speed ?? 1) / scale,
   };
 }
+
+// Freeze platform values before delegating to an evaluator with its own preferences.
+export function withDefaults<V>(spec: AnimationSpec<V>, defaults: MotionDefaults): AnimationSpec<V> {
+  const curve = { cubicBezier: [...defaults.curve] as const };
+  if (spec.type === 'timing')
+    return {
+      ...spec,
+      duration: spec.duration === 'platform' ? defaults.duration : spec.duration,
+      ...(spec.curve === 'platform' ? { curve } : {}),
+    };
+  else if (spec.type === 'spring' && !('mass' in spec))
+    return {
+      ...spec,
+      response: spec.response ?? defaults.spring.response,
+      dampingFraction: spec.dampingFraction ?? defaults.spring.dampingFraction,
+    };
+  else if (spec.type === 'keyframes')
+    return {
+      ...spec,
+      frames: spec.frames.map((frame) => (frame.curve === 'platform' ? { ...frame, curve } : frame)),
+    };
+  else return spec;
+}

@@ -46,6 +46,7 @@ ui.render(
 Object.assign(window, {
   gpuDemo: {
     errors,
+    info: ui.rendererInfo,
     lose() {
       (canvas.getContext('webgpu') as GPUCanvasContext).getConfiguration()!.device.destroy();
     },

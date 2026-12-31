@@ -4,7 +4,13 @@ import { HostNode } from './runtime/nodes.ts';
 import type { TimelineControl, TimelineRegistry } from './runtime/timelines.ts';
 import type { NodeHandle, ViewStyle } from './runtime/types.ts';
 import type { AnimationSpec, Color } from './motion/spec.ts';
-import { animationScale, motionDefaults, resolveSpec, type SpecContext } from './runtime/motion/transition-spec.ts';
+import {
+  animationScale,
+  motionDefaults,
+  resolveSpec,
+  withDefaults,
+  type SpecContext,
+} from './runtime/motion/transition-spec.ts';
 import { sample } from './motion/sample.ts';
 import { kindOf } from './motion/values.ts';
 import { resolveTimeline } from './motion/timeline.ts';
@@ -207,25 +213,7 @@ function configure(item: TimelineDescription, settings: SpecContext) {
       track.spec = { type: 'timing', duration: 0 };
       continue;
     }
-    const curve = { cubicBezier: [...defaults.curve] as const };
-    if (spec.type === 'timing')
-      track.spec = {
-        ...spec,
-        duration: spec.duration === 'platform' ? defaults.duration : spec.duration,
-        ...(spec.curve === 'platform' ? { curve } : {}),
-      };
-    else if (spec.type === 'spring' && !('mass' in spec))
-      track.spec = {
-        ...spec,
-        response: spec.response ?? defaults.spring.response,
-        dampingFraction: spec.dampingFraction ?? defaults.spring.dampingFraction,
-      };
-    else if (spec.type === 'keyframes')
-      track.spec = {
-        ...spec,
-        frames: spec.frames.map((frame) => (frame.curve === 'platform' ? { ...frame, curve } : frame)),
-      };
-    else track.spec = spec;
+    track.spec = withDefaults(spec, defaults);
   }
 }
 
