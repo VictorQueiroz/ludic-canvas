@@ -74,7 +74,7 @@ export function wrapParagraph(
   scalars: Scalar[],
   policy: NonNullable<TextStyle['wrap']>,
   maxWidth: number,
-  hyphen: number | undefined,
+  hyphenAt: (spot: CharSpot | undefined) => number | undefined,
   resolve: (code: number, scalar: Pick<Scalar, 'emphasis' | 'spot'>) => ResolvedChar,
   advance: (previous: ResolvedChar | undefined, char: ResolvedChar) => number,
   append: (char: PlacedChar) => void,
@@ -124,8 +124,9 @@ export function wrapParagraph(
         (policy === 'anywhere' || before.after || opportunity(before.code, unit.code, units[stop - 2]?.code))
       ) {
         const soft = before.after;
+        const hyphen = soft?.code === 0xad ? hyphenAt(soft.spot) : undefined;
         const marker =
-          soft?.code === 0xad && hyphen !== undefined
+          soft && hyphen !== undefined
             ? {
                 ...resolve(hyphen, {
                   emphasis: soft.emphasis,

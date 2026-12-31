@@ -50,11 +50,12 @@ export function flattenSpans(spans: readonly TextSpan[], scale: number): FlatSpa
     if (!over.length) continue;
     // A later span wins, property by property.
     const style: TextSpanStyle = {};
-    const pads: { end: number; room: number }[] = [];
+    const pads: { end: number; room: number; order: number }[] = [];
     for (const span of over) {
       const values: [string, unknown][] = Object.entries(span.style);
       for (const [key, value] of values) if (value !== undefined) Object.assign(style, { [key]: value });
-      if (span.start === start && span.style.paddingX) pads.push({ end: span.end, room: span.style.paddingX });
+      const { paddingX: room } = span.style;
+      if (span.start === start && room !== undefined) pads.push({ end: span.end, room, order: used.indexOf(span) });
     }
     shape.push({
       start,

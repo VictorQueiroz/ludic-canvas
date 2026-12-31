@@ -211,7 +211,7 @@ export interface ShapeSpan {
   tracking?: number;
   lineHeight?: number;
   /** Room around longer stretches that start here, before their first and after their last character. */
-  pads?: readonly { end: number; room: number }[];
+  pads?: readonly { end: number; room: number; order: number }[];
 }
 
 /** One line's part of a span. Vertical distances are from the baseline, down is positive. */
@@ -621,14 +621,23 @@ export class FontBook {
       return { ...face(code, emphasis, spot), start, end: plain.length };
     };
     const scalars: Scalar[] = [];
-    const hyphen = style.wrap ? [0x2010, 45].find((c) => fonts.some((font) => font.glyphs.has(c))) : undefined;
+    const hyphens = new Map<Font[], number | undefined>();
+    const hyphenAt = (spot: CharSpot | undefined) => {
+      const faces = spot?.span.fonts ?? fonts;
+      if (!hyphens.has(faces))
+        hyphens.set(
+          faces,
+          [0x2010, 45].find((c) => faces.some((font) => font.glyphs.has(c))),
+        );
+      return hyphens.get(faces);
+    };
     const finish = () => {
       if (style.wrap) {
         wrapParagraph(
           scalars,
           style.wrap,
           maxWidth,
-          hyphen,
+          hyphenAt,
           (code, scalar) => face(code, scalar.emphasis, scalar.spot),
           advance,
           append,
@@ -842,16 +851,20 @@ function spots(raw: string, text: string, style: TextStyle, spans: CharSpan[]) {
   const at = (index: number) => (source ? (source[index] ?? raw.length) : index);
   const leads = new Map<number, number>();
   const tails = new Map<number, number>();
-  const pads = ranges.flatMap(({ start, pads: own }) => (own ?? []).map((pad) => ({ ...pad, start })));
-  if (pads.length) {
+  const pads = ranges
+    .flatMap(({ start, pads: own }) => (own ?? []).map((pad) => ({ ...pad, start })))
+    .sort((a, b) => a.order - b.order);
+  if (pads.some(({ room }) => room)) {
     // Room goes beside the first and last characters that are drawn, not beside emphasis markers and controls.
     const drawn = drawnCharacters(text, style);
     for (const { start, end, room } of pads) {
       const first = drawn.find((index) => at(index) >= start);
       const last = drawn.findLast((index) => at(index) < end);
       if (first === undefined || last === undefined || last < first) continue;
-      leads.set(first, (leads.get(first) ?? 0) + room);
-      tails.set(last, (tails.get(last) ?? 0) + room);
+      // The padding of a later span replaces what the earlier ones left at the characters it covers.
+      for (const edge of [leads, tails]) for (const at of edge.keys()) if (at >= first && at <= last) edge.delete(at);
+      leads.set(first, room);
+      tails.set(last, room);
     }
   }
   let next = 0;

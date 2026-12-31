@@ -89,7 +89,7 @@ describe('text spans in layout', () => {
       1,
     );
     expect(flat?.shape.map(({ start, end, pads }) => [start, end, pads])).toEqual([
-      [0, 2, [{ end: 6, room: 2 }]],
+      [0, 2, [{ end: 6, room: 2, order: 0 }]],
       [2, 4, undefined],
       [4, 6, undefined],
     ]);
@@ -203,6 +203,24 @@ describe('spans over a fallback face', () => {
   });
 });
 
+it('breaks at a soft hyphen with one the face of the span has', () => {
+  const book = new FontBook();
+  const texture = { handle: {}, width: 16, height: 16, bytes: 1024 };
+  const { glyphs, ...plain } = face(0.5);
+  book.add(new Font('body', 0, { ...plain, glyphs: [...glyphs, { unicode: 0x2010, advance: 0.5 }] }, texture));
+  // A missing character shows as a question mark, which is too wide for the line.
+  const wide = glyphs.map((glyph) => (glyph.unicode === 63 ? { ...glyph, advance: 2 } : glyph));
+  book.add(new Font('mono', 1, { ...plain, glyphs: wide }, texture));
+  const widths = (spans: TextSpan[]) => {
+    const flat = flattenSpans(spans, 1);
+    return book
+      .shape('ab\u00adcd', { ...base, ...(flat ? { spans: flat.shape } : {}) }, 15)
+      .selection.lines.map(({ width }) => width);
+  };
+  expect(widths([])).toEqual([15, 10]);
+  expect(widths([{ start: 0, end: 5, style: { fontFamily: 'mono' } }])).toEqual([15, 10]);
+});
+
 describe('span padding beside characters that are not drawn', () => {
   it.each([
     ['emphasis markers', '**a**', { rich: true }],
@@ -219,6 +237,17 @@ describe('span padding beside characters that are not drawn', () => {
     const marker = { start: 0, end: 2, style: { color: '#ff0000' } };
     const { shaped } = shape('**a**', [outer, marker], 100, { rich: true });
     expect(shaped.runs).toMatchObject([{ lead: 4, tail: 4 }]);
+  });
+  it('comes from the last span that sets it at an edge', () => {
+    const pad = (start: number, end: number, paddingX: number) => ({ start, end, style: { paddingX } });
+    const extra = (...spans: TextSpan[]) =>
+      shape('abcd', spans, 100).shaped.width - shape('abcd', [], 100).shaped.width;
+    expect(extra(pad(0, 2, 4), pad(0, 2, 2))).toBe(4);
+    expect(extra(pad(0, 2, 4), pad(0, 2, 0))).toBe(0);
+    expect(extra(pad(0, 4, 4), pad(1, 2, 3))).toBe(14);
+    expect(extra(pad(1, 2, 3), pad(0, 4, 4))).toBe(8);
+    // The earlier span keeps its far edge.
+    expect(extra(pad(0, 3, 4), pad(0, 2, 1))).toBe(6);
   });
   it('takes no room when the span draws nothing', () => {
     const { shaped } = shape('ab\u200b', [{ start: 2, end: 3, style: { paddingX: 4 } }], 100);
