@@ -6,6 +6,13 @@ import { docsShown } from './canvas/index.ts';
 
 await docsShown();
 mountStudy();
+// The game shares this page's thread and draws every frame, so it starts after the page is shown.
+// A fresh frame loads its URL as its first document and adds no history entry.
+for (const frame of document.querySelectorAll<HTMLIFrameElement>('iframe[data-src]')) {
+  const next = frame.cloneNode(false) as HTMLIFrameElement;
+  next.src = present(frame.dataset.src, 'frame source');
+  frame.replaceWith(next);
+}
 
 type Example = 'hud' | 'menu' | 'inventory';
 const canvas = present(document.querySelector<HTMLCanvasElement>('#demo'), '#demo');
@@ -202,12 +209,25 @@ try {
   ui.render(<Demo example="hud" />);
   feedback('Try Boost shield, then explore the other examples.');
   let request = 0;
+  let visible = false;
+  let left = 0;
+  // Off screen, a change still gets the few frames that lay it out and publish its controls.
+  const wake = () => {
+    left = 10;
+    if (!request) request = requestAnimationFrame(draw);
+  };
   const draw = (now: number) => {
+    request = 0;
     const frame = ui.frame(now);
     stats.textContent = `${frame.drawCalls} draw calls · ${frame.cssWidth.toFixed(0)} × ${frame.cssHeight.toFixed(0)}`;
-    request = requestAnimationFrame(draw);
+    if (visible || --left > 0) request = requestAnimationFrame(draw);
   };
-  request = requestAnimationFrame(draw);
+  wake();
+  const viewport = new IntersectionObserver((entries) => {
+    visible = Boolean(entries.at(-1)?.isIntersecting);
+    if (visible) wake();
+  });
+  viewport.observe(canvas);
   for (const tab of document.querySelectorAll<HTMLButtonElement>('[data-example]')) {
     tab.addEventListener('click', () => {
       for (const sibling of document.querySelectorAll<HTMLButtonElement>('[data-example]')) {
@@ -215,6 +235,7 @@ try {
         sibling.setAttribute('aria-pressed', String(sibling === tab));
       }
       ui.render(<Demo key={tab.dataset.example} example={tab.dataset.example as Example} />);
+      wake();
       feedback('Click the canvas or Tab into its controls.');
     });
   }
@@ -224,11 +245,13 @@ try {
   if (import.meta.hot)
     import.meta.hot.dispose(() => {
       cancelAnimationFrame(request);
+      viewport.disconnect();
       ui.destroy();
     });
   window.addEventListener('pagehide', (event) => {
     if (!event.persisted) {
       cancelAnimationFrame(request);
+      viewport.disconnect();
       ui.destroy();
     }
   });

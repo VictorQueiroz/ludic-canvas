@@ -1,7 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { text } from 'node:stream/consumers';
 import { describe, expect, it } from 'vitest';
 import { planChecks, evaluateChecks } from '../tools/ci/policy.mjs';
 import { get, parseJson } from '../tools/lib/json.ts';
@@ -111,23 +112,28 @@ describe('required CI summaries', () => {
 /**
  * @typedef {{
  *   directory: string;
- *   eventPath: string;
- *   run(command: string, env?: Record<string, string>): { status: number | null; stdout: string; output: string; summary: string };
+ *   run(command: string, env?: Record<string, string>): Promise<{ status: number | null; stdout: string; output: string; summary: string }>;
  * }} Fixture
  */
-/** @param {(fixture: Fixture) => void} callback */
-function fixture(callback) {
+/**
+ * Starting Node dominates these tests, above all on Windows. Runs keep separate
+ * files so that a test can start all of its processes at once.
+ * @param {(fixture: Fixture) => Promise<void>} callback
+ */
+async function fixture(callback) {
   const directory = mkdtempSync(join(tmpdir(), 'ludic-ci-'));
-  const output = join(directory, 'outputs');
-  const summary = join(directory, 'summary');
   const eventPath = join(directory, 'event.json');
+  let runs = 0;
   /** @type {Fixture['run']} */
-  const run = (command, env = {}) => {
+  const run = async (command, env = {}) => {
+    const id = ++runs;
+    const output = join(directory, `outputs-${id}`);
+    const summary = join(directory, `summary-${id}`);
     writeFileSync(output, '');
     writeFileSync(summary, '');
-    const result = spawnSync(process.execPath, [script, command], {
+    const child = spawn(process.execPath, [script, command], {
       cwd: directory,
-      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
       env: {
         ...process.env,
         GITHUB_OUTPUT: output,
@@ -138,29 +144,35 @@ function fixture(callback) {
         ...env,
       },
     });
-    return { ...result, output: readFileSync(output, 'utf8'), summary: readFileSync(summary, 'utf8') };
+    /** @type {Promise<number | null>} */
+    const closed = new Promise((done, fail) => child.once('error', fail).once('close', done));
+    const [stdout, status] = await Promise.all([text(child.stdout), closed]);
+    return { status, stdout, output: readFileSync(output, 'utf8'), summary: readFileSync(summary, 'utf8') };
   };
   try {
-    callback({ directory, eventPath, run });
+    await callback({ directory, run });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-it('reports planned skips successfully but exits nonzero without a success output for failed work', () => {
-  fixture(({ run }) => {
+it('reports planned skips successfully but exits nonzero without a success output for failed work', async () => {
+  await fixture(async ({ run }) => {
     const plan = planChecks(['README.md']);
     const needs = results(plan);
-    const passed = run('report', { CI_NEEDS: JSON.stringify(needs) });
+    const incomplete = { ...needs, verify: { result: 'skipped' } };
+    const [passed, failed, broken] = await Promise.all([
+      run('report', { CI_NEEDS: JSON.stringify(needs) }),
+      run('report', { CI_NEEDS: JSON.stringify(incomplete) }),
+      run('report', { CI_NEEDS: '{broken' }),
+    ]);
     expect(passed.status).toBe(0);
     expect(passed.output).toBe('passed=true\n');
     expect(passed.summary).toContain('| native-macos | false | skipped |');
-    needs.verify = { result: 'skipped' };
-    const failed = run('report', { CI_NEEDS: JSON.stringify(needs) });
     expect(failed.status).toBe(1);
     expect(failed.output).toBe('');
     expect(failed.summary).toContain('verify: skipped (required)');
-    expect(run('report', { CI_NEEDS: '{broken' }).status).toBe(1);
+    expect(broken.status).toBe(1);
   });
 });
 
@@ -208,35 +220,40 @@ function history(directory) {
     .split(/\r?\n/);
 }
 
-it('detects the whole PR diff, including source renamed into a prose path and deleted source', () => {
-  fixture(({ directory, eventPath, run }) => {
+it('detects the whole PR diff, including source renamed into a prose path and deleted source', async () => {
+  await fixture(async ({ directory, run }) => {
     const [base, proseHead, renamed, laterProse, deleted] = history(directory);
     /**
      * @param {string | undefined} head
      * @param {Record<string, string>} [env]
      */
-    const plannedScope = (head, env) => {
-      writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: base }, head: { sha: head } } }));
-      const result = run('plan', env);
+    const plannedScope = async (head, env) => {
+      const event = join(directory, `event-${head}.json`);
+      writeFileSync(event, JSON.stringify({ pull_request: { base: { sha: base }, head: { sha: head } } }));
+      const result = await run('plan', { GITHUB_EVENT_PATH: event, ...env });
       expect(result.status).toBe(0);
       expect(result.stdout).not.toContain('Change detection unavailable');
       const plan = nth(/^plan=(.*)$/m.exec(result.output) ?? [], 1);
       return get(parseJson(plan), 'scope');
     };
-    expect(plannedScope(proseHead)).toBe('documentation');
-    expect(plannedScope(proseHead, { GITHUB_EVENT_NAME: 'push' })).toBe('full');
-    expect(plannedScope(proseHead, { CI_FULL: 'true' })).toBe('full');
-    expect(plannedScope(renamed)).toBe('full');
-    expect(plannedScope(laterProse)).toBe('full');
-    expect(plannedScope(deleted)).toBe('full');
+    expect(
+      await Promise.all([
+        plannedScope(proseHead),
+        plannedScope(proseHead, { GITHUB_EVENT_NAME: 'push' }),
+        plannedScope(proseHead, { CI_FULL: 'true' }),
+        plannedScope(renamed),
+        plannedScope(laterProse),
+        plannedScope(deleted),
+      ]),
+    ).toEqual(['documentation', 'full', 'full', 'full', 'full', 'full']);
   });
 });
 
-it('selects the full suite when comparison metadata is unavailable', () => {
-  fixture(({ run }) => {
-    const result = run('plan');
+it('selects the full suite when comparison metadata is unavailable', async () => {
+  await fixture(async ({ run }) => {
+    const [result, invalid] = await Promise.all([run('plan'), run('plan', { CI_FULL: 'invalid' })]);
     expect(result.status).toBe(0);
     expect(result.output).toContain('"scope":"full"');
-    expect(run('plan', { CI_FULL: 'invalid' }).status).toBe(1);
+    expect(invalid.status).toBe(1);
   });
 });
