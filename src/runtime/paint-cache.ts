@@ -128,6 +128,17 @@ function reach({ type, props, hitLayer }: HostNode, scale: number, layer: number
   return glow ? ((glow.spread ?? 24) + Math.abs(glow.offsetY ?? 0)) * scale : 0;
 }
 
+const scrolled = (node: HostNode, frame: PaintFrame) => [
+  !!frame.nativeScrolling?.has(node),
+  node.scrollY,
+  node.overscrollY,
+  node.scrollDriver?.elasticOffset?.(node.scrollY),
+  node.scrollDriver,
+  node.contentHeight,
+  node.anchorShift,
+  node.thumb?.rested,
+];
+
 function changing(node: HostNode) {
   return (
     node.type === 'rects' || // Column buffers can change without a React commit.
@@ -156,6 +167,7 @@ export class PaintCache {
     this.#surface = surface;
   }
   readonly #spans = new WeakMap<HostNode, Span>();
+  readonly #regions = new Map<HostNode, readonly unknown[]>();
   #last?: Snapshot;
   #source?: Snapshot;
   #current!: Snapshot;
@@ -190,8 +202,12 @@ export class PaintCache {
     this.#last = this.#source = undefined;
     this.#pending = [];
     this.#read = 0;
+    for (const [node, shown] of this.#regions) {
+      if (!node.unmounted && scrolled(node, frame).every((value, i) => value === shown[i])) continue;
+      this.#regions.delete(node);
+      if (!node.unmounted) node.repaint();
+    }
     const recording = frame.batch.recording;
-    if (frame.nativeScrolling?.size) return false;
     this.#frame = frame;
     const inputs = [
       frame.dpr,
@@ -296,6 +312,14 @@ export class PaintCache {
     include(this.#walk.extent, x - around, y - around, x + width + around, y + height + around);
   }
 
+  /** The node being painted hands its content to the browser: what is inside it holds no commands to copy. */
+  detach() {
+    this.#busy = true;
+    this.#changing++;
+    this.#walk.previous = undefined;
+    this.#walk.children = {};
+  }
+
   markChanging() {
     this.#changing++;
     this.#busy = true;
@@ -318,7 +342,7 @@ export class PaintCache {
         (this.#current.lines ??= []).push({ node, x: from[0], y: from[1], u: to[0], v: to[1] });
     } else if (
       this.#current.visible.length === walk.now.visible ||
-      style?.overflow === 'scroll' ||
+      (style?.overflow === 'scroll' && !this.#rests(node)) ||
       typeof style?.opacity === 'object' ||
       typeof style?.translateX === 'object' ||
       typeof style?.translateY === 'object' ||
@@ -340,6 +364,14 @@ export class PaintCache {
     const parent = present(walk.parent, 'enclosing walk');
     include(parent.extent, extent.left, extent.top, extent.right, extent.bottom);
     this.#walk = parent;
+  }
+
+  /** Scrolling does not go through React. Remember what the region shows, unless its thumb is about to fade. */
+  #rests(node: HostNode) {
+    const { thumb } = node;
+    if (thumb?.visible && thumb.rested !== undefined) return false;
+    this.#regions.set(node, scrolled(node, this.#frame));
+    return true;
   }
 
   image(src: string, width: number, height: number) {
@@ -397,12 +429,13 @@ export class PaintCache {
       return false;
     const oldClip = surfaceClip(layer, old.clip),
       nextClip = surfaceClip(layer, clip);
-    if (moved && !blank)
+    if (moved)
       for (let i = from.visible; i < from.visible + length.visible; i++) {
         const node = last.visible[i];
-        if (!node || !movable(node)) return false;
-        // The clip around the layer may already have cut this one.
-        if (layer?.clip && !sameClip(node.clip, oldClip)) return false;
+        // A layer inside has a transform of its own, even where nothing of it shows.
+        if (!node || node.hitLayer !== layer?.id) return false;
+        // The clip around this layer may already have cut a clip inside.
+        if (!blank && (!movable(node) || (layer?.clip && !sameClip(node.clip, oldClip)))) return false;
       }
     if (length.images) {
       if (this.#read < this.#pending.length) return false;

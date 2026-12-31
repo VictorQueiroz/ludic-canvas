@@ -1224,7 +1224,10 @@ export class Painter {
     const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
-    if (native) this.#f = { ...this.#f, batch: emptyRenderer };
+    if (native) {
+      this.#f = { ...this.#f, batch: emptyRenderer };
+      if (this.#recording) this.#cache.detach();
+    }
     try {
       for (const child of children)
         this.#node(child, ax, ay + oy * scale, opacity, childClip, scale, inputEnabled && pe !== 'none');

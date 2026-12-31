@@ -29,6 +29,8 @@ function drawn(commands: number[]) {
   }
   return draws;
 }
+/** A moved coordinate can differ in its last 32-bit digit. */
+const round = (values: readonly number[]) => values.map((value) => Math.round(value * 1e3) / 1e3 + 0);
 /** Moving a box can round its last digits differently from placing it. */
 const edges = ({ x, y, w, h }: Box) => [x, y, w, h].map((value) => Math.round(value * 1e6) / 1e6 + 0);
 const bounds = ({ abs }: HostNode) => edges(abs);
@@ -175,7 +177,7 @@ function table(cached: boolean, layer = false) {
     const cell = s.add(row, button('#00ff00'), { x: 80, y: 0, w: 100, h: 20 });
     return { row, cell };
   });
-  return { ...s, panel, scroll, rows };
+  return { ...s, chrome, panel, scroll, rows };
 }
 
 it('matches inline commands, resource slots, visible bounds and hits through retained placement and demotion', () => {
@@ -344,8 +346,6 @@ describe.each([
       if (change !== undefined) nth(labels, change).update({ children: 'Changed', style: { fontSize: 11 } });
       const { visible, hits } = s.paint();
       const { commands } = decoder.decode(s.batch.frame);
-      // A moved coordinate can differ in its last 32-bit digit.
-      const round = (values: readonly number[]) => values.map((value) => Math.round(value * 1e3) / 1e3 + 0);
       return {
         walked: s.painter.walked,
         frame: {
@@ -376,6 +376,38 @@ describe.each([
     // Text and edges land on different parts of a pixel after any other distance.
     expect(compare(60 * step * 3 + step * 1.3)).toBeGreaterThan(3 + 4 * 6);
   });
+});
+
+it('copies a resting scroll region with what is around it, and paints it when anything it shows changes', () => {
+  const a = table(true),
+    b = table(false);
+  const paint = () => {
+    const actual = a.paint();
+    expect(actual).toEqual(b.paint());
+    return a.painter.walked;
+  };
+  const chrome = (color: string) => {
+    for (const s of [a, b]) s.chrome.update(button(color));
+  };
+  paint();
+  // The thumb is still visible and fades after a rest.
+  chrome('#111111');
+  expect(paint()).toBeGreaterThan(2);
+  for (const s of [a, b]) s.frame.now += 5000;
+  paint();
+  chrome('#222222');
+  expect(paint()).toBe(2);
+  for (const change of [
+    (s: typeof a) => (s.scroll.scrollY = 30),
+    (s: typeof a) => (s.scroll.overscrollY = 4),
+    (s: typeof a) => (s.scroll.contentHeight = 400),
+  ]) {
+    for (const s of [a, b]) s.frame.now += 5000;
+    paint();
+    expect(paint()).toBe(1);
+    for (const s of [a, b]) change(s);
+    expect(paint()).toBeGreaterThan(1);
+  }
 });
 
 it('walks only the glows that follow the pointer when it moves', () => {
@@ -606,19 +638,20 @@ it('does not borrow stale descendants after hiding, reparenting or changing inpu
   check();
 });
 
-it('falls back across nonrecorded passes and protects input when the clip changes', () => {
+it('walks everything inside a region the browser scrolls, and all of it once more when that ends', () => {
   const a = table(true),
     b = table(false);
   expect(a.paint()).toEqual(b.paint());
   for (const s of [a, b]) s.frame.nativeScrolling = new Set([s.scroll]);
   expect(a.paint()).toEqual(b.paint());
-  expect(a.painter.walked).toBe(a.painter.visible.length);
+  // All but the chrome beside the region.
+  expect(a.painter.walked).toBe(a.painter.visible.length - 2);
   for (const s of [a, b]) {
     s.frame.nativeScrolling = undefined;
     s.scroll.update({ style: { overflow: 'hidden', translateY: 10 } });
   }
   expect(a.paint()).toEqual(b.paint());
-  expect(a.painter.walked).toBe(a.painter.visible.length);
+  expect(a.painter.walked).toBe(a.painter.visible.length - 2);
 });
 
 it('copies the unchanged siblings in a layer until the layer itself changes', () => {
@@ -657,7 +690,7 @@ for (const layer of [false, true])
       const decoders = [new RetainedLayerDecoder(), new RetainedLayerDecoder()];
       for (let i = 0; i < 60; i++) {
         const which = roll(6),
-          op = roll(layer ? 17 : 15),
+          op = roll(layer ? 18 : 16),
           v = roll(90),
           on = v % 2 === 1;
         for (const s of [a, b]) {
@@ -709,9 +742,12 @@ for (const layer of [false, true])
               s.frame.focusRing = on ? '#ddaa88' : '#99bbcc';
               break;
             case 15:
-              s.panel.update({ layer: true, style: { translateX: v, opacity: on ? 1 : 0.5 } });
+              s.frame.nativeScrolling = on ? new Set([s.scroll]) : undefined;
               break;
             case 16:
+              s.panel.update({ layer: true, style: { translateX: v, opacity: on ? 1 : 0.5 } });
+              break;
+            case 17:
               row.update({ ...button(), layer: on });
               break;
           }
@@ -720,7 +756,7 @@ for (const layer of [false, true])
           const { quads: _quads, ...result } = s.paint();
           // Whether a whole layer was left out as unchanged also depends on commands that draw nothing.
           const { commands, resources } = nth(decoders, side).decode(s.batch.frame);
-          return { ...result, commands: drawn([...commands]), resources };
+          return { ...result, commands: drawn([...commands]).map(round), resources };
         });
         expect(results[0], 'iteration ' + i).toEqual(results[1]);
       }
@@ -1224,7 +1260,7 @@ it('keeps a retained branch live across fractional step boundaries and reuses it
     expect(painter.walked).toBe(4);
   }
   const final = paint(1024.2);
-  expect(painter.walked).toBe(2);
+  expect(painter.walked).toBe(1);
   expect(paint(1100)).toEqual(final);
 });
 
