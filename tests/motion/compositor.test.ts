@@ -54,7 +54,10 @@ afterEach(() => {
 test('delay transfer until the worker can draw; preserve command order and snapshot scene data', () => {
   const host = fixture();
   const model = scene();
-  const player = createMotionCompositor(host.canvas, model, { reducedMotion: false });
+  const player = createMotionCompositor(host.canvas, model, {
+    reducedMotion: false,
+    recoverCanvas: () => fixture().canvas,
+  });
   model.width = 900;
   player.pause();
   player.seek(40);
@@ -67,7 +70,7 @@ test('delay transfer until the worker can draw; preserve command order and snaps
     { type: 'play' },
     { type: 'pause' },
     { type: 'seek', time: 40 },
-    { type: 'resize', width: 40, height: 20 },
+    { type: 'resize', width: 40, height: 20, scale: 2, revision: 1 },
   ]);
   player.destroy();
   player.play();
@@ -76,7 +79,10 @@ test('delay transfer until the worker can draw; preserve command order and snaps
 });
 test('disposing during negotiation never transfers or starts a frame', () => {
   const host = fixture();
-  const player = createMotionCompositor(host.canvas, scene(), { reducedMotion: false });
+  const player = createMotionCompositor(host.canvas, scene(), {
+    reducedMotion: false,
+    recoverCanvas: () => fixture().canvas,
+  });
   player.destroy();
   host.ready();
   expect(host.transferControlToOffscreen).not.toHaveBeenCalled();
@@ -85,7 +91,10 @@ test('disposing during negotiation never transfers or starts a frame', () => {
 });
 test('reduced motion disables local playback but still allows explicit seeks', () => {
   const host = fixture();
-  const player = createMotionCompositor(host.canvas, scene(), { reducedMotion: true });
+  const player = createMotionCompositor(host.canvas, scene(), {
+    reducedMotion: true,
+    recoverCanvas: () => fixture().canvas,
+  });
   host.ready(false);
   player.play();
   player.seek(30);
@@ -103,7 +112,10 @@ test('local loop preserves elapsed remainder, pauses and stops its own frame', (
   const cancel = vi.fn();
   vi.stubGlobal('cancelAnimationFrame', cancel);
   const now = vi.spyOn(performance, 'now').mockReturnValue(100);
-  const player = createMotionCompositor(host.canvas, scene(), { reducedMotion: false });
+  const player = createMotionCompositor(host.canvas, scene(), {
+    reducedMotion: false,
+    recoverCanvas: () => fixture().canvas,
+  });
   host.ready(false);
   now.mockReturnValue(350);
   callback!();
@@ -113,4 +125,29 @@ test('local loop preserves elapsed remainder, pauses and stops its own frame', (
   player.play();
   player.destroy();
   expect(cancel).toHaveBeenCalledTimes(2);
+});
+test('an application canvas without a replacement provider never transfers', () => {
+  const host = fixture();
+  const player = createMotionCompositor(host.canvas, scene(), { reducedMotion: false, autoplay: false });
+  player.seek(30);
+  expect(host.context.setTransform).toHaveBeenLastCalledWith(1, 0, -0, 1, 35, 25);
+  expect(host.transferControlToOffscreen).not.toHaveBeenCalled();
+  player.destroy();
+});
+test('failed handoff resumes locally on the supplied replacement without transferring again', () => {
+  const replacement = fixture(),
+    host = fixture();
+  host.postMessage.mockImplementationOnce(() => {
+    throw new Error('lost');
+  });
+  const recoverCanvas = vi.fn(() => replacement.canvas);
+  const player = createMotionCompositor(host.canvas, scene(), { reducedMotion: false, autoplay: false, recoverCanvas });
+  player.seek(30);
+  host.ready();
+  expect(player.threaded).toBe(false);
+  expect(recoverCanvas).toHaveBeenCalledOnce();
+  expect(host.terminate).toHaveBeenCalledOnce();
+  expect(replacement.context.setTransform).toHaveBeenLastCalledWith(1, 0, -0, 1, 35, 25);
+  expect(replacement.transferControlToOffscreen).not.toHaveBeenCalled();
+  player.destroy();
 });

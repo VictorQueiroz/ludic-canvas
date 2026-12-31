@@ -338,6 +338,24 @@ delivered 1,024 ordered records despite 933 visual replacements and 21
 rejections. Peak ownership was three leases (base, active, pending) plus
 at most 32 ordered bytes. This bounds count, not arbitrary input frame size.
 
+### Flat browser replay
+
+FlatReplay feeds validated version 1 runs to the existing renderer. The
+surface must invalidate reader and writer on context loss, then recreate
+fonts and textures before a full repaint. Do not send layered frames,
+native text runs or animation sidecars here. Keep the ordinary paint path
+for those and for shared-context state setup and restoration.
+
+In the range-pixels.spec.ts Chrome 159 probe, WebGL 1 with and without
+optional vertex arrays and instancing, and WebGL 2, matched every RGBA byte
+before and after WEBGL_lose_context restoration. The fixture used a
+synthetic atlas and a changing RGBA image. One draw, 660 packet bytes on
+first paint, 204 on update. Three texture writes at startup then one per
+update. Desktop WebGL 1 without extensions took 1.4 ms for the first
+encode/submit and 0.3 ms on the next draw (readback excluded); software
+GPU, not a budget comparison. Use webgl.spec.ts separately for shared
+state and instanced versus indexed rectangle parity.
+
 ### Optional package reactor
 
 The engine-reactor target links only reachable shipping objects from the
