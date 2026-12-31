@@ -117,3 +117,55 @@ test('isolated worker reaches the requested pose without shared memory', async (
   expect(await page.evaluate(() => [crossOriginIsolated, window.player.threaded])).toEqual([true, true]);
   await page.evaluate(() => window.player.destroy());
 });
+
+for (const owned of [true, false]) {
+  test(
+    'lost worker restores one focused surface ' + (owned ? 'library' : 'application'),
+    async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'Exercise Chromium transfer failure');
+      await page.addInitScript(() => {
+        const Base = Worker;
+        window.Worker = class extends Base {
+          constructor(url: string | URL, options?: WorkerOptions) {
+            super(url, options);
+            window.addEventListener('fail-motion', () => {
+              this.terminate();
+              this.dispatchEvent(new ErrorEvent('error', { message: 'lost', cancelable: true }));
+            });
+          }
+        };
+      });
+      await page.goto('/tests/browser/motion/' + (owned ? '?owned' : ''));
+      await page.waitForFunction(() => window.player?.threaded);
+      const state = await page.evaluate(() => {
+        const canvas = document.querySelector('canvas')!;
+        canvas.tabIndex = 0;
+        document.body.style.height = '3000px';
+        canvas.focus();
+        window.scrollTo(0, 60);
+        window.player.play();
+        for (const hidden of [true, true, false, false]) {
+          Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+        window.player.resize(120, 60, 2);
+        window.player.resize(240, 120, 1);
+        window.player.pause();
+        window.player.seek(200);
+        window.dispatchEvent(new Event('fail-motion'));
+        const replacement = document.querySelector('canvas')!;
+        window.dispatchEvent(new Event('fail-motion'));
+        return [
+          replacement !== canvas,
+          document.activeElement === replacement,
+          scrollY,
+          replacement.width,
+          replacement === document.querySelector('canvas'),
+        ];
+      });
+      expect(state).toEqual([true, true, 60, 240, true]);
+      await expect.poll(() => pixel(page, 60)).toEqual([128, 0, 128, 255]);
+      await page.evaluate(() => window.player.destroy());
+    },
+  );
+}

@@ -70,7 +70,7 @@ test('delay transfer until the worker can draw; preserve command order and snaps
     { type: 'play' },
     { type: 'pause' },
     { type: 'seek', time: 40 },
-    { type: 'resize', width: 40, height: 20 },
+    { type: 'resize', width: 40, height: 20, scale: 2, revision: 1 },
   ]);
   player.destroy();
   player.play();
