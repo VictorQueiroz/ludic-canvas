@@ -4,7 +4,7 @@ import { get, isArray, isObject } from '../lib/json.ts';
 /** @typedef {{ group: string; required: unknown; result: unknown; accepted: boolean }} CheckRow */
 /** @typedef {{ passed: boolean; errors: string[]; rows: CheckRow[] }} CheckReport */
 
-export const groups = ['verify', 'native-macos', 'browser-tests', 'browser-webkit'];
+export const groups = ['verify', 'native-macos', 'browser-tests', 'browser-webkit', 'site-image'];
 
 // Keep this allowlist narrow. Generated pages, assets, examples, workflow changes
 // and unknown paths must exercise the complete runtime matrix.

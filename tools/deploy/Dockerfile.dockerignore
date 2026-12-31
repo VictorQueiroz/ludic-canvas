@@ -1,0 +1,11 @@
+.git
+.serena
+.toolchain
+.vercel
+.env*
+**/node_modules
+build
+dist
+site
+playwright-report
+test-results

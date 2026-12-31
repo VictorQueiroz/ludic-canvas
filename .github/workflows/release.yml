@@ -4,9 +4,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Only the newest commit on main matters, so a push replaces the run before it. A
+# release commit gets a group of its own: replacing its run would skip its publication.
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  group: >-
+    release-${{ github.ref }}-${{ (startsWith(github.event.head_commit.message, 'chore: version Ludic Canvas')
+    || startsWith(github.event.head_commit.message, 'Release Ludic Canvas')) && github.sha || 'latest' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -16,6 +20,54 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       full: true
+
+  # The only way the site is deployed: vercel.json turns off Vercel's own Git deployments.
+  deploy:
+    needs: checks
+    if: needs.checks.outputs.passed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One deployment at a time. A release commit and the push after it can both get here.
+    concurrency:
+      group: vercel-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://libraries.ludic-canvas.victorqueiroz.dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Skip a commit that main has moved past
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Not deployed: main is now at $head, whose own run deploys it." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.newest.outputs.deploy == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site-image
+      - if: steps.newest.outputs.deploy == 'true'
+        run: docker load --input site-image.tar.gz
+      # Trades this job's identity for a token that expires in minutes; no secret is stored.
+      - if: steps.newest.outputs.deploy == 'true'
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ vars.VERCEL_ORG_ID }}
+      - name: Deploy the image's site to production
+        if: steps.newest.outputs.deploy == 'true'
+        env:
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: |
+          url=$(docker run --rm --env VERCEL_TOKEN --env VERCEL_ORG_ID --env VERCEL_PROJECT_ID ludic-site \
+            vercel deploy --prebuilt --prod --yes --meta "githubCommitSha=$GITHUB_SHA")
+          echo "Deployed ${GITHUB_SHA::7}: $url" >> "$GITHUB_STEP_SUMMARY"
 
   plan:
     if: github.ref == 'refs/heads/main'
@@ -57,6 +109,9 @@ jobs:
     needs: [checks, plan]
     if: needs.checks.outputs.passed == 'true' && needs.plan.outputs.mode == 'publish'
     runs-on: ubuntu-latest
+    concurrency:
+      group: npm-publish
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
