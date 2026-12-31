@@ -108,6 +108,18 @@ export class HostedTransitions {
       return typeof policy === 'object' && 'type' in policy && policy.type === 'spring' && !!policy.repeat;
     });
   }
+  // External editors consume paintedOpacity, not the host layer's sampled alpha.
+  // Reuse unchanged branches when a transition retargets or a child is inserted.
+  readonly #editors = new WeakMap<HostNode, { revision: number; present: boolean }>();
+  #hasEditor(node: HostNode): boolean {
+    if (node.props.editor) return true;
+    if (!node.children.length) return false;
+    const cached = this.#editors.get(node);
+    if (cached?.revision === node.revision) return cached.present;
+    const present = node.children.some((child) => 'props' in child && this.#hasEditor(child));
+    this.#editors.set(node, { revision: node.revision, present });
+    return present;
+  }
   prepare(node: HostNode, parentOpacity: number, parentScale: number) {
     const { style, transition, enter, disabled, hoverStyle, pressStyle } = node.props;
     const held = this.#held.get(node.id);
@@ -129,7 +141,6 @@ export class HostedTransitions {
       !enter &&
       !node.props.progressRing &&
       !node.props.progressBar &&
-      !node.props.editor &&
       !style?.glow &&
       !style?.backdropBlur &&
       !Array.isArray(style?.background) &&
@@ -151,7 +162,8 @@ export class HostedTransitions {
       !(style?.scale !== undefined && (style.scaleX !== undefined || style.scaleY !== undefined)) &&
       !this.#repeatsInDeviceUnits(node) &&
       this.#safeScale(node, held) &&
-      (!held || this.#dpr === this.#frame.dpr);
+      (!held || this.#dpr === this.#frame.dpr) &&
+      !this.#hasEditor(node);
     if (!eligible && held) {
       // The local painter consumes pending policies and replaces tweens in
       // place. Only a successful handoff may publish that new state.

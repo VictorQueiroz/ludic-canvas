@@ -8,6 +8,7 @@ import {
   LayerTimelinePlayer,
   LayerValuePlayer,
   ManualClock,
+  TextInput,
   View,
   withAnimation,
   useAnimatedValue,
@@ -94,6 +95,7 @@ async function fixture(
       await vi.waitFor(() => expect(committed).toBe(props), { interval: 2 });
     },
     frames,
+    host,
     card,
     player,
     change(props: ViewProps, transaction: Parameters<typeof withAnimation>[0] = 0) {
@@ -400,6 +402,42 @@ test('an unrelated commit preserves the accepted reduced-motion keep policy', as
   f.change({ style, label: 'Updated' });
   expect(f.frame(50).animations).toBeUndefined();
   expectLayer(f.present(75), { opacity: 0.4 });
+});
+
+test('a nested platform editor inherits the parent fade on the local clock', async ({ onTestFinished }) => {
+  const children = (
+    <View>
+      <TextInput id="editor" label="Edit" value="text" onValueChange={() => {}} />
+    </View>
+  );
+  const f = await fixture({ transition: linear, children });
+  onTestFinished(f.ui.destroy);
+  const opacity = () => f.host.semantics.find((node) => node.id === 'editor')?.opacity;
+  expect(opacity()).toBe(1);
+  f.change({ transition: linear, children, style: { opacity: 0.2 } });
+  f.frame(0);
+  f.frame(50);
+  expect(opacity()).toBeCloseTo(0.6);
+  f.frame(100);
+  expect(opacity()).toBeCloseTo(0.2);
+});
+
+test('mounting an editor mid-fade restores the accepted clock for its ancestor', async ({ onTestFinished }) => {
+  const f = await fixture({ transition: linear, children: <View /> });
+  onTestFinished(f.ui.destroy);
+  const next = { transition: linear, style: { opacity: 0.2 } };
+  f.change({ ...next, children: <View /> });
+  expect(f.frame(0).animations?.[0]?.property).toBe('opacity');
+  f.change({
+    ...next,
+    children: (
+      <View>
+        <TextInput id="editor" label="Edit" value="text" onValueChange={() => {}} />
+      </View>
+    ),
+  });
+  f.frame(50);
+  expect(f.host.semantics.find((node) => node.id === 'editor')?.opacity).toBeCloseTo(0.6);
 });
 
 test('an exit-bearing ancestor keeps descendant styles on the local clock', async ({ onTestFinished }) => {
