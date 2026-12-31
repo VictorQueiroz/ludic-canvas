@@ -68,3 +68,31 @@ it('returns active and pending records on a cleanup failure without retrying rel
   expect(queue.close()).toEqual([]);
   expect(released.sort()).toEqual([1, 2]);
 });
+
+it('distinguishes impossible offers from accepted offers with a cleanup error', () => {
+  const queue = new SnapshotMailbox(1, 2);
+  const renderer = new RecordingRenderer();
+  renderer.begin(5, 5, 0);
+  renderer.end();
+  const fail = {
+    tokens: new Map(),
+    release() {
+      throw new Error('cleanup');
+    },
+  };
+  let released = 0;
+  const next = {
+    tokens: new Map(),
+    release() {
+      released++;
+    },
+  };
+  expect(() => queue.offer(renderer.frame, 1, next, new Uint8Array(3))).toThrow(RangeError);
+  expect(queue.offer(renderer.frame, 1, fail, new Uint8Array([1]))).toBe(true);
+  expect(() => queue.offer(renderer.frame, 1, next, new Uint8Array([2]))).toThrowError(
+    expect.objectContaining({ accepted: true }),
+  );
+  expect(queue.take()!.ordered.map((r) => r[0])).toEqual([1, 2]);
+  queue.close();
+  expect(released).toBe(1);
+});
