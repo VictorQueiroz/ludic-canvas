@@ -7,7 +7,7 @@ import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
 import { attribute } from '../runtime/attributes.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
-import { horizontal, viewportOf } from '../runtime/scroll-axis.ts';
+import { horizontal, maxScroll, viewportOf } from '../runtime/scroll-axis.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
 import { isNativeScrollCallback, type ScrollMode } from '../scroll.ts';
@@ -289,7 +289,8 @@ export class NativeScrollManager implements ScrollPresentation {
   #retire(node: HostNode) {
     const entry = this.#entries.get(node);
     if (!entry) return;
-    node.scrollY = Math.max(0, Math.min(node.scrollY, Math.max(0, node.contentHeight - node.box.h)));
+    // The region may have turned since this surface was made.
+    node.scrollY = Math.max(0, Math.min(node.scrollY, maxScroll(node)));
     entry.edge?.dispose();
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
