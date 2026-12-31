@@ -477,6 +477,25 @@ it('keeps native text whose negative spacing can reach back into the clip', () =
   expect(runs(-1)).toBe(2);
 });
 
+it('keeps batch rectangles that rounding moves into the clip', () => {
+  const { add, root, paint } = surface(false);
+  root.ctx.nativeText = new FixedText();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 80 });
+  const batch = new TextBatchHandle();
+  // Drawn one pixel wide at zero, although the authored one ends 3.9 pixels before the clip.
+  const rect = { y: 0, width: 0.1, height: 2, color: '#ff0000' };
+  batch.set({
+    rects: [
+      { ...rect, x: -0.49 },
+      { ...rect, x: -2 },
+    ],
+    texts: [],
+  });
+  // Scaled about its center, so its origin stays at zero.
+  add(region, { batch, style: { scale: 10, fontSize: 10 } }, { x: 45, y: 36, w: 10, h: 8 }, 'texts');
+  expect(paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Rect)).toHaveLength(1);
+});
+
 it('places a layer again when the hidden box around it moves', () => {
   const [moved, full] = [true, false].map((cached) => {
     const s = surface(cached, 2);

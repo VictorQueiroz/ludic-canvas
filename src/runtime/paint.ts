@@ -1340,26 +1340,29 @@ export class Painter {
       const c = this.#color(color);
       return [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity];
     };
+    // From the device pixels that are drawn: rounding moves them by up to half a pixel of the batch's own scale.
     const shown = (left: number, top: number, width: number, height: number, around: number) =>
       this.#overlaps(
         clip,
-        x + left * scale - around,
-        y + top * scale - around,
-        x + (left + width) * scale + around,
-        y + (top + height) * scale + around,
+        left / d - around,
+        top / d - around,
+        (left + width) / d + around,
+        (top + height) / d + around,
       );
     for (const { x: left, y: top, width, height, color } of content.rects) {
-      if (!shown(left, top, width, height, 1 / d)) continue;
-      const w = snap(left + width) - snap(left);
-      batch.rect(x * d + snap(left), y * d + snap(top), Math.max(1, w), snap(top + height) - snap(top), fade(color));
+      const [rx, ry] = [x * d + snap(left), y * d + snap(top)];
+      const w = Math.max(1, snap(left + width) - snap(left));
+      const h = snap(top + height) - snap(top);
+      if (shown(rx, ry, w, h, 1 / d)) batch.rect(rx, ry, w, h, fade(color));
     }
     const shaped = runs.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
     for (const { x: left, y: top, height, text, color } of content.texts) {
       const run = known(shaped.get(text), 'shaped batch text');
+      const [rx, ry] = [x * d + snap(left), y * d + snap(top + (height - run.height) / 2)];
       const around = spill(node.textStyle(), text.length) * scale;
-      if (!shown(left, top + (height - run.height) / 2, run.width, run.height, around)) continue;
+      if (!shown(rx, ry, run.width * scale * d, run.height * scale * d, around)) continue;
       const c = fade(color);
-      batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale * d, c, c);
+      batch.textRun(run.id, rx, ry, scale * d, c, c);
     }
   }
 
