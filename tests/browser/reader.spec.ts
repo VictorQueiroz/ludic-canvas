@@ -1,8 +1,10 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
 const site = 'http://127.0.0.1:6174';
+// A cold start loads fonts and WebAssembly and compiles shaders in software. That
+// took 2.4 s on an idle machine and over 5 s on a busy one, so only it waits longer.
 const painted = async (page: Page) => {
-  await expect(page.locator('html')).toHaveClass(/\bpainted\b/);
+  await expect(page.locator('html')).toHaveClass(/\bpainted\b/, { timeout: 20000 });
 };
 /** Counts bright pixels on screen inside an element whose own text is transparent. */
 async function ink(page: Page, target: Locator) {
@@ -71,15 +73,17 @@ test('native text wraps on the painted lines', async ({ page }) => {
   expect(wrong).toEqual([]);
 });
 
-test('every page fits the window', async ({ page }) => {
-  for (const path of ['/', '/guide/', '/components/', '/play/', '/performance/']) {
+for (const path of ['/', '/guide/', '/components/', '/play/', '/performance/'])
+  test(`${path} fits the window`, async ({ page }) => {
+    // Creating a WebGL context waits for the GPU process. In software, an embedded game keeps
+    // that process busy enough to stop the page's own thread for seconds, and has no part here.
+    await page.route('**/*embed=1', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
     await page.goto(site + path);
     await painted(page);
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth), { message: path })
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
       .toBeLessThanOrEqual(0);
-  }
-});
+  });
 
 test('header links stay clickable after scrolling', async ({ page }) => {
   await page.goto(site + '/guide/');

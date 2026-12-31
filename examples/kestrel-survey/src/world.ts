@@ -221,6 +221,7 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
     height = 1,
     lastDpr = 0,
     ready = false,
+    drawn = '',
     lost = false,
     disposed = false;
   const desired = new THREE.Vector3(),
@@ -241,6 +242,7 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
     () => {
       lost = false;
       ready = false;
+      drawn = '';
     },
     { signal: events.signal },
   );
@@ -281,6 +283,7 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
         target.z + Math.cos(state.yaw) * distance * aspectBoost,
       );
       if (!ready || state.reducedMotion) camera.position.copy(desired);
+      else if (camera.position.distanceTo(desired) < 0.001) camera.position.copy(desired);
       else camera.position.lerp(desired, 1 - Math.exp(-dt * 4));
       camera.lookAt(target);
       camera.updateMatrixWorld();
@@ -298,6 +301,14 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
         position.needsUpdate = true;
         route.computeLineDistances();
       }
+      // Paused behind a dialog, the last image is still right. The browser keeps showing it.
+      const view = JSON.stringify([
+        [w, h, dpr, state.lowPower, state.reducedMotion, state.elapsed],
+        [state.x, state.z, state.heading, state.distance, state.destination],
+        [state.selected, state.samples, camera.position],
+      ]);
+      if (view === drawn) return;
+      drawn = view;
       renderer.render(scene, camera);
     },
     project(): Marker[] {
