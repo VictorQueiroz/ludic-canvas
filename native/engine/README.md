@@ -345,7 +345,7 @@ library, never the contract or its fixtures. Rebuild with the pinned WASI SDK
 above; after intentionally changing runtime code copy build/engine-wasm/engine.wasm
 to assets/engine.wasm and review the binary delta. CI compares the bytes. This
 is distinct from the existing Yoga layout module. The first packaged build
-is 183,022 bytes (SHA-256 7f3eeb64de298eb64b7154dd3ef537374ef7422a8b4653977d6e5119c945cb5f).
+is 205,627 bytes (SHA-256 78083ebe4d65eee85fc55fc808ffb033b4a16a9db96a6aacb3faae4879b613ca).
 The executable has no imports, shared memory or test export.
 
 Prepare one module per thread from a trusted, matching installation. Reuse
