@@ -65,6 +65,30 @@ int main() {
     }
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    {
+      Engine host;
+      auto &rt = host.runtime();
+      LCView *surface = [[LCView alloc] initWithFrame:NSMakeRect(0, 0, 40, 40)];
+      surface->engine = &host;
+      host.evaluate(R"(
+        JSON.parse = function () { throw new Error("input must not parse JSON"); };
+        this.acceptInput = function (event) {
+          if (event.type === 'focus') return event.key === null;
+          if (event.type === 'wheel') return event.deltaX === -0.5 && event.shiftKey === false;
+          return event.type === 'edit' && event.key === 1 && event.composing === true &&
+            event.value.length === 3 && event.value.charCodeAt(1) === 0 && event.value.charCodeAt(2) === 0xd800;
+        };
+      )", "native-input");
+      surface->listener = std::make_shared<jsi::Function>(rt.global().getPropertyAsFunction(rt, "acceptInput"));
+      const unichar units[] = {'A', 0, 0xd800};
+      NSString *value = [NSString stringWithCharacters:units length:3];
+      check([surface emit:@{@"type": @"edit", @"key": @1, @"value": value, @"composing": @YES}],
+            "input preserves UTF-16 code units and scalar types without JSON");
+      check([surface emit:@{@"type": @"focus", @"key": NSNull.null}], "null focus key");
+      check([surface emit:@{@"type": @"wheel", @"deltaX": @(-0.5), @"shiftKey": @NO}], "wheel scalar types");
+      [surface dispose];
+      check(![surface emit:@{@"type": @"blur"}] && host.errors.empty(), "disposal detaches input");
+    }
     LCDelegate *delegate = [[LCDelegate alloc] init];
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 150)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
