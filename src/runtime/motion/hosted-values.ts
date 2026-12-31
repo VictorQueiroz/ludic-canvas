@@ -149,6 +149,20 @@ export class HostedValues extends AnimatedValueSystem {
       // A collapsed uniform is normalized to one for pose decomposition.
       // Its two zero multipliers are not separate bindings to hand off.
       const collapsed = key === 'scale' && (this.#samples.get(link.handle) ?? 1) <= 0;
+      if (
+        collapsed &&
+        accepted.links.some(
+          ({ key }) => (key === 'scaleX' || key === 'scaleY') && !(style[key] instanceof AnimatedNode),
+        )
+      ) {
+        // Zero cannot represent an independent nonzero axis. Keep the
+        // normalized basis and seed both products, including the unbound
+        // sibling which must still grow from zero.
+        node.tweens.set('scale', settledTween([1], now));
+        node.tweens.set('scaleX', settledTween([pose.scaleX], now));
+        node.tweens.set('scaleY', settledTween([pose.scaleY], now));
+        continue;
+      }
       const origin = settledTween([collapsed ? 0 : pose[key]], now);
       if (
         (key === 'scaleX' || key === 'scaleY') &&

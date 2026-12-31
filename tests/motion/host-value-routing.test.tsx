@@ -674,3 +674,39 @@ test.each([true, false])('uniform numeric handoff keeps the accepted axes, autor
     expect([...present(time).slice(11, 13)]).toEqual(reverse ? [3 * (1 + 3 * p), 2 + 2 * p] : [p, p]);
   }
 });
+
+test.each(['scaleX', 'scaleY'] as const)(
+  'preserves independent %s when both collapsed bindings become numeric',
+  async (key) => {
+    const { ui, present, clock } = fixture();
+    onTestFinished(ui.destroy);
+    let changed = false;
+    function Card({ numeric = false }) {
+      useLayoutEffect(() => {
+        changed = numeric;
+      }, [numeric]);
+      const uniform = useAnimatedValue(-1);
+      const axis = useAnimatedValue(3);
+      return (
+        <View layer transition={linear} style={{ ...style, scale: numeric ? 1 : uniform, [key]: numeric ? 1 : axis }} />
+      );
+    }
+    const axes = (p: number) => (key === 'scaleX' ? [3 - 2 * p, p] : [p, 3 - 2 * p]);
+    ui.render(<Card />);
+    await vi.waitFor(
+      () => {
+        ui.frame();
+        expect([...present(0).slice(11, 13)]).toEqual(axes(0));
+      },
+      { interval: 2 },
+    );
+    ui.render(<Card numeric />);
+    await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
+    for (const time of [0, 50, 100, 150]) {
+      clock.set(time);
+      ui.frame();
+      if (time === 0) expect(present(time)).toHaveLength(0);
+      else expect([...present(time).slice(11, 13)]).toEqual(axes(Math.min(1, time / 100)));
+    }
+  },
+);
