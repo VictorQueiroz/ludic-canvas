@@ -287,8 +287,11 @@ containers, editors, lines, entry effects and active interpolation are walked.
 Only plain, unscaled view branches with exact integer translations at unit DPR
 can move as a block. Each descendant must fit inside the same external clip before
 and after the move. Internal clips, text, decoration overhang and partial visibility
-fall back to traversal. Renderers without recording and native scroll tile passes
-do not use the cache. No browser swap-chain contents are assumed to persist.
+fall back to traversal. A branch that lies outside its clip before and after the
+frame has nothing to draw, so it moves by any distance without being walked, on
+every renderer. Its boxes stay current for input and accessibility. A renderer
+without recording walks everything else. Native scroll tile passes do not use the
+cache. No browser swap-chain contents are assumed to persist.
 
 ## Opt-in cell reuse
 

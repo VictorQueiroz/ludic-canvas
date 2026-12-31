@@ -378,6 +378,7 @@ export class PointerRouter {
       if (!next.has(n)) {
         this.#hovered.delete(n);
         n.hovered = false;
+        this.onActivity();
         if (!n.unmounted) this.call(() => n.props.onHover?.(false));
         if (revision !== this.#hoverRevision) return;
       }
@@ -385,6 +386,7 @@ export class PointerRouter {
       if (!this.#hovered.has(n) && !n.unmounted) {
         this.#hovered.add(n);
         n.hovered = true;
+        this.onActivity();
         this.call(() => n.props.onHover?.(true));
         if (revision !== this.#hoverRevision) return;
       }

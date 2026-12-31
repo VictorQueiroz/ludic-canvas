@@ -137,6 +137,11 @@ export interface UIRoot extends Partial<PortableFocus> {
   render(element: ReactNode): void;
   /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */
   frame(now?: number): FrameInfo;
+  /**
+   * Whether this root has anything new to draw, for an application that draws only when it does. Browser roots
+   * only. React updates, input, scrolling, motion, images, themes and canvas size changes all ask for frames.
+   */
+  frames?: import('../runtime/frame-requests.ts').FrameRequests;
   /** Start or resume automatic drawing. Idempotent. */
   start(): void;
   /** Pause automatic drawing; the React tree stays mounted. */

@@ -399,6 +399,11 @@
 <span class="line"><span style="color:#D2A8FF">    render</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">element</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> ReactNode</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Draw a frame; now is a requestAnimationFrame timestamp in milliseconds. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    frame</span><span style="color:#E6EDF3">(</span><span style="color:#FFA657">now</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">)</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> FrameInfo</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /**</span></span>
+<span class="line"><span style="color:#8B949E">     * Whether this root has anything new to draw, for an application that draws only when it does. Browser roots</span></span>
+<span class="line"><span style="color:#8B949E">     * only. React updates, input, scrolling, motion, images, themes and canvas size changes all ask for frames.</span></span>
+<span class="line"><span style="color:#8B949E">     */</span></span>
+<span class="line"><span style="color:#FFA657">    frames</span><span style="color:#FF7B72">?:</span><span style="color:#FF7B72"> import</span><span style="color:#E6EDF3">(</span><span style="color:#A5D6FF">'../runtime/frame-requests.ts'</span><span style="color:#E6EDF3">).</span><span style="color:#FFA657">FrameRequests</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Start or resume automatic drawing. Idempotent. */</span></span>
 <span class="line"><span style="color:#D2A8FF">    start</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Pause automatic drawing; the React tree stays mounted. */</span></span>

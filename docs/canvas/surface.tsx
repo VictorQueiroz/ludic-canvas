@@ -27,19 +27,12 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
 
   let ui: UIRoot | undefined;
   let frame = 0;
-  let left = 0;
   let quiet = 0;
   let laidOut = 0;
   let height = 0;
   let shown = false;
   let paused = false;
-  const wake = () => {
-    quiet = 0;
-    // Boxes are reported after the frame that lays them out, and wake the next one if they moved.
-    left = 2;
-    if (!frame && ui && !signal.aborted) frame = requestAnimationFrame(draw);
-  };
-  const store = new DocsStore(wake);
+  const store = new DocsStore();
   // The page's own text must have the painted text's widths as soon as it is laid over it.
   let matched = false;
   Promise.all(['Reader', 'ReaderMono'].map((name) => document.fonts.load(`16px ${name}`)))
@@ -47,18 +40,27 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     .finally(() => {
       matched = true;
     });
+  const wake = () => {
+    quiet = 0;
+    if (!signal.aborted) frame ||= requestAnimationFrame(draw);
+  };
   const draw = (now: number) => {
     frame = 0;
     if (!ui || signal.aborted) return;
-    ui.frame(now);
+    if (!shown || ui.frames?.needed()) ui.frame(now);
     // Boxes arrive after a frame and can change the next one. Show the page once it holds still, or
     // soon enough when a live example keeps it moving.
     if (!shown && matched && height > 0) {
       if (++quiet > 3 || performance.now() - laidOut > 400) reveal();
     }
-    if (--left > 0 || !shown) frame = requestAnimationFrame(draw);
-    else if (!waiting) root.removeAttribute('data-stale');
+    if (!shown) frame ||= requestAnimationFrame(draw);
+    else if (!frame && !waiting) settle();
   };
+  // Boxes are reported after the frame that lays them out, and ask for the next one if they moved.
+  const settle = () =>
+    requestAnimationFrame(() => {
+      if (!frame && !waiting && !ui?.frames?.needed()) root.removeAttribute('data-stale');
+    });
   const nativeHeader = () => document.querySelector('body > header')?.getBoundingClientRect().bottom ?? 0;
   const reveal = () => {
     shown = true;
@@ -167,7 +169,6 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
       root.classList.remove('painted');
       store.hide();
       ui?.render(null);
-      wake();
     },
     onContextRestored: mount,
   });
@@ -226,7 +227,8 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     listen,
   );
   for (const id of new Set([...document.images].map((image) => image.getAttribute('src'))))
-    if (id) ui.preloadImages([id]).then(wake, wake);
+    if (id) ui.preloadImages([id]).catch((error: unknown) => console.warn('A documentation image is missing.', error));
+  ui.frames?.subscribe(wake);
   mount();
 
   return {
