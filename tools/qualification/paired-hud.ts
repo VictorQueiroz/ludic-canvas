@@ -5,6 +5,15 @@ import { compare, type Cell, type Observation } from './contrast.ts';
 // to emulation or other devices. This gate classifies CPU and cadence only.
 const limits = { 'static-hud': 3.7, telemetry: 2.4, 'inventory-scroll': 10.3, 'responsive-layout': 3.9 };
 interface Hud {
+  schemaVersion: number;
+  path: {
+    implementation: string;
+    thread: string;
+    backend: string;
+    isolated: boolean;
+    device: string;
+    fallback: string;
+  };
   suite: string;
   workloadVersion: string;
   revision: string;
@@ -27,7 +36,12 @@ interface Hud {
   errors: unknown[];
   diagnostics: unknown[];
   lifecycle: { remainingMirrors: number }[];
-  results: { workload: string; cpuFrameMs: { samples: number[] }; frameIntervalMs: { samples: number[] } }[];
+  results: {
+    dimensions: { width: number; height: number; dpr: number }[];
+    workload: string;
+    cpuFrameMs: { samples: number[] };
+    frameIntervalMs: { samples: number[] };
+  }[];
 }
 export interface Run {
   block: number;
@@ -48,11 +62,26 @@ export function pairedHud(runs: Run[], control: Cell, candidate: Cell, reference
   if (!match.length || ![reference, revision].every((r) => /^[a-f0-9]{40}$/.test(r)))
     throw new Error('Missing pinned comparison');
   let settings: unknown;
+  const dimensions = new Map<string, Hud['results'][number]['dimensions']>();
   const rows = new Map(Object.keys(limits).map((k) => [k, [] as Observation[]]));
   for (const run of match) {
     const r = run.report;
     const { order, ...config } = r.configuration;
     const environment = r.environment;
+    const path = r.path;
+    const [runtime, thread] = run.actual.split('-');
+    if (
+      r.schemaVersion !== 2 ||
+      !path ||
+      path.implementation !== (runtime === 'ts' ? 'typescript' : 'wasm') ||
+      path.thread !== thread ||
+      path.backend !== run.backend ||
+      path.isolated !== run.isolation ||
+      path.device !== environment.hardwareLabel ||
+      !path.fallback ||
+      (run.requested === run.actual && path.fallback !== 'none')
+    )
+      throw new Error('Inconsistent execution path');
     if (
       r.revision !== (run.requested === control ? reference : revision) ||
       r.suite !== 'hud-v1' ||
@@ -89,6 +118,16 @@ export function pairedHud(runs: Run[], control: Cell, candidate: Cell, reference
     for (const result of r.results) {
       const list = rows.get(result.workload);
       if (!list) throw new Error('Unknown workload');
+      const frames = result.dimensions;
+      const expected = dimensions.get(result.workload);
+      if (
+        !Array.isArray(frames) ||
+        frames.length !== config.sampleFrames ||
+        frames.some(({ width, height, dpr }) => ![width, height, dpr].every((v) => Number.isFinite(v) && v > 0)) ||
+        (expected && !isDeepStrictEqual(expected, frames))
+      )
+        throw new Error('Invalid or mismatched frame dimensions');
+      dimensions.set(result.workload, frames);
       const cpu = p95(result.cpuFrameMs.samples, 120);
       list.push({
         cell: run.requested,

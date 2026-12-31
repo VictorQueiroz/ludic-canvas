@@ -196,3 +196,9 @@ for profiling warrants a diagnostic run. Do not count it as a sample.
 Review pairing, execution order, correctness, startup, input, memory, bridge
 traffic, size and platform coverage separately before any adoption decision.
 Hosted CI runs the deterministic classifier fixtures, not hardware timing.
+
+Use the exact schema v2 path fields: implementation `typescript` or
+`wasm`, thread `main` or `worker`, and the recorded backend (e.g.
+`webgl1`), device and isolation. A fallback cannot stand in for the
+requested cell. Compare the complete ordered sequence of measured
+width, height and DPR for each workload, not just the window viewport.

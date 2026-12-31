@@ -11,16 +11,47 @@ it('replays raw HUD samples and distinguishes seeded regression, gain, fallback 
       const report = structuredClone(source);
       if (cell === 'wasm-main') {
         report.revision = target;
+        report.path.implementation = 'wasm';
         for (const result of report.results)
           result.cpuFrameMs.samples = result.cpuFrameMs.samples.map((n: number) => n * 0.75);
       }
-      rows.push({ report, requested: cell, actual: cell, block: i, isolation: false, backend: 'webgl', refreshHz: 60 });
+      rows.push({
+        report,
+        requested: cell,
+        actual: cell,
+        block: i,
+        isolation: false,
+        backend: 'webgl1',
+        refreshHz: 60,
+      });
     }
   const run = () => pairedHud(rows, 'ts-main', 'wasm-main', source.revision, target)['static-hud']!;
   expect(run()).toMatchObject({ status: 'pass', profile: false });
+  const candidate = rows[1]!.report;
+  const dimensions = candidate.results[0]!.dimensions;
+  const last = dimensions[119]!;
+  dimensions[119] = { width: 100, height: 100, dpr: 1 };
+  expect(run).toThrow('dimensions');
+  dimensions[119] = last;
+  for (const patch of [
+    { fallback: 'unsupported' },
+    { implementation: 'typescript' },
+    { thread: 'worker' },
+    { backend: 'webgl2' },
+    { isolated: true },
+  ]) {
+    const original = candidate.path;
+    candidate.path = { ...original, ...patch };
+    expect(run).toThrow('execution');
+    candidate.path = original;
+  }
   rows[1]!.actual = 'ts-main';
+  candidate.path.implementation = 'typescript';
+  candidate.path.fallback = 'unsupported';
   expect(run()).toMatchObject({ status: 'inconclusive', profile: false });
   rows[1]!.actual = 'wasm-main';
+  candidate.path.implementation = 'wasm';
+  candidate.path.fallback = 'none';
   for (const row of rows) if (row.actual === 'wasm-main') row.report.results[0]!.cpuFrameMs.samples.fill(6);
   expect(run()).toMatchObject({ status: 'regression', profile: true });
   rows[0]!.report.results[0]!.cpuFrameMs.samples.fill(7);
