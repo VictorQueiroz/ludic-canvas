@@ -1,3 +1,4 @@
+#include "mutations.hpp"
 #include "scene.hpp"
 
 #include <cstdlib>
@@ -26,6 +27,7 @@ struct Engine::Scene {
   std::uint32_t issued{};
   std::byte* bytes{};
   std::uint32_t size{};
+  Model model{};
 };
 
 Engine::~Engine() {
@@ -37,6 +39,11 @@ Engine::Scene* Engine::find(Root root) const noexcept {
   for (auto* s = scenes; s; s = s->next)
     if (s->id == root) return s;
   return nullptr;
+}
+
+Model* Engine::model(Root root) noexcept {
+  auto* scene = find(root);
+  return scene ? &scene->model : nullptr;
 }
 
 Root Engine::create() noexcept {

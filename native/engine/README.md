@@ -47,11 +47,11 @@ or browser-default qualification.
 
 ## Compatibility and failure behavior
 
-| ABI   | Required mask  | Result                          |
-| ----- | -------------- | ------------------------------- |
-| 1     | 0 or 1 (probe) | Explicit root, native or wasm32 |
-| 1     | any other bit  | Unsupported, no root            |
-| Other | any            | Unsupported, no root            |
+| ABI   | Required mask                    | Result                          |
+| ----- | -------------------------------- | ------------------------------- |
+| 1     | 0, 1 (probe), 4 (mutations) or 5 | Explicit root, native or wasm32 |
+| 1     | any other bit                    | Unsupported, no root            |
+| Other | any                              | Unsupported, no root            |
 
 The adapter returns undefined on unsupported initialization so the caller
 can keep using TypeScript. After opening, never retry a submission on a
@@ -103,3 +103,27 @@ The Wasm test compares every byte of independent C++ and TypeScript writers,
 then reads each other's records. The native contract also checks malformed
 lengths, unknown versions and kinds, rollback, reordering, deletion and
 omitted versus cleared fields. The fixture exports are test-only.
+
+## React commit mirror
+
+The opt-in internal RuntimeContext.commits observes resetAfterCommit.
+It scans the committed tree, emits only changed scalar fields, text,
+visibility and structural operations, then immediately calls lc_commit.
+A rejection (status 3 for invalid records) disables the mirror. TypeScript
+retains handlers, refs, complex paint objects, animations and resources;
+the mirror is not a replacement renderer. The scan and transactional
+copy are reference costs, not a recommended large-tree implementation.
+
+After the engine check, run:
+
+```sh
+LUDIC_ENGINE_WASM=build/engine-wasm/engine-contract.wasm \
+  npx playwright test --project=chromium commit-bridge.spec.ts
+```
+
+Without that environment variable the browser test covers only the writer.
+The three synchronous commits send 208, 80 and 80 bytes before any frame,
+then 32 bytes at unmount. One reserve call on first use (or capacity growth)
+returns a four-byte offset; each commit returns a four-byte status. No
+reverse callback, per-node crossing, paint request or sibling submission.
+Opening and closing each root are separate lifecycle calls.

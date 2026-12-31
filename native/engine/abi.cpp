@@ -1,3 +1,4 @@
+#include "mutations.hpp"
 #include "abi.h"
 #include "scene.hpp"
 
@@ -12,13 +13,22 @@ thread_local lc::engine::Engine engine;
 }  // namespace
 
 EXPORT(lc_open) uint32_t lc_open(uint32_t version, uint32_t required) {
-  if (version != LC_ABI || (required & ~LC_PROBE)) return 0;
+  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS))) return 0;
   return engine.create();
 }
 
 EXPORT(lc_reserve) uint8_t* lc_reserve(uint32_t root, uint32_t bytes) {
   if (!bytes || !engine.reserve(root, bytes)) return nullptr;
   return reinterpret_cast<uint8_t*>(engine.buffer(root).data());
+}
+
+EXPORT(lc_commit) uint32_t lc_commit(uint32_t root, uint32_t length) {
+  auto* model = engine.model(root);
+  if (!model) return LC_INVALID_ROOT;
+  const auto bytes = engine.buffer(root);
+  if (length > bytes.size()) return LC_SHORT_BUFFER;
+  const auto* data = reinterpret_cast<const uint8_t*>(bytes.data());
+  return model->apply({data, length}) ? LC_OK : LC_BAD_BATCH;
 }
 
 EXPORT(lc_submit) uint32_t lc_submit(uint32_t root, uint32_t length) {

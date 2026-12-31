@@ -39,6 +39,7 @@ export interface Box {
 }
 
 export interface RuntimeContext {
+  commits?: import('./engine/commits.ts').CommitBridge;
   nativeText?: NativeTextProvider | undefined;
   layout: YogaLayout;
   fonts: FontBook;
