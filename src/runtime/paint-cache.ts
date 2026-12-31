@@ -1,5 +1,5 @@
 import { present } from '../present.ts';
-import type { Recording, TextureResource } from '../platform/contracts.ts';
+import type { Recording, RenderContext, TextureResource } from '../platform/contracts.ts';
 import type { Box, HostNode } from './nodes.ts';
 import type { PaintFrame } from './paint.ts';
 
@@ -30,7 +30,9 @@ interface Lists {
   images: ImageRequest[];
 }
 interface Snapshot extends Lists {
-  recording: Recording;
+  batch: RenderContext;
+  /** Without one, only branches outside their clip are copied. */
+  recording: Recording | undefined;
   lines?: { node: HostNode; x: number; y: number; u: number; v: number }[];
   frame: number;
   now: number;
@@ -54,6 +56,14 @@ interface Span {
   length: Position;
   space: Space;
   still: boolean;
+  extent: Extent;
+}
+/** Edges around everything a branch can draw. */
+interface Extent {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 interface Walk {
   parent?: Walk;
@@ -62,10 +72,42 @@ interface Walk {
   previous?: object;
   children: object;
   changing: number;
+  extent: Extent;
 }
 
 function sameClip(a?: Box, b?: Box) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+}
+
+const nothing = (): Extent => ({ left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+function include(extent: Extent, left: number, top: number, right: number, bottom: number) {
+  extent.left = Math.min(extent.left, left);
+  extent.top = Math.min(extent.top, top);
+  extent.right = Math.max(extent.right, right);
+  extent.bottom = Math.max(extent.bottom, bottom);
+}
+// Covers focus rings, borders and the renderer's own antialiasing.
+const margin = 8;
+function hidden(clip: Box | undefined, extent: Extent, dx: number, dy: number) {
+  // A clipping box outside the clip around it leaves an empty one.
+  return !!clip && (clip.w <= 0 || clip.h <= 0 || outside(clip, extent, dx, dy));
+}
+function outside(clip: Box, { left, top, right, bottom }: Extent, dx: number, dy: number) {
+  return (
+    left + dx >= clip.x + clip.w + margin ||
+    right + dx <= clip.x - margin ||
+    top + dy >= clip.y + clip.h + margin ||
+    bottom + dy <= clip.y - margin
+  );
+}
+/** How far a node draws beyond its box, apart from its text and children. */
+function reach({ type, props, hitLayer }: HostNode, scale: number) {
+  const { style, hoverStyle, pressStyle } = props;
+  // These are placed or sized by more than the box.
+  if (hitLayer !== undefined || type === 'texts' || type === 'line' || style?.corners || style?.edges) return Infinity;
+  if (hoverStyle?.glow || (pressStyle && 'glow' in pressStyle)) return Infinity;
+  const glow = style?.glow;
+  return glow ? ((glow.spread ?? 24) + Math.abs(glow.offsetY ?? 0)) * scale : 0;
 }
 
 function changing(node: HostNode) {
@@ -141,7 +183,7 @@ export class PaintCache {
 
   canRetain(stableImages: boolean) {
     const last = this.#last;
-    if (!last || last.frame !== last.recording.frame || this.#busy || (!stableImages && last.images.length))
+    if (!last?.recording || last.frame !== last.recording.frame || this.#busy || (!stableImages && last.images.length))
       return false;
     // Endpoints may change in place without a commit. Check only static lines;
     // animated ones already keep the root awake.
@@ -163,7 +205,7 @@ export class PaintCache {
     this.#pending = [];
     this.#read = 0;
     const recording = frame.batch.recording;
-    if (!recording || frame.nativeScrolling?.size) return false;
+    if (frame.nativeScrolling?.size) return false;
     this.#frame = frame;
     const inputs = [
       frame.dpr,
@@ -183,14 +225,25 @@ export class PaintCache {
     if (frame.batch.innerGlow) inputs.push(frame.pointer?.[0], frame.pointer?.[1]);
     if (
       last &&
+      last.batch === frame.batch &&
       last.recording === recording &&
-      last.frame + 1 === recording.frame &&
+      (!recording || last.frame + 1 === recording.frame) &&
       frame.now >= last.now &&
       last.inputs.length === inputs.length &&
       inputs.every((v, i) => v === last.inputs[i])
     )
       this.#source = last;
-    this.#current = { recording, frame: recording.frame, now: frame.now, inputs, root: {}, visible, hits, images: [] };
+    this.#current = {
+      batch: frame.batch,
+      recording,
+      frame: recording?.frame ?? 0,
+      now: frame.now,
+      inputs,
+      root: {},
+      visible,
+      hits,
+      images: [],
+    };
     this.#changing = 0;
     this.#busy = false;
     this.#walk = {
@@ -199,6 +252,7 @@ export class PaintCache {
       previous: this.#source?.root,
       children: this.#current.root,
       changing: 0,
+      extent: nothing(),
     };
     return true;
   }
@@ -211,7 +265,7 @@ export class PaintCache {
 
   #position(): Position {
     const { recording, visible, hits, images } = this.#current;
-    return { commands: recording.position, visible: visible.length, hits: hits.length, images: images.length };
+    return { commands: recording?.position ?? 0, visible: visible.length, hits: hits.length, images: images.length };
   }
 
   enter(node: HostNode, space: Space) {
@@ -225,9 +279,20 @@ export class PaintCache {
       known.parent = parent.children;
       known.start = start;
       known.space = space;
+      const { left, top, right, bottom } = known.extent;
+      include(parent.extent, left, top, right, bottom);
       return true;
     }
-    this.#walk = { parent, now, before, previous: known?.children, children: {}, changing: this.#changing };
+    const extent = nothing();
+    this.#walk = {
+      parent,
+      now,
+      before,
+      previous: known?.children,
+      children: {},
+      changing: this.#changing,
+      extent,
+    };
     this.#spans.set(node, {
       parent: parent.children,
       children: this.#walk.children,
@@ -235,9 +300,15 @@ export class PaintCache {
       length: origin,
       space,
       still: false,
+      extent,
     });
     node.needsPaint = false;
     return false;
+  }
+
+  /** The node being painted draws text this far from its corner, and `around` it. */
+  text(x: number, y: number, width: number, height: number, around: number) {
+    include(this.#walk.extent, x - around, y - around, x + width + around, y + height + around);
   }
 
   markChanging() {
@@ -272,7 +343,15 @@ export class PaintCache {
       this.#changing++;
     span.still = this.#changing === walk.changing;
     span.length = offset(this.#position(), walk.now, -1);
-    this.#walk = present(walk.parent, 'enclosing walk');
+    const { extent } = walk;
+    const { x, y, w, h } = node.abs;
+    // What lies outside a clipping node's own box is never drawn.
+    if (style?.overflow === 'hidden' || style?.overflow === 'scroll') Object.assign(extent, nothing());
+    const around = reach(node, node.paintedScale);
+    include(extent, x - around, y - around, x + w + around, y + h + around);
+    const parent = present(walk.parent, 'enclosing walk');
+    include(parent.extent, extent.left, extent.top, extent.right, extent.bottom);
+    this.#walk = parent;
   }
 
   image(src: string, width: number, height: number) {
@@ -296,8 +375,7 @@ export class PaintCache {
       old.layer !== next.layer ||
       old.opacity !== next.opacity ||
       old.scale !== next.scale ||
-      old.input !== next.input ||
-      !sameClip(old.clip, next.clip)
+      old.input !== next.input
     )
       return false;
     const last = this.#source,
@@ -306,13 +384,24 @@ export class PaintCache {
     const dx = next.x - old.x,
       dy = next.y - old.y;
     const moved = dx !== 0 || dy !== 0;
+    const { clip } = next;
+    const { extent } = span;
+    // Nothing to copy but the nodes themselves, wherever they are.
+    const blank = !this.#frame.disableCulling && hidden(old.clip, extent, 0, 0) && hidden(clip, extent, dx, dy);
+    const clipMoved = !sameClip(old.clip, clip);
+    if (!blank && (!current.recording || clipMoved)) return false;
     if (
       moved &&
+      !blank &&
       (next.scale !== 1 ||
         this.#frame.dpr !== 1 ||
         !canMove(last.visible, from.visible, length.visible, next.clip, dx, dy))
     )
       return false;
+    // A layer inside has a transform of its own, even where nothing of it shows.
+    if (moved)
+      for (let i = from.visible; i < from.visible + length.visible; i++)
+        if (last.visible[i]?.hitLayer !== undefined) return false;
     if (length.images) {
       if (this.#read < this.#pending.length) return false;
       for (let i = from.images; i < from.images + length.images; i++) {
@@ -322,11 +411,11 @@ export class PaintCache {
         if (texture !== request.texture) return false;
       }
     }
-    const position = current.recording.position;
-    const recording = current.recording,
-      end = from.commands + length.commands;
-    const copied = moved ? recording.replayMoved(from.commands, end, dx, dy) : recording.replay(from.commands, end);
-    if (!copied) return false;
+    const { recording } = current;
+    const position = recording?.position ?? 0;
+    const end = from.commands + length.commands;
+    if (!blank && !(moved ? recording?.replayMoved(from.commands, end, dx, dy) : recording?.replay(from.commands, end)))
+      return false;
     for (let i = from.visible; i < from.visible + length.visible; i++) {
       const node = present(last.visible[i], 'recorded node');
       if (moved) {
@@ -336,8 +425,9 @@ export class PaintCache {
           node.shownOrigin.x += dx;
           node.shownOrigin.y += dy;
         }
-        node.clip = next.clip;
       }
+      // A clip of the branch's own is empty here, wherever it moves.
+      if (!node.clip || sameClip(node.clip, old.clip)) node.clip = clip;
       current.visible.push(node);
     }
     for (let i = from.hits; i < from.hits + length.hits; i++) current.hits.push(present(last.hits[i], 'recorded hit'));
@@ -346,9 +436,13 @@ export class PaintCache {
     if (length.images) this.#read = this.#pending.length;
     // A translated branch changes descendant inputs. A compacted command
     // stream likewise cannot be addressed using old child offsets.
-    const written = recording.position - position;
-    if (moved || written !== length.commands) span.children = {};
+    const written = (recording?.position ?? 0) - position;
+    if (moved || clipMoved || written !== length.commands) span.children = {};
     length.commands = written;
+    extent.left += dx;
+    extent.right += dx;
+    extent.top += dy;
+    extent.bottom += dy;
     return true;
   }
 }

@@ -26,6 +26,7 @@ import { LayoutReadback } from './layout-readback.ts';
 import { Painter, type PaintFrame } from './paint.ts';
 import { createUiRoot, type UiRoot } from './reconciler.ts';
 import type { FrameProfile } from './profile.ts';
+import { FrameSignal } from './frame-requests.ts';
 import { advanceSeek } from '../platform/scroll-steps.ts';
 import { updateScroll, prepareScroll, finishScrollFrame, hasPendingScroll, stepOverscroll } from '../scroll.ts';
 import type { ScrollPresentation } from './presentation.ts';
@@ -61,6 +62,7 @@ export class UiRuntime {
     return this.preferences.reducedMotion;
   }
 
+  readonly frames = new FrameSignal();
   #destroyed = false;
   #observer: FrameObserver | undefined;
   readonly #scheduler: RuntimeDependencies['scheduler'];
@@ -72,6 +74,7 @@ export class UiRuntime {
     this.#presentation = options.presentation;
     const now = () => options.scheduler.now();
     this.#values = options.sendValues ? new HostedValues(now, options.sendValues) : new AnimatedValueSystem(now);
+    this.#values.wake = this.frames.request;
     this.#values.reducedMotion = () => this.reducedMotion;
     this.#values.defaults = () => motionDefaults(this.motion);
     this.#values.animationScale = () => (this.motion ? animationScale(this.motion) : 1);
@@ -87,12 +90,15 @@ export class UiRuntime {
         () => this.reducedMotion,
         () => this.motion,
         (callback) => options.scheduler.microtask(callback),
+        this.frames.request,
       ),
       invalidate: (change) => {
         if (change) this.#layoutDirty = true;
         if (change === 'tree') this.#treeDirty = true;
         this.#revision++;
+        this.frames.request();
       },
+      wake: this.frames.request,
       nativeText: options.nativeText,
       onError: options.onError,
       nativeScrollSupported: Boolean(options.presentation),
@@ -164,6 +170,22 @@ export class UiRuntime {
     return true;
   }
 
+  /** Whether what the last frame drew keeps changing without another update. */
+  get moving(): boolean {
+    return (
+      this.#painter.moving ||
+      this.#painter.fading ||
+      this.#values.animating ||
+      !!this.ctx.timelines?.busy() ||
+      !!this.ctx.touchGlide ||
+      !!this.ctx.exits?.size ||
+      this.#scrollNodes.some(
+        ({ scrollSeek, overscrollY, props: { scrollHandle } }) =>
+          scrollSeek || overscrollY || (scrollHandle && hasPendingScroll(scrollHandle)),
+      )
+    );
+  }
+
   repaintAll() {
     this.#painter.invalidateRecording();
   }
@@ -203,6 +225,7 @@ export class UiRuntime {
 
   destroy() {
     this.#destroyed = true;
+    this.frames.destroy();
     delete this.ctx.scrollPlaced;
     this.#observer = undefined;
     this.#readback.clear();
@@ -269,6 +292,7 @@ export class UiRuntime {
     dt: number,
     profile = false,
   ): FrameProfile | undefined {
+    this.#painter.moving = false;
     const observer = this.#observer;
     const timed = profile || !!observer;
     const startedAt = timed ? this.#scheduler.now() : 0;

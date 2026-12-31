@@ -55,7 +55,7 @@ export class TextureStore {
   #generation = 0;
   #bytes = 0;
   #maxTextureSize: number | undefined;
-  #onLoad: () => void = () => {};
+  #onChange: () => void = () => {};
   readonly #uploader: TextureUploader;
   readonly resolve: AssetResolver;
   readonly budget: number;
@@ -76,8 +76,9 @@ export class TextureStore {
     this.#queue = new LoadQueue(limits.maxConcurrentLoads);
   }
 
-  set onLoad(fn: () => void) {
-    this.#onLoad = fn;
+  /** What get() returns has changed: an image arrived, was redrawn or was dropped. */
+  set onChange(fn: () => void) {
+    this.#onChange = fn;
   }
   get bytes() {
     return this.#bytes;
@@ -135,7 +136,7 @@ export class TextureStore {
           this.#resident.set(id, { count, version: ++this.#generation });
           this.#bytes += texture.bytes;
           this.#evict();
-          this.#onLoad();
+          this.#onChange();
         })
         .catch((error) => {
           if (!this.#disposed && !abort.signal.aborted) this.onError(error);
@@ -161,6 +162,7 @@ export class TextureStore {
       slot.dirty = true;
       slot.version++;
     } else this.#live.set(id, { source, dirty: true, version: 1 });
+    this.#onChange();
   }
   /** Mark a live image's pixels changed. */
   touchLive(id: string) {
@@ -168,6 +170,7 @@ export class TextureStore {
     if (slot) {
       slot.dirty = true;
       slot.version++;
+      this.#onChange();
     }
   }
   /** Moves when what get(id) shows changes: a live image's redraw, or a loaded image becoming resident. */
@@ -182,6 +185,7 @@ export class TextureStore {
     if (!slot) return;
     this.#releaseLive(slot);
     this.#live.delete(id);
+    this.#onChange();
   }
   #uploadLive(slot: LiveSlot) {
     if (!slot.dirty) return slot.texture;
@@ -243,6 +247,7 @@ export class TextureStore {
       slot.version++;
     }
     for (const slot of this.#slots.values()) if (!selected || selected.has(slot.id)) this.#remove(slot);
+    this.#onChange();
   }
 
   async #loadRaster(url: string, signal: AbortSignal): Promise<Texture> {

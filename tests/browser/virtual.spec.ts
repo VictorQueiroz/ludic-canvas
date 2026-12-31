@@ -297,6 +297,10 @@ test('native Tab return reveals a retained option without scrolling the accessib
   await page.getByRole('button', { name: 'Outside action', exact: true }).press('Shift+Tab');
   const last = page.getByRole('option', { name: 'Row 39999', exact: true });
   await expect(last).toBeFocused();
+  // Focusing an option scrolls the surface it is in until the next frame moves the list instead.
+  await expect
+    .poll(() => page.locator('[data-ludic-canvas="accessibility"]').evaluate((node) => node.scrollTop))
+    .toBe(0);
   await expect
     .poll(async () => {
       const row = await last.boundingBox(),
@@ -304,7 +308,6 @@ test('native Tab return reveals a retained option without scrolling the accessib
       return row !== null && canvas !== null && row.y >= canvas.y && row.y + row.height <= canvas.y + canvas.height + 1;
     })
     .toBe(true);
-  expect(await page.locator('[data-ludic-canvas="accessibility"]').evaluate((node) => node.scrollTop)).toBe(0);
 });
 
 test('multi-selection is independent of keyboard focus and handled keys override navigation', async ({ page }) => {

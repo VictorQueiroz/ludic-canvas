@@ -1,6 +1,5 @@
 import {
   memo,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -72,7 +71,6 @@ function usePlaced(store: DocsStore, element: HTMLElement, kind: string, hidden 
     return () => {
       delete element.dataset.box;
       store.unstyle(element, 'box');
-      store.touch();
     };
   }, [element, kind, hidden, store]);
   return (box: Box) => {
@@ -82,7 +80,6 @@ function usePlaced(store: DocsStore, element: HTMLElement, kind: string, hidden 
       ['width', `${box.width}px`],
       ['height', `${box.height}px`],
     ]);
-    store.touch();
   };
 }
 /** Sets the page's text in the same face, size and place as the painted text. */
@@ -107,21 +104,6 @@ function useSet(store: DocsStore, element: HTMLElement, type: Type, box: ViewSty
     };
     // The key holds every value.
   }, [store, element, key]);
-}
-/** Hides a block that is far from the viewport without changing its layout. */
-function useFar(store: DocsStore, element: Element): ViewStyle {
-  const watch = useCallback(
-    (listener: () => void) => (element.closest('main') ? store.watch(element, listener) : () => {}),
-    [store, element],
-  );
-  useDrawn(store);
-  return useSyncExternalStore(watch, () => store.near(element)) ? {} : { opacity: 0 };
-}
-/** Draws after every React commit that reaches this component. */
-function useDrawn(store: DocsStore) {
-  useLayoutEffect(() => {
-    store.touch();
-  });
 }
 const useHovered = (store: DocsStore, element: Element, active: boolean) =>
   useSyncExternalStore(store.subscribe, () => active && !!store.hovered && element.contains(store.hovered));
@@ -205,7 +187,6 @@ function spansOf(block: TextBlock, type: Type, hot: Span | undefined): TextSpan[
 }
 
 function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextBlock; seen: Seen; room: Room }) {
-  const far = useFar(store, block.element);
   const place = usePlaced(store, block.element, 'text');
   const hovered = useHovered(store, block.element, Boolean(seen.hover ?? seen.hoverColor));
   useSet(store, block.element, seen.type, seen.box, true);
@@ -234,7 +215,7 @@ function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextB
         Object.assign(laidOut.current, { box: box.width, single });
         wrap();
       }}
-      style={{ ...seen.box, ...(hovered ? seen.hover : {}), ...far }}
+      style={{ ...seen.box, ...(hovered ? seen.hover : {}) }}
     >
       {block.dot && (
         <View
@@ -280,21 +261,19 @@ function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextB
 function CodeNode({ store, block, seen }: { store: DocsStore; block: CodeBlock; seen: Seen }) {
   const { element } = block;
   const { type, box } = seen;
-  const far = useFar(store, element);
   const place = usePlaced(store, element, 'code');
   const shift = useAnimatedValue(-element.scrollLeft);
   useSet(store, element, type, box);
   useEffect(() => {
     const scrolled = () => {
       shift.snapTo(-element.scrollLeft);
-      store.touch();
     };
     element.addEventListener('scroll', scrolled, { passive: true });
     return () => element.removeEventListener('scroll', scrolled);
   }, [element, shift, store]);
   const [top = 0, , , left = 0] = insets(box);
   return (
-    <View onLayout={place} style={{ ...box, overflow: 'hidden', height: top * 2 + block.rows * type.line, ...far }}>
+    <View onLayout={place} style={{ ...box, overflow: 'hidden', height: top * 2 + block.rows * type.line }}>
       <View style={{ position: 'absolute', left, top, width: 1, height: 1, translateX: shift }}>
         {block.layers.map((layer) => (
           <Text
@@ -321,7 +300,6 @@ function CodeNode({ store, block, seen }: { store: DocsStore; block: CodeBlock; 
 
 function FieldNode({ store, block, seen }: { store: DocsStore; block: FieldBlock; seen: Seen }) {
   const { element, field, checked, disabled, value } = block;
-  useDrawn(store);
   const place = usePlaced(store, element, field);
   const hovered = useHovered(store, element.closest('label') ?? element, !disabled);
   if (field === 'check')
@@ -371,13 +349,11 @@ function FieldNode({ store, block, seen }: { store: DocsStore; block: FieldBlock
 }
 
 function ImageNode({ store, block, seen }: { store: DocsStore; block: Extract<Block, { kind: 'image' }>; seen: Seen }) {
-  useDrawn(store);
   const place = usePlaced(store, block.element, 'image');
   return <Image onLayout={place} src={block.src} style={{ fit: 'cover', ...seen.box }} />;
 }
 /** Leaves room for content another renderer draws. */
 function IslandNode({ store, block, seen }: { store: DocsStore; block: Block; seen: Seen }) {
-  useDrawn(store);
   const place = usePlaced(store, block.element, 'island');
   return <View onLayout={place} style={{ width: '100%', ...seen.box }} />;
 }
@@ -392,11 +368,10 @@ function BoxNode({
   seen: Seen;
   room: Room;
 }) {
-  const far = useFar(store, block.element);
   const place = usePlaced(store, block.element, 'box');
   const hovered = useHovered(store, block.element, Boolean(seen.hover));
   return (
-    <View onLayout={place} style={{ ...seen.box, ...(hovered ? seen.hover : {}), ...far }}>
+    <View onLayout={place} style={{ ...seen.box, ...(hovered ? seen.hover : {}) }}>
       {block.children.map((child) => (
         <Node key={keyOf(child.element)} store={store} block={child} room={room} inherited={seen.type} />
       ))}
@@ -447,7 +422,6 @@ function useRooms({ width, height, aside }: Page) {
 }
 
 function Surface({ store, page, settled }: { store: DocsStore; page: Page; settled: Settled }) {
-  useDrawn(store);
   const { full, main, beside } = useRooms(page);
   const [head, setHead] = useState(73);
   const [length, setLength] = useState(0);
@@ -483,7 +457,6 @@ function Surface({ store, page, settled }: { store: DocsStore; page: Page; settl
           <View
             onLayout={({ x, y }) => {
               store.style(content, 'offset', [['translate', `${x}px ${y}px`]]);
-              store.touch();
             }}
             style={{ flexGrow: 1, marginLeft: beside ? asideWidth : 0 }}
           >
