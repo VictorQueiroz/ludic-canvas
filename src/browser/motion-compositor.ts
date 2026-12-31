@@ -1,3 +1,4 @@
+import { SurfaceSync } from './surface-sync.ts';
 import type { TimelineDescription } from '../motion/timeline.ts';
 import { presentScene, type SceneCommand, type StartScene } from './motion-scene.ts';
 
@@ -85,7 +86,17 @@ export function createMotionCompositor(
   let size: Extract<SceneCommand, { type: 'resize' }> | undefined;
   let seek: Extract<SceneCommand, { type: 'seek' }> | undefined;
 
-  const pending: SceneCommand[] = playing ? [{ type: 'play' }] : [];
+  const surface = new SurfaceSync();
+  const owner = canvas.ownerDocument;
+  let hidden = !!owner?.hidden;
+  function visibility() {
+    if (hidden === owner.hidden || disposed) return;
+    hidden = owner.hidden;
+    dispatch({ type: hidden ? 'suspend' : 'resume' });
+  }
+  owner?.addEventListener('visibilitychange', visibility);
+  const pending: SceneCommand[] = hidden ? [{ type: 'suspend' }] : [];
+  if (playing) pending.push({ type: 'play' });
   // Keep negotiation order, but never retain a running command log. After a crash
   // restart at the explicit seek, never infer the worker's displayed frame.
   function send(command: SceneCommand) {
@@ -93,7 +104,10 @@ export function createMotionCompositor(
     if (command.type === 'resize') size = command;
     if (command.type === 'seek') seek = command;
     if (command.type === 'play' || command.type === 'pause') playing = command.type === 'play';
-    if (local) local(command);
+    dispatch(command);
+  }
+  function dispatch(command: SceneCommand) {
+    if (local) drawLocal(command);
     else if (threaded) {
       try {
         worker!.postMessage(command);
@@ -102,6 +116,11 @@ export function createMotionCompositor(
       }
     } else if (worker) pending.push(command);
   }
+  function drawLocal(command: SceneCommand) {
+    if (command.type === 'resize' && !surface.apply(command)) return;
+    local!(command);
+    if (command.type === 'resize') surface.commit(command);
+  }
   function initialize(dispatch: (command: SceneCommand) => void) {
     for (const command of pending) dispatch(command);
     pending.length = 0;
@@ -109,6 +128,7 @@ export function createMotionCompositor(
   function replay(dispatch: (command: SceneCommand) => void) {
     if (size) dispatch(size);
     if (seek) dispatch(seek);
+    if (hidden) dispatch({ type: 'suspend' });
     if (playing) dispatch({ type: 'play' });
   }
   function stopWorker() {
@@ -119,14 +139,23 @@ export function createMotionCompositor(
   function destroy() {
     if (disposed) return;
     disposed = true;
+    owner?.removeEventListener('visibilitychange', visibility);
+    canvas.removeEventListener?.('contextrestored', restore);
+    surface.reset();
     pending.length = 0;
     stopWorker();
     local?.({ type: 'destroy' });
     local = undefined;
     if (container) canvas.remove();
   }
+  function restore() {
+    if (!local || disposed) return;
+    drawLocal({ type: 'restore' });
+  }
   function recover(reason?: Error) {
     const detached = threaded;
+    const focused = detached && owner?.activeElement === canvas;
+    surface.reset();
     stopWorker();
     try {
       if (detached) {
@@ -142,10 +171,12 @@ export function createMotionCompositor(
         }
       }
       local = presentScene(canvas, snapshot);
+      canvas.addEventListener?.('contextrestored', restore);
       if (detached) {
         pending.length = 0;
-        replay(local);
-      } else initialize(local);
+        replay(drawLocal);
+        if (focused && owner.activeElement === owner.body) canvas.focus({ preventScroll: true });
+      } else initialize(drawLocal);
     } catch (error) {
       destroy();
       if (options.onError) options.onError(error as Error);
@@ -166,7 +197,12 @@ export function createMotionCompositor(
   }
   if (worker) {
     worker.onmessage = ({ data }) => {
-      if (!worker || disposed || threaded) return;
+      if (!worker || disposed) return;
+      if (threaded) {
+        if (data?.type === 'resize' && surface.apply(data)) surface.commit(data);
+        else if (data?.type === 'lost') recover(new Error('Worker canvas lost'));
+        return;
+      }
       if (data !== true) return recover();
       try {
         const surface = canvas.transferControlToOffscreen();
@@ -203,7 +239,7 @@ export function createMotionCompositor(
     },
     resize(width, height, dpr = 1) {
       dimension(dpr);
-      send({ type: 'resize', width: dimension(width * dpr), height: dimension(height * dpr) });
+      send({ type: 'resize', ...surface.request(dimension(width * dpr), dimension(height * dpr), dpr) });
     },
     destroy,
   };
