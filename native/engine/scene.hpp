@@ -6,6 +6,7 @@
 
 namespace lc::engine {
 class Model;
+namespace motion { class Channels; }
 class Layout;
 using Root = std::uint32_t;
 struct Handle {
@@ -26,6 +27,7 @@ class Engine {
   Engine& operator=(const Engine&) = delete;
 
   bool alive(Root root) const noexcept { return find(root) != nullptr; }
+  motion::Channels* channels(Root root) noexcept;
   Layout* layout(Root root) noexcept;
   Model* model(Root root) noexcept;
   Root create() noexcept;

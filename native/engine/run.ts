@@ -1,3 +1,4 @@
+import { channelProbe } from './channel-probe.ts';
 import { geometryProbe } from './geometry-probe.ts';
 import { Mutations } from '../../src/runtime/engine/mutations.ts';
 import { Batch, Record } from '../../src/runtime/engine/wire.ts';
@@ -75,3 +76,5 @@ if (isMainThread) {
   );
   console.log('geometry:', trace);
 }
+
+await channelProbe(module);

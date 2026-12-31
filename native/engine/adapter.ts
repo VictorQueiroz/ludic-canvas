@@ -1,8 +1,17 @@
-import { Batch, Box, Geometry, Request, version as wireVersion } from '../../src/runtime/engine/wire.ts';
+import {
+  Channel,
+  Lifecycle,
+  Batch,
+  Box,
+  Geometry,
+  Request,
+  version as wireVersion,
+} from '../../src/runtime/engine/wire.ts';
 import { threadInstance } from './instance.ts';
 
 type Bridge = {
   memory: WebAssembly.Memory;
+  lc_motion(root: number, count: number, clock: number): number;
   lc_open(version: number, required: number): number;
   lc_reserve(root: number, capacity: number): number;
   lc_commit(root: number, length: number): number;
@@ -16,7 +25,7 @@ type Bridge = {
 const word = (n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 
 export function openEngine(module: WebAssembly.Module, version = 1, required = 1) {
-  if (version !== 1 || !word(required) || required & ~61) return;
+  if (version !== 1 || !word(required) || required & ~125) return;
   let api: Bridge;
   let root: number;
   try {
@@ -27,6 +36,7 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
     if (required & 8 && typeof exports.lc_read !== 'function') return;
     if (required & 16 && typeof exports.lc_layout !== 'function') return;
     if (required & 32 && typeof exports.lc_geometry !== 'function') return;
+    if (required & 64 && typeof exports.lc_motion !== 'function') return;
     api = exports as unknown as Bridge;
     root = api.lc_open(version, required) >>> 0;
     if (!root) return;
@@ -49,6 +59,25 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
     ready = false;
   }
   return {
+    motion(clock: number, commands?: Uint8Array) {
+      if (!root || !(required & 64) || !Number.isFinite(clock)) throw new Error('Motion unavailable');
+      const size = commands?.length ?? 0;
+      if (size % Channel.size) throw new Error('Invalid channels');
+      if (commands && size) {
+        prepare(size);
+        new Uint8Array(api.memory.buffer, offset, size).set(commands);
+      }
+      ready = false;
+      reserved = 0;
+      const result = api.lc_motion(root, size / Channel.size, clock) >>> 0;
+      if (!result) throw new Error('Motion rejected');
+      if (result === 1) return;
+      const header = new DataView(api.memory.buffer, result, Batch.size);
+      const bytes = Batch.bytes(header, 0);
+      if (Batch.version(header, 0) !== wireVersion || bytes !== Batch.size + Batch.count(header, 0) * Lifecycle.size)
+        throw new Error('Invalid events');
+      return new DataView(new Uint8Array(api.memory.buffer, result, bytes).slice().buffer);
+    },
     geometry(width: number, height: number, scale: number, force = false) {
       if (!root || !(required & 32)) throw new Error('Geometry unavailable');
       const start = api.lc_geometry(root, width, height, scale, Number(force)) >>> 0;

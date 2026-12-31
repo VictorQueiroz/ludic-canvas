@@ -9,6 +9,7 @@ int lifecycle();
 int mutation_contract();
 int layout_contract();
 int motion_contract();
+int channel_contract();
 
 namespace {
 int contract() {
@@ -30,6 +31,7 @@ int contract() {
   if (const int error = mutation_contract()) return error;
   if (const int error = layout_contract()) return error;
   if (const int error = motion_contract()) return error;
+  if (const int error = channel_contract()) return error;
   return lifecycle();
 }
 }  // namespace
