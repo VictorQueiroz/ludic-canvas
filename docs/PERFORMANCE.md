@@ -174,3 +174,25 @@ unrelated clock domains. Texture bytes count only the root's texture cache.
 Stage metrics (including layout, readback and scroll commit) are not collected
 during qualification. Use profiling only for a separate regression diagnosis;
 never substitute a diagnostic report for an unprofiled run.
+
+### Replaying matched HUD evidence
+
+For a stable 60 Hz Radeon 680M acquisition, retain the raw hud-v1 reports.
+A runs file is an array of records with block (0–4), requested and actual
+cell, backend, isolation flag, refreshHz and report. Pin the control and
+candidate revisions and record run order at acquisition. From the checkout:
+
+```sh
+node tools/qualification/check-hud.ts runs.json NEW_DIR CONTROL_SHA HEAD_SHA ts-main wasm-main
+```
+
+Each invocation requires a new directory; it never promotes a baseline.
+Archive the bytes, comparison and replay command together. Repeat for
+ts-worker vs wasm-worker and main vs worker within each runtime. This
+classifies **only CPU p95 and frame intervals**. Missing observations,
+failed acquisitions or noisy controls cannot pass. Exit 2 means inconclusive;
+exit 1 means a regression or invalid input. Only a result explicitly marked
+for profiling warrants a diagnostic run. Do not count it as a sample.
+Review pairing, execution order, correctness, startup, input, memory, bridge
+traffic, size and platform coverage separately before any adoption decision.
+Hosted CI runs the deterministic classifier fixtures, not hardware timing.
