@@ -22,6 +22,8 @@ export class DocsStore {
   readonly #scrolled = new Set<(scroll: Scroll) => void>();
   readonly #changed: () => void;
   readonly #far = new Set<Element>();
+  readonly #held = new Map<HTMLElement, Map<string, () => void>>();
+  #shown = false;
   readonly #watchers = new Map<Element, () => void>();
   readonly #range = new IntersectionObserver(
     (entries) => {
@@ -75,6 +77,30 @@ export class DocsStore {
       this.#far.delete(element);
       this.#range.unobserve(element);
     };
+  }
+  /**
+   * Styles an element to match its painted box. Until the canvas is shown the page keeps its own layout,
+   * which these styles would disturb, so they wait for `show`.
+   */
+  style(element: HTMLElement, group: string, apply: () => void) {
+    if (this.#shown) {
+      apply();
+      return;
+    }
+    const groups = this.#held.get(element) ?? new Map<string, () => void>();
+    this.#held.set(element, groups.set(group, apply));
+  }
+  unstyle(element: HTMLElement, group: string, names: readonly string[]) {
+    this.#held.get(element)?.delete(group);
+    for (const name of names) element.style.removeProperty(name);
+  }
+  show() {
+    this.#shown = true;
+    for (const groups of this.#held.values()) for (const apply of groups.values()) apply();
+    this.#held.clear();
+  }
+  hide() {
+    this.#shown = false;
   }
   /** A box moved or a block scrolled: draw again. */
   touch() {

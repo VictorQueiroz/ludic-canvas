@@ -49,4 +49,5 @@ for (const toc of document.querySelectorAll<HTMLDetailsElement>('.page-toc')) {
   });
 }
 
-await startDocs();
+// Not awaited here: a page's own script is bundled after this one and must not wait for the canvas.
+startDocs().catch(console.error);

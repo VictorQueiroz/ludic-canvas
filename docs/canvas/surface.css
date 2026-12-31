@@ -81,9 +81,13 @@
   .painted [data-box]:not([data-box='island']) *::after {
     content: none !important;
   }
-  .painted [data-box='off'],
+  .painted [data-box='off'][data-box],
   .painted .orbit {
     display: none !important;
+  }
+  /* The canvas breaks a word that is wider than its line. */
+  .painted [data-box='text'] {
+    overflow-wrap: anywhere;
   }
   .painted [data-box='text'] * {
     font-size: inherit;
@@ -153,7 +157,7 @@
   .painted [data-box]::selection {
     background: #c3f18566;
   }
-  .painted body > header[data-box] {
+  .painted body > header[data-box][data-box] {
     position: fixed !important;
     z-index: 3;
   }
@@ -172,16 +176,16 @@
     outline-offset: 3px;
   }
 
-  /* Hold the first paint for the canvas, but never for long. */
+  /* Hold the first paint for the canvas, but never for long. Links and controls already take focus. */
   .painting:not(.painted, .unpainted) body {
     animation: docs-wait 4s step-end;
   }
   @keyframes docs-wait {
     from {
-      visibility: hidden;
+      opacity: 0;
     }
     to {
-      visibility: visible;
+      opacity: 1;
     }
   }
 }

@@ -13,7 +13,7 @@ const roles = { table: 'table', 'thead,tbody': 'rowgroup', tr: 'row', td: 'cell'
  * Lays out and paints the page with Ludic Canvas. The page's own elements stay in place, transparent, for
  * links, controls, text selection, find-in-page, scrolling and assistive technology.
  */
-export async function mountSurface(signal: AbortSignal) {
+export async function mountSurface(signal: AbortSignal, onShown: () => void) {
   const canvas = document.createElement('canvas');
   canvas.id = 'docs-surface';
   canvas.setAttribute('aria-hidden', 'true');
@@ -36,28 +36,43 @@ export async function mountSurface(signal: AbortSignal) {
   const wake = () => {
     quiet = 0;
     // Boxes are reported after the frame that lays them out, and wake the next one if they moved.
-    left = 4;
+    left = 2;
     if (!frame && ui && !signal.aborted) frame = requestAnimationFrame(draw);
   };
   const store = new DocsStore(wake);
+  // The page's own text must have the painted text's widths as soon as it is laid over it.
+  let matched = false;
+  Promise.all(['Reader', 'ReaderMono'].map((name) => document.fonts.load(`16px ${name}`)))
+    .catch((error: unknown) => console.warn('Documentation text may be selected slightly off its painting.', error))
+    .finally(() => {
+      matched = true;
+    });
   const draw = (now: number) => {
     frame = 0;
     if (!ui || signal.aborted) return;
     ui.frame(now);
     // Boxes arrive after a frame and can change the next one. Show the page once it holds still, or
     // soon enough when a live example keeps it moving.
-    if (!shown && height > 0) {
+    if (!shown && matched && height > 0) {
       laidOut ||= performance.now();
       if (++quiet > 3 || performance.now() - laidOut > 400) reveal();
     }
-    if (--left > 0) frame = requestAnimationFrame(draw);
+    if (--left > 0 || !shown) frame = requestAnimationFrame(draw);
   };
+  const nativeHeader = () => document.querySelector('body > header')?.getBoundingClientRect().bottom ?? 0;
   const reveal = () => {
     shown = true;
+    // A page scrolled before its first paint keeps what was below the header in place.
+    const covered = nativeHeader();
+    const held = scrollY > 0 ? document.elementFromPoint(root.clientWidth / 2, covered + 14) : null;
+    const before = (held?.getBoundingClientRect().top ?? 0) - covered;
+    store.show();
     root.classList.add('painted');
     const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
     if (target) target.scrollIntoView({ behavior: 'instant' });
+    else if (held) scrollBy({ top: held.getBoundingClientRect().top - header - before, behavior: 'instant' });
     scrolled();
+    onShown();
   };
 
   let header = 0;
@@ -84,7 +99,12 @@ export async function mountSurface(signal: AbortSignal) {
 
   const observer = new MutationObserver((records) => {
     let changed = false;
-    for (const { target } of records) {
+    for (const { target, type } of records) {
+      // An embedded page drops its surroundings once its own script marks the body.
+      if (type === 'attributes' && target === document.body) {
+        changed = true;
+        continue;
+      }
       const element = target instanceof Element ? target : target.parentElement;
       if (!element || element === document.body || element.closest('[data-box=island]:not([hidden])') !== null) {
         if (!element?.matches('[data-box=island]')) continue;
@@ -94,7 +114,7 @@ export async function mountSurface(signal: AbortSignal) {
     }
     if (!changed || waiting) return;
     // A counter can change every frame. Follow it at a readable rate.
-    waiting = setTimeout(refresh, Math.max(0, refreshed + 150 - performance.now()));
+    waiting = setTimeout(refresh, Math.max(0, refreshed + 300 - performance.now()));
   });
   const part = (selector: string) => {
     const element = document.querySelector<HTMLElement>(`body > ${selector}, .document-layout > ${selector}`);
@@ -140,6 +160,7 @@ export async function mountSurface(signal: AbortSignal) {
       shown = false;
       laidOut = 0;
       root.classList.remove('painted');
+      store.hide();
       ui?.render(null);
       wake();
     },
@@ -163,7 +184,7 @@ export async function mountSurface(signal: AbortSignal) {
   const listen = { signal, passive: true };
   addEventListener('scroll', scrolled, listen);
   aside?.addEventListener('scroll', scrolled, listen);
-  new ResizeObserver(refresh).observe(root);
+  new ResizeObserver(() => requestAnimationFrame(refresh)).observe(root);
   addEventListener('resize', refresh, listen);
   for (const type of ['input', 'change', 'reset', 'toggle'])
     document.addEventListener(

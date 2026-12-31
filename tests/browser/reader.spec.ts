@@ -75,8 +75,20 @@ test('every page fits the window', async ({ page }) => {
   for (const path of ['/', '/guide/', '/components/', '/play/', '/performance/']) {
     await page.goto(site + path);
     await painted(page);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth), { message: path })
+      .toBeLessThanOrEqual(0);
   }
+});
+
+test('header links stay clickable after scrolling', async ({ page }) => {
+  await page.goto(site + '/guide/');
+  await painted(page);
+  await page.evaluate(() => scrollTo({ top: 2000, behavior: 'instant' }));
+  const link = page.locator('body > header').getByRole('link', { name: 'Components', exact: true });
+  await expect(link).toBeInViewport();
+  await link.click();
+  await expect(page).toHaveURL(/\/components\/$/);
 });
 
 test('changed text and typed values are painted', async ({ page }) => {
@@ -84,10 +96,11 @@ test('changed text and typed values are painted', async ({ page }) => {
   await painted(page);
   const heading = page.locator('main h1');
   await expect.poll(() => ink(page, heading)).toBeGreaterThan(200);
+  const whole = await ink(page, heading);
   await heading.evaluate((element) => {
     element.textContent = '.';
   });
-  await expect.poll(() => ink(page, heading)).toBeLessThan(100);
+  await expect.poll(() => ink(page, heading)).toBeLessThan(whole / 10);
   const box = page.getByRole('checkbox').first();
   const before = await ink(page, box);
   await box.check();

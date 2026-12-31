@@ -62,20 +62,22 @@ function usePlaced(store: DocsStore, element: HTMLElement, kind: string, hidden 
     element.dataset.box = hidden ? 'off' : kind;
     return () => {
       delete element.dataset.box;
-      for (const name of ['left', 'top', 'width', 'height']) element.style.removeProperty(name);
+      store.unstyle(element, 'box', ['left', 'top', 'width', 'height']);
       store.touch();
     };
   }, [element, kind, hidden, store]);
   return (box: Box) => {
-    element.style.left = `${box.x}px`;
-    element.style.top = `${box.y}px`;
-    element.style.width = `${box.width}px`;
-    element.style.height = `${box.height}px`;
+    store.style(element, 'box', () => {
+      element.style.left = `${box.x}px`;
+      element.style.top = `${box.y}px`;
+      element.style.width = `${box.width}px`;
+      element.style.height = `${box.height}px`;
+    });
     store.touch();
   };
 }
 /** Sets the page's text in the same face, size and place as the painted text. */
-function useSet(element: HTMLElement, type: Type, box: ViewStyle) {
+function useSet(store: DocsStore, element: HTMLElement, type: Type, box: ViewStyle) {
   const css = [
     ['font', webFont(type.face, type.size, type.line)],
     ['letter-spacing', `${(type.tracking ?? 0) * type.size}px`],
@@ -90,12 +92,18 @@ function useSet(element: HTMLElement, type: Type, box: ViewStyle) {
   ] as const;
   const key = css.map(([, value]) => value).join('|');
   useLayoutEffect(() => {
-    for (const [name, value] of css) element.style.setProperty(name, value);
+    store.style(element, 'text', () => {
+      for (const [name, value] of css) element.style.setProperty(name, value);
+    });
     return () => {
-      for (const [name] of css) element.style.removeProperty(name);
+      store.unstyle(
+        element,
+        'text',
+        css.map(([name]) => name),
+      );
     };
     // The key holds every value.
-  }, [element, key]);
+  }, [store, element, key]);
 }
 /** Hides a block that is far from the viewport without changing its layout. */
 function useFar(store: DocsStore, element: Element): ViewStyle {
@@ -265,7 +273,7 @@ function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextB
   const far = useFar(store, block.element);
   const place = usePlaced(store, block.element, 'text');
   const hovered = useHovered(store, block.element, Boolean(seen.hover ?? seen.hoverColor));
-  useSet(block.element, seen.type, seen.box);
+  useSet(store, block.element, seen.type, seen.box);
   const type = hovered && seen.hoverColor ? { ...seen.type, color: seen.hoverColor } : seen.type;
   const [top = 0, right = 0, bottom = 0, left = 0] = insets(seen.box);
   return (
@@ -274,7 +282,9 @@ function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextB
         place(box);
         // Layout rounds to whole pixels, which can leave a single line a fraction too little room.
         const single = box.height - top - bottom < type.line * 1.5;
-        block.element.style.whiteSpace = single ? 'nowrap' : '';
+        store.style(block.element, 'wrap', () => {
+          block.element.style.whiteSpace = single ? 'nowrap' : '';
+        });
       }}
       style={{ ...seen.box, ...(hovered ? seen.hover : {}), ...far }}
     >
@@ -324,7 +334,7 @@ function CodeNode({ store, block, seen }: { store: DocsStore; block: CodeBlock; 
   const far = useFar(store, element);
   const place = usePlaced(store, element, 'code');
   const shift = useAnimatedValue(-element.scrollLeft);
-  useSet(element, type, box);
+  useSet(store, element, type, box);
   useEffect(() => {
     const scrolled = () => {
       shift.snapTo(-element.scrollLeft);
@@ -523,7 +533,9 @@ function Surface({ store, page, settled }: { store: DocsStore; page: Page; settl
         {page.main && content && (
           <View
             onLayout={({ x, y }) => {
-              content.style.translate = `${x}px ${y}px`;
+              store.style(content, 'offset', () => {
+                content.style.translate = `${x}px ${y}px`;
+              });
               store.touch();
             }}
             style={{ flexGrow: 1, marginLeft: beside ? asideWidth : 0 }}

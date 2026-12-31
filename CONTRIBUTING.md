@@ -47,16 +47,17 @@ created for your task when cleaning up.
 
 ## Source map
 
-| Area                          | Maintained source                                                  |
-| ----------------------------- | ------------------------------------------------------------------ |
-| Public API and renderer       | `src/`, with exports in `src/index.ts`                             |
-| Yoga bridge and binary builds | `src/wasm/`, `native/`, `tools/toolchain/`, `CMakeLists.txt`       |
-| Font and initializer CLI      | `cli/`, `tools/fontgen/`, `font-atlas.schema.json`                 |
-| Guide and page generation     | `tools/docs*.mjs`                                                  |
-| API reference                 | Emitted `dist/*.d.ts`, consumed by `tools/docs.mjs`                |
-| Interactive website           | `docs/`, including the play gallery and performance lab            |
-| Independent 3D consumer       | `examples/kestrel-survey/`                                         |
-| Release verification          | `tools/release/verify.mjs`, [release procedure](docs/RELEASING.md) |
+| Area                          | Maintained source                                                        |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| Public API and renderer       | `src/`, with exports in `src/index.ts`                                   |
+| Yoga bridge and binary builds | `src/wasm/`, `native/`, `tools/toolchain/`, `CMakeLists.txt`             |
+| Font and initializer CLI      | `cli/`, `tools/fontgen/`, `font-atlas.schema.json`                       |
+| Guide and page generation     | `tools/docs*.mjs`                                                        |
+| API reference                 | Emitted `dist/*.d.ts`, consumed by `tools/docs.mjs`                      |
+| Interactive website           | `docs/`, including the play gallery and performance lab                  |
+| Documentation rendering       | `docs/canvas/`: reads each generated page and paints it with the library |
+| Independent 3D consumer       | `examples/kestrel-survey/`                                               |
+| Release verification          | `tools/release/verify.mjs`, [release procedure](docs/RELEASING.md)       |
 
 The library owns composition, layout, rendering and interaction. Application
 models, engine adapters, art and persistence stay outside it. Examples consume
@@ -105,6 +106,13 @@ npm run build
 npm run docs:generate
 npm run docs:build
 ```
+
+The website is painted by Ludic Canvas. `docs/canvas/source.ts` reads the generated
+HTML, `look.ts` holds its appearance and `page.tsx` lays it out. The HTML stays in
+place, transparent, for links, controls, selection, find-in-page, scrolling and
+assistive technology, and is the visible page for print, forced colors and browsers
+without WebGL. A new kind of element therefore needs a rule in `look.ts` as well as
+markup. Browser tests that measure the page wait for `html.painted`.
 
 Edit Markdown documents directly. Link substantial procedures from `AGENTS.md`
 instead of keeping parallel copies. Update [ROADMAP.md](ROADMAP.md) when a
