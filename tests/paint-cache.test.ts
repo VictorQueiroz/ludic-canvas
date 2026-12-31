@@ -459,6 +459,24 @@ it('leaves out native text, batched text and lines outside the clip, but keeps t
   expect(provider.runs.size).toBe(runs);
 });
 
+it('keeps native text whose negative spacing can reach back into the clip', () => {
+  const { add, root, paint } = surface(false);
+  root.ctx.nativeText = new FixedText();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 80 });
+  const runs = (letterSpacing: number) => {
+    const style = { fontSize: 10, letterSpacing };
+    const text = add(region, { children: 'Hello World', style }, { x: 150, y: 0, w: 200, h: 10 }, 'text');
+    const batch = new TextBatchHandle();
+    batch.set({ rects: [], texts: [{ x: 150, y: 0, height: 9, text: 'Hello World', color: '#ff0000' }] });
+    const cells = add(region, { batch, style }, { x: 0, y: 0, w: 200, h: 80 }, 'texts');
+    const count = paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.TextRun).length;
+    for (const node of [text, cells]) region.remove(node);
+    return count;
+  };
+  expect(runs(0)).toBe(0);
+  expect(runs(-1)).toBe(2);
+});
+
 it('places a layer again when the hidden box around it moves', () => {
   const [moved, full] = [true, false].map((cached) => {
     const s = surface(cached, 2);

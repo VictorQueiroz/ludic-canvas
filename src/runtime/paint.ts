@@ -18,7 +18,7 @@ import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from 
 import { parseColor } from '../platform/color.ts';
 import { rememberPaint, reusablePaint } from './reusable-paint.ts';
 import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
-import type { FontBook, ShapedText } from '../gfx/font.ts';
+import type { FontBook, ShapedText, TextStyle } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import { horizontal, viewportOf } from './scroll-axis.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
@@ -62,6 +62,14 @@ function ink(shaped: ShapedText) {
   }
   return bounds;
 }
+/** Where native lines can be: aligned ones may start anywhere in their box, or before it when wider. */
+const lineReach = (align: TextStyleProp['textAlign'], lines: number, box: number) =>
+  align === 'center' || align === 'right'
+    ? ([Math.min(0, box - lines), Math.max(lines, box)] as const)
+    : ([0, lines] as const);
+/** How far native glyphs, which report no bounds, can reach outside their lines. */
+const spill = ({ size, tracking = 0 }: TextStyle, characters: number) =>
+  size * (1 + Math.max(0, -tracking) * characters);
 /** An optional authored number, or zero when it is missing or not finite. */
 const finite = (value: number | undefined) => (value !== undefined && Number.isFinite(value) ? value : 0);
 const isColor = (channels: readonly number[]): channels is Rgba => channels.length === 4;
@@ -1348,7 +1356,8 @@ export class Painter {
     const shaped = runs.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
     for (const { x: left, y: top, height, text, color } of content.texts) {
       const run = known(shaped.get(text), 'shaped batch text');
-      if (!shown(left, top + (height - run.height) / 2, run.width, run.height, node.textStyle().size * scale)) continue;
+      const around = spill(node.textStyle(), text.length) * scale;
+      if (!shown(left, top + (height - run.height) / 2, run.width, run.height, around)) continue;
       const c = fade(color);
       batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale * d, c, c);
     }
@@ -1374,10 +1383,11 @@ export class Painter {
       // Shaping keeps the run alive while it is outside the clip.
       const run = plain ?? known(node.nativeShape(node.box.w, 1), 'native text run');
       const size = node.textStyle().size * scale;
+      const around = spill(node.textStyle(), node.text.length) * scale;
       const [start, end] = lineReach(style.textAlign, run.width, node.box.w);
       const [left, wide, high] = [x + start * scale, (end - start) * scale, run.height * scale];
-      if (this.#recording) this.#cache.text(left, y, wide, high, size);
-      if (!this.#overlaps(clip, left - size, y - size, left + wide + size, y + high + size)) return;
+      if (this.#recording) this.#cache.text(left, y, wide, high, around);
+      if (!this.#overlaps(clip, left - around, y - around, left + wide + around, y + high + around)) return;
       if (plain) {
         f.batch.textRun(plain.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
         return;
