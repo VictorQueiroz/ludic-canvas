@@ -45,6 +45,7 @@ bool Timeline::install(Schedule plan) {
   lanes = std::move(next);
   duration = plan.duration;
   active = true;
+  finished = false;
   time = position = 0;
   direction = 1;
   speed = 1;
@@ -52,17 +53,18 @@ bool Timeline::install(Schedule plan) {
 }
 
 double Timeline::at(double clock) const {
-  return playing ? std::clamp(position + std::max(0., clock - anchor) * speed * direction, 0., duration)
-                 : position;
+  return playing && !finished
+             ? std::clamp(position + std::max(0., clock - anchor) * speed * direction, 0., duration)
+             : position;
 }
 
 void Timeline::tick(double clock) {
-  if (!playing)
+  if (!playing || finished)
     return;
   time = at(clock);
   if (time == (direction > 0 ? duration : 0)) {
     events.push_back({TimelineEvent::finished, sequence, time});
-    playing = false;
+    finished = true;
     position = time;
   }
 }
@@ -89,6 +91,7 @@ bool Timeline::apply(Command command, unsigned seq, double clock, double value) 
     if (direction < 0 && now == 0)
       now = duration;
     playing = true;
+    finished = false;
     break;
   case Command::pause:
     // A dormant root may observe the terminal instant first on pause.
@@ -96,11 +99,13 @@ bool Timeline::apply(Command command, unsigned seq, double clock, double value) 
     playing = false;
     break;
   case Command::seek:
+    finished = false;
     now = std::clamp(value, 0., duration);
     break;
   case Command::reverse:
     direction = -direction;
     playing = true;
+    finished = false;
     break;
   case Command::speed:
     if (!(value > 0))
