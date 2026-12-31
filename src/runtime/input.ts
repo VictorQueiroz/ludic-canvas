@@ -535,7 +535,10 @@ export class InputSystem extends PointerRouter {
       }
     }
     let stopped = false;
-    for (let n = this.#focused(); n && inside(n, this.modal); n = n.parent) {
+    const target =
+      focused ??
+      (e.target === this.#canvas && e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 ? this.modal : undefined);
+    for (let n = target; n && inside(n, this.modal); n = n.parent) {
       const callback = n.props.onKeyDown;
       this.call(() =>
         callback?.({
@@ -721,8 +724,7 @@ export class InputSystem extends PointerRouter {
     const dormant = new Set<HTMLElement>();
     const painted = new Set(this.painter.hitList);
     for (const [node, group] of this.#groups) if (!liveGroups.has(node)) dormant.add(group);
-    for (const [node, control] of this.#controls)
-      if (node.props.editor && !painted.has(node) && !node.unmounted) dormant.add(control);
+    this.#editors.collectDormant(painted, dormant);
     const previous = new Map<HTMLElement, HTMLElement>();
     const place = (node: HostNode, element: HTMLElement) => {
       let parent: HTMLElement = this.#a11y;
