@@ -644,6 +644,7 @@ width probes cannot evict that run while command replay still needs it.
 `reusePaint` borrows only the live paint slot and never a measurement-only
 run. A native selection uses UTF-16 offsets into plain, unwrapped
 text. Keep rich markup and uppercase transformation off for that text.
+`Text` spans need atlas text. A host with native text reports an error for them.
 
 On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`
 from the core entry. Give the node an explicit size, then call

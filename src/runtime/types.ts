@@ -422,7 +422,40 @@ export interface ProgressRing extends ProgressBar {
   width?: number;
 }
 
+/** Values a span leaves out come from the spans under it, then from its Text. */
+export interface TextSpanStyle {
+  color?: string;
+  /** Registered face name or explicit ordered fallback chain (maximum four). */
+  fontFamily?: FontFamily;
+  fontSize?: number;
+  letterSpacing?: number; // em
+  /** Multiplies the face's natural line height. Zero keeps the span from changing its line. */
+  lineHeight?: number;
+  weight?: number; // -0.1 … 0.15 SDF bias
+  textDecoration?: 'none' | 'underline' | 'line-through';
+  /** Default: the span's text color. */
+  textDecorationColor?: string;
+  /** Filled behind the span on each line it touches. */
+  background?: string;
+  borderRadius?: number;
+  /** Room before the span's first character and after its last, inside the background. */
+  paddingX?: number;
+  /** Extends the background without changing the line. */
+  paddingY?: number;
+}
+/** UTF-16 indexes in the Text's children; `end` is exclusive. */
+export interface TextSpan {
+  start: number;
+  end: number;
+  style: TextSpanStyle;
+}
+
 export interface TextProps extends CommonProps {
+  /**
+   * Restyles ranges of the text within one line-breaking context. Spans can nest or overlap; a later
+   * one wins. Atlas text only.
+   */
+  spans?: readonly TextSpan[];
   /** UTF-16 selection or collapsed caret on hosts with native text. */
   nativeSelection?: { start: number; end: number; color: string; caretColor: string };
   /** Opt into reuse for plain atlas or native labels. Unsupported styles use normal painting. */
