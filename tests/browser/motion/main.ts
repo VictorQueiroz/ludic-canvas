@@ -33,7 +33,15 @@ const scene: MotionScene = {
     ],
   },
 };
-const player = createMotionCompositor(document.querySelector('canvas')!, scene, {
+const canvas = document.querySelector('canvas')!;
+const owned = location.search === '?owned';
+if (owned) canvas.remove();
+const player = createMotionCompositor(owned ? { container: document.body } : canvas, scene, {
+  recoverCanvas(previous) {
+    const fresh = previous.cloneNode(false) as HTMLCanvasElement;
+    previous.replaceWith(fresh);
+    return fresh;
+  },
   autoplay: false,
   onError(error) {
     throw error;
