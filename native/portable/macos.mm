@@ -115,6 +115,33 @@ NSArray *applySemanticDelta(NSArray *prior, std::span<const uint8_t> packet) {
 }
 
 
+// The AppKit event is already a flat PlatformEvent. Construct that object
+// directly; never stringify it or look up a user-replaceable global parser.
+static jsi::Object inputEvent(jsi::Runtime &rt, NSDictionary *event) {
+  jsi::Object result(rt);
+  for (NSString *field in event) {
+    const char *name = field.UTF8String; // Only static ASCII host field names.
+    id value = event[field];
+    if (value == NSNull.null) {
+      result.setProperty(rt, name, jsi::Value::null());
+    } else if ([value isKindOfClass:NSString.class]) {
+      NSString *text = value;
+      std::u16string units(text.length, 0);
+      if (!units.empty())
+        [text getCharacters:reinterpret_cast<unichar *>(units.data()) range:NSMakeRange(0, text.length)];
+      result.setProperty(rt, name, jsi::String::createFromUtf16(rt, units));
+    } else if ([value isKindOfClass:NSNumber.class]) {
+      if (CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID())
+        result.setProperty(rt, name, bool([value boolValue]));
+      else
+        result.setProperty(rt, name, [value doubleValue]);
+    } else {
+      throw std::runtime_error("Unsupported native input field");
+    }
+  }
+  return result;
+}
+
 static uint32_t checkedUnsigned(double value) {
   if (!std::isfinite(value) || value < 0 || value > UINT32_MAX || std::floor(value) != value)
     throw std::runtime_error("Invalid draw offset, length or resource handle");
@@ -303,10 +330,7 @@ static NSString *role(NSString *value) {
   Engine *eventEngine = engine;
   try {
     auto &rt = eventEngine->runtime();
-    NSData *data = [NSJSONSerialization dataWithJSONObject:event options:0 error:nil];
-    auto json = rt.global().getPropertyAsObject(rt, "JSON").getPropertyAsFunction(rt, "parse");
-    auto value =
-        json.call(rt, jsi::String::createFromUtf8(rt, std::string((const char *)data.bytes, data.length)));
+    auto value = inputEvent(rt, event);
     auto callback = listener;
     auto result = callback->call(rt, value);
     rt.drainMicrotasks();
