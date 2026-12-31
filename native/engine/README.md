@@ -287,3 +287,19 @@ the motion's displacement thresholds (0.01 and 0.001 respectively).
 Only call the internal sampler with validated equal-size component vectors.
 The caller supplies the original clock and origin in milliseconds. No frames
 or callbacks cross the runtime boundary here. This tests parity, not speed.
+
+### Channel probe
+
+The root owns scalar property channels keyed by node, generation and property.
+Changes are processed in commit order, including repeated writes before paint.
+An active spring hands both value and velocity to its replacement. The C++
+contract also checks keyframes, live instant motion, cancellation, stale nodes,
+sibling isolation and deriving a value/velocity from a scroll sample.
+
+Capability 64 exposes a deliberately narrow default spring, snap and standalone
+stop experiment. Other specs and mixed transitions still use the local evaluator.
+lc_motion returns 0 for rejection, 1 for no events or a borrowed lifecycle batch
+until scratch reuse. The manual probe drives the clock explicitly, not from a
+real compositor: 40 intermediate calls produce no event bytes. Getters do not
+invoke the engine. Four lifecycle records in three batches cost 148 bytes total;
+the promise trace does not establish presentation or zero frame calls.

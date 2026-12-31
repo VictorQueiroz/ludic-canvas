@@ -1,3 +1,6 @@
+#include "motion/channels.hpp"
+#include <bit>
+#include <cmath>
 #include "layout.hpp"
 #include "wire.hpp"
 #include <cstring>
@@ -16,7 +19,7 @@ thread_local lc::engine::Engine engine;
 }  // namespace
 
 EXPORT(lc_open) uint32_t lc_open(uint32_t version, uint32_t required) {
-  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS | LC_READ | LC_LAYOUT | LC_GEOMETRY))) return 0;
+  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS | LC_READ | LC_LAYOUT | LC_GEOMETRY | LC_CHANNELS))) return 0;
   return engine.create();
 }
 
@@ -92,4 +95,63 @@ EXPORT(lc_layout) uint32_t lc_layout(uint32_t root, float width, float height, f
 EXPORT(lc_geometry) const uint8_t* lc_geometry(uint32_t root, float width, float height, float scale, uint32_t force) {
   auto* tree = engine.layout(root);
   return tree ? tree->geometry(width,height,scale,force != 0) : nullptr;
+}
+
+// One ordered group of default spring/snap/stop commands. A zero count
+// advances the compositor clock. Return no data on intermediate frames.
+EXPORT(lc_motion) uintptr_t lc_motion(uint32_t root, uint32_t count, double clock) {
+  using namespace lc::wire;
+  namespace m = lc::engine::motion;
+  auto *channels = engine.channels(root);
+  if (!channels || !std::isfinite(clock) || count > engine.buffer(root).size() / Channel::size)
+    return 0;
+  const auto *p = reinterpret_cast<const uint8_t *>(engine.buffer(root).data());
+  auto number = [](uint32_t low, uint32_t high) {
+    return std::bit_cast<double>((uint64_t(high) << 32) | low);
+  };
+  std::vector<m::Change> commands;
+  std::optional<m::Channel> stop;
+  for (uint32_t i = 0; i < count; ++i, p += Channel::size) {
+    const auto action = Channel::action(p);
+    m::Channel key{Channel::node(p), Channel::generation(p), Channel::property(p)};
+    if (!key.generation || engine.model(root)->generation(key.node) != key.generation)
+      return 0;
+    if (action == Action::stop) {
+      if (count != 1)
+        return 0;
+      stop = key;
+      break;
+    }
+    if (action != Action::spring && action != Action::snap)
+      return 0;
+    m::Change c{key, Channel::handle(p), Channel::id(p), number(Channel::fromLow(p), Channel::fromHigh(p)),
+                number(Channel::targetLow(p), Channel::targetHigh(p))};
+    if (action == Action::spring)
+      c.spec = m::Spec{m::SpringSpec{}};
+    commands.push_back(c);
+  }
+  // At most one terminal per old channel and a start + terminal per new one.
+  constexpr uint32_t maxEvents = (UINT32_MAX - Batch::size) / Lifecycle::size;
+  if (count > maxEvents / 2 || channels->size() > maxEvents - count * 2)
+    return 0;
+  if (!engine.reserve(root, Batch::size + (channels->size() + 2 * count) * Lifecycle::size))
+    return 0;
+  if (stop)
+    channels->cancel(*stop, clock);
+  else if (!channels->commit(commands, clock))
+    return 0;
+  const auto events = channels->drain();
+  if (events.empty())
+    return 1;
+  const uint32_t bytes = Batch::size + events.size() * Lifecycle::size;
+
+  auto *out = reinterpret_cast<uint8_t *>(engine.buffer(root).data());
+  Batch::write(out, version, bytes, events.size());
+  auto *next = out + Batch::size;
+  for (auto &e : events) {
+    const auto x = std::bit_cast<uint64_t>(e.pose.value), v = std::bit_cast<uint64_t>(e.pose.velocity);
+    Lifecycle::write(next, e.phase, e.handle, e.id, x, x >> 32, v, v >> 32);
+    next += Lifecycle::size;
+  }
+  return reinterpret_cast<uintptr_t>(out);
 }

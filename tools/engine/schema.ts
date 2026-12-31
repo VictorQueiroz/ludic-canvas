@@ -1,6 +1,19 @@
 // Append record kinds; never renumber. All fixed fields are little-endian u32.
 export const version = 1;
 export const layouts = {
+  Lifecycle: ['phase', 'handle', 'id', 'positionLow', 'positionHigh', 'velocityLow', 'velocityHigh'],
+  Channel: [
+    'node',
+    'generation',
+    'property',
+    'handle',
+    'id',
+    'action',
+    'fromLow',
+    'fromHigh',
+    'targetLow',
+    'targetHigh',
+  ],
   Geometry: ['version', 'bytes', 'count', 'passes'],
   Box: ['id', 'generation', 'parent', 'xBits', 'yBits', 'widthBits', 'heightBits', 'removed'],
   Draw: [
@@ -122,3 +135,5 @@ export const state = {
   measuredWidth: 202,
   measuredHeight: 203,
 };
+export const phases = { started: 1, interrupted: 2, completed: 3 };
+export const actions = { spring: 1, snap: 2, stop: 3 };

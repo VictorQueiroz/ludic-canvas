@@ -1,3 +1,4 @@
+#include "motion/channels.hpp"
 #include "layout.hpp"
 #include "mutations.hpp"
 #include "scene.hpp"
@@ -29,6 +30,7 @@ struct Engine::Scene {
   std::byte* bytes{};
   std::uint32_t size{};
   Model model{};
+  motion::Channels channels{model};
   Layout layout{model};
 };
 
@@ -41,6 +43,11 @@ Engine::Scene* Engine::find(Root root) const noexcept {
   for (auto* s = scenes; s; s = s->next)
     if (s->id == root) return s;
   return nullptr;
+}
+
+motion::Channels* Engine::channels(Root root) noexcept {
+  auto* scene = find(root);
+  return scene ? &scene->channels : nullptr;
 }
 
 Layout* Engine::layout(Root root) noexcept {

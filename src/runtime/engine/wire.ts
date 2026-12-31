@@ -115,6 +115,68 @@ export const State = {
   measuredWidth: 202,
   measuredHeight: 203,
 } as const;
+export const Phase = {
+  started: 1,
+  interrupted: 2,
+  completed: 3,
+} as const;
+export const Action = {
+  spring: 1,
+  snap: 2,
+  stop: 3,
+} as const;
+export const Lifecycle = {
+  size: 28,
+  write(view: DataView, at: number, phase: number, handle: number, id: number, positionLow: number, positionHigh: number, velocityLow: number, velocityHigh: number) {
+    view.setUint32(at + 0, phase, true);
+    view.setUint32(at + 4, handle, true);
+    view.setUint32(at + 8, id, true);
+    view.setUint32(at + 12, positionLow, true);
+    view.setUint32(at + 16, positionHigh, true);
+    view.setUint32(at + 20, velocityLow, true);
+    view.setUint32(at + 24, velocityHigh, true);
+  },
+  phase: (view: DataView, at: number) => view.getUint32(at + 0, true),
+  handle: (view: DataView, at: number) => view.getUint32(at + 4, true),
+  id: (view: DataView, at: number) => view.getUint32(at + 8, true),
+  positionLow: (view: DataView, at: number) => view.getUint32(at + 12, true),
+  position: (view: DataView, at: number) => view.getFloat64(at + 12, true),
+  setPosition: (view: DataView, at: number, value: number) => view.setFloat64(at + 12, value, true),
+  positionHigh: (view: DataView, at: number) => view.getUint32(at + 16, true),
+  velocityLow: (view: DataView, at: number) => view.getUint32(at + 20, true),
+  velocity: (view: DataView, at: number) => view.getFloat64(at + 20, true),
+  setVelocity: (view: DataView, at: number, value: number) => view.setFloat64(at + 20, value, true),
+  velocityHigh: (view: DataView, at: number) => view.getUint32(at + 24, true),
+};
+export const Channel = {
+  size: 40,
+  write(view: DataView, at: number, node: number, generation: number, property: number, handle: number, id: number, action: number, fromLow: number, fromHigh: number, targetLow: number, targetHigh: number) {
+    view.setUint32(at + 0, node, true);
+    view.setUint32(at + 4, generation, true);
+    view.setUint32(at + 8, property, true);
+    view.setUint32(at + 12, handle, true);
+    view.setUint32(at + 16, id, true);
+    view.setUint32(at + 20, action, true);
+    view.setUint32(at + 24, fromLow, true);
+    view.setUint32(at + 28, fromHigh, true);
+    view.setUint32(at + 32, targetLow, true);
+    view.setUint32(at + 36, targetHigh, true);
+  },
+  node: (view: DataView, at: number) => view.getUint32(at + 0, true),
+  generation: (view: DataView, at: number) => view.getUint32(at + 4, true),
+  property: (view: DataView, at: number) => view.getUint32(at + 8, true),
+  handle: (view: DataView, at: number) => view.getUint32(at + 12, true),
+  id: (view: DataView, at: number) => view.getUint32(at + 16, true),
+  action: (view: DataView, at: number) => view.getUint32(at + 20, true),
+  fromLow: (view: DataView, at: number) => view.getUint32(at + 24, true),
+  from: (view: DataView, at: number) => view.getFloat64(at + 24, true),
+  setFrom: (view: DataView, at: number, value: number) => view.setFloat64(at + 24, value, true),
+  fromHigh: (view: DataView, at: number) => view.getUint32(at + 28, true),
+  targetLow: (view: DataView, at: number) => view.getUint32(at + 32, true),
+  target: (view: DataView, at: number) => view.getFloat64(at + 32, true),
+  setTarget: (view: DataView, at: number, value: number) => view.setFloat64(at + 32, value, true),
+  targetHigh: (view: DataView, at: number) => view.getUint32(at + 36, true),
+};
 export const Geometry = {
   size: 16,
   write(view: DataView, at: number, version: number, bytes: number, count: number, passes: number) {
@@ -187,6 +249,8 @@ export const Draw = {
   physicalWidth: (view: DataView, at: number) => view.getUint32(at + 36, true),
   physicalHeight: (view: DataView, at: number) => view.getUint32(at + 40, true),
   timeLow: (view: DataView, at: number) => view.getUint32(at + 44, true),
+  time: (view: DataView, at: number) => view.getFloat64(at + 44, true),
+  setTime: (view: DataView, at: number, value: number) => view.setFloat64(at + 44, value, true),
   timeHigh: (view: DataView, at: number) => view.getUint32(at + 48, true),
   resources: (view: DataView, at: number) => view.getUint32(at + 52, true),
   commands: (view: DataView, at: number) => view.getUint32(at + 56, true),

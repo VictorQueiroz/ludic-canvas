@@ -93,3 +93,19 @@ test('keyed windows settle without a second frame on the root mirror', async ({ 
   expect(trace[5]?.visible).toEqual([]);
   expect(trace.every((step) => step.passes <= 3)).toBe(true);
 });
+
+test('interrupted springs report only ordered lifecycle events', async ({ page }) => {
+  const artifact = process.env.LUDIC_ENGINE_WASM;
+  test.skip(!artifact, 'Requires the optional native/engine build');
+  await page.goto('/tests/browser/');
+  const result = await page.evaluate(
+    async (bytes) => {
+      const path = '/native/engine/channel-probe.ts';
+      const { channelProbe } = (await import(path)) as typeof import('../../native/engine/channel-probe.ts');
+      return channelProbe(new WebAssembly.Module(new Uint8Array(bytes)));
+    },
+    Array.from(readFileSync(artifact!)),
+  );
+  expect(result.events.map((e) => e.phase)).toEqual(['started', 'interrupted', 'started', 'completed']);
+  expect(result.bytes).toBe(148);
+});
