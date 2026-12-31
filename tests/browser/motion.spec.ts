@@ -1,9 +1,12 @@
+import { decodeScreenshot } from './rendered-pixels.ts';
 import { expect, test, type Page } from '@playwright/test';
 import type { MotionCompositor } from '../../src/browser/motion-compositor.ts';
 
 declare global {
   interface Window {
     player: MotionCompositor;
+    mountOwned(): void;
+    enableWorker(): void;
   }
 }
 
@@ -175,3 +178,49 @@ for (const owned of [true, false]) {
     },
   );
 }
+
+test('owned surfaces replay identical local and worker poses across lifetimes', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Require real OffscreenCanvas worker presentation');
+  await page.addInitScript(() => {
+    const WorkerClass = window.Worker;
+    Object.defineProperty(window, 'Worker', { configurable: true, value: undefined });
+    Object.assign(window, { enableWorker: () => Object.defineProperty(window, 'Worker', { value: WorkerClass }) });
+  });
+  await page.goto('/tests/browser/motion/?owned');
+  await page.waitForFunction(() => window.player !== undefined);
+  const reference = new Map<number, ReturnType<typeof decodeScreenshot>>();
+  const canvas = page.locator('canvas');
+  for (let cycle = 0; cycle < 4; cycle++) {
+    if (cycle)
+      await page.evaluate(() => {
+        if (!window.Worker) window.enableWorker();
+        window.mountOwned();
+      });
+    await expect(canvas).toHaveCount(1);
+    for (const [time, x, color] of [
+      [400, 100, [0, 0, 255, 255]],
+      [0, 20, [255, 0, 0, 255]],
+      [200, 60, [128, 0, 128, 255]],
+    ] as const) {
+      await page.evaluate((t) => window.player.seek(t), time);
+      await expect.poll(() => pixel(page, x)).toEqual(color);
+      expect(await page.evaluate(() => window.player.threaded)).toBe(cycle > 0);
+      const screenshot = await canvas.screenshot();
+      await test.info().attach(`cycle-${cycle}-pose-${time}`, { body: screenshot, contentType: 'image/png' });
+      const actual = decodeScreenshot(screenshot);
+      if (!cycle) reference.set(time, actual);
+      else {
+        const expected = reference.get(time)!;
+        expect([actual.width, actual.height, actual.channels]).toEqual([
+          expected.width,
+          expected.height,
+          expected.channels,
+        ]);
+        expect(actual.pixels.equals(expected.pixels), `cycle ${cycle}, pose ${time} ms`).toBe(true);
+      }
+    }
+    await page.evaluate(() => window.player.destroy());
+    await expect(canvas).toHaveCount(0);
+    await expect.poll(() => page.workers().length).toBe(0);
+  }
+});

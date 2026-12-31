@@ -49,3 +49,10 @@ const player = createMotionCompositor(owned ? { container: document.body } : can
 });
 player.seek(200);
 Object.assign(window, { player });
+
+// Keep the document alive across lifetimes so navigation cannot mask leaks.
+Object.assign(window, {
+  mountOwned() {
+    Object.assign(window, { player: createMotionCompositor({ container: document.body }, scene, { autoplay: false }) });
+  },
+});
