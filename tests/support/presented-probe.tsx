@@ -115,7 +115,7 @@ export async function presentedProbe(yoga: Uint8Array, candidate: boolean) {
       host.dispatch({ ...pointer, type: 'wheel', x, deltaX: 0, deltaY: 1, deltaZ: 0, deltaMode: 0 });
     host.dispatch({ ...pointer, type: 'pointerdown', timeStamp: 10 });
     for (const t of [20, 30, 40]) host.dispatch({ ...pointer, type: 'pointermove', x: 38 + 2 * t, timeStamp: t });
-    place(20,0);
+    place(20, 0);
     ui.frame();
     await render(false);
     ui.frame();
