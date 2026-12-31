@@ -2,6 +2,7 @@ import { projectedFocus } from './focus-projection.ts';
 import type { projectLayers } from './layer-geometry.ts';
 import type { HostNode } from '../runtime/nodes.ts';
 import { setScrollPosition } from '../scroll.ts';
+import { horizontal, isScroller } from '../runtime/scroll-axis.ts';
 
 export function focusPath(node: HostNode, reveal = false, projected?: ReturnType<typeof projectLayers>): boolean {
   if (!(projected?.get(node) ?? node).clip) return true;
@@ -10,13 +11,14 @@ export function focusPath(node: HostNode, reveal = false, projected?: ReturnType
     const overflow = p.props.style?.overflow;
     if (overflow === 'scroll' || overflow === 'hidden') clips.push(p);
   }
-  // A transformed scroller can move a target across either surface axis.
+  // A transformed or horizontal scroller can move a target across either surface axis.
   // Keep the interval fast path for ordinary, vertically scrolling controls.
   const tilted = (n: HostNode) => {
     const matrix = projected?.get(n)?.matrix;
     return matrix && (matrix[1] !== 0 || matrix[2] !== 0 || matrix[3] < 0);
   };
-  if (projected && (tilted(node) || clips.some(tilted))) return projectedFocus(node, clips, projected, reveal);
+  if ((projected && (tilted(node) || clips.some(tilted))) || clips.some((p) => isScroller(p) && horizontal(p)))
+    return projectedFocus(node, clips, projected ?? new Map<HostNode, never>(), reveal);
   let { x: left, y: top, w, h } = projected?.get(node)?.abs ?? node.abs;
   let right = left + w,
     bottom = top + h;

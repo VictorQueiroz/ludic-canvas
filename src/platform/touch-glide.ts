@@ -1,12 +1,13 @@
 import { scrollRouteVisible } from './scroll-visibility.ts';
 import { sampleVector } from '../motion/sample.ts';
 import type { HostNode } from '../runtime/nodes.ts';
+import { horizontal, isScroller, maxScroll, viewportOf } from '../runtime/scroll-axis.ts';
 
 type Placed = (owner: HostNode) => boolean;
 
 const rate = 0.998;
 const rest = 20; // logical pixels per second
-const scale = (node: HostNode) => (node.layerBox ?? node.abs).h / node.box.h || 1;
+const scale = (node: HostNode) => viewportOf(node, node.layerBox ?? node.abs) / viewportOf(node) || 1;
 
 function participates(node: HostNode) {
   return (
@@ -15,7 +16,7 @@ function participates(node: HostNode) {
     !node.scrollDriver &&
     (node.props.pointerEvents ?? 'auto') === 'auto' &&
     !node.props.disabled &&
-    node.box.h > 0
+    viewportOf(node) > 0
   );
 }
 
@@ -27,8 +28,9 @@ export function canGlide(node: HostNode) {
 function parentOf(node: HostNode) {
   for (let p = node; !p.props.modal && p.parent;) {
     p = p.parent;
-    // Across distinct transformed layers the vertical axes need not agree.
-    if (p.props.style?.overflow === 'scroll')
+    // A region across this axis does not take part. Across distinct
+    // transformed layers the axes need not agree either.
+    if (isScroller(p) && horizontal(p) === horizontal(node))
       return p.hitLayer === node.hitLayer && !p.scrollSeek && participates(p) ? p : undefined;
   }
 }
@@ -93,7 +95,7 @@ export class TouchGlide {
     while (delta) {
       const node = this.#node;
       const target = node.scrollY + delta;
-      const max = Math.max(0, node.contentHeight - node.box.h);
+      const max = maxScroll(node);
       node.elastic = undefined;
       node.overscrollY = 0;
       node.scrollY = Math.max(0, Math.min(max, target));

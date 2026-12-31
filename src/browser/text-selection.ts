@@ -4,6 +4,7 @@ import type { LightingPointers } from '../runtime/lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 import type { TextSelectionLayout } from '../gfx/font.ts';
 import { HostNode } from '../runtime/nodes.ts';
+import { horizontal, viewportOf } from '../runtime/scroll-axis.ts';
 import type { NativeScrollManager } from './native-scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
 import { inside } from '../platform/pointer.ts';
@@ -284,13 +285,11 @@ export class TextSelectionManager {
       for (let node = origin?.parent; node; node = node.parent) {
         if (node.props.style?.overflow !== 'scroll') continue;
         const box = node.abs,
-          edge = Math.min(24, box.h / 4);
-        const delta =
-          drag.y < box.y + edge
-            ? drag.y - box.y - edge
-            : drag.y > box.y + box.h - edge
-              ? drag.y - box.y - box.h + edge
-              : 0;
+          across = horizontal(node),
+          length = viewportOf(node, box),
+          edge = Math.min(24, length / 4),
+          at = across ? drag.x - box.x : drag.y - box.y;
+        const delta = at < edge ? at - edge : Math.max(0, at - length + edge);
         const before = node.scrollY;
         if (delta) setScrollPosition(node, before + (Math.max(-24, Math.min(24, delta * 0.2)) * elapsed) / 16);
         if (node.scrollY !== before) break;

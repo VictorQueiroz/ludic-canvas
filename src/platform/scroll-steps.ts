@@ -1,5 +1,6 @@
 import { present } from '../present.ts';
 import type { HostNode } from '../runtime/nodes.ts';
+import { maxScroll, viewportOf } from '../runtime/scroll-axis.ts';
 import { scrollRouteVisible } from './scroll-visibility.ts';
 import { interruptGlide, setScrollPosition } from '../scroll.ts';
 
@@ -9,7 +10,7 @@ type Running = { target: number; time: number };
 export type ScrollSeek = Running | { target: number; running: Running | undefined };
 
 const running = (seek: ScrollSeek | undefined) => seek && ('running' in seek ? seek.running : seek);
-const clamp = (n: HostNode, offset: number) => Math.max(0, Math.min(offset, n.contentHeight - n.box.h));
+const clamp = (n: HostNode, offset: number) => Math.max(0, Math.min(offset, maxScroll(n)));
 
 // Native scrolling may advance between frames. Never substitute a canvas target for its live offset.
 export const stepTarget = (node: HostNode) =>
@@ -17,7 +18,7 @@ export const stepTarget = (node: HostNode) =>
 
 function visible(node: HostNode) {
   if (node.ctx.hostPlacesLayers && node.hitLayer !== undefined && node.ctx.scrollPlaced?.(node) === false) return false;
-  return !node.scrollDriver && node.box.h > 0 && scrollRouteVisible(node, false);
+  return !node.scrollDriver && viewportOf(node) > 0 && scrollRouteVisible(node, false);
 }
 
 export function advanceSeek(node: HostNode, now: number) {
@@ -56,7 +57,7 @@ export function interruptAncestorSeeks(node: HostNode) {
 
 /** Keyboard and discrete wheel input share a clamped destination. */
 export function scrollStep(node: HostNode, offset: number, current: number) {
-  if (node.unmounted || !Number.isFinite(offset) || node.box.h <= 0) return false;
+  if (node.unmounted || !Number.isFinite(offset) || viewportOf(node) <= 0) return false;
   if (node.props.smoothScrollSteps && !node.scrollDriver && !scrollRouteVisible(node, false)) return false;
   const target = clamp(node, offset);
   // Do not scroll the page behind a region that is still approaching its limit.

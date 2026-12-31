@@ -375,19 +375,27 @@ export interface ViewProps extends CommonProps {
   style?: ViewStyle;
   /** Attach a root-local scroll store to a view with overflow: scroll. */
   scrollHandle?: ScrollHandle;
-  /** Mirror this region's clamped vertical offset in CSS pixels before paint. Use one value per region. */
+  /**
+   * The axis an `overflow: 'scroll'` region scrolls along; 'vertical' by default. A horizontal region scrolls
+   * on the canvas. Lay its children out in a row so that they can be wider than the region.
+   */
+  scrollAxis?: 'vertical' | 'horizontal';
+  /** Mirror this region's clamped offset in CSS pixels before paint. Use one value per region. */
   scrollValue?: import('./motion/animated-value.ts').AnimatedValue;
   /** Coast after a canvas touch drag, handing residual travel to participating ancestors. Off by default. */
   touchMomentum?: boolean;
   /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */
   scrollContent?: { height: number; origin: number };
-  /** Finite CSS-pixel offset computed once at first positive viewport height. Queued commands take precedence. */
-  initialScrollOffset?: (viewportHeight: number) => number;
+  /** Finite CSS-pixel offset computed once at the first positive viewport size along the axis. Queued commands take precedence. */
+  initialScrollOffset?: (viewportSize: number) => number;
   /** Ease discrete line/page wheel and keyboard steps on canvas. Does not enable keyboard focus. */
   smoothScrollSteps?: boolean;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;
-  /** Make a vertical scroll region focusable and handle unclaimed arrows, page keys, Space, Home and End. Off by default. */
+  /**
+   * Make a scroll region focusable and handle unclaimed arrows, page keys, Space, Home and End. Off by default.
+   * A horizontal region takes the left and right arrows, and the other keys only when no vertical region is around it.
+   */
   keyboardScroll?: boolean;
   /** Coalesced layout/offset notification after the frame. */
   onScroll?: (snapshot: ScrollSnapshot) => void;

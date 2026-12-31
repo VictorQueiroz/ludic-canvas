@@ -19,6 +19,7 @@ import { rememberPaint, reusablePaint } from './reusable-paint.ts';
 import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
 import type { FontBook, ShapedText } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
+import { horizontal, viewportOf } from './scroll-axis.ts';
 import type { ImageStyleProp, TextStyleProp, ViewStyle } from './types.ts';
 import { canLoop, openEffect, breatheSpec, glowSpec, dashSpec } from './motion/decorations.ts';
 import { breatheFactor, loopTime, pulsePhase } from './motion/effects.ts';
@@ -1213,39 +1214,46 @@ export class Painter {
       );
 
     if (candidate && !saved) node.reusablePaint = rememberPaint(node, f, shaped);
-    const oy = style.overflow === 'scroll' ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
+    const scrolls = style.overflow === 'scroll';
+    const across = scrolls && horizontal(node);
+    const ox = across ? -node.paintedScrollY : 0;
+    const oy = scrolls && !across ? (node.props.scrollContent?.origin ?? 0) - node.paintedScrollY : 0;
     const native = this.#f.nativeScrolling?.has(node);
     const previousFrame = this.#f;
     if (native) this.#f = { ...this.#f, batch: emptyRenderer };
     try {
       for (const child of children)
-        this.#node(child, ax, ay + oy * scale, opacity, childClip, scale, inputEnabled && pe !== 'none');
+        this.#node(child, ax + ox * scale, ay + oy * scale, opacity, childClip, scale, inputEnabled && pe !== 'none');
     } finally {
       this.#f = previousFrame;
     }
-    if (this.#surface && !node.retained && node.shownOrigin && (style.overflow === 'scroll' || node.shownOrigin.scroll))
+    if (this.#surface && !node.retained && node.shownOrigin && (scrolls || node.shownOrigin.scroll))
       this.surface.scroll(
         node.shownOrigin,
-        style.overflow === 'scroll' ? node.paintedScrollY : undefined,
+        scrolls ? node.paintedScrollY : undefined,
         scale,
         node.hitLayer,
         node.anchorShift,
+        across,
       );
     if (childClip !== clip) f.batch.setClip(clip ? [clip.x * d, clip.y * d, clip.w * d, clip.h * d] : undefined);
 
-    if (!native && !node.scrollDriver && style.overflow === 'scroll' && h > 0 && node.contentHeight > node.box.h + 1) {
+    if (!native && !node.scrollDriver && scrolls && w > 0 && h > 0 && node.contentHeight > viewportOf(node) + 1) {
       const shown = showThumb(node, f.now, this.#defaults, this.#scale);
       if (shown > 0) {
         if (this.#recording && node.thumb) this.#indicators.push(node.thumb);
-        const { length, top, track, width, inset } = geometry(node);
-        const left = ax + w - (track + width) / 2;
-        const start = ay + top + inset;
-        if (this.#overlaps(clip, left, start, left + width, start + length - 2 * inset))
+        const { length, start, track, width, inset } = geometry(node);
+        const edge = (track + width) / 2;
+        const left = across ? ax + start + inset : ax + w - edge;
+        const top = across ? ay + h - edge : ay + start + inset;
+        const thumbW = across ? length - 2 * inset : width;
+        const thumbH = across ? width : length - 2 * inset;
+        if (this.#overlaps(clip, left, top, left + thumbW, top + thumbH))
           b.rect(
             left * d,
-            start * d,
-            width * d,
-            (length - 2 * inset) * d,
+            top * d,
+            thumbW * d,
+            thumbH * d,
             fade(this.#color('#80808073'), opacity * shown),
             (width * d) / 2,
           );

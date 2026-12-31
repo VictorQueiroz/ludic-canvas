@@ -14,6 +14,7 @@ import { HostNode } from '../runtime/nodes.ts';
 import { interruptAncestorSeeks, scrollStep, stepTarget } from './scroll-steps.ts';
 import { interruptScrollPath, setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
+import { horizontal, isScroller, viewportOf } from '../runtime/scroll-axis.ts';
 import type { UIPointerEvent, UIWheelEvent, WheelPhase } from '../runtime/types.ts';
 
 export interface HostEvent {
@@ -65,6 +66,15 @@ export interface PointerSurface {
   hasPointerCapture(id: number): boolean;
   releasePointer(id: number): void;
 }
+interface ScrollDrag {
+  momentum: boolean;
+  velocity?: VelocityTracker;
+  node: HostNode;
+  readonly startX: number;
+  readonly startY: number;
+  scroll: number;
+  moved: boolean;
+}
 type PointerHandler = 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel';
 const pointerTarget = (n: HostNode) =>
   Boolean(n.props.onPress || n.props.onPointerDown || n.props.onPointerMove || n.props.onPointerUp);
@@ -108,7 +118,8 @@ export class PointerRouter {
       const point = this.#point(n, x, y);
       if (!point) continue;
       const { travel, extent, track } = geometry(n, point.box);
-      if (travel > 0 && extent > 0 && point.x >= point.box.w - track) top = n;
+      const across = horizontal(n) ? point.box.h - point.y : point.box.w - point.x;
+      if (travel > 0 && extent > 0 && across <= track) top = n;
     }
     return top;
   }
@@ -126,7 +137,8 @@ export class PointerRouter {
     if (!point) return;
     interruptScrollPath(node);
     const { travel, extent, length } = geometry(node, point.box);
-    if (travel > 0 && extent > 0) setScrollPosition(node, ((point.y - grip * length) * extent) / travel);
+    const at = horizontal(node) ? point.x : point.y;
+    if (travel > 0 && extent > 0) setScrollPosition(node, ((at - grip * length) * extent) / travel);
   }
   readonly tooltips = new TooltipTracker((error) => this.report(error));
   #pressedTooltip?: HostNode;
@@ -141,17 +153,7 @@ export class PointerRouter {
   // Cancellation still belongs to the captured route if its layer vanishes.
   readonly #lastLocal = new Map<HostNode, { localX: number; localY: number; scaleX: number }>();
   #glideRoot?: HostNode['ctx'];
-  #drag:
-    | {
-        readonly momentum: boolean;
-        velocity?: VelocityTracker;
-        node: HostNode;
-        startX: number;
-        startY: number;
-        scroll: number;
-        moved: boolean;
-      }
-    | undefined;
+  #drag: ScrollDrag | undefined;
   #pointer: [number, number] | undefined;
   get pointerPosition() {
     return this.#pointer;
@@ -190,7 +192,9 @@ export class PointerRouter {
     const presented = node.hitLayer !== undefined && this.#transforms;
     const box = presented ? node.layerBox : node.abs;
     if (!box) return false;
-    const bounds = { x: box.x + box.w - track, y: box.y, w: track, h: box.h };
+    const bounds = horizontal(node)
+      ? { x: box.x, y: box.y + box.h - track, w: box.w, h: track }
+      : { x: box.x + box.w - track, y: box.y, w: track, h: box.h };
     if (presented) return overlapsPresentedClips(node, bounds, presented);
     if (!node.clip) return true;
     const visible = intersect(node.clip, bounds);
@@ -488,24 +492,18 @@ export class PointerRouter {
     // bounds, capture checks or second-contact cancellation.
     if (this.#drag && prevented) delete this.#drag.velocity;
     if (this.#drag && !prevented) {
-      const { node, startX, startY } = this.#drag;
-      const matrix = node.hitLayer === undefined ? undefined : this.#transforms?.[node.hitLayer];
-      let dy = y - startY,
-        distance = Math.abs(dy);
-      if (node.hitLayer !== undefined && this.#transforms) {
-        const start = unproject(matrix, startX, startY),
-          end = unproject(matrix, x, y);
-        if (!matrix || !start || !end) return this.cancelPointer(e);
-        dy = end.y - start.y;
-        distance = Math.abs(dy) * Math.hypot(matrix[2], matrix[3]);
-      }
+      if (!this.#drag.moved) this.#turnDrag(this.#drag, x, y, e.pointerType === 'touch');
+      const { node } = this.#drag;
+      const pulled = this.#pull(this.#drag, node, x, y);
+      if (!pulled) return this.cancelPointer(e);
+      const { by, distance, matrix } = pulled;
       if (distance > 8) {
         this.#drag.moved = true;
         if (this.#pressed) this.#pressed.pressed = false;
       }
-      // dy is already in layer-local coordinates under a presented transform.
+      // The pull is already in layer-local coordinates under a presented transform.
       const box = this.#drag.momentum && matrix && node.layerBox ? node.layerBox : node.abs;
-      const offset = this.#drag.scroll - dy / (box.h / node.box.h || 1);
+      const offset = this.#drag.scroll - by / (viewportOf(node, box) / viewportOf(node) || 1);
       if (time !== undefined) this.#drag.velocity?.addPosition(time, 0, offset);
       if (this.#drag.moved) {
         // A key or wheel can start another seek during capture. Reclaim
@@ -516,6 +514,44 @@ export class PointerRouter {
         else node.scrollY = offset;
       }
     } else this.hover(x, y);
+  }
+  /** The contact's travel along a region's axis, in its layer's units, and its distance on the surface. */
+  #pull({ startX, startY }: { startX: number; startY: number }, node: HostNode, x: number, y: number) {
+    const across = horizontal(node);
+    if (node.hitLayer === undefined || !this.#transforms) {
+      const by = across ? x - startX : y - startY;
+      return { by, distance: Math.abs(by), matrix: undefined };
+    }
+    const matrix = this.#transforms[node.hitLayer];
+    const start = unproject(matrix, startX, startY),
+      end = unproject(matrix, x, y);
+    if (!matrix || !start || !end) return;
+    const by = across ? end.x - start.x : end.y - start.y;
+    const unit = across ? Math.hypot(matrix[0], matrix[1]) : Math.hypot(matrix[2], matrix[3]);
+    return { by, distance: Math.abs(by) * unit, matrix };
+  }
+  /** A pull mostly across the touched region belongs to the nearest region around it on the other axis. */
+  #turnDrag(drag: ScrollDrag, x: number, y: number, touch: boolean) {
+    const from = drag.node;
+    const along = this.#pull(drag, from, x, y);
+    if (!along) return;
+    for (let node = from; !node.props.modal && node.parent;) {
+      node = node.parent;
+      if (!isScroller(node) || horizontal(node) === horizontal(from)) continue;
+      const across = this.#pull(drag, node, x, y);
+      if (node.scrollDriver || node.props.disabled || !across) return;
+      if (across.distance <= 8 || across.distance <= along.distance) return;
+      if (from.ctx.pendingGlide === drag) delete from.ctx.pendingGlide;
+      drag.node = node;
+      drag.scroll = node.scrollY;
+      const glides = touch && canGlide(node) && (!drag.momentum || drag.velocity !== undefined);
+      drag.momentum = glides;
+      if (glides) {
+        drag.velocity = new VelocityTracker();
+        node.ctx.pendingGlide = drag;
+      } else delete drag.velocity;
+      return;
+    }
   }
   protected beforePress() {}
   protected interruptFocus(node: HostNode) {
@@ -597,8 +633,8 @@ export class PointerRouter {
       const node = this.#held;
       const point = this.#point(node, x, y);
       if (!point) return;
-      const { top, length } = geometry(node, point.box);
-      const offset = point.y - top;
+      const { start, length } = geometry(node, point.box);
+      const offset = (horizontal(node) ? point.x : point.y) - start;
       this.#thumb = { node, grip: offset >= 0 && offset <= length ? offset / length : 0.5 };
       this.#pointerId = e.pointerId;
       this.#moveThumb(x, y);
@@ -774,9 +810,16 @@ export class PointerRouter {
     }
     // Ctrl + wheel is the browser's zoom (a trackpad pinch on macOS), never a scroll, as over a document.
     if (e.ctrlKey) return;
+    // Over regions on both axes, an event scrolls only the axis it mostly points along. A trackpad's
+    // sideways jitter would otherwise hold the content of a vertical region still.
+    const crossed = path.some((n) => isScroller(n) && horizontal(n));
+    const deltaX = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+    const sideways = crossed && (Math.abs(deltaX) > Math.abs(e.deltaY) || (e.shiftKey && !e.deltaX));
     for (const n of path) {
       if (n.unmounted || n.props.disabled || n.props.style?.overflow !== 'scroll') continue;
-      const delta = e.deltaY * (deltaMode === 1 ? 32 : deltaMode === 2 ? n.box.h : 1);
+      const across = horizontal(n);
+      if (crossed && across !== sideways) continue;
+      const delta = (across ? deltaX : e.deltaY) * (deltaMode === 1 ? 32 : deltaMode === 2 ? viewportOf(n) : 1);
       if (!delta || !Number.isFinite(delta)) continue;
       const discrete =
         n.props.smoothScrollSteps &&
