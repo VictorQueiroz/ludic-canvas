@@ -1360,8 +1360,12 @@ export class Painter {
     const ts = node.textStyle();
     const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
-    // Glyphs, marks and shadows may leave the text's lines by less than its largest size.
-    const around = (ts.spans ?? []).reduce((most, span) => Math.max(most, (span.size ?? 0) * scale), size);
+    // Glyphs, lines and shadows may leave the text's lines by less than its largest size, and backgrounds by
+    // their padding too.
+    const spans = shaped.runs && node.spanPaint();
+    const around =
+      (ts.spans ?? []).reduce((most, span) => Math.max(most, (span.size ?? 0) * scale), size) +
+      (spans ?? []).reduce((most, { box }) => Math.max(most, (box?.paddingY ?? 0) * scale), 0);
     const [start, end] = lineReach(style.textAlign, shaped.width, node.box.w);
     const [left, wide, high] = [x + start * scale, (end - start) * scale, shaped.height * scale];
     if (this.#recording) this.#cache.text(left, y, wide, high, around);
@@ -1369,7 +1373,6 @@ export class Painter {
     const range = (font: ReturnType<typeof f.fonts.get>, own?: number) =>
       Math.max(1, font.distanceRange * (((own === undefined ? size : own * scale) * d) / font.atlasEm));
     const base = stateColor('color', style.color ?? f.textColor);
-    const spans = shaped.runs && node.spanPaint();
     const marks = spans && spanMarks(shaped, spans);
     const mark = (line: boolean) => {
       for (const m of marks ?? []) {
