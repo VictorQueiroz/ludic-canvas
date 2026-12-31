@@ -83,7 +83,7 @@ export function createScrollHandle(): ScrollHandle {
     },
     scrollBy(delta: number) {
       finite(delta);
-      const offset = (state.pending ?? state.node?.scrollY ?? state.snapshot.offset) + delta;
+      const offset = scrollTarget(handle) + delta;
       finite(offset);
       state.pending = offset;
     },
@@ -124,13 +124,17 @@ function innerWidth(node: HostNode): number {
   return Math.max(0, node.box.w - spacing(left, owner) - spacing(right, owner));
 }
 
-function flowExtent(node: HostNode) {
+function displayHidden(node: HostNode) {
   // Yoga zeros an entire display:none subtree, including otherwise fixed
   // margins. A zero-height viewport alone can still have scrollable content.
   if (node.box.h === 0) {
     for (let parent: HostNode | undefined = node; parent; parent = parent.parent)
-      if (parent.props.style?.display === 'none') return 0;
+      if (parent.props.style?.display === 'none') return true;
   }
+  return false;
+}
+
+function flowExtent(node: HostNode) {
   let bottom = 0;
   let width: number | undefined;
   for (const child of node.children) {
@@ -157,6 +161,23 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
     throw new Error('Unknown scrollMode');
   if (node.props.scrollMode === 'native' && !node.ctx.nativeScrollSupported)
     throw new Error('Native scrolling requires a supported browser root');
+  const handle = node.props.scrollHandle;
+  const state = handle ? stores.get(handle) : undefined;
+  if (handle && !state) throw new Error('Use createScrollHandle() to create scroll handles');
+  if (state) {
+    if (state.node && state.node !== node)
+      throw new Error('A scroll handle can attach to only one ScrollArea at a time');
+    state.node = node;
+  }
+  if (displayHidden(node)) {
+    // Publish the actual empty viewport without clamping the logical
+    // destination or consuming commands until Yoga has a visible range.
+    node.hiddenScrollOffset ??= node.scrollDriver?.getOffset() ?? node.scrollY;
+    node.scrollY = 0;
+    node.contentHeight = 0;
+    node.scrollExtentVersion = undefined;
+    return;
+  }
   const content = node.props.scrollContent;
   if (content) {
     if (!Number.isFinite(content.height) || content.height < 0 || !Number.isFinite(content.origin))
@@ -186,9 +207,10 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   const maxOffset = Math.max(0, node.contentHeight - node.box.h);
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
   node.scrollDriver?.setExtent(node.contentHeight, node.box.h);
-  const handle = node.props.scrollHandle;
-  const state = handle ? stores.get(handle) : undefined;
-  if (handle && !state) throw new Error('Use createScrollHandle() to create scroll handles');
+  if (node.hiddenScrollOffset !== undefined) {
+    if (state?.pending === undefined) setScrollPosition(node, node.hiddenScrollOffset);
+    node.hiddenScrollOffset = undefined;
+  }
   if (!node.scrollInitialized && (node.box.h > 0 || state?.pending !== undefined)) {
     if (state?.pending === undefined && node.props.initialScrollOffset) {
       const offset = node.props.initialScrollOffset(node.box.h);
@@ -199,14 +221,9 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   }
   const restore = state?.restore;
   const pending = state?.pending;
-  if (state) {
-    if (state.node && state.node !== node)
-      throw new Error('A scroll handle can attach to only one ScrollArea at a time');
-    state.node = node;
-    if (state.pending !== undefined) {
-      setScrollPosition(node, state.pending);
-      state.pending = undefined;
-    }
+  if (state?.pending !== undefined) {
+    setScrollPosition(node, state.pending);
+    state.pending = undefined;
   }
   if (node.scrollDriver) node.scrollY = node.scrollDriver.getOffset();
   node.scrollY = Math.max(0, Math.min(node.scrollY, maxOffset));
@@ -490,6 +507,14 @@ export function getScrollRenderRange(handle: ScrollHandle) {
   return stores.get(handle)?.node?.scrollRenderRange;
 }
 
+/** @internal Claim commands on commit, never from a speculative React render. */
+export function attachScroll(node: HostNode) {
+  const state = node.props.scrollHandle && stores.get(node.props.scrollHandle);
+  // A replacement can commit before its predecessor detaches. Validate
+  // competing live owners in prepareScroll, after all mutations finish.
+  if (state && !state.node) state.node = node;
+}
+
 /** @internal Publish after layout and presentation synchronization, before paint. */
 export function updateScroll(node: HostNode, notifications: (() => void)[], publication: 'verify' | 'publish') {
   if (node.props.style?.overflow !== 'scroll') return;
@@ -553,6 +578,7 @@ export function detachScroll(handle: ScrollHandle | undefined, node: HostNode) {
   state.node = undefined;
   state.restore = undefined;
   state.pending = undefined;
+  if (!state.snapshot.connected) return;
   state.snapshot = empty();
   emit(state, node);
 }
@@ -568,11 +594,12 @@ export function observeScrollFrames(handle: ScrollHandle, listener: () => void):
 /** @internal Include unflushed commands when computing a subsequent reveal. */
 export function scrollTarget(handle: ScrollHandle): number {
   const state = stores.get(handle);
-  return state?.pending ?? state?.node?.scrollY ?? handle.getSnapshot().offset;
+  return state?.pending ?? state?.node?.hiddenScrollOffset ?? state?.node?.scrollY ?? handle.getSnapshot().offset;
 }
 /** @internal */
 export function hasPendingScroll(handle: ScrollHandle): boolean {
-  return stores.get(handle)?.pending !== undefined;
+  const state = stores.get(handle);
+  return state?.pending !== undefined && state.node?.hiddenScrollOffset === undefined;
 }
 /** @internal Called only by the owning application's frame; never starts a loop. */
 export function finishScrollFrame(node: HostNode) {
@@ -593,7 +620,7 @@ export function scrollAnchorOffset(handle: ScrollHandle) {
   const state = stores.get(handle);
   if (!state) throw new Error('Use createScrollHandle() to create scroll handles');
   if (state.pending !== undefined && state.pending !== state.restore?.to) return;
-  return state.pending ?? state.snapshot.offset;
+  return state.pending ?? state.node?.hiddenScrollOffset ?? state.snapshot.offset;
 }
 
 /** @internal Only viewport preservation, not user scrolling, offsets row layout changes. */
