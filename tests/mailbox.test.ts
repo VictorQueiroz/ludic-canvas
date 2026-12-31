@@ -37,3 +37,34 @@ it('returns outstanding transactions once after stopping the consumer', () => {
   expect(queue.acknowledge(active.serial)).toBe(false);
   expect(released).toBe(2);
 });
+
+it('returns active and pending records on a cleanup failure without retrying release', () => {
+  const queue = new SnapshotMailbox(1, 2);
+  const renderer = new RecordingRenderer();
+  renderer.begin(5, 5, 0);
+  renderer.end();
+  const released: number[] = [];
+  for (const id of [1, 2]) {
+    queue.offer(
+      renderer.frame,
+      1,
+      {
+        tokens: new Map(),
+        release() {
+          released.push(id);
+          throw new Error('lost');
+        },
+      },
+      new Uint8Array([id]),
+    );
+    if (id === 1) queue.take();
+  }
+  expect(() => queue.close()).toThrowError(
+    expect.objectContaining({
+      ordered: [new Uint8Array([1]), new Uint8Array([2])],
+      errors: [expect.any(Error), expect.any(Error)],
+    }),
+  );
+  expect(queue.close()).toEqual([]);
+  expect(released.sort()).toEqual([1, 2]);
+});

@@ -127,7 +127,7 @@ export class SnapshotMailbox {
         errors.push(error);
       }
     }
-    if (errors.length) throw new AggregateError(errors, 'Snapshot release failed');
+    if (errors.length) throw Object.assign(new AggregateError(errors, 'Snapshot release failed'), { ordered });
     return ordered;
   }
 }
