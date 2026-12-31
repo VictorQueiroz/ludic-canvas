@@ -24,7 +24,7 @@ add_library(engine_yoga STATIC ${YOGA_SOURCES})
 target_include_directories(engine_yoga SYSTEM PUBLIC "${YOGA_ROOT}")
 target_compile_options(engine_yoga PRIVATE -fno-exceptions)
 
-add_library(lc_engine STATIC motion/channels.cpp motion/derived.cpp motion/curves.cpp motion/sample.cpp motion/spring.cpp range.cpp scene.cpp abi.cpp mutations.cpp layout.cpp)
+add_library(lc_engine STATIC motion/timeline.cpp motion/channels.cpp motion/derived.cpp motion/curves.cpp motion/sample.cpp motion/spring.cpp range.cpp scene.cpp abi.cpp mutations.cpp layout.cpp)
 target_include_directories(lc_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(lc_engine PUBLIC engine_yoga)
 find_program(NODE node REQUIRED)
@@ -32,7 +32,7 @@ file(GLOB MOTION_REFERENCE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../
 add_custom_command(OUTPUT motion-vectors.inc
   COMMAND "${NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/motion-vectors.ts" "${CMAKE_CURRENT_BINARY_DIR}/motion-vectors.inc"
   DEPENDS motion-vectors.ts ${MOTION_REFERENCE} VERBATIM)
-add_executable(engine-contract channel-contract.cpp motion-contract.cpp motion-vectors.inc contract.cpp lifecycle.cpp mutation-contract.cpp layout-contract.cpp)
+add_executable(engine-contract timeline-contract.cpp channel-contract.cpp motion-contract.cpp motion-vectors.inc contract.cpp lifecycle.cpp mutation-contract.cpp layout-contract.cpp)
 target_include_directories(engine-contract PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(engine-contract PRIVATE lc_engine)
 
