@@ -8,7 +8,8 @@ export function rangePixels() {
   const canvas = document.createElement('canvas');
   canvas.width = 120;
   canvas.height = 40;
-  const gl = canvas.getContext('webgl')!;
+  const gl = canvas.getContext('webgl', { antialias: false })!;
+  gl.disable(gl.DITHER);
   const batch = new UiBatch(gl);
   gl.viewport(0, 0, 120, 40);
   function pixels(frame: DrawFrame) {
@@ -49,7 +50,16 @@ export function rangePixels() {
           actual[0] !== 0 ||
           actual[(20 * 120 + 60) * 4 + 1] !== green * 255
         )
-          throw new Error('Range pixels diverged');
+          throw new Error(
+            'Range pixels diverged: ' +
+              [
+                actual.findIndex((v, i) => v !== reference[i]),
+                actual[0],
+                actual[(20 * 120 + 60) * 4 + 1],
+                green,
+                gl.getParameter(gl.SAMPLES),
+              ],
+          );
       });
       writer.acknowledge(serial);
       results.push([packet.length, Draw.runs(new DataView(packet.buffer), 0)]);
