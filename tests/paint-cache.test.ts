@@ -457,6 +457,8 @@ it('leaves out native text, batched text and lines outside the clip, but keeps t
   content.update({ style: { translateY: -515 } });
   expect(count()).toEqual([6, 1, 0]);
   expect(provider.runs.size).toBe(runs);
+});
+
 it('places a layer again when the hidden box around it moves', () => {
   const [moved, full] = [true, false].map((cached) => {
     const s = surface(cached, 2);
@@ -942,9 +944,10 @@ it('reuses atlas shaping and stable wrapper geometry targets while rebuilding cl
     a.scroll.scrollY = b.scroll.scrollY = offset;
     expect(a.paint()).toEqual(b.paint());
     expect(a.painter.hitList).toEqual([a.scroll, a.row, a.toggle, a.child]);
+    if (offset) expect(targets).not.toHaveBeenCalled();
+    targets.mockClear();
   }
   expect(shape).toHaveBeenCalledTimes(1);
-  expect(targets).toHaveBeenCalledTimes(5);
 });
 
 it('paints selected newlines on blank rows and extends a selection across wraps', () => {

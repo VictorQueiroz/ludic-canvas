@@ -11,6 +11,8 @@ export interface ScrollDriver {
   getOffset(): number;
   setOffset(offset: number): void;
   elasticOffset?(logicalOffset: number): number;
+  /** What the host calls this region. */
+  readonly region?: number;
 }
 
 const nativeCallbacks = new WeakSet<object>();
@@ -32,6 +34,8 @@ export interface ScrollSnapshot {
   readonly viewportHeight: number;
   readonly contentHeight: number;
   readonly maxOffset: number;
+  /** The region's id on a host that scrolls it natively, as given to the host with its geometry. */
+  readonly region?: number;
 }
 
 /** Attach to one ScrollArea at a time. Commands take effect in the next application frame. */
@@ -553,6 +557,7 @@ export function updateScroll(node: HostNode, notifications: (() => void)[], publ
     viewportHeight: node.box.h,
     contentHeight: node.contentHeight,
     maxOffset,
+    ...(node.scrollDriver?.region === undefined ? {} : { region: node.scrollDriver.region }),
   });
   node.scrollSnapshot = snapshot;
   node.scrollPublishedRange = range;

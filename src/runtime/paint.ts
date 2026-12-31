@@ -277,6 +277,17 @@ export class Painter {
     return sample.value;
   }
 
+  /** Most nodes rest at their target in every frame: read those without allocating. */
+  #scalar(node: HostNode, key: AnimatableProperty, target: number | AnimatedNode, transition: Transition): number {
+    if (typeof target === 'number' && !this.#delegate && !node.retained) {
+      if (node.reusablePaint) return target;
+      const tween = node.tweens.get(key);
+      if (tween && !tween.spec && tween.to[0] === target && this.#scale && !node.transactions?.has(key))
+        return tween.from[0] ?? NaN;
+    }
+    return this.#value(node, key, [target], transition)[0] ?? NaN;
+  }
+
   // Scalar channels and independently bound multipliers must make the
   // same choice at a policy change, including settled autoreverses.
   #target(tween: Tween | undefined, target: number[], property: ReturnType<typeof transitionFor>): Tween {
@@ -591,11 +602,11 @@ export class Painter {
     // Only the exiting node drives a new pose. Descendants stay at the
     // presentation they had when their owner was removed.
     const frozen = node.retained && !node.exiting ? node.shown : undefined;
-    const [baseOpacity = NaN] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
-    const [tx = NaN] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
-    const [ty = NaN] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
+    const baseOpacity = this.#scalar(node, 'opacity', style.opacity ?? 1, duration);
+    const tx = this.#scalar(node, 'translateX', style.translateX ?? 0, duration);
+    const ty = this.#scalar(node, 'translateY', style.translateY ?? 0, duration);
     const pendingScale = node.transactions?.get('scale');
-    const [sc = NaN] = this.#value(node, 'scale', [style.scale ?? 1], duration);
+    const sc = this.#scalar(node, 'scale', style.scale ?? 1, duration);
     const bound =
       !node.retained &&
       this.#surface &&
@@ -948,8 +959,7 @@ export class Painter {
     const radius =
       Math.max(
         0,
-        this.#value(node, 'borderRadius', [style.borderRadius ?? 0], typeof duration === 'number' ? 0 : duration)[0] ??
-          NaN,
+        this.#scalar(node, 'borderRadius', style.borderRadius ?? 0, typeof duration === 'number' ? 0 : duration),
       ) *
       d *
       scale;

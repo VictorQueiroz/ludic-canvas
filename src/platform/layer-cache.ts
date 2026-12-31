@@ -39,7 +39,8 @@ export class LayerCache {
     layer.loop = signature;
     return true;
   }
-  close(data: Float32Array, resources: readonly TextureResource[], at: number, omitIfEmpty = false) {
+  /** `copied` when everything since the layer opened is a copy of the same layer in the last recording. */
+  close(data: Float32Array, resources: readonly TextureResource[], at: number, omitIfEmpty = false, copied = false) {
     const id = this.#stack.pop();
     if (id === undefined) throw new Error('No layer is open');
     const layer = present(this.#layers.get(id), 'open layer');
@@ -54,7 +55,7 @@ export class LayerCache {
       }
     }
     layer.close = at;
-    layer.reuse = this.#same(id, layer, data, resources);
+    layer.reuse = copied || this.#same(id, layer, data, resources);
     return layer.reuse;
   }
   #same(id: number, layer: Layer, data: Float32Array, resources: readonly TextureResource[]) {
@@ -95,7 +96,8 @@ export class LayerCache {
     }
     return depth === 0;
   }
-  submit(data: Float32Array, resources: readonly TextureResource[]) {
+  /** `scratch` is at least as long as `data` and holds the result until the next recording. */
+  submit(data: Float32Array, resources: readonly TextureResource[], scratch: () => Float32Array) {
     if (this.#stack.length) throw new Error('A layer was left open');
     const layers = this.#layers;
     this.#previous = { data, resources, layers };
@@ -103,16 +105,14 @@ export class LayerCache {
     let compact: Float32Array | undefined,
       write = 0,
       removed = 0;
-    for (let i = 0; i < data.length; i += stride) {
-      if (data[i] !== DrawOp.LayerOpen) continue;
-      const layer = layers.get(data[i + 1] ?? 0);
-      if (!layer?.reuse) continue;
-      compact ??= new Float32Array(data.length);
+    // Layers are in recording order, each before those inside it.
+    for (const { open: i, close, reuse } of layers.values()) {
+      if (!reuse || i < write) continue;
+      compact ??= scratch();
       compact.set(data.subarray(write, i + stride), write - removed);
       compact[i - removed] = DrawOp.LayerReuse;
-      removed += layer.close - i;
-      write = layer.close + stride;
-      i = layer.close;
+      removed += close - i;
+      write = close + stride;
     }
     if (!compact) return data;
     compact.set(data.subarray(write), write - removed);

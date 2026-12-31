@@ -303,6 +303,11 @@ export class CommandRenderer implements RenderContext {
     this.#length = end;
     if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
   }
+  /** Copying from the last recording is over when a frame is submitted, so its buffer is free. */
+  readonly #scratch = () => {
+    if (this.#previous.length < this.#length) this.#previous = new Float32Array(this.#data.length);
+    return this.#previous;
+  };
   #reserve(end: number) {
     if (end <= this.#data.length) return;
     const next = new Float32Array(Math.max(end, this.#data.length * 2));
@@ -334,7 +339,7 @@ export class CommandRenderer implements RenderContext {
     for (let at = this.#length; at < limit; at += DRAW_COMMAND_STRIDE) {
       const op = data[at] ?? 0;
       if (op === DrawOp.LayerOpen) this.#layers?.open(data[at + 1] ?? 0, at);
-      else if (op === DrawOp.LayerClose) this.#layers?.close(data, this.#resources, at);
+      else if (op === DrawOp.LayerClose) this.#layers?.close(data, this.#resources, at, false, true);
       if (op !== DrawOp.Clip && op !== DrawOp.LayerOpen && op !== DrawOp.LayerClose) this.submittedQuads++;
       if (textured(op)) {
         // The same resource can occupy a different slot after a partial repaint.
@@ -379,7 +384,7 @@ export class CommandRenderer implements RenderContext {
       if (this.#blend) throw new Error('Dangling state blend');
       if (this.#patch) throw new Error('Dangling content patch');
       const full = this.#data.subarray(0, this.#length);
-      const commands = this.#layers?.submit(full, this.#resources) ?? full;
+      const commands = this.#layers?.submit(full, this.#resources, this.#scratch) ?? full;
       const frame: DrawFrame = { ...this.#frame, commands, resources: this.#resources };
       if (animations.length) frame.animations = animations;
       if (timelines.length) frame.timelines = timelines;

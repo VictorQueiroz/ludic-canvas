@@ -108,6 +108,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
         // The host may reattach the same node. Never route a queued write
         // from its previous mount into the new region.
         const driver: NonNullable<HostNode['scrollDriver']> = {
+          region: node.semanticKey,
           setExtent: (contentHeight, viewportHeight) => {
             if (node.scrollDriver !== driver) return;
             extent = contentHeight;
