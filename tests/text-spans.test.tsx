@@ -203,6 +203,24 @@ describe('spans over a fallback face', () => {
   });
 });
 
+it('breaks at a soft hyphen with one the face of the span has', () => {
+  const book = new FontBook();
+  const texture = { handle: {}, width: 16, height: 16, bytes: 1024 };
+  const { glyphs, ...plain } = face(0.5);
+  book.add(new Font('body', 0, { ...plain, glyphs: [...glyphs, { unicode: 0x2010, advance: 0.5 }] }, texture));
+  // A missing character shows as a question mark, which is too wide for the line.
+  const wide = glyphs.map((glyph) => (glyph.unicode === 63 ? { ...glyph, advance: 2 } : glyph));
+  book.add(new Font('mono', 1, { ...plain, glyphs: wide }, texture));
+  const widths = (spans: TextSpan[]) => {
+    const flat = flattenSpans(spans, 1);
+    return book
+      .shape('ab\u00adcd', { ...base, ...(flat ? { spans: flat.shape } : {}) }, 15)
+      .selection.lines.map(({ width }) => width);
+  };
+  expect(widths([])).toEqual([15, 10]);
+  expect(widths([{ start: 0, end: 5, style: { fontFamily: 'mono' } }])).toEqual([15, 10]);
+});
+
 describe('span padding beside characters that are not drawn', () => {
   it.each([
     ['emphasis markers', '**a**', { rich: true }],

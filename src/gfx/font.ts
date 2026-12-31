@@ -621,14 +621,23 @@ export class FontBook {
       return { ...face(code, emphasis, spot), start, end: plain.length };
     };
     const scalars: Scalar[] = [];
-    const hyphen = style.wrap ? [0x2010, 45].find((c) => fonts.some((font) => font.glyphs.has(c))) : undefined;
+    const hyphens = new Map<Font[], number | undefined>();
+    const hyphenAt = (spot: CharSpot | undefined) => {
+      const faces = spot?.span.fonts ?? fonts;
+      if (!hyphens.has(faces))
+        hyphens.set(
+          faces,
+          [0x2010, 45].find((c) => faces.some((font) => font.glyphs.has(c))),
+        );
+      return hyphens.get(faces);
+    };
     const finish = () => {
       if (style.wrap) {
         wrapParagraph(
           scalars,
           style.wrap,
           maxWidth,
-          hyphen,
+          hyphenAt,
           (code, scalar) => face(code, scalar.emphasis, scalar.spot),
           advance,
           append,
