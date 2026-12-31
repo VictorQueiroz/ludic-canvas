@@ -10,6 +10,7 @@ inline constexpr std::uint32_t Update = 3;
 inline constexpr std::uint32_t Text = 4;
 inline constexpr std::uint32_t Remove = 5;
 inline constexpr std::uint32_t Resource = 6;
+inline constexpr std::uint32_t SemanticReset = 7;
 }
 namespace Value {
 inline constexpr std::uint32_t Clear = 0;

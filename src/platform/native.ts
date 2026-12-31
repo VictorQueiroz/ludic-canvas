@@ -39,7 +39,7 @@ interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
         ) => boolean)
       | null,
   ): void;
-  semantics(surface: number, json: string): void;
+  semantics(surface: number, packet: ArrayBuffer): void;
   focus(surface: number, key: number): boolean;
   selectEditor(surface: number, key: number): boolean;
   cursor(surface: number, name: string): void;
@@ -85,7 +85,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
     disposed = false;
   let root: PortableUIRoot | undefined;
   let updateMotion: (() => void) | undefined;
-  const syncSemantics = nativeSemantics((json) => bridge.semantics(surface, json));
+  const syncSemantics = nativeSemantics((packet) => bridge.semantics(surface, packet));
   const host: PlatformHost = {
     scheduler: {
       now: () => performance.now(),

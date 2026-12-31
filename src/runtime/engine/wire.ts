@@ -7,6 +7,7 @@ export const Kind = {
   Text: 4,
   Remove: 5,
   Resource: 6,
+  SemanticReset: 7,
 } as const;
 export const Value = {
   Clear: 0,

@@ -27,6 +27,9 @@ export class Mutations {
     ++this.#count;
     return end - extra;
   }
+  resetSemantics() {
+    this.#record(Kind.SemanticReset, 1);
+  }
   create(id: number, type: keyof typeof Host) {
     this.#record(Kind.Create, id, Host[type]);
   }

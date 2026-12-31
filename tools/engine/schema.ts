@@ -39,7 +39,7 @@ export const layouts = {
   Request: ['id', 'key'],
   Record: ['bytes', 'kind', 'id', 'key', 'value'],
 };
-export const kinds = { Create: 1, Insert: 2, Update: 3, Text: 4, Remove: 5, Resource: 6 };
+export const kinds = { Create: 1, Insert: 2, Update: 3, Text: 4, Remove: 5, Resource: 6, SemanticReset: 7 };
 export const values = { Clear: 0, String: 1, Number: 2, Boolean: 3 };
 export const hosts = { view: 1, text: 2, image: 3, line: 4, rects: 5, texts: 6 };
 export const styles = {
@@ -137,3 +137,16 @@ export const state = {
 };
 export const phases = { started: 1, interrupted: 2, completed: 3 };
 export const actions = { spring: 1, snap: 2, stop: 3 };
+
+// Ordered transport slots. Append within each group; never reuse a tag.
+export const semantics = [
+  [
+    '',
+    1,
+    'parent id role label x y width height opacity disabled hidden tabIndex checked selected expanded valueMin valueMax valueNow valueText modal',
+  ],
+  ['clip', 40, 'x y w h'],
+  ['editor', 60, 'value multiline placeholder readOnly maxLength type inputMode autoComplete spellCheck dir error'],
+  ['editor.textStyle', 80, 'fontFamily fontSize lineHeight letterSpacing color textAlign padding'],
+  ['editor.foreground', 100, '0 1 2 3'],
+] as const;

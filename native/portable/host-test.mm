@@ -1,5 +1,9 @@
 #include "macos.hpp"
 #include <iostream>
+#include "semantic-delta.hpp"
+#include <array>
+
+NSArray *applySemanticDelta(NSArray *, std::span<const uint8_t>);
 
 // Observe the native event boundary without adding inspection APIs to the host.
 @interface LCRecordingView : LCView
@@ -26,6 +30,28 @@ static NSDictionary *editor(NSString *type, NSString *value) {
 }
 int main() {
   @autoreleasepool {
+    {
+      using namespace lc::wire;
+      std::array<uint8_t, Batch::size + Record::size + 6> packet{};
+      Batch::write(packet.data(), version, packet.size(), 1);
+      auto *update = packet.data() + Batch::size;
+      Record::write(update, Record::size + 6, Kind::Update, 1, 60, Value::String);
+      update[Record::size] = 'A';
+      update[Record::size + 4] = 'B';
+      NSArray *prior = @[editor(@"text", @"old")];
+      NSArray *next = applySemanticDelta(prior, packet);
+      NSString *value = next[0][@"editor"][@"value"];
+      check(value.length == 3 && [value characterAtIndex:1] == 0 && [value characterAtIndex:2] == 'B',
+            "binary editor update preserves embedded NUL");
+      check([prior[0][@"editor"][@"value"] isEqual:@"old"], "updates must not mutate previous trees");
+      bool rejected = false;
+      try {
+        applySemanticDelta(next, std::span(packet).first(packet.size() - 1));
+      } catch (const std::runtime_error &) {
+        rejected = true;
+      }
+      check(rejected, "truncated accessibility updates must be rejected");
+    }
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     LCDelegate *delegate = [[LCDelegate alloc] init];
