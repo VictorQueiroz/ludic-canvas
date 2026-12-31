@@ -8,10 +8,10 @@ test('only an explicit shaping request loads extra code and a font', async ({ pa
   await expect(page.locator('#status')).toContainText('"textWidth":40');
   expect(traffic).toEqual([]);
   const report = await page.evaluate(async () => {
-    const path = '/tools/shaping/provider.ts',
+    const path = '/src/shaping.ts',
       fixture = '/tests/support/text-corpus.ts',
       layout = '/src/wasm/layout.ts';
-    const { createShaper } = (await import(path)) as typeof import('../../tools/shaping/provider.ts');
+    const { createShaper } = (await import(path)) as typeof import('../../src/shaping.ts');
     const { corpus } = (await import(fixture)) as typeof import('../support/text-corpus.ts');
     const { YogaLayout } = (await import(layout)) as typeof import('../../src/wasm/layout.ts');
     const yoga = await YogaLayout.load(await (await fetch('/assets/layout.wasm')).arrayBuffer());

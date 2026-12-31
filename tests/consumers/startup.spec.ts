@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
@@ -164,6 +164,29 @@ async function check(page: Page, url: string, kind: string) {
       await expect(add).toHaveAccessibleName('Add one (count 2)');
       await expect(add).toBeFocused();
       await expect(page.locator('#status')).toBeHidden();
+      if (identity.kind === 'packed' && page.context().browser()?.browserType().name() === 'chromium') {
+        const [worker] = await Promise.all([
+          page.waitForEvent('worker'),
+          page.evaluate(() => window.dispatchEvent(new Event('start-study'))),
+        ]);
+        const surface = page.locator('#packed-study canvas');
+        const painted = () =>
+          surface.evaluate((canvas) => {
+            const ctx = document.createElement('canvas').getContext('2d')!;
+            ctx.drawImage(canvas as HTMLCanvasElement, 0, 0, 96, 84);
+            return ctx.getImageData(0, 0, 96, 84).data.some((value, i) => i % 4 === 3 && value > 0);
+          });
+        await expect.poll(painted).toBe(true);
+
+        const original = await surface.elementHandle();
+
+        await worker.evaluate(() => self.postMessage({ type: 'lost' }));
+        await expect.poll(() => original!.evaluate((el) => el.isConnected)).toBe(false);
+        await expect(surface).toHaveCount(1);
+        await expect.poll(painted).toBe(true);
+        await expect.poll(() => page.workers().includes(worker)).toBe(false);
+        await page.evaluate(() => window.dispatchEvent(new Event('stop-study')));
+      }
     } else if (kind === 'kestrel-survey') {
       await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true');
       await page.getByRole('button', { name: 'Pause survey', exact: true }).press('Enter');
@@ -242,6 +265,30 @@ for (const kind of ['first-interface', 'canvas2d', 'three', 'kestrel-survey']) {
     manifest.dependencies['ludic-canvas'] = artifact;
     await writeFile(join(project, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
     npm(['install', '--no-audit', '--no-fund'], project);
+    if (kind === 'first-interface' && identity.kind === 'packed') {
+      for (const name of ['study', 'recovery'])
+        await cp(join(root, 'docs', name + '.ts'), join(project, 'src', name + '.ts'));
+      await appendFile(
+        join(project, 'src', 'main.tsx'),
+        `
+import { sculpture } from './study';
+import { start } from './recovery';
+window.addEventListener('start-study', () => {
+  const container = document.createElement('div');
+  container.id = 'packed-study';
+  container.style.cssText = 'position:fixed;inset:0;width:384px;height:336px';
+  const surface = document.createElement('canvas');
+  container.append(surface);
+  document.body.append(container);
+  const motion = start(sculpture(),container,surface);
+  window.addEventListener('stop-study', () => {
+    motion.destroy();
+    container.remove();
+  },{once:true});
+},{once:true});
+`,
+      );
+    }
     const lock = JSON.parse(await readFile(join(project, 'package-lock.json'), 'utf8'));
     expect(lock.packages['node_modules/ludic-canvas'].integrity).toBe(identity.integrity);
     await serve(project, 'dev', (url) => check(page, url, kind));
@@ -316,4 +363,76 @@ run().then(value=>document.body.dataset.result=value);
         page.off('request', observe);
       }
     });
+});
+
+test('packed shaping is absent from atlas builds and fetched only on demand', async ({ page }) => {
+  test.skip(identity.kind !== 'packed', 'Pre-release subpath');
+  const project = join(staging, 'shaping');
+  await cp(join(root, 'examples/first-interface'), project, {
+    recursive: true,
+    filter: (path) => !path.split(/[\\/]/).some((part) => part === 'node_modules' || part === 'dist'),
+  });
+  const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
+  manifest.dependencies['ludic-canvas'] = artifact;
+  await writeFile(join(project, 'package.json'), JSON.stringify(manifest));
+  npm(['install', '--no-audit', '--no-fund'], project);
+  const output = join(project, 'dist/assets');
+  async function assets() {
+    const files = await readdir(output);
+    const sizes = await Promise.all(files.map(async (file) => (await stat(join(output, file))).size));
+    console.log(
+      'packed output',
+      files.map((file, i) => [file, sizes[i]]),
+    );
+    return files.filter((name) => /harfbuzz|\.ttf$/i.test(name));
+  }
+  npm(['run', 'build'], project);
+  expect(await assets()).toEqual([]);
+  const traffic: string[] = [];
+  page.on('request', (request) => {
+    if (/harfbuzz|\.ttf/i.test(request.url())) traffic.push(request.url());
+  });
+  await serve(project, 'preview', async (url) => {
+    await page.goto(url);
+    await expect(page.locator('#status')).toHaveJSProperty('hidden', true);
+    expect(traffic).toEqual([]);
+  });
+  npm(['install', 'harfbuzzjs@1.6.4', '--no-audit', '--no-fund'], project);
+  await cp(
+    join(project, 'node_modules/ludic-canvas/cli/templates/shared/fonts/Interface.ttf'),
+    join(project, 'src/Interface.ttf'),
+  );
+  await writeFile(
+    join(project, 'src/main.tsx'),
+    `
+import font from './Interface.ttf?url';
+async function run(){
+ if(!location.search)return 'atlas';
+ try{
+  const response=await fetch(font);
+  if(!response.ok)throw new Error('Font unavailable');
+  const {createShaper}=await import('ludic-canvas/shaping');
+  const shaper=await createShaper(await response.arrayBuffer());
+  const run=shaper.shape('AV',{size:20,font:'ui'},Infinity,0);
+  const count=shaper.glyphs(run.id).length;
+  shaper.release(run.id);
+  return 'glyphs:'+count;
+ }catch{return 'atlas-fallback';}
+}
+run().then(mode=>document.body.dataset.mode=mode);
+`,
+  );
+  npm(['run', 'build'], project);
+  expect((await assets()).some((file) => /harfbuzz.*wasm/.test(file))).toBe(true);
+  await serve(project, 'preview', async (url) => {
+    await page.goto(url);
+    await expect(page.locator('body')).toHaveAttribute('data-mode', 'atlas');
+    expect(traffic).toEqual([]);
+    await page.goto(url + '?shape');
+    await expect(page.locator('body')).toHaveAttribute('data-mode', 'glyphs:2');
+    expect(traffic.some((path) => /harfbuzz.*wasm/.test(path))).toBe(true);
+    await page.route('**/*.ttf', (route) => route.fulfill({ status: 404 }));
+    await page.goto(url + '?missing');
+    await expect(page.locator('body')).toHaveAttribute('data-mode', 'atlas-fallback');
+  });
 });
