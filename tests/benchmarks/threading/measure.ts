@@ -2,57 +2,20 @@
 //
 //   node tests/benchmarks/threading/measure.ts [chrome|webkit|firefox] [output.json] [repeats]
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { cpus, platform, release, totalmem } from 'node:os';
-import { extname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { chromium, firefox, webkit } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { build } from 'vite';
 import type { Options, run } from './page.ts';
 import type { RootsOptions, runRoots } from './roots.ts';
+import { buildPage, serve } from './serve.ts';
 
 const [browserName = 'chrome', output, times = '3'] = process.argv.slice(2);
 const root = resolve(import.meta.dirname, '../../..');
 const out = resolve(root, 'build/threading');
-await build({
-  configFile: false,
-  root: import.meta.dirname,
-  logLevel: 'error',
-  resolve: { alias: { 'ludic-canvas/core': resolve(root, 'src/core.ts') } },
-  oxc: { jsx: { runtime: 'automatic', importSource: 'react' } },
-  worker: { format: 'es' },
-  build: { outDir: out, emptyOutDir: true, target: 'es2023', assetsInlineLimit: 0 },
-});
-const types: Record<string, string> = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.wasm': 'application/wasm',
-  '.json': 'application/json',
-  '.png': 'image/png',
-};
-/** Isolation is per response: `/plain/` serves the same files without it. */
-const server = createServer((request, response) => {
-  const path = (request.url ?? '/').replace(/^\/plain/, '').replace(/\?.*/, '');
-  const file = join(out, path.endsWith('/') ? `${path}index.html` : path);
-  if (!file.startsWith(out)) return response.writeHead(403).end();
-  try {
-    const body = readFileSync(file);
-    response.writeHead(200, {
-      'Content-Type': types[extname(file)] ?? 'application/octet-stream',
-      ...(request.url?.startsWith('/plain')
-        ? {}
-        : { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' }),
-    });
-    return response.end(body);
-  } catch {
-    return response.writeHead(404).end();
-  }
-});
-await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-const address = server.address();
-if (!address || typeof address === 'string') throw new Error('No port');
-const origin = `http://127.0.0.1:${address.port}`;
+await buildPage(import.meta.dirname, out);
+const { origin, close } = await serve(out);
 
 const engine = { chrome: chromium, webkit, firefox }[browserName];
 if (!engine) throw new Error('Expected chrome, webkit or firefox');
@@ -253,4 +216,4 @@ if (output) {
   writeFileSync(output, `${JSON.stringify(report, null, 2)}\n`);
 }
 await browser.close();
-server.close();
+close();
