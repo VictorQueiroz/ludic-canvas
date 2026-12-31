@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { present } from '../../src/present.ts';
 import { traceStartup } from './startup-trace.ts';
 
 declare global {
@@ -84,4 +85,42 @@ test('scroll subscriptions clean up and handles isolate roots and enforce owners
     c.root.destroy();
   });
   await expect(page.locator('[data-ludic-canvas]')).toHaveCount(0);
+});
+
+test('a horizontal region inside a vertical one takes only its own direction', async ({ page, isMobile }) => {
+  await page.goto('/tests/browser/scroll/?row');
+  await expect(page.locator('output')).toContainText('"connected":true');
+  const offsets = () =>
+    page.evaluate(() => {
+      const { frame, row, scroll } = window.scrolling;
+      frame();
+      return [row.getSnapshot().offset, scroll.getSnapshot().offset];
+    });
+  expect(await page.evaluate(() => window.scrolling.row.getSnapshot())).toMatchObject({
+    axis: 'horizontal',
+    mode: 'canvas',
+    contentWidth: 1600,
+  });
+  const box = present(await page.locator('canvas').boundingBox(), 'canvas box');
+  if (!isMobile) {
+    await page.mouse.move(box.x + 40, box.y + 40);
+    await page.mouse.wheel(120, 4);
+    await expect.poll(offsets).toEqual([120, 0]);
+    await page.mouse.wheel(2, 30);
+    await expect.poll(offsets).toEqual([120, 30]);
+  }
+  // A focused card far along the row is brought into view on both axes.
+  await page.evaluate(() => {
+    window.scrolling.row.scrollTo(0);
+    window.scrolling.scroll.scrollTo(90);
+  });
+  await expect.poll(offsets).toEqual([0, 90]);
+  await page.evaluate(() => window.scrolling.root.focus('card-10'));
+  await expect.poll(async () => (await offsets())[1]).toBe(0);
+  const revealed = (await offsets())[0];
+  expect(revealed).toBeGreaterThan(0);
+  expect(revealed).toBeLessThanOrEqual(800);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(offsets).toEqual([present(revealed, 'offset') + 48, 0]);
+  expect(await page.evaluate(() => window.scrolling.errors)).toEqual([]);
 });

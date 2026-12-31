@@ -302,7 +302,11 @@ export interface ScrollAreaProps extends Omit<ViewProps, 'role'> {
   label: string;
 }
 
-/** A vertical scrolling region. Browser auto presentation uses supported native scroll surfaces. Size it explicitly. */
+/**
+ * A scrolling region, vertical unless `scrollAxis` says otherwise. Browser auto presentation uses supported native
+ * scroll surfaces for vertical regions. Size it explicitly. A horizontal region lays its children out in a row.
+ */
 export function ScrollArea({ style, ...props }: ScrollAreaProps) {
-  return <View {...props} role="region" style={{ ...style, overflow: 'scroll' }} />;
+  const row = props.scrollAxis === 'horizontal' && ({ flexDirection: 'row' } as const);
+  return <View {...props} role="region" style={{ ...row, ...style, overflow: 'scroll' }} />;
 }

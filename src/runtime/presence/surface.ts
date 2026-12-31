@@ -71,7 +71,14 @@ export class SurfaceJournal {
   // Like visibility, its basis belongs to the accepted surface, never a
   // measurement, tile or rejected submission.
   readonly #scroll = new Map<Origin, Origin['scroll']>();
-  scroll(origin: Origin, y: number | undefined, scale: number, layer: number | undefined, anchorShift?: number) {
+  scroll(
+    origin: Origin,
+    y: number | undefined,
+    scale: number,
+    layer: number | undefined,
+    anchorShift?: number,
+    across = false,
+  ) {
     const prior = origin.scroll;
     if (y === undefined) {
       if (prior) this.#scroll.set(origin, undefined);
@@ -80,9 +87,10 @@ export class SurfaceJournal {
       prior.y !== y ||
       prior.scale !== scale ||
       prior.layer !== layer ||
-      prior.anchorShift !== anchorShift
+      prior.anchorShift !== anchorShift ||
+      prior.across !== across
     ) {
-      this.#scroll.set(origin, { y, scale, layer, anchorShift });
+      this.#scroll.set(origin, { y, scale, layer, anchorShift, across });
     }
   }
 

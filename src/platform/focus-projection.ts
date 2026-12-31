@@ -1,6 +1,7 @@
 import type { HostNode } from '../runtime/nodes.ts';
 import { setScrollPosition } from '../scroll.ts';
 import type { projectLayers } from './layer-geometry.ts';
+import { horizontal, maxScroll, viewportOf } from '../runtime/scroll-axis.ts';
 
 type Point = { x: number; y: number };
 type Projection = ReturnType<typeof projectLayers>;
@@ -138,13 +139,14 @@ export function projectedFocus(node: HostNode, clips: HostNode[], projected: Pro
     const window = clip(corners(p, projected), reachable);
     if (!hasArea(window)) return false;
     const matrix = projected.get(p)?.matrix;
-    // One unit of scroll moves content along this viewport's local Y
-    // column. Its painted box already includes any inline layout scale.
-    const scale = p.box.h > 0 ? ((matrix && p.layerBox) ?? p.abs).h / p.box.h : 0;
-    const direction = { x: (matrix?.[2] ?? 0) * scale, y: (matrix?.[3] ?? 1) * scale };
+    // One unit of scroll moves content along the matrix column of this viewport's
+    // axis. Its painted box already includes any inline layout scale.
+    const scale = viewportOf(p) > 0 ? viewportOf(p, (matrix && p.layerBox) ?? p.abs) / viewportOf(p) : 0;
+    const [ux, uy] = horizontal(p) ? [matrix?.[0] ?? 1, matrix?.[1] ?? 0] : [matrix?.[2] ?? 0, matrix?.[3] ?? 1];
+    const direction = { x: ux * scale, y: uy * scale };
     const scroll = p.props.style?.overflow === 'scroll' && scale > 0;
     const start = scroll ? -p.paintedScrollY : 0;
-    const end = scroll ? start + Math.max(0, p.contentHeight - p.box.h) : 0;
+    const end = scroll ? start + maxScroll(p) : 0;
     reachable = sweep(window, direction, start, end);
     if (reveal) windows.push({ p, window, direction, start, end });
   }

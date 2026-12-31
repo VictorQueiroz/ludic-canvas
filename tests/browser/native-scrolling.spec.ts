@@ -38,6 +38,35 @@ test('native scroll pixels and pointer targets stay above a positioned canvas la
   expect(await page.evaluate(() => window.nativeScrolling.errors)).toEqual([]);
 });
 
+test('a native region that turns horizontal keeps the offset queued for its new axis', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/');
+  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  const mode = () => page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode);
+  // Taller than wide, so the two axes end at different offsets.
+  await page.locator('body > canvas').evaluate((canvas) => {
+    canvas.style.width = '100px';
+    canvas.style.height = '300px';
+  });
+  await expect.poll(mode).toBe('native');
+  await expect
+    .poll(() => page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().viewportHeight))
+    .toBeGreaterThan(200);
+  await page.evaluate(() => {
+    const c = window.nativeScrolling;
+    c.change('turned');
+    c.scroll.scrollTo(1e6);
+  });
+  await expect.poll(mode).toBe('canvas');
+  const { axis, offset, maxOffset, viewportWidth, viewportHeight } = await page.evaluate(() => {
+    window.nativeScrolling.frame();
+    return window.nativeScrolling.scroll.getSnapshot();
+  });
+  expect(axis).toBe('horizontal');
+  expect(viewportWidth).toBeLessThan(viewportHeight);
+  expect(offset).toBe(maxOffset);
+  expect(await page.evaluate(() => window.nativeScrolling.errors)).toEqual([]);
+});
+
 test('a fading blocker releases native scrolling while its outgoing pixels remain on the tile', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=leaving-block');
   await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();

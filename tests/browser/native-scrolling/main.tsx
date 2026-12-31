@@ -221,6 +221,7 @@ function App() {
           keyboardScroll={params.has('keys') && kind !== 'key-off'}
           onPress={kind === 'key-press' || params.has('press-region') ? () => select(0) : undefined}
           smoothScrollSteps={params.has('steps')}
+          scrollAxis={kind === 'turned' ? 'horizontal' : undefined}
           scrollValue={kind === 'follow-row' ? offset : undefined}
           scrollContent={kind === 'logical' ? { height: 880_000_006, origin: 0 } : undefined}
           scrollMode={mode}

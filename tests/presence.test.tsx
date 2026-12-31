@@ -1710,3 +1710,43 @@ test('clamping a shortened extent carries the outgoing row by the accepted offse
   expect(scroll.getSnapshot().offset).toBe(20);
   expect(y(ui.at(50))).toBe(60);
 });
+
+test('a horizontal region carries an exiting child sideways', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const scroll = createScrollHandle();
+  const scene = (show: boolean) => (
+    <View style={{ overflow: 'scroll', width: 100, height: 100 }} scrollAxis="horizontal" scrollHandle={scroll}>
+      {show && item('card', { style: { left: 80, width: 15, height: 40, background: '#fff' } })}
+      <View style={{ width: 250, height: 100 }} />
+    </View>
+  );
+  const at = (frame: ReturnType<typeof ui.at>) => Array.from(nth(commands(frame, DrawOp.Rect), 0).slice(1, 3));
+  await ui.render(scene(true));
+  await ui.flush(() => scroll.scrollTo(50));
+  expect(at(ui.at(0))).toEqual([30, 0]);
+  expect(at(await ui.render(scene(false)))).toEqual([30, 0]);
+  expect(at(await ui.flush(() => scroll.scrollTo(70)))).toEqual([10, 0]);
+});
+
+test('an exiting horizontal region keeps its content where it was', async ({ onTestFinished }) => {
+  const ui = createMotionHarness({ retainFrame: true });
+  onTestFinished(ui.destroy);
+  const scroll = createScrollHandle();
+  const region = (
+    <View
+      style={{ overflow: 'scroll', width: 100, height: 100 }}
+      scrollAxis="horizontal"
+      scrollHandle={scroll}
+      exit={{ opacity: 0, animation: timing }}
+    >
+      <View style={{ width: 250, height: 40, background: '#fff' }} />
+    </View>
+  );
+  await ui.render(<View>{region}</View>);
+  await ui.flush(() => scroll.scrollTo(50));
+  const at = (frame: ReturnType<typeof ui.at>) => Array.from(nth(commands(frame, DrawOp.Rect), 0).slice(1, 3));
+  expect(at(ui.at(0))).toEqual([-50, 0]);
+  expect(at(await ui.render(<View />))).toEqual([-50, 0]);
+  expect(at(ui.at(50))).toEqual([-50, 0]);
+});

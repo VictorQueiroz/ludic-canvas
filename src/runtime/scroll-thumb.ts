@@ -1,6 +1,7 @@
 import type { HostNode } from './nodes.ts';
 import { sampleVector } from '../motion/sample.ts';
 import type { MotionDefaults } from '../motion/spec.ts';
+import { horizontal, maxScroll, viewportOf } from './scroll-axis.ts';
 
 export interface ScrollThumb {
   offset: number;
@@ -10,19 +11,21 @@ export interface ScrollThumb {
   visible: boolean;
 }
 
+/** The thumb along its region's axis: `start` from the region's leading edge, `track` and `width` across it. */
 export function geometry(node: HostNode, box = node.layerBox ?? node.abs) {
-  const { h, w } = box;
-  const scale = h / node.box.h;
-  const extent = node.contentHeight - node.box.h;
-  const length = Math.min(h, Math.max(20 * scale, (h * node.box.h) / node.contentHeight));
-  const travel = h - length;
-  const track = Math.min(w, 14 * scale);
+  const along = viewportOf(node, box);
+  const viewport = viewportOf(node);
+  const scale = along / viewport;
+  const extent = maxScroll(node);
+  const length = Math.min(along, Math.max(20 * scale, (along * viewport) / node.contentHeight));
+  const travel = along - length;
+  const track = Math.min(horizontal(node) ? box.h : box.w, 14 * scale);
   const width = Math.min(track, 8 * scale);
   return {
     length,
     travel,
     extent,
-    top: (travel * node.scrollY) / extent,
+    start: (travel * node.scrollY) / extent,
     track,
     width,
     inset: Math.min(2 * scale, length / 4),
