@@ -12,6 +12,9 @@ row at a time, 4.12 as strings; Burmese 4.12, 4.27 and 3.20. A slice of the whol
 about 41 ms (Latin) and 26 ms (Burmese) where joining strings took 1 to 2 ms. The store keeps long
 text out of the JavaScript heap. It does not make it smaller.
 
+`DocText` shows a row ([source](../src/doc-text.tsx), [tests](../tests/doc-text.test.tsx)). Browser
+selection across rows that are not mounted remains the application's work.
+
 ## 2026-12-31 Measured reading lists
 
 [VirtualFlow](VIRTUALIZATION.md#measured-reading-content) was added beside `VirtualList`.
