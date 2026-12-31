@@ -28,7 +28,10 @@ export interface MotionCompositorOptions {
   autoplay?: boolean;
   /** Freeze playback, including play(), while permitting explicit seeks. Defaults to the browser preference. */
   reducedMotion?: boolean;
-  /** Reports errors after ownership has transferred; use a fresh canvas to restart. */
+  /** Allow worker transfer. After failure, supply a fresh canvas for local playback.
+   * The application owns any DOM replacement. Without this, a supplied canvas stays local. */
+  recoverCanvas?: (previous: HTMLCanvasElement, error: Error) => HTMLCanvasElement;
+  /** Reports failure when local recovery cannot start. */
   onError?: (error: Error) => void;
 }
 
@@ -52,10 +55,11 @@ function dimension(value: number) {
 
 /**
  * Present a scene on a dedicated canvas, independently of React and any UI root.
- * Falls back to local rendering if a drawing worker is unavailable.
+ * Pass a container to let the library create, recover and remove its own canvas.
+ * Application canvases stay local unless a recovery callback is provided.
  */
 export function createMotionCompositor(
-  canvas: HTMLCanvasElement,
+  target: HTMLCanvasElement | { container: HTMLElement },
   scene: MotionScene,
   options: MotionCompositorOptions = {},
 ): MotionCompositor {
@@ -70,45 +74,86 @@ export function createMotionCompositor(
   }
   const snapshot = structuredClone(scene);
   const reduced = options.reducedMotion ?? window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const container = 'container' in target ? target.container : undefined;
+  let canvas = 'container' in target ? target.container.ownerDocument.createElement('canvas') : target;
+  container?.append(canvas);
   let worker: Worker | undefined;
   let local: ReturnType<typeof presentScene> | undefined;
-  let threaded = false;
-  let disposed = false;
-  // Commands issued during worker negotiation have the same order as on a local canvas.
-  const pending: SceneCommand[] = [];
-  if (!reduced && (options.autoplay ?? true)) pending.push({ type: 'play' });
+  let threaded = false,
+    disposed = false;
+  let playing = !reduced && (options.autoplay ?? true);
+  let size: Extract<SceneCommand, { type: 'resize' }> | undefined;
+  let seek: Extract<SceneCommand, { type: 'seek' }> | undefined;
+
+  const pending: SceneCommand[] = playing ? [{ type: 'play' }] : [];
+  // Keep negotiation order, but never retain a running command log. After a crash
+  // restart at the explicit seek, never infer the worker's displayed frame.
   function send(command: SceneCommand) {
     if (disposed) return;
-    if (threaded) worker!.postMessage(command);
-    else if (local) local(command);
-    else pending.push(command);
+    if (command.type === 'resize') size = command;
+    if (command.type === 'seek') seek = command;
+    if (command.type === 'play' || command.type === 'pause') playing = command.type === 'play';
+    if (local) local(command);
+    else if (threaded) {
+      try {
+        worker!.postMessage(command);
+      } catch (error) {
+        recover(error as Error);
+      }
+    } else if (worker) pending.push(command);
   }
-  function initialize() {
-    for (const command of pending) send(command);
+  function initialize(dispatch: (command: SceneCommand) => void) {
+    for (const command of pending) dispatch(command);
     pending.length = 0;
+  }
+  function replay(dispatch: (command: SceneCommand) => void) {
+    if (size) dispatch(size);
+    if (seek) dispatch(seek);
+    if (playing) dispatch({ type: 'play' });
+  }
+  function stopWorker() {
+    threaded = false;
+    worker?.terminate();
+    worker = undefined;
   }
   function destroy() {
     if (disposed) return;
     disposed = true;
     pending.length = 0;
+    stopWorker();
     local?.({ type: 'destroy' });
     local = undefined;
-    worker?.terminate();
-    worker = undefined;
-    threaded = false;
+    if (container) canvas.remove();
   }
-  function fallback() {
-    worker?.terminate();
-    worker = undefined;
-    local = presentScene(canvas, snapshot);
-    initialize();
-  }
-  function fail(error: Error) {
-    destroy();
-    if (options.onError) options.onError(error);
-    else throw error;
+  function recover(reason?: Error) {
+    const detached = threaded;
+    stopWorker();
+    try {
+      if (detached) {
+        if (container) {
+          const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+          canvas.replaceWith(fresh);
+          canvas = fresh;
+        } else {
+          const replacement = options.recoverCanvas!(canvas, reason!);
+          if (disposed) return;
+          if (!replacement || replacement === canvas) throw new Error('Expected a fresh motion canvas');
+          canvas = replacement;
+        }
+      }
+      local = presentScene(canvas, snapshot);
+      if (detached) {
+        pending.length = 0;
+        replay(local);
+      } else initialize(local);
+    } catch (error) {
+      destroy();
+      if (options.onError) options.onError(error as Error);
+      else throw error;
+    }
   }
   if (
+    (container || options.recoverCanvas) &&
     typeof Worker === 'function' &&
     typeof OffscreenCanvas === 'function' &&
     typeof canvas.transferControlToOffscreen === 'function'
@@ -121,24 +166,26 @@ export function createMotionCompositor(
   }
   if (worker) {
     worker.onmessage = ({ data }) => {
-      if (!worker || disposed) return;
+      if (!worker || disposed || threaded) return;
+      if (data !== true) return recover();
       try {
-        if (!data) return fallback();
         const surface = canvas.transferControlToOffscreen();
         threaded = true;
         worker.postMessage({ type: 'start', scene: snapshot, canvas: surface } satisfies StartScene, [surface]);
-        initialize();
+        initialize((command) => worker!.postMessage(command));
       } catch (error) {
-        fail(error as Error);
+        recover(error as Error);
       }
     };
     worker.onerror = (event) => {
       if (!worker || disposed) return;
       event.preventDefault();
-      if (threaded) fail(new Error(event.message || 'Motion worker failed'));
-      else fallback();
+      recover(new Error(event.message || 'Motion worker failed'));
     };
-  } else fallback();
+    worker.onmessageerror = () => {
+      if (worker && !disposed) recover(new Error('Unreadable motion message'));
+    };
+  } else recover();
   return {
     get threaded() {
       return threaded;
