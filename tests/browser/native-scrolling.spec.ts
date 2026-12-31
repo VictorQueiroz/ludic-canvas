@@ -51,11 +51,17 @@ test('a native region that turns horizontal keeps the offset queued for its new 
   await expect
     .poll(() => page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().viewportHeight))
     .toBeGreaterThan(200);
-  await page.evaluate(() => {
+  // React commits the turn in a later task. A frame before that would spend the offset on the old axis.
+  const committed = await page.evaluate(() => {
     const c = window.nativeScrolling;
+    c.pause();
+    const before = c.committed;
     c.change('turned');
     c.scroll.scrollTo(1e6);
+    return before;
   });
+  await expect.poll(() => page.evaluate(() => window.nativeScrolling.committed)).toBeGreaterThan(committed);
+  await page.evaluate(() => window.nativeScrolling.frame());
   await expect.poll(mode).toBe('canvas');
   const { axis, offset, maxOffset, viewportWidth, viewportHeight } = await page.evaluate(() => {
     window.nativeScrolling.frame();
