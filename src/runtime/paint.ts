@@ -38,6 +38,11 @@ const mixColor = (a: Rgba, b: Rgba, t: number): Rgba => [
   a[3] + (b[3] - a[3]) * t,
 ];
 /** An optional authored number, or zero when it is missing or not finite. */
+/** Where lines of a text can be: aligned ones may start anywhere in its box, or before it when wider. */
+const lineReach = (align: TextStyleProp['textAlign'], lines: number, box: number) =>
+  align === 'center' || align === 'right'
+    ? ([Math.min(0, box - lines), Math.max(lines, box)] as const)
+    : ([0, lines] as const);
 const finite = (value: number | undefined) => (value !== undefined && Number.isFinite(value) ? value : 0);
 const isColor = (channels: readonly number[]): channels is Rgba => channels.length === 4;
 import { defaultMotion } from '../motion/spec.ts';
@@ -1357,9 +1362,10 @@ export class Painter {
     const size = ts.size * scale;
     // Glyphs, marks and shadows may leave the text's lines by less than its largest size.
     const around = (ts.spans ?? []).reduce((most, span) => Math.max(most, (span.size ?? 0) * scale), size);
-    const [wide, high] = [shaped.width * scale, shaped.height * scale];
-    if (this.#recording) this.#cache.text(x, y, wide, high, around);
-    if (!this.#overlaps(clip, x - around, y - around, x + wide + around, y + high + around)) return shaped;
+    const [start, end] = lineReach(style.textAlign, shaped.width, node.box.w);
+    const [left, wide, high] = [x + start * scale, (end - start) * scale, shaped.height * scale];
+    if (this.#recording) this.#cache.text(left, y, wide, high, around);
+    if (!this.#overlaps(clip, left - around, y - around, left + wide + around, y + high + around)) return shaped;
     const range = (font: ReturnType<typeof f.fonts.get>, own?: number) =>
       Math.max(1, font.distanceRange * (((own === undefined ? size : own * scale) * d) / font.atlasEm));
     const base = stateColor('color', style.color ?? f.textColor);

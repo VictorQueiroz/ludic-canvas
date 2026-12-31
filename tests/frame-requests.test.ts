@@ -54,6 +54,18 @@ describe('frame requests', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('asks again after a requested frame could not be drawn', () => {
+    const { frames, listener, draw } = signal();
+    draw();
+    frames.subscribe(listener);
+    frames.request();
+    // The canvas has no size, so the frame is given up before it begins.
+    frames.suspend();
+    frames.request();
+    expect(frames.needed()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
   it('stops calling a listener that unsubscribed, and every one once destroyed', () => {
     const { frames, listener, draw } = signal();
     const other = vi.fn();

@@ -329,6 +329,26 @@ it('places a layer again when the hidden box around it moves', () => {
   for (const y of [0, -20, -45]) expect(moved?.(y)).toEqual(full?.(y));
 });
 
+it.each([
+  ['right', -400],
+  ['center', -200],
+  ['left', 20],
+] as const)('draws %s-aligned text that shows although its box starts at %d', (textAlign, x) => {
+  const { add, root, paint } = surface();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 24 });
+  const text = add(
+    region,
+    { children: 'Hello', style: { fontSize: 14, textAlign } },
+    { x, y: 0, w: 500, h: 20 },
+    'text',
+  );
+  const glyphs = () => paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Glyph).length;
+  expect(glyphs()).toBeGreaterThan(0);
+  text.box = { ...text.box, x: 700 };
+  text.repaint();
+  expect(glyphs()).toBe(0);
+});
+
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
   const a = table(true),
     b = table(false);
