@@ -270,3 +270,20 @@ resources in installed Chrome (desktop and mobile emulation): 32 bytes peak,
 71 uploads and evictions, 70 repaints, one oversized fallback, zero bytes after
 teardown. These are synthetic leases and injected loss, not GPU memory readings
 or qualification of physical device recovery.
+
+### Motion reference
+
+CMake runs motion-vectors.ts against the TypeScript evaluator at build time.
+The same fixture is compiled into the native and Wasm contract executables,
+not the engine library. Twelve tracks cover fractional origins, forward and
+reverse steps, keyframes, zero duration, additive timing, decay and interrupted
+springs in all damping regimes. Samples straddle edges by 0.0000001 ms.
+Settlement and final values/zero velocities must match exactly. For the length
+and normalized channels respectively, absolute position errors are limited to
+1e-8 and 1e-10, velocity errors to 1e-6 and 1e-8 units/s. Finite duration
+error must be below 1e-8 ms. These are numerical comparison tolerances, not
+the motion's displacement thresholds (0.01 and 0.001 respectively).
+
+Only call the internal sampler with validated equal-size component vectors.
+The caller supplies the original clock and origin in milliseconds. No frames
+or callbacks cross the runtime boundary here. This tests parity, not speed.
