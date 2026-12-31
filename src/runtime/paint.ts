@@ -1203,7 +1203,7 @@ export class Painter {
         childClip,
         saved === true ? undefined : saved,
       );
-    else if (node.type === 'texts') this.#texts(node, style, ax, ay, scale, opacity);
+    else if (node.type === 'texts') this.#texts(node, style, ax, ay, scale, opacity, clip);
     else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
     else if (node.type === 'image')
       this.#image(node, style, ax, ay, w, h, radius, opacity, stateColor, statePaint, clip);
@@ -1217,6 +1217,7 @@ export class Painter {
         node.phase?.origin?.line ?? node.parent?.box,
         parentScale,
         localScale,
+        clip,
       );
 
     if (candidate && !saved) node.reusablePaint = rememberPaint(node, f, shaped);
@@ -1261,7 +1262,15 @@ export class Painter {
   }
 
   /** TextBatch: its rectangles, then its texts, each on whole device pixels as layout would put a node. */
-  #texts(node: HostNode, style: TextStyleProp, x: number, y: number, scale: number, opacity: number) {
+  #texts(
+    node: HostNode,
+    style: TextStyleProp,
+    x: number,
+    y: number,
+    scale: number,
+    opacity: number,
+    clip: Box | undefined,
+  ) {
     const { batch } = this.#f;
     const provider = node.ctx.nativeText;
     const runs = known(node.batchRuns, 'text batch runs');
@@ -1278,13 +1287,23 @@ export class Painter {
       const c = this.#color(color);
       return [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity];
     };
+    const shown = (left: number, top: number, width: number, height: number, around: number) =>
+      this.#overlaps(
+        clip,
+        x + left * scale - around,
+        y + top * scale - around,
+        x + (left + width) * scale + around,
+        y + (top + height) * scale + around,
+      );
     for (const { x: left, y: top, width, height, color } of content.rects) {
+      if (!shown(left, top, width, height, 1 / d)) continue;
       const w = snap(left + width) - snap(left);
       batch.rect(x * d + snap(left), y * d + snap(top), Math.max(1, w), snap(top + height) - snap(top), fade(color));
     }
     const shaped = runs.shape(content.texts, provider, node.textStyle(), style.weight ?? 0);
     for (const { x: left, y: top, height, text, color } of content.texts) {
       const run = known(shaped.get(text), 'shaped batch text');
+      if (!shown(left, top + (height - run.height) / 2, run.width, run.height, node.textStyle().size * scale)) continue;
       const c = fade(color);
       batch.textRun(run.id, x * d + snap(left), y * d + snap(top + (height - run.height) / 2), scale * d, c, c);
     }
@@ -1306,11 +1325,17 @@ export class Painter {
     const d = f.dpr;
     if (node.ctx.nativeText) {
       if (!f.batch.textRun) return;
-      if (cached && 'id' in cached && opacity === 1) {
-        f.batch.textRun(cached.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
+      const plain = cached && 'id' in cached && opacity === 1 ? cached : undefined;
+      // Shaping keeps the run alive while it is outside the clip.
+      const run = plain ?? known(node.nativeShape(node.box.w, 1), 'native text run');
+      const size = node.textStyle().size * scale;
+      const [wide, high] = [run.width * scale, run.height * scale];
+      if (this.#recording) this.#cache.text(x, y, wide, high, size);
+      if (!this.#overlaps(clip, x - size, y - size, x + wide + size, y + high + size)) return;
+      if (plain) {
+        f.batch.textRun(plain.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
         return;
       }
-      const run = known(node.nativeShape(node.box.w, 1), 'native text run');
       const fade = (color: Rgba): Rgba => [
         color[0] * opacity,
         color[1] * opacity,
@@ -1333,14 +1358,7 @@ export class Painter {
       }
       if (style.shadow) {
         const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
-        f.batch.textRun(
-          run.id,
-          x * d,
-          (y + Math.max(1.5, node.textStyle().size * scale * 0.04)) * d,
-          scale * d,
-          shadow,
-          shadow,
-        );
+        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, size * 0.04)) * d, scale * d, shadow, shadow);
       }
       const color = statePaint('color', stateColor('color', style.color ?? f.textColor));
       const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
@@ -1630,6 +1648,7 @@ export class Painter {
     parent: Pick<Box, 'w' | 'h'> | undefined,
     parentScale: number,
     localScale: number,
+    clip: Box | undefined,
   ) {
     const f = this.#f;
     const d = f.dpr;
@@ -1670,11 +1689,24 @@ export class Painter {
       }));
       f.batch.patch?.('dashOffset');
     } else if (time !== undefined && dash > 0 && speed) this.#markChanging();
+    const [x0, y0, x1, y1] = [px + from[0] * scale, py + from[1] * scale, px + to[0] * scale, py + to[1] * scale];
+    const around = ((p.width ?? 1.5) * scale) / 2 + 1 / d;
+    if (
+      !loop &&
+      !this.#overlaps(
+        clip,
+        Math.min(x0, x1) - around,
+        Math.min(y0, y1) - around,
+        Math.max(x0, x1) + around,
+        Math.max(y0, y1) + around,
+      )
+    )
+      return;
     f.batch.line(
-      (px + from[0] * scale) * d,
-      (py + from[1] * scale) * d,
-      (px + to[0] * scale) * d,
-      (py + to[1] * scale) * d,
+      x0 * d,
+      y0 * d,
+      x1 * d,
+      y1 * d,
       (p.width ?? 1.5) * d * scale,
       [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity],
       dash,

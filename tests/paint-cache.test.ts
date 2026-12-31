@@ -29,9 +29,10 @@ function drawn(commands: number[]) {
   return draws;
 }
 /** Moving a box can round its last digits differently from placing it. */
-const bounds = ({ abs }: HostNode) => [abs.x, abs.y, abs.w, abs.h].map((value) => Math.round(value * 1e6) / 1e6 + 0);
+const edges = ({ x, y, w, h }: Box) => [x, y, w, h].map((value) => Math.round(value * 1e6) / 1e6 + 0);
+const bounds = ({ abs }: HostNode) => edges(abs);
 /** An empty clip hides its node wherever it is. */
-const shownClip = ({ clip }: HostNode) => (clip && (clip.w <= 0 || clip.h <= 0) ? 'empty' : clip);
+const shownClip = ({ clip }: HostNode) => (clip && (clip.w <= 0 || clip.h <= 0) ? 'empty' : clip && edges(clip));
 /** Without a cache every paint walks everything. A direct surface has no recording to copy from. */
 function surface(cached: boolean | 'direct' = true, version: 1 | 2 = 1) {
   const painter = new Painter(),
@@ -313,6 +314,69 @@ describe.each([
   });
 });
 
+describe.each([
+  [1, false],
+  [1.25, false],
+  [2, false],
+  [2, true],
+] as const)('rows with text, images and clipped cells at a pixel ratio of %d (in a layer: %s)', (dpr, layer) => {
+  function list(cached: boolean) {
+    const s = surface(cached, layer ? 2 : 1);
+    s.frame.dpr = dpr;
+    const panel = s.add(s.root, { layer }, { x: 13, y: 7, w: 220, h: 200 });
+    const scroll = s.add(panel, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 200, h: 150 });
+    scroll.contentHeight = 1000;
+    const labels = Array.from({ length: 50 }, (_, i) => {
+      const row = s.add(
+        scroll,
+        { ...button(), hoverStyle: { background: '#222222' } },
+        { x: 0, y: i * 20.4, w: 200, h: 20 },
+      );
+      const cell = s.add(row, { style: { overflow: 'hidden' } }, { x: 20, y: 2, w: 60, h: 16 });
+      s.add(row, { src: 'image' }, { x: 2, y: 2, w: 12, h: 12 }, 'image');
+      const style = { fontSize: 11, color: '#ffffff', shadow: i % 7 === 0 };
+      return s.add(cell, { children: `Row number ${i}`, style }, { x: 0, y: 0, w: 120, h: 14 }, 'text');
+    });
+    const decoder = new RetainedLayerDecoder();
+    return (y: number, change?: number) => {
+      scroll.scrollY = y;
+      if (change !== undefined) nth(labels, change).update({ children: 'Changed', style: { fontSize: 11 } });
+      const { visible, hits } = s.paint();
+      const { commands } = decoder.decode(s.batch.frame);
+      // A moved coordinate can differ in its last 32-bit digit.
+      const round = (values: readonly number[]) => values.map((value) => Math.round(value * 1e3) / 1e3 + 0);
+      return {
+        walked: s.painter.walked,
+        frame: {
+          commands: drawn([...commands]).map(round),
+          visible,
+          hits,
+          boxes: s.painter.visible.map(({ layerBox }) => layerBox && round([layerBox.x, layerBox.y])),
+        },
+      };
+    };
+  }
+  it('are copied while they scroll by whole device pixels', () => {
+    const copied = list(true),
+      full = list(false);
+    const compare = (y: number, change?: number) => {
+      const { walked, frame } = copied(y, change);
+      expect(frame).toEqual(full(y, change).frame);
+      return walked;
+    };
+    compare(0);
+    const step = dpr === 1.25 ? 0.8 : 1 / dpr;
+    for (let i = 1; i < 60; i++) {
+      // The root, the panel and its region, and the four nodes of each row that crosses an edge.
+      expect(compare(i * step * 3)).toBeLessThanOrEqual(3 + 4 * 6);
+    }
+    compare(60 * step * 3, 10);
+    expect(compare(60 * step * 3 + step)).toBeLessThanOrEqual(3 + 4 * 6);
+    // Text and edges land on different parts of a pixel after any other distance.
+    expect(compare(60 * step * 3 + step * 1.3)).toBeGreaterThan(3 + 4 * 6);
+  });
+});
+
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
   const a = table(true),
     b = table(false);
@@ -521,7 +585,12 @@ it('copies the unchanged siblings in a layer until the layer itself changes', ()
   // The root, the panel, its region, the row and its cell.
   expect(change((s) => nth(s.rows, 1).cell.update(button('#123456')))).toBe(5);
   expect(change((s) => nth(s.rows, 1).cell.update(button('#654321')))).toBe(5);
-  for (const style of [{ translateX: 3 }, { translateX: 3, opacity: 0.5 }, { scale: 1.5 }, { overflow: 'hidden' as const }])
+  for (const style of [
+    { translateX: 3 },
+    { translateX: 3, opacity: 0.5 },
+    { scale: 1.5 },
+    { overflow: 'hidden' as const },
+  ])
     expect(change((s) => s.panel.update({ layer: true, style }))).toBeGreaterThan(everything / 2);
 });
 
@@ -535,6 +604,7 @@ for (const layer of [false, true])
       };
       const a = table(true, layer),
         b = table(false, layer);
+      const decoders = [new RetainedLayerDecoder(), new RetainedLayerDecoder()];
       for (let i = 0; i < 60; i++) {
         const which = roll(6),
           op = roll(layer ? 17 : 15),
@@ -596,11 +666,13 @@ for (const layer of [false, true])
               break;
           }
         }
-        const [{ quads: _seen, ...copied }, { quads: _expected, ...walked }] = [a.paint(), b.paint()];
-        expect({ ...copied, commands: drawn(copied.commands) }, 'iteration ' + i).toEqual({
-          ...walked,
-          commands: drawn(walked.commands),
+        const results = [a, b].map((s, side) => {
+          const { quads: _quads, ...result } = s.paint();
+          // Whether a whole layer was left out as unchanged also depends on commands that draw nothing.
+          const { commands, resources } = nth(decoders, side).decode(s.batch.frame);
+          return { ...result, commands: drawn([...commands]), resources };
         });
+        expect(results[0], 'iteration ' + i).toEqual(results[1]);
       }
     });
 
