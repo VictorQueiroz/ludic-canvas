@@ -74,7 +74,7 @@ export function sculpture() {
 
 export function mountStudy() {
   const root = document.querySelector<HTMLElement>('.motion-study')!;
-  const canvas = root.querySelector('canvas')!;
+  let canvas = root.querySelector('canvas')!;
   const toggle = root.querySelector<HTMLButtonElement>('[data-play]')!;
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
   let playing = !preference.matches;
@@ -105,7 +105,20 @@ export function mountStudy() {
   }
   try {
     // Explicit Play is allowed under reduced motion; autoplay is not.
-    motion = createMotionCompositor(canvas, sculpture(), { autoplay: false, reducedMotion: false, onError: dispose });
+    motion = createMotionCompositor(canvas, sculpture(), {
+      autoplay: false,
+      reducedMotion: false,
+      recoverCanvas(previous) {
+        resize.unobserve(previous);
+        viewport.unobserve(previous);
+        canvas = previous.cloneNode(false) as HTMLCanvasElement;
+        previous.replaceWith(canvas);
+        resize.observe(canvas);
+        viewport.observe(canvas);
+        return canvas;
+      },
+      onError: dispose,
+    });
     root.hidden = false;
     size();
     sync();
