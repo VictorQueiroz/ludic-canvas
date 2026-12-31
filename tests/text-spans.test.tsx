@@ -167,6 +167,42 @@ describe('normal wrapping of Latin punctuation', () => {
   });
 });
 
+describe('spans over a fallback face', () => {
+  // The first face has no Greek; the second is taller.
+  function shaped(spans: TextSpan[]) {
+    const book = new FontBook();
+    const texture = { handle: {}, width: 16, height: 16, bytes: 1024 };
+    const { glyphs, ...plain } = face(0.5);
+    book.add(new Font('latin', 0, { ...plain, glyphs, metrics: { ...plain.metrics, lineHeight: 2 } }, texture));
+    const metrics = { emSize: 1, lineHeight: 1.4, ascender: -1.2, descender: 0.2 };
+    book.add(
+      new Font('greek', 1, { ...plain, glyphs: [...glyphs, { unicode: 0x3b1, advance: 0.5 }], metrics }, texture),
+    );
+    const flat = flattenSpans(spans, 1);
+    const style: TextStyle = { font: ['latin', 'greek'], size: 10, ...(flat ? { spans: flat.shape } : {}) };
+    const result = book.shape('a\u03b1b', style);
+    return { result, marks: spanMarks(result, flat?.paint ?? []) };
+  }
+  const baseline = (text: ShapedText) => nth(text.glyphs, 0).y0;
+  it.each([
+    [0, 3],
+    [1, 2],
+    [0, 1],
+  ])('keeps every glyph in place when a color covers [%i, %i)', (start, end) => {
+    const plain = shaped([]).result;
+    const { result } = shaped([{ start, end, style: { color: '#ff0000' } }]);
+    expect(baseline(result)).toBe(baseline(plain));
+    expect(result.height).toBe(plain.height);
+  });
+  it('gives a span the metrics of every face in it, in its background and its line', () => {
+    const { marks } = shaped([{ start: 0, end: 3, style: { background: '#222222' } }]);
+    // From 1.2 em above the baseline to 0.2 em below it.
+    expect(marks).toMatchObject([{ h: 14 }]);
+    const { marks: latin } = shaped([{ start: 0, end: 1, style: { background: '#222222' } }]);
+    expect(latin).toMatchObject([{ h: 10 }]);
+  });
+});
+
 describe('span padding beside characters that are not drawn', () => {
   it.each([
     ['emphasis markers', '**a**', { rich: true }],

@@ -281,6 +281,8 @@ export interface CharSpan {
   size: number;
   tracking: number;
   lineHeight: number;
+  /** Shares the text's own faces, size and line height, so it belongs to the text's own line box. */
+  inherits: boolean;
 }
 /** Where a source character sits in its span. */
 export interface CharSpot {
@@ -421,12 +423,18 @@ export class FontBook {
         if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(lineHeight) || lineHeight < 0)
           throw new Error('Text span font size must be positive and its line height nonnegative');
         if (!Number.isFinite(tracking)) throw new Error('Text span spacing must be finite');
+        const faces = span.font === undefined ? fonts : this.#names(span.font).map((name) => this.get(name));
         return {
           index,
-          fonts: span.font === undefined ? fonts : this.#names(span.font).map((name) => this.get(name)),
+          fonts: faces,
           size,
           tracking: tracking * size,
           lineHeight,
+          inherits:
+            size === style.size &&
+            lineHeight === (style.lineHeight ?? 1) &&
+            faces.length === fonts.length &&
+            faces.every((face, i) => face === fonts[i]),
         };
       });
       descriptor = {
@@ -702,28 +710,29 @@ export class FontBook {
     let height = 0;
     for (const current of lines) {
       // All faces share a baseline; fallback metrics enlarge the line, never shrink it.
-      let ascender = primary.ascender,
-        descender = primary.descender,
-        naturalHeight = primary.lineHeight;
-      for (const char of current.chars) {
-        if (char.spot) continue;
-        ascender = Math.min(ascender, char.font.ascender);
-        descender = Math.max(descender, char.font.descender);
-        naturalHeight = Math.max(naturalHeight, char.font.lineHeight);
+      const own = lineMetrics(primary);
+      const spanned = new Map<CharSpan, LineMetrics>();
+      for (const { spot, font } of current.chars) {
+        if (!spot || spot.span.inherits) enlarge(own, font);
+        if (!spot) continue;
+        const { span } = spot;
+        const metrics = spanned.get(span) ?? lineMetrics(present(span.fonts[0], 'primary font'));
+        spanned.set(span, metrics);
+        enlarge(metrics, font);
       }
-      let lineH = Math.max(naturalHeight, descender - ascender) * size * (style.lineHeight ?? 1);
-      let above = (lineH - (descender - ascender) * size) / 2 - ascender * size;
+      const content = own.descender - own.ascender;
+      let lineH = Math.max(own.lineHeight, content) * size * (style.lineHeight ?? 1);
+      let above = (lineH - content * size) / 2 - own.ascender * size;
       if (locate) {
         // Every span shares the baseline and can only make room around the text's own line.
         let below = lineH - above;
-        for (const { spot, font } of current.chars) {
-          if (!spot) continue;
-          const content = (font.descender - font.ascender) * spot.span.size;
-          const own = Math.max(font.lineHeight * spot.span.size, content) * spot.span.lineHeight;
-          if (!own) continue;
-          const top = (own - content) / 2 - font.ascender * spot.span.size;
+        for (const [span, { ascender, descender, lineHeight }] of spanned) {
+          if (span.inherits) continue;
+          const box = Math.max(lineHeight, descender - ascender) * span.size * span.lineHeight;
+          if (!box) continue;
+          const top = (box - (descender - ascender) * span.size) / 2 - ascender * span.size;
           above = Math.max(above, top);
-          below = Math.max(below, own - top);
+          below = Math.max(below, box - top);
         }
         lineH = above + below;
       }
@@ -751,7 +760,7 @@ export class FontBook {
           const { span, lead, tail } = spot;
           let run = runs.at(-1);
           if (run?.span !== span.index || run.line !== selection.lines.length - 1) {
-            const primaryFace = present(span.fonts[0], 'primary font');
+            const { ascender, descender } = present(spanned.get(span), 'span metrics');
             run = {
               span: span.index,
               line: selection.lines.length - 1,
@@ -761,8 +770,8 @@ export class FontBook {
               tail: 0,
               baseline,
               size: span.size,
-              ascender: primaryFace.ascender * span.size,
-              descender: primaryFace.descender * span.size,
+              ascender: ascender * span.size,
+              descender: descender * span.size,
             };
             runs.push(run);
           }
@@ -808,6 +817,13 @@ export class FontBook {
   }
 }
 
+type LineMetrics = Pick<Font, 'ascender' | 'descender' | 'lineHeight'>;
+const lineMetrics = ({ ascender, descender, lineHeight }: LineMetrics) => ({ ascender, descender, lineHeight });
+function enlarge(line: ReturnType<typeof lineMetrics>, font: LineMetrics) {
+  line.ascender = Math.min(line.ascender, font.ascender);
+  line.descender = Math.max(line.descender, font.descender);
+  line.lineHeight = Math.max(line.lineHeight, font.lineHeight);
+}
 /** Finds the span at a range of the displayed text, asked in increasing order. */
 function spots(raw: string, text: string, style: TextStyle, spans: CharSpan[]) {
   const ranges = present(style.spans, 'text spans');
