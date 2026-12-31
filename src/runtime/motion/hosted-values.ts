@@ -17,6 +17,7 @@ import type { ViewStyle } from '../types.ts';
 type Link = Extract<AnimatedValueBinding, { layer: number }>;
 type Sample = {
   link: Link;
+  independent?: boolean;
   factorClock?: { uniform: Tween; factor: Tween };
   key: 'opacity' | 'translateX' | 'translateY' | 'scale' | 'scaleX' | 'scaleY' | 'rotate';
 };
@@ -136,6 +137,7 @@ export class HostedValues extends AnimatedValueSystem {
   }
   // Division cannot express an independent axis against a collapsed
   // uniform scale. Tween that axis in layer units until it reaches zero.
+  readonly uniformOrigins = new WeakSet<Tween>();
   readonly absoluteAxes = new WeakSet<Tween>();
   handoff(node: HostNode, style: ViewStyle, now: number) {
     const accepted = this.#accepted.get(node.id);
@@ -159,8 +161,11 @@ export class HostedValues extends AnimatedValueSystem {
         // normalized basis and seed both products, including the unbound
         // sibling which must still grow from zero.
         node.tweens.set('scale', settledTween([1], now));
-        node.tweens.set('scaleX', settledTween([pose.scaleX], now));
-        node.tweens.set('scaleY', settledTween([pose.scaleY], now));
+        for (const axis of ['scaleX', 'scaleY'] as const) {
+          const seed = settledTween([pose[axis]], now);
+          if (!accepted.links.some((sample) => sample.key === axis)) this.uniformOrigins.add(seed);
+          node.tweens.set(axis, seed);
+        }
         continue;
       }
       const origin = settledTween([collapsed ? 0 : pose[key]], now);
@@ -229,6 +234,7 @@ export class HostedValues extends AnimatedValueSystem {
     x: number,
     y: number,
     timeline: ReturnType<TimelineRegistry['values']>,
+    baseScale: number,
     controlled?: ReadonlySet<string>,
   ) {
     const layer = node.id;
@@ -245,7 +251,7 @@ export class HostedValues extends AnimatedValueSystem {
       this.#require(source);
       if (controlled?.has(property)) return;
       const link = { layer, channel: key, handle: source.handle, factor };
-      links.push({ link, key: property, factorClock });
+      links.push({ link, key: property, factorClock, independent: style.scale instanceof AnimatedNode });
       batch.bind!(link);
     };
     // A timeline may still run locally (unsupported track or capability).
@@ -269,7 +275,7 @@ export class HostedValues extends AnimatedValueSystem {
         }
         const uniform = node.tweens.get('scale');
         let clock: Sample['factorClock'];
-        if (uniform && timeline?.scale === undefined && !controlled?.has('scale')) {
+        if (uniform && timeline?.scale === undefined && !(style.scale instanceof AnimatedNode)) {
           // When a uniform binding becomes numeric, an independently bound
           // axis starts at its own accepted multiplier, not the old uniform
           // value. Follow the same clock without restarting it each paint.
@@ -277,8 +283,14 @@ export class HostedValues extends AnimatedValueSystem {
           // Keep an independent clock: sampling the uniform clears its spec
           // at settlement, including when autoreverse ends at the origin.
           if (prior?.factorClock?.uniform === uniform) clock = { uniform, factor: { ...prior.factorClock.factor } };
-          else if (prior && uniform.spec) clock = { uniform, factor: { ...uniform, from: [prior.link.factor] } };
-          if (clock) factor = sampleTween(clock.factor, now, defaults).value[0]!;
+          else if (prior && uniform.spec)
+            clock = { uniform, factor: { ...uniform, from: [prior.independent ? 1 : prior.link.factor] } };
+          if (clock) {
+            // Presence is already in the header. Apply its fraction once,
+            // not as part of the independent clock's starting value.
+            const fraction = controlled?.has('scale') && baseScale > 0 ? scale / baseScale : 1;
+            factor = sampleTween(clock.factor, now, defaults).value[0]! * fraction;
+          }
         }
         channel(axis, key, Math.max(0, factor), key, clock);
       } else if (timeline?.scale === undefined && !this.absoluteAxes.has(node.tweens.get(key)!))

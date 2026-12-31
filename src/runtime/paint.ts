@@ -230,7 +230,12 @@ export class Painter {
     if (node.reusablePaint) return target;
     const now = this.#f.now;
     const reducedMotion = this.#f.reducedMotion;
-    const channel = key === 'progressBar' || key === 'progressRing' ? 'progress' : key;
+    const values = node.ctx.animatedValues;
+    const uniformOrigin =
+      (key === 'scaleX' || key === 'scaleY') &&
+      values instanceof HostedValues &&
+      values.uniformOrigins.has(node.tweens.get(key)!);
+    const channel = uniformOrigin ? 'scale' : key === 'progressBar' || key === 'progressRing' ? 'progress' : key;
     const pending = node.transactions?.get(key);
     node.transactions?.delete(key);
     const property =
@@ -814,6 +819,7 @@ export class Painter {
         sx,
         sy,
         timeline,
+        sc!,
         controlled,
       );
       f.batch.openLayer(node.id, props);
