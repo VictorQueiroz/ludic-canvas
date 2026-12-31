@@ -1,9 +1,9 @@
 // Test oracle: read UTF-16 lines with explicit lengths, including embedded NUL.
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <hb-ot.h>
 #include <hb.h>
-#include <vector>
 
 int main(int argc, char **argv) {
   if (argc != 2)
@@ -15,15 +15,16 @@ int main(int argc, char **argv) {
   auto *font = hb_font_create(face);
   hb_ot_font_set_funcs(font);
   auto *buffer = hb_buffer_create();
-  std::uint32_t length;
+  static std::array<std::uint16_t, 65536> text;
+  std::uint32_t length = 0;
   while (std::fread(&length, 4, 1, stdin)) {
-    if (length > 65536)
+    if (length > text.size())
       return 3;
-    std::vector<std::uint16_t> text(length);
     if (std::fread(text.data(), 2, length, stdin) != length)
       return 4;
+    const auto units = static_cast<int>(length);
     hb_buffer_reset(buffer);
-    hb_buffer_add_utf16(buffer, text.data(), length, 0, length);
+    hb_buffer_add_utf16(buffer, text.data(), units, 0, units);
     hb_buffer_guess_segment_properties(buffer);
     hb_shape(font, buffer, nullptr, 0);
     unsigned count = 0;

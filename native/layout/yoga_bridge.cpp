@@ -8,6 +8,7 @@
 
 #include <yoga/Yoga.h>
 
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -20,7 +21,7 @@ extern "C" LC_IMPORT("lcl_measure") void lcl_host_measure(std::uint32_t context,
 
 namespace {
 
-float g_measureSlot[2] = {0.0f, 0.0f};
+std::array<float, 2> g_measureSlot{};
 
 YGConfigRef config() {
   static YGConfigRef instance = [] {
@@ -38,7 +39,11 @@ YGConfigRef config() {
   return instance;
 }
 
-YGNodeRef node(std::uint32_t handle) { return reinterpret_cast<YGNodeRef>(static_cast<std::uintptr_t>(handle)); }
+// Handles are addresses in this module's own 32-bit linear memory.
+YGNodeRef node(std::uint32_t handle) {
+  // NOLINTNEXTLINE(performance-no-int-to-ptr): the host ABI carries pointers as integers.
+  return reinterpret_cast<YGNodeRef>(static_cast<std::uintptr_t>(handle));
+}
 
 YGSize measureThroughHost(YGNodeConstRef n, float width, YGMeasureMode widthMode, float height,
                           YGMeasureMode heightMode) {
@@ -53,7 +58,7 @@ YGSize measureThroughHost(YGNodeConstRef n, float width, YGMeasureMode widthMode
 extern "C" {
 
 LC_EXPORT(lcl_abi_version) std::uint32_t lcl_abi_version() { return 2; }
-LC_EXPORT(lcl_measure_slot) float* lcl_measure_slot() { return g_measureSlot; }
+LC_EXPORT(lcl_measure_slot) float* lcl_measure_slot() { return g_measureSlot.data(); }
 LC_EXPORT(lcl_set_point_scale) void lcl_set_point_scale(float scale) { YGConfigSetPointScaleFactor(config(), scale); }
 
 LC_EXPORT(lcl_node_new) std::uint32_t lcl_node_new() {
@@ -75,6 +80,7 @@ LC_EXPORT(lcl_mark_dirty) void lcl_mark_dirty(std::uint32_t n) {
 
 // Leaf nodes measured by the host (text). context == 0 removes the measurer.
 LC_EXPORT(lcl_set_measured) void lcl_set_measured(std::uint32_t n, std::uint32_t context) {
+  // NOLINTNEXTLINE(performance-no-int-to-ptr): an opaque host token, never dereferenced.
   YGNodeSetContext(node(n), reinterpret_cast<void*>(static_cast<std::uintptr_t>(context)));
   YGNodeSetMeasureFunc(node(n), context ? measureThroughHost : nullptr);
   YGNodeSetNodeType(node(n), context ? YGNodeTypeText : YGNodeTypeDefault);
