@@ -1,5 +1,24 @@
 # ludic-canvas
 
+## 0.13.0
+
+### Minor Changes
+
+- 0e0177b: Add an opt-in, single-threaded Wasm commit mirror for portable roots. Default entry points continue to use TypeScript without loading the optional reactor.
+- ccd02f1: Delegate eligible style transitions to retained layer hosts, with release on matching lifecycle events and local sampling on other surfaces.
+- b8b0bc5: Expose root-local renderer features and fallback reasons. Automatic selection no longer silently retries WebGL after operational WebGPU failures.
+- d8974dc: Keep application motion canvases local unless they provide a recovery callback. Pass a container to let the compositor manage its own canvas and replace it after worker failure.
+- d19d3aa: Let canvas scroll regions ease accumulated keyboard and discrete wheel steps without smoothing continuous or host-owned gestures.
+- 27cc64f: Route component-owned animated values, derived expressions and scroll links to capable host compositors while retaining local playback on other renderers.
+
+### Patch Changes
+
+- 280623e: Invalidate retained label lookups when replacing a font atlas, including a replacement with the same dimensions.
+- b8e26ff: Let Escape dismiss the active dialog when the canvas has focus. Keep hidden native fields in DOM order so hiding one field does not reset its sibling's editing history.
+- 65349e4: Suspend motion scenes while their document is hidden, restore focus without scrolling after surface recovery, and ignore obsolete resize acknowledgements.
+- 8c4656e: Allow nested virtual lists to settle before painting. Preserve scroll positions and queued commands across display-hidden layouts, and discard commands when a scroll area unmounts before its first frame.
+- b23b848: Reuse WebGPU frame uniform staging storage within each renderer.
+
 ## 0.12.0
 
 ### Minor Changes
