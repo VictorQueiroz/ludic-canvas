@@ -29,6 +29,7 @@ import { selectionStyle } from './browser/selection-style.ts';
 import { backingLimit, managedBacking } from './browser/backing.ts';
 import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
+import { watchSurface } from './browser/surface-activity.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
 import type { ScrollMode } from './scroll.ts';
@@ -206,7 +207,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     liveImages = 0,
     raf = 0,
     running = false,
-    last = 0;
+    last = 0,
+    resting = false;
   const originalTabIndex = canvas.getAttribute('tabindex');
   const originalTouchAction = canvas.style.touchAction,
     originalCursor = canvas.style.cursor;
@@ -353,6 +355,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             batch = next;
             lost = false;
             last = 0;
+            runtime.frames.request();
             notify(options.onContextRestored);
           })().catch((error) => {
             if (!destroyed) report(error);
@@ -453,6 +456,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         microtask: (callback) => queueMicrotask(callback),
       },
     });
+    const { frames } = runtime;
     Object.assign(runtime.theme, options.theme);
     if (textSelection) runtime.selectionColor = textSelection.color;
     runtime.setTextScale(options.textScale ?? 1);
@@ -463,10 +467,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       const media = window.matchMedia('(prefers-reduced-motion: reduce)');
       const update = () => {
         preferences.browserReduced = media.matches;
+        frames.request();
       };
       update();
       media.addEventListener('change', update, { signal: lifetime.signal });
     }
+    runtime.input.onActivity = textures.onChange = frames.request;
+    watchSurface(canvas, a11y, frames.request, signal);
     const ui = runtime,
       cache = textures,
       context = gl;
@@ -487,6 +494,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       tooltips: ui.input.tooltips ?? noTooltips,
       selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
+      frames: { needed: frames.needed, request: frames.request, subscribe: frames.subscribe },
       render(element) {
         ensureAlive();
         ui.render(createElement(UIRootContext.Provider, { value: root }, element));
@@ -526,6 +534,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         };
         if (suspended) {
           last = 0;
+          frames.suspend();
           return info;
         }
         if (context) {
@@ -551,18 +560,30 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           }
         }
         cache.tick();
-        const dt = last ? Math.max(0, Math.min(0.1, (now - last) / 1000)) : 1 / 60;
+        // Nothing moved while no frame was needed, so motion starting now has not waited that long.
+        const longest = resting ? 1 / 60 : 0.1;
+        const dt = last ? Math.max(0, Math.min(longest, (now - last) / 1000)) : 1 / 60;
         last = now;
+        frames.begin();
         const renderer = present(batch, 'renderer');
-        const profile = ui.frame(
-          renderer,
-          cache,
-          fonts,
-          { width, height, dpr, layoutScale, cssWidth: rect.width, cssHeight: rect.height },
-          now,
-          dt,
-          options.profile,
-        );
+        let profile;
+        try {
+          profile = ui.frame(
+            renderer,
+            cache,
+            fonts,
+            { width, height, dpr, layoutScale, cssWidth: rect.width, cssHeight: rect.height },
+            now,
+            dt,
+            options.profile,
+          );
+          resting = !ui.moving;
+        } catch (error) {
+          // Drawing the same thing again would fail again. Wait for a change.
+          frames.suspend();
+          throw error;
+        }
+        frames.end(!resting);
         return {
           ...info,
           drawCalls: renderer.drawCalls + (nativeScrolling?.info.drawCalls ?? 0),
@@ -608,14 +629,17 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       setReducedMotion(enabled) {
         ensureAlive();
         preferences.override = enabled;
+        frames.request();
       },
       setMotion(motion) {
         ensureAlive();
         preferences.setMotion(motion);
+        frames.request();
       },
       setTheme(theme) {
         ensureAlive();
         Object.assign(ui.theme, theme);
+        frames.request();
       },
       preloadImages(ids) {
         ensureAlive();

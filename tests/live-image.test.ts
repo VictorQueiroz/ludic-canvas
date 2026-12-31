@@ -144,7 +144,7 @@ it('updates the asset version when another SVG size becomes resident', async () 
   vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage() {} }) }) });
   try {
     const loaded = vi.fn();
-    cache.onLoad = loaded;
+    cache.onChange = loaded;
     cache.get('vector', 64, 64);
     await vi.waitFor(() => expect(loaded).toHaveBeenCalledTimes(1));
     const version = cache.version('vector');

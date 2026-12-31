@@ -1,0 +1,68 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const surface = { x: 0, y: 0, width: 400, height: 300 };
+const shot = (page: Page) => page.screenshot({ clip: surface });
+const count = async (page: Page) => Number.parseInt(await page.locator('output').innerText());
+/** Waits until the root asks for nothing more, then checks that it was right: another frame draws the same. */
+async function settled(page: Page) {
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const [drawn = '', state] = (await page.locator('output').innerText()).split(' ');
+      const still = state === 'idle' && Number(drawn) === last;
+      last = Number(drawn);
+      return still;
+    })
+    .toBe(true);
+  const before = await shot(page);
+  // A synthetic click brings no pointer, focus or other input to the canvas.
+  await page.getByRole('button', { name: 'force' }).dispatchEvent('click');
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect((await shot(page)).equals(before)).toBe(true);
+  return before;
+}
+const act = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).dispatchEvent('click');
+
+for (const scroll of ['canvas', 'native']) {
+  test.describe(`${scroll} scrolling`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.goto(`/tests/browser/frames/?scroll=${scroll}`);
+      await expect(page.getByRole('button', { name: 'Target' })).toBeAttached();
+      await settled(page);
+    });
+
+    test('an unchanged root needs no frames', async ({ page }) => {
+      const drawn = await count(page);
+      await page.waitForTimeout(400);
+      expect(await count(page)).toBe(drawn);
+    });
+
+    for (const name of ['update', 'exit', 'image', 'live', 'value', 'snap', 'theme', 'scale', 'scroll', 'focus'])
+      test(`${name} asks for the frames that show it`, async ({ page }) => {
+        const before = await shot(page);
+        await act(page, name);
+        await expect.poll(async () => (await shot(page)).equals(before)).toBe(false);
+        await settled(page);
+      });
+
+    test('hover and wheel input are drawn until they rest', async ({ page, isMobile }) => {
+      test.skip(isMobile, 'Uses a mouse');
+      const before = await shot(page);
+      await page.mouse.move(40, 15);
+      await expect.poll(async () => (await shot(page)).equals(before)).toBe(false);
+      const hovered = await settled(page);
+      await page.mouse.move(60, 230);
+      await page.mouse.wheel(0, 60);
+      await expect.poll(async () => (await shot(page)).equals(hovered)).toBe(false);
+      await settled(page);
+    });
+
+    test('a resized canvas is drawn at its new size', async ({ page }) => {
+      await act(page, 'resize');
+      await expect.poll(() => page.locator('canvas').first().getAttribute('width')).not.toBeNull();
+      const density = await page.evaluate(() => Math.min(2, devicePixelRatio));
+      await expect(page.locator('canvas').first()).toHaveAttribute('width', String(Math.round(320 * density)));
+      await settled(page);
+    });
+  });
+}

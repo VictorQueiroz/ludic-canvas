@@ -1,6 +1,6 @@
 import { RangeWriter, RangeReader } from '../src/runtime/engine/ranges.ts';
 import { FixedText } from './support/fixed-text.ts';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Font, FontBook } from '../src/gfx/font.ts';
 import { RetainedLayerDecoder } from '../src/platform/layer-decoder.ts';
 import { DRAW_COMMAND_STRIDE as stride, DrawOp } from '../src/platform/draw-ops.ts';
@@ -17,10 +17,26 @@ import { defaultMetrics } from './support/json.ts';
 
 const metrics = defaultMetrics();
 const texture = (handle: string): TextureResource => ({ width: 8, height: 8, bytes: 256, handle });
-function surface(cached = true, version: 1 | 2 = 1) {
+/** The draws that can show, each with the clip it is under. */
+function drawn(commands: number[]) {
+  const draws: number[][] = [];
+  let clip: number[] = [];
+  for (let at = 0; at < commands.length; at += stride) {
+    const command = commands.slice(at, at + stride);
+    if (command[0] === DrawOp.Clip) clip = command[1] ? command.slice(2, 6) : [];
+    else if (!clip.length || (nth(clip, 2) > 0 && nth(clip, 3) > 0)) draws.push([...command, ...clip]);
+  }
+  return draws;
+}
+/** Moving a box can round its last digits differently from placing it. */
+const bounds = ({ abs }: HostNode) => [abs.x, abs.y, abs.w, abs.h].map((value) => Math.round(value * 1e6) / 1e6 + 0);
+/** An empty clip hides its node wherever it is. */
+const shownClip = ({ clip }: HostNode) => (clip && (clip.w <= 0 || clip.h <= 0) ? 'empty' : clip);
+/** Without a cache every paint walks everything. A direct surface has no recording to copy from. */
+function surface(cached: boolean | 'direct' = true, version: 1 | 2 = 1) {
   const painter = new Painter(),
     batch = new RecordingRenderer({ version });
-  if (!cached) Object.defineProperty(batch, 'recording', { value: undefined });
+  if (cached !== true) Object.defineProperty(batch, 'recording', { value: undefined });
   const fonts = new FontBook();
   fonts.add(
     new Font('default', 0, metrics, { ...texture('atlas'), width: metrics.atlas.width, height: metrics.atlas.height }),
@@ -63,6 +79,7 @@ function surface(cached = true, version: 1 | 2 = 1) {
   function paint(now = frame.now + 16) {
     frame.now = now;
     frame.time = now / 1000;
+    if (!cached) painter.invalidateRecording();
     batch.begin(400, 300, frame.time);
     try {
       painter.paint(root, frame);
@@ -73,7 +90,7 @@ function surface(cached = true, version: 1 | 2 = 1) {
       commands: [...batch.frame.commands],
       resources: batch.frame.resources,
       quads: batch.submittedQuads,
-      visible: painter.visible.map((n) => [n.id, { ...n.abs }, n.clip, n.paintedOpacity, n.paintedScrollY]),
+      visible: painter.visible.map((n) => [n.id, bounds(n), shownClip(n), n.paintedOpacity, n.paintedScrollY]),
       hits: painter.hitList.map((n) => n.id),
     };
   }
@@ -218,6 +235,147 @@ it('matches inline commands, resource slots, visible bounds and hits through ret
       absolute: expected.absolute.map((v): unknown => expect.closeTo(v, 4)),
     });
   }
+});
+
+describe.each([
+  ['recording', true],
+  ['drawing directly', 'direct'],
+] as const)('content outside its clip, %s', (_name, cached) => {
+  /** A 200 x 100 region of sections with text, overflowing children and clipped boxes. */
+  function page(walked: typeof cached | false) {
+    const at = surface(walked);
+    const region = at.add(at.root, { style: { overflow: 'hidden' } }, { x: 10, y: 10, w: 200, h: 100 });
+    const content = at.add(region, {}, { x: 0, y: 0, w: 200, h: 4000 });
+    const sections = Array.from({ length: 40 }, (_, i) => {
+      const section = at.add(content, button(), { x: 0, y: i * 100, w: 200, h: 60 });
+      const style = i % 3 ? {} : { shadow: true };
+      const text = { children: `Section ${i} with some words`, style: { fontSize: 12, color: '#ffffff', ...style } };
+      at.add(section, text, { x: 4, y: 4, w: 100, h: 14 }, 'text');
+      const box = at.add(
+        section,
+        {
+          style: {
+            overflow: i % 2 ? 'hidden' : 'visible',
+            ...(i % 5 ? {} : { glow: { color: '#ff0000', spread: 30 } }),
+          },
+        },
+        { x: 4, y: 30, w: 80, h: 20 },
+      );
+      at.add(box, { ...button(), style: { background: '#00ff00' } }, { x: 0, y: i % 4 ? 4 : 60, w: 40, h: 12 });
+      at.add(box, { src: 'image' }, { x: 50, y: 0, w: 12, h: 12 }, 'image');
+      return { section, text };
+    });
+    return { ...at, content, sections };
+  }
+  it('moves without being walked, and draws, hits and measures as if it were', () => {
+    const a = page(cached),
+      b = page(false);
+    const index = (nodes: HostNode[], root: HostNode) => {
+      const order = new Map<HostNode, number>();
+      const visit = (node: HostNode) => {
+        order.set(node, order.size);
+        for (const child of node.children) if (child instanceof HostNode) visit(child);
+      };
+      visit(root);
+      return nodes.map((node) => [order.get(node), bounds(node), shownClip(node)]);
+    };
+    const compare = () => {
+      // A glow stores the id of its node.
+      const draws = (from: number[]) =>
+        drawn(from).map((command) => (command[0] === DrawOp.Glow ? command.slice(0, 9) : command));
+      expect(draws(a.paint().commands)).toEqual(draws(b.paint().commands));
+      const [seen, expected] = [index(a.painter.visible, a.root), index(b.painter.visible, b.root)];
+      expect(seen).toEqual(expected);
+      expect(index(a.painter.hitList, a.root).map(([id]) => id)).toEqual(
+        index(b.painter.hitList, b.root).map(([id]) => id),
+      );
+      return b.painter.walked;
+    };
+    compare();
+    for (const y of [0, -13, -13, -57.5, -103, -640, -652, -640, -3950, -10, 0]) {
+      for (const { content } of [a, b]) content.update({ style: { translateY: y } });
+      compare();
+    }
+    for (const { content } of [a, b]) content.update({ style: { translateY: -6 } });
+    expect(compare()).toBe(203);
+    // The sections on screen, those within a glow of it and their parents.
+    expect(a.painter.walked).toBeLessThan(30);
+    // A change far away is drawn once it is reached.
+    for (const { sections } of [a, b]) {
+      const { section, text } = nth(sections, 30);
+      const node = present(section.children[0]);
+      if (node instanceof HostNode) node.update({ ...text, children: 'Changed while away' });
+    }
+    compare();
+    for (const { content } of [a, b]) content.update({ style: { translateY: -3000 } });
+    compare();
+  });
+});
+
+it('places a layer again when the hidden box around it moves', () => {
+  const [moved, full] = [true, false].map((cached) => {
+    const s = surface(cached, 2);
+    const region = s.add(s.root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 200, h: 100 });
+    const content = s.add(region, {}, { x: 0, y: 0, w: 200, h: 1000 });
+    const box = s.add(content, { style: { overflow: 'hidden' } }, { x: 0, y: 500, w: 100, h: 50 });
+    const layer = s.add(box, { layer: true, style: { scaleX: 2 } }, { x: 10, y: 10, w: 40, h: 20 });
+    const inner = s.add(layer, button(), { x: 5, y: 5, w: 10, h: 10 });
+    return (translateY: number) => {
+      content.update({ style: { translateY } });
+      s.paint();
+      return [bounds(layer), bounds(inner), layer.layerMatrix];
+    };
+  });
+  for (const y of [0, -20, -45]) expect(moved?.(y)).toEqual(full?.(y));
+});
+
+it.each([
+  ['right', -400],
+  ['center', -200],
+  ['left', 20],
+] as const)('draws %s-aligned text that shows although its box starts at %d', (textAlign, x) => {
+  const { add, root, paint } = surface();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 24 });
+  const text = add(
+    region,
+    { children: 'Hello', style: { fontSize: 14, textAlign } },
+    { x, y: 0, w: 500, h: 20 },
+    'text',
+  );
+  const glyphs = () => paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Glyph).length;
+  expect(glyphs()).toBeGreaterThan(0);
+  text.box = { ...text.box, x: 700 };
+  text.repaint();
+  expect(glyphs()).toBe(0);
+});
+
+it('draws glyphs that negative spacing carries back into the clip', () => {
+  const { add, root, paint } = surface();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 100, h: 100 });
+  const style = { fontSize: 14, letterSpacing: -1 } as const;
+  const text = add(region, { children: 'Hello World', style }, { x: 150, y: 10, w: 200, h: 20 }, 'text');
+  const glyphs = () => paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Glyph).length;
+  expect(glyphs()).toBeGreaterThan(0);
+  text.box = { ...text.box, x: 400 };
+  text.repaint();
+  expect(glyphs()).toBe(0);
+});
+
+it('draws the background of a span that reaches into the clip from text outside it', () => {
+  const { add, root, paint } = surface();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 200, h: 100 });
+  const spans = [{ start: 0, end: 5, style: { background: '#ff0000', paddingY: 80 } }];
+  const text = add(
+    region,
+    { children: 'Hello', spans, style: { fontSize: 14 } },
+    { x: 0, y: 150, w: 200, h: 20 },
+    'text',
+  );
+  const rects = () => paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Rect).length;
+  expect(rects()).toBe(1);
+  text.box = { ...text.box, y: 300 };
+  text.repaint();
+  expect(rects()).toBe(0);
 });
 
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
@@ -478,7 +636,11 @@ for (let seed = 1; seed <= 12; seed++)
             break;
         }
       }
-      expect(a.paint(), 'iteration ' + i).toEqual(b.paint());
+      const [{ quads: _seen, ...copied }, { quads: _expected, ...walked }] = [a.paint(), b.paint()];
+      expect({ ...copied, commands: drawn(copied.commands) }, 'iteration ' + i).toEqual({
+        ...walked,
+        commands: drawn(walked.commands),
+      });
     }
   });
 

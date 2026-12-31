@@ -56,14 +56,17 @@ export class TimelineRegistry {
   readonly reducedMotion: () => boolean;
   readonly motion: () => PlatformMotion | undefined;
   readonly #microtask: (callback: () => void) => void;
+  readonly #wake: () => void;
   constructor(
     reducedMotion: () => boolean,
     motion: () => PlatformMotion | undefined,
     microtask: (callback: () => void) => void,
+    wake: () => void = () => {},
   ) {
     this.reducedMotion = reducedMotion;
     this.motion = motion;
     this.#microtask = microtask;
+    this.#wake = wake;
   }
   enableHost() {
     this.#host = true;
@@ -82,6 +85,7 @@ export class TimelineRegistry {
       ids.add(timeline);
     }
     this.#pending.push({ type: 'create', timeline, sequence, description });
+    this.#wake();
     return timeline;
   }
   command(timeline: number, control: TimelineControl) {
@@ -90,6 +94,7 @@ export class TimelineRegistry {
     // A pause or speed change must not swallow a completion waiting for its microtask.
     if (control.type !== 'pause' && control.type !== 'speed') live.last = ++this.#sequence;
     this.#pending.push({ ...control, timeline, sequence: live.last });
+    this.#wake();
     if (control.type !== 'cancel') return;
     if (this.#host && this.#submitted.has(timeline)) this.#capture(timeline, live);
     this.#live.delete(timeline);

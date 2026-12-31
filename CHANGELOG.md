@@ -1,11 +1,5 @@
 # ludic-canvas
 
-## 0.14.1
-
-### Patch Changes
-
-- f0b574e: Rebuild the optional Wasm commit mirror with direct member initialization in its spring sampler. Results are unchanged.
-
 ## 0.14.0
 
 ### Minor Changes

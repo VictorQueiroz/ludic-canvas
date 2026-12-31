@@ -54,6 +54,8 @@ export interface RuntimeContext {
   animatedValues?: import('./motion/values.ts').AnimatedValueSystem;
   /** Paint alone by default. A tree change also invalidates the layout and scroll-region lists. */
   invalidate(change?: 'layout' | 'tree'): void;
+  /** Ask for a frame without discarding anything already prepared. */
+  wake?(): void;
   onError?: (error: unknown) => void;
   nextNodeId?: number;
   /** Contact permitted to release momentum until another writer takes over. */

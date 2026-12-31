@@ -38,6 +38,30 @@ const mixColor = (a: Rgba, b: Rgba, t: number): Rgba => [
   a[2] + (b[2] - a[2]) * t,
   a[3] + (b[3] - a[3]) * t,
 ];
+const inked = new WeakMap<ShapedText, readonly [x0: number, y0: number, x1: number, y1: number]>();
+/**
+ * Everything a shaped text can draw, in layout pixels. Its measured width is not enough: lines
+ * may be aligned within a wider box, and negative spacing can run glyphs back past their start.
+ */
+function ink(shaped: ShapedText) {
+  let bounds = inked.get(shaped);
+  if (!bounds) {
+    let [x0, y0, x1, y1] = [0, 0, shaped.width, shaped.height];
+    const add = (left: number, top: number, right: number, bottom: number) => {
+      x0 = Math.min(x0, left, right);
+      y0 = Math.min(y0, top);
+      x1 = Math.max(x1, left, right);
+      y1 = Math.max(y1, bottom);
+    };
+    for (const glyph of shaped.glyphs) add(glyph.x0, glyph.y0, glyph.x1, glyph.y1);
+    for (const run of shaped.runs ?? []) add(run.x0, 0, run.x1, 0);
+    for (const cell of shaped.selection.cells) add(cell.x0, 0, cell.x1, 0);
+    for (const line of shaped.selection.lines) add(line.x, line.y, line.x + line.width, line.y + line.height);
+    bounds = [x0, y0, x1, y1];
+    inked.set(shaped, bounds);
+  }
+  return bounds;
+}
 /** An optional authored number, or zero when it is missing or not finite. */
 const finite = (value: number | undefined) => (value !== undefined && Number.isFinite(value) ? value : 0);
 const isColor = (channels: readonly number[]): channels is Rgba => channels.length === 4;
@@ -151,6 +175,17 @@ export class Painter {
     this.#cache.invalidate();
   }
 
+  /** Something painted since this was last cleared changes by itself, so the next frame differs. */
+  moving = false;
+  /** Whether a scroll thumb is still going to fade out. */
+  get fading() {
+    return this.#indicators.some(({ visible, rested }) => visible && rested !== undefined);
+  }
+  #markChanging() {
+    this.moving = true;
+    if (this.#recording) this.#cache.markChanging();
+  }
+
   paint(root: HostNode, frame: PaintFrame, staged = false) {
     this.#configureMotion(frame);
     this.#f = frame;
@@ -165,7 +200,7 @@ export class Painter {
       this.#cache.invalidate();
       this.#recording = false;
       if (this.#surface) for (const exit of root.ctx.exits) exit.inMotion = false;
-    } else this.#recording = this.#cache.begin(frame, root, this.visible, this.hitList);
+    } else this.#recording = this.#surface && this.#cache.begin(frame, root, this.visible, this.hitList);
     this.#node(root, 0, 0, 1, undefined, 1, true);
     if (this.#surface) frame.blends?.stage(frame.now);
     if (this.#recording) this.#cache.finish();
@@ -271,7 +306,7 @@ export class Painter {
     if (tween !== prior) node.tweens.set(key, tween);
     if (!tween.spec) return tween.from;
     const sample = sampleTween(tween, this.#f.now, this.#defaults);
-    if (this.#recording && sample.running) this.#cache.markChanging();
+    if (sample.running) this.#markChanging();
     return sample.value;
   }
 
@@ -364,7 +399,7 @@ export class Painter {
       node.tweens.delete(key);
       return target;
     }
-    if (this.#recording) this.#cache.markChanging();
+    this.#markChanging();
     return sample.value[0] ?? NaN;
   }
 
@@ -651,7 +686,7 @@ export class Painter {
           : undefined,
       );
       if (node.exiting && !running) return;
-      if (running && this.#recording) this.#cache.markChanging();
+      if (running) this.#markChanging();
     }
     const timeline = node.retained ? node.retainedTimeline : node.ctx.timelines?.values(node);
     if (timeline && !node.retained) {
@@ -714,7 +749,7 @@ export class Painter {
         node.shownOrigin.moveX = x;
         node.shownOrigin.moveY = y;
       }
-      if (this.#recording && (x !== undefined || y !== undefined)) this.#cache.markChanging();
+      if (x !== undefined || y !== undefined) this.#markChanging();
       // Layout moves belong to placement. A hosted timeline replaces
       // the translation channel but must still see this displacement.
       px += (x ?? 0) * parentScale;
@@ -727,7 +762,7 @@ export class Painter {
     if (style.breathe && this.#decorationTime !== undefined && !breatheOnHost) {
       // Record the clock used for this sample. Descendant tweens can settle
       // during the walk and make a future breath eligible for delegation.
-      if (this.#recording) this.#cache.markChanging();
+      this.#markChanging();
       alphaFactor *= breatheFactor(style.breathe, node.id, this.#decorationTime);
     }
     if (node.retainedDisabled ?? node.props.disabled) alphaFactor *= 0.45;
@@ -841,7 +876,7 @@ export class Painter {
           const transition = transitionFor(node.props.transition, 'scale') ?? pendingScale;
           clock = this.#target(clock, [target], transition);
           const sample = sampleTween(clock, f.now, this.#defaults);
-          if (this.#recording && sample.running) this.#cache.markChanging();
+          if (sample.running) this.#markChanging();
           return { clock, value: sample.value[0] ?? NaN };
         },
         style,
@@ -1022,7 +1057,7 @@ export class Painter {
             spec: glowSpec(node.id, time, this.#scale),
           }));
           f.batch.patch?.('glowPulse', glow.pulse);
-        } else if (this.#recording && time !== undefined && glow.pulse) this.#cache.markChanging();
+        } else if (time !== undefined && glow.pulse) this.#markChanging();
         f.batch.glow(
           (ax + w / 2) * d,
           (glowY + h / 2) * d,
@@ -1132,7 +1167,7 @@ export class Painter {
             (this.#layer?.matrix[4] ?? 0) * d,
             (this.#layer?.matrix[5] ?? 0) * d,
           );
-          if (this.#recording && moving) this.#cache.markChanging();
+          if (moving) this.#markChanging();
         }
         if (progressBar) {
           const moving = drawProgressBar(
@@ -1145,7 +1180,7 @@ export class Painter {
             time,
             f.reducedMotion,
           );
-          if (this.#recording && moving) this.#cache.markChanging();
+          if (moving) this.#markChanging();
         }
       }
     }
@@ -1244,7 +1279,7 @@ export class Painter {
     if (!native && !node.scrollDriver && scrolls && w > 0 && h > 0 && node.contentHeight > viewportOf(node) + 1) {
       const shown = showThumb(node, f.now, this.#defaults, this.#scale);
       if (shown > 0) {
-        if (this.#recording && node.thumb) this.#indicators.push(node.thumb);
+        if (node.thumb) this.#indicators.push(node.thumb);
         const { length, start, track, width, inset } = geometry(node);
         const edge = (track + width) / 2;
         const left = across ? ax + start + inset : ax + w - edge;
@@ -1354,10 +1389,19 @@ export class Painter {
     const ts = node.textStyle();
     const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
+    // Decoration and shadows may leave the glyphs and lines by less than the text's largest size, and
+    // backgrounds by their padding too.
+    const spans = shaped.runs && node.spanPaint();
+    const around =
+      (ts.spans ?? []).reduce((most, span) => Math.max(most, (span.size ?? 0) * scale), size) +
+      (spans ?? []).reduce((most, { box }) => Math.max(most, (box?.paddingY ?? 0) * scale), 0);
+    const [x0, y0, x1, y1] = ink(shaped);
+    const [left, top, wide, high] = [x + x0 * scale, y + y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale];
+    if (this.#recording) this.#cache.text(left, top, wide, high, around);
+    if (!this.#overlaps(clip, left - around, top - around, left + wide + around, top + high + around)) return shaped;
     const range = (font: ReturnType<typeof f.fonts.get>, own?: number) =>
       Math.max(1, font.distanceRange * (((own === undefined ? size : own * scale) * d) / font.atlasEm));
     const base = stateColor('color', style.color ?? f.textColor);
-    const spans = shaped.runs && node.spanPaint();
     const marks = spans && spanMarks(shaped, spans);
     const mark = (line: boolean) => {
       for (const m of marks ?? []) {
@@ -1668,7 +1712,7 @@ export class Painter {
         spec: dashSpec(dash, speed, time, this.#scale),
       }));
       f.batch.patch?.('dashOffset');
-    } else if (this.#recording && time !== undefined && dash > 0 && speed) this.#cache.markChanging();
+    } else if (time !== undefined && dash > 0 && speed) this.#markChanging();
     f.batch.line(
       (px + from[0] * scale) * d,
       (py + from[1] * scale) * d,

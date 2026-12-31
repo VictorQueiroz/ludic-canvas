@@ -109,6 +109,7 @@ export function createScrollHandle(): ScrollHandle {
       state.reveal = undefined;
       state.pending = offset;
       state.restore = undefined;
+      state.node?.ctx.wake?.();
     },
     scrollBy(delta: number) {
       finite(delta);
@@ -116,6 +117,7 @@ export function createScrollHandle(): ScrollHandle {
       finite(offset);
       state.reveal = undefined;
       state.pending = offset;
+      state.node?.ctx.wake?.();
     },
   });
   stores.set(handle, state);
@@ -376,6 +378,7 @@ export function setScrollPosition(node: HostNode, offset: number, contact?: obje
   node.scrollSeek = undefined;
   node.scrollY = Math.max(0, Math.min(offset, maxScroll(node)));
   node.scrollDriver?.setOffset(node.scrollY);
+  node.ctx?.wake?.();
 }
 
 /**
@@ -726,4 +729,5 @@ export function restoreScrollAnchor(handle: ScrollHandle, offset: number) {
   finite(offset);
   state.restore = { from: state.snapshot.offset, to: offset };
   state.pending = offset;
+  state.node?.ctx.wake?.();
 }

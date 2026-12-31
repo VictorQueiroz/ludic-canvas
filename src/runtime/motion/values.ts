@@ -53,6 +53,8 @@ export class AnimatedValueSystem {
   reducedMotion: () => boolean = () => false;
   /** The host duration multiplier, sampled when starting an animation. */
   animationScale: () => number = () => 1;
+  /** Values changed here are shown by the next frame. */
+  wake: () => void = () => {};
   readonly now: () => number;
 
   constructor(now: () => number, send?: (commands: AnimatedValueCommand[]) => void) {
@@ -95,7 +97,9 @@ export class AnimatedValueSystem {
 
   /** A value changed without the compositor: the painter shows it in the next frame. */
   changed(value: AnimatedValue) {
-    if (!this.native) this.#changed.add(value.handle);
+    if (this.native) return;
+    this.#changed.add(value.handle);
+    this.wake();
   }
 
   /** The current frame already consumed this follower. Leave unrelated writes pending. */
@@ -106,6 +110,7 @@ export class AnimatedValueSystem {
 
   run(value: AnimatedValue) {
     this.#running.add(value);
+    this.wake();
   }
 
   /** Samples the values the TypeScript evaluator animates at the frame's time. */
