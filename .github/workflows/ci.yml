@@ -126,6 +126,12 @@ jobs:
           CXX: clang++-18
         run: bash native/engine/check.sh
       - run: npm run check
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always() && hashFiles('build/differential/report.json') != ''
+        with:
+          name: installed-engine-${{ matrix.os }}
+          path: build/differential/
+          if-no-files-found: error
       - run: npm run format:check
       - run: npm pack --dry-run
   browser-tests:

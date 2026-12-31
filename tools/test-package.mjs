@@ -60,6 +60,10 @@ try {
     { cwd: project },
   );
   const installed = join(project, 'node_modules/ludic-canvas');
+  execFileSync(process.execPath, ['tools/engine/differential.ts', join(installed, 'assets/engine.wasm')], {
+    cwd: root,
+    stdio: 'inherit',
+  });
   const metadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   const bin = join(installed, metadata.bin['ludic-canvas']);
   await access(join(project, 'node_modules/.bin', process.platform === 'win32' ? 'ludic-canvas.cmd' : 'ludic-canvas'));
