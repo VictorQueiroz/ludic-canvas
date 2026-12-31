@@ -1,5 +1,18 @@
 # ludic-canvas
 
+## 0.14.0
+
+### Minor Changes
+
+- e298290: Send native accessibility and editor updates as binary field changes rather than complete JSON snapshots. Rebuild the experimental native host and its bundle together.
+- 8c8fbc4: Expose an experimental single-face LTR shaping provider under ludic-canvas/shaping. Install the optional harfbuzzjs peer to use it. The default atlas renderer is unchanged.
+
+### Patch Changes
+
+- ec2820a: Check module exports and native messages at their boundaries. A layout or engine module with a missing or mismatched export is rejected when it loads, and a failed copy, list focus or scroll animation is reported instead of being dropped.
+- 58151cf: Deliver native macOS input directly to Hermes without serializing events to JSON. Preserve editor UTF-16 code units and the existing synchronous cancellation result.
+- 1dd0e30: Ignore late host scroll writes after a region detaches, even when the same node has already reattached.
+
 ## 0.13.0
 
 ### Minor Changes
