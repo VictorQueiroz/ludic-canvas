@@ -283,8 +283,12 @@ export class HostedValues extends AnimatedValueSystem {
           // Keep an independent clock: sampling the uniform clears its spec
           // at settlement, including when autoreverse ends at the origin.
           if (prior?.factorClock?.uniform === uniform) clock = { uniform, factor: { ...prior.factorClock.factor } };
-          else if (prior && uniform.spec)
-            clock = { uniform, factor: { ...uniform, from: [prior.independent ? 1 : prior.link.factor] } };
+          else if (uniform.spec && (prior?.independent || prior?.factorClock)) {
+            // Retarget the unmodulated clock, not the previous link (which
+            // includes transient presence). Do not mutate accepted state.
+            const from = prior.factorClock ? sampleTween({ ...prior.factorClock.factor }, now, defaults).value[0]! : 1;
+            clock = { uniform, factor: { ...uniform, from: [from] } };
+          }
           if (clock) {
             // Presence is already in the header. Apply its fraction once,
             // not as part of the independent clock's starting value.

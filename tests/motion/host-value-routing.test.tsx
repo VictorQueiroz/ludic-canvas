@@ -715,38 +715,53 @@ test.each(['scaleX', 'scaleY'] as const)(
   },
 );
 
-test('a numeric uniform handoff composes with the running entrance', async () => {
-  const { ui, present, clock } = fixture();
-  onTestFinished(ui.destroy);
-  const enter = { scale: 0, animation: linear };
-  let mounted = false,
-    changed = false;
-  function Card({ numeric = false }) {
-    useLayoutEffect(() => {
-      mounted = true;
-      changed = numeric;
-    }, [numeric]);
-    const uniform = useAnimatedValue(2);
-    const axis = useAnimatedValue(3);
-    return (
-      <View layer enter={enter} transition={linear} style={{ ...style, scale: numeric ? 4 : uniform, scaleX: axis }} />
-    );
-  }
-  ui.render(<Card />);
-  await vi.waitFor(() => expect(mounted).toBe(true), { interval: 2 });
-  ui.frame();
-  present(0);
-  clock.set(50);
-  ui.frame();
-  expect([...present(50).slice(11, 13)]).toEqual([1.5, 1]);
-  ui.render(<Card numeric />);
-  await vi.waitFor(() => expect(changed).toBe(true), { interval: 2 });
-  for (const t of [50, 75, 99, 100, 101, 150]) {
-    clock.set(t);
+test.each([false, true])(
+  'a numeric uniform handoff composes with the running entrance, retarget: %s',
+  async (retarget) => {
+    const { ui, present, clock } = fixture();
+    onTestFinished(ui.destroy);
+    const enter = { scale: 0, animation: linear };
+    let mounted = false,
+      changed = 0;
+    function Card({ numeric = 0 }) {
+      useLayoutEffect(() => {
+        mounted = true;
+        changed = numeric;
+      }, [numeric]);
+      const uniform = useAnimatedValue(2);
+      const axis = useAnimatedValue(3);
+      return (
+        <View layer enter={enter} transition={linear} style={{ ...style, scale: numeric || uniform, scaleX: axis }} />
+      );
+    }
+    ui.render(<Card />);
+    await vi.waitFor(() => expect(mounted).toBe(true), { interval: 2 });
     ui.frame();
-    const frame = present(t);
-    const p = (t - 50) / 100;
-    expect(frame[11]).toBeCloseTo(3 * (1 + 3 * p) * Math.min(1, t / 100));
-    expect(frame[12]).toBeCloseTo((2 + 2 * p) * Math.min(1, t / 100));
-  }
-});
+    present(0);
+    clock.set(50);
+    ui.frame();
+    expect([...present(50).slice(11, 13)]).toEqual([1.5, 1]);
+    ui.render(<Card numeric={4} />);
+    await vi.waitFor(() => expect(changed).toBe(4), { interval: 2 });
+    for (const t of [50, 75, 99, 100, 101, 150]) {
+      clock.set(t);
+      ui.frame();
+      if (retarget && t === 75) {
+        expect(present(75)[11]).toBeCloseTo(3.9375);
+        ui.render(<Card numeric={6} />);
+        await vi.waitFor(() => expect(changed).toBe(6), { interval: 2 });
+        ui.frame();
+      }
+      const frame = present(t);
+      if (retarget && t >= 75) {
+        const p = (t - 75) / 100;
+        expect(frame[11]).toBeCloseTo(3 * (1.75 + 4.25 * p) * Math.min(1, t / 100));
+        expect(frame[12]).toBeCloseTo((2.5 + 3.5 * p) * Math.min(1, t / 100));
+        continue;
+      }
+      const p = (t - 50) / 100;
+      expect(frame[11]).toBeCloseTo(3 * (1 + 3 * p) * Math.min(1, t / 100));
+      expect(frame[12]).toBeCloseTo((2 + 2 * p) * Math.min(1, t / 100));
+    }
+  },
+);
