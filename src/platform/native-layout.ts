@@ -9,6 +9,7 @@ export interface NativeLayoutBinding {
   layout(context: number, operation: number, ...args: number[]): number;
   layoutMarginBottom?(context: number, node: number): number;
   readLayouts(context: number, nodes: Uint32Array, boxes: Float32Array): void;
+  readChangedLayouts?(context: number, nodes: Uint32Array, boxes: Float32Array, moved: Uint32Array): number;
 }
 
 export class NativeYogaLayout implements LayoutBackend {
@@ -91,5 +92,12 @@ export class NativeYogaLayout implements LayoutBackend {
     if (this.#disposed) throw new Error('Layout context destroyed');
     if (boxes.length < nodes.length * 4) throw new Error('Layout result buffer is too small');
     this.#binding.readLayouts(this.#context, nodes, boxes);
+  }
+  /** Undefined with an engine built before this operation. */
+  readChangedLayouts(nodes: Uint32Array, boxes: Float32Array, moved: Uint32Array) {
+    if (this.#disposed) throw new Error('Layout context destroyed');
+    if (boxes.length < nodes.length * 4 || moved.length < nodes.length)
+      throw new Error('Layout result buffer is too small');
+    return this.#binding.readChangedLayouts?.(this.#context, nodes, boxes, moved);
   }
 }

@@ -138,8 +138,16 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       this.#present(node) &&
       !node.props.disabled &&
       inside(node, this.modal) &&
-      this.painter.hitList.includes(node),
+      this.#hit(node),
     );
+  }
+  // Every control is checked against the whole list, which a paint replaces and then fills.
+  #hits: { list: readonly HostNode[]; count: number; nodes: Set<HostNode> } | undefined;
+  #hit(node: HostNode) {
+    const list = this.painter.hitList;
+    if (this.#hits?.list !== list || this.#hits.count !== list.length)
+      this.#hits = { list, count: list.length, nodes: new Set(list) };
+    return this.#hits.nodes.has(node);
   }
   #canFocus(n: HostNode | undefined): n is HostNode {
     return (
@@ -397,7 +405,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     // Refresh editor text without spending a pending focus paint.
     this.afterPaint(false);
   }
-  #semantic(n: HostNode, hidden: boolean): SemanticNode {
+  #semantic(n: HostNode, hidden: boolean, label = labelOf(n)): SemanticNode {
     let parent = n.parent;
     while (parent && !group(parent)) parent = parent.parent;
     const p = n.props,
@@ -408,7 +416,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       parent: parent?.semanticKey,
       id: p.id,
       role: editor ? 'textbox' : (p.role ?? (keyboardRegion(n) ? 'region' : n.type === 'text' ? 'text' : 'button')),
-      label: labelOf(n),
+      label,
       x: abs.x,
       y: abs.y,
       width: abs.w,
@@ -517,7 +525,8 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         while (owner && !control(owner)) owner = owner.parent;
         if (owner) continue;
       }
-      if (!labelOf(n) && !group(n)) continue;
+      const label = labelOf(n);
+      if (!label && !group(n)) continue;
       this.#nodes.set(n.semanticKey, n);
       if (painted && n.props.autoFocus && !this.#autoFocused.has(n) && this.#canFocus(n)) {
         this.#autoFocused.add(n);
@@ -535,7 +544,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
           };
         }
       }
-      semantics.push(this.#semantic(n, !inside(n, modal) && !inside(modal ?? n, n)));
+      semantics.push(this.#semantic(n, !inside(n, modal) && !inside(modal ?? n, n), label));
     }
     for (const [key, n] of this.#editors) if (!this.#nodes.has(key)) semantics.push(this.#semantic(n, true));
     this.#host.syncSemantics(semantics);

@@ -10,6 +10,7 @@ import { AnimatedValue } from '../src/runtime/motion/animated-value.ts';
 import { AnimatedValueSystem } from '../src/runtime/motion/values.ts';
 import { HostNode, type RuntimeContext, type Box } from '../src/runtime/nodes.ts';
 import { Painter, type PaintFrame } from '../src/runtime/paint.ts';
+import { TextBatchHandle } from '../src/runtime/text-batch.ts';
 import type { AnyProps, HostType } from '../src/runtime/types.ts';
 import { present } from '../src/present.ts';
 import { last, nth } from './support/narrow.ts';
@@ -375,6 +376,55 @@ describe.each([
     // Text and edges land on different parts of a pixel after any other distance.
     expect(compare(60 * step * 3 + step * 1.3)).toBeGreaterThan(3 + 4 * 6);
   });
+});
+
+it('walks only the glows that follow the pointer when it moves', () => {
+  const { add, root, batch, frame, paint, painter } = surface();
+  const innerGlow = vi.fn();
+  Object.assign(batch, { innerGlow });
+  const glow = { color: '#ff0000', sigma: 4, floor: 0 };
+  for (let i = 0; i < 5; i++) add(add(root, button()), button());
+  add(root, { style: { innerGlow: { ...glow, x: 1, y: 1 } } });
+  add(root, { style: { innerGlow: { ...glow, followPointer: true } } });
+  paint();
+  innerGlow.mockClear();
+  frame.pointer = [30, 40];
+  paint();
+  expect(painter.walked).toBe(2);
+  expect(innerGlow).toHaveBeenCalledOnce();
+  expect(innerGlow.mock.lastCall?.[6]).toEqual([30, 40, 4, 0]);
+});
+
+it('leaves out native text, batched text and lines outside the clip, but keeps their runs', () => {
+  const { add, root, paint } = surface(false);
+  const provider = new FixedText();
+  root.ctx.nativeText = provider;
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 200, h: 80 });
+  const content = add(region, {}, { x: 0, y: 0, w: 200, h: 1000 });
+  for (let i = 0; i < 10; i++) {
+    const y = i * 100;
+    add(content, { children: 'Row ' + i, style: { fontSize: 10, shadow: true } }, { x: 0, y, w: 100, h: 10 }, 'text');
+    add(content, { from: [0, y + 50], to: [100, y + 60], width: 4 }, undefined, 'line');
+  }
+  const batch = new TextBatchHandle();
+  batch.set({
+    rects: Array.from({ length: 10 }, (_, i) => ({ x: 0, y: i * 100, width: 9, height: 9, color: '#ff0000' })),
+    texts: Array.from({ length: 10 }, (_, i) => ({ x: 0, y: i * 100, height: 9, text: 'Cell ' + i, color: '#ff0000' })),
+  });
+  add(content, { batch, style: { fontSize: 10 } }, { x: 0, y: 0, w: 200, h: 1000 }, 'texts');
+  const count = () => {
+    const { commands } = paint();
+    const ops = commands.filter((_, i) => i % stride === 0);
+    return [DrawOp.TextRun, DrawOp.Line, DrawOp.Rect].map((op) => ops.filter((value) => value === op).length);
+  };
+  // One label with its shadow and one cell, one line and one cell background.
+  expect(count()).toEqual([3, 1, 1]);
+  const runs = provider.runs.size;
+  expect(runs).toBe(20);
+  // Glyphs can reach past their lines, so text just outside either edge is still drawn.
+  content.update({ style: { translateY: -515 } });
+  expect(count()).toEqual([6, 1, 0]);
+  expect(provider.runs.size).toBe(runs);
 });
 
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {

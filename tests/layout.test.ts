@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { NativeYogaLayout } from '../src/platform/native-layout.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 import { EnumProp, LengthProp, NumberProp, FLEX_DIRECTION, Unit, Edge } from '../src/wasm/abi.ts';
@@ -110,4 +110,17 @@ it('guards the optional native margin accessor without adding an operation to le
   expect(current.marginBottom(6)).toBe(46);
   current.dispose();
   expect(() => current.marginBottom(6)).toThrow(/destroyed/);
+});
+
+it('reads only changed boxes through native bindings that can', () => {
+  const buffers = [new Uint32Array(2), new Float32Array(8), new Uint32Array(2)] as const;
+  const binding = { createLayout: () => 4, layout: () => 0, readLayouts: () => {} };
+  expect(new NativeYogaLayout(binding).readChangedLayouts(...buffers)).toBeUndefined();
+  const readChangedLayouts = vi.fn(() => 1);
+  const layout = new NativeYogaLayout({ ...binding, readChangedLayouts });
+  expect(layout.readChangedLayouts(...buffers)).toBe(1);
+  expect(readChangedLayouts).toHaveBeenCalledWith(4, ...buffers);
+  expect(() => layout.readChangedLayouts(buffers[0], buffers[1], new Uint32Array(1))).toThrow(/too small/);
+  layout.dispose();
+  expect(() => layout.readChangedLayouts(...buffers)).toThrow(/destroyed/);
 });

@@ -27,6 +27,16 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
   layout.insert(parent, child, 0);
   layout.calculate(parent, 400, 200);
   check(layout.marginBottom?.(child) === 40, 'Resolved percentage margin');
+  const nodes = new Uint32Array([parent, child]),
+    boxes = new Float32Array(8),
+    moved = new Uint32Array(2);
+  check(layout.readChangedLayouts?.(nodes, boxes, moved), 'First layout read');
+  check(boxes[2] === 400 && boxes[3] === 200, 'Layout box');
+  check(layout.readChangedLayouts?.(nodes, boxes, moved) === 0, 'Unchanged layout read');
+  layout.setLength(child, LengthProp.Height, 0, 30, Unit.Point);
+  layout.calculate(parent, 400, 200);
+  check(layout.readChangedLayouts?.(nodes, boxes, moved) === 1 && moved[0] === 1, 'Changed layout read');
+  check(boxes[7] === 30, 'Changed layout box');
   layout.remove(parent, child);
   layout.free(child);
   layout.free(parent);

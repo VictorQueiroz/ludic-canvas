@@ -140,8 +140,8 @@ function changing(node: HostNode) {
 
 /** Whether a node in a moved branch draws the same, only elsewhere. */
 function movable(node: HostNode) {
-  // A focus ring reaches outside the extent, and an inner glow may follow the pointer.
-  return !node.focusT && !node.props.style?.innerGlow && !node.ctx.timelines?.values(node);
+  // A focus ring reaches outside the extent.
+  return !node.focusT && !node.ctx.timelines?.values(node);
 }
 
 /**
@@ -208,7 +208,6 @@ export class PaintCache {
       frame.fonts,
       ...frame.fonts.all(),
     ];
-    if (frame.batch.innerGlow) inputs.push(frame.pointer?.[0], frame.pointer?.[1]);
     if (
       last &&
       last.batch === frame.batch &&
@@ -309,6 +308,8 @@ export class PaintCache {
     // Re-read them on traversal, but let the root retain a fully idle frame.
     const style = node.props.style;
     if (changing(node)) this.markChanging();
+    // The pointer moves without a commit.
+    else if (style?.innerGlow?.followPointer && this.#frame.batch.innerGlow) this.#changing++;
     else if (node.type === 'line') {
       // Lines depend on the parent box; never replay them in a moved subtree.
       this.#changing++;
