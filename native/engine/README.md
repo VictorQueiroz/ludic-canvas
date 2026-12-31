@@ -355,3 +355,19 @@ check returns the TypeScript mode with a reason. Each mirror must be attached
 to its own layout before creating a portable root, then disposed after the UI.
 This opt-in duplicates commit work for comparison; it does **not** switch the
 renderer, replace the authoritative layout or qualify a production migration.
+
+### Differential replay
+
+Run npm run test:package. The independent consumer loads its installed
+engine.wasm in a new process. Its layout and motion checks write the original
+module, hash, expected/actual values, fixture ID, revision and command to
+build/differential. From that revision, replay with the recorded command.
+Append --inject-mismatch to change one sparse count; the same assertion must
+exit nonzero. A native word pin independently fixes the v1 mutation bytes;
+test reactors also check cross-language writes and version rejection.
+
+The browser matrix uses the distribution asset by default. The installed
+consumer separately checks bundling, opt-out and teardown. Coverage for
+recording, input and platform semantics lives in their browser suites, not
+in the standalone Wasm layout probe. Inspect browser traces and skips there.
+These are deterministic gates, not timing budgets or a hardware baseline.
