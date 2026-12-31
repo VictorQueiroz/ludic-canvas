@@ -291,6 +291,7 @@ export class FontBook {
   readonly #reported = new Set<string>();
   readonly #onDiagnostic?: (diagnostic: FontDiagnostic) => void;
   #cachedGlyphs = 0;
+  #generation = 0;
 
   constructor(onDiagnostic?: (diagnostic: FontDiagnostic) => void) {
     this.#onDiagnostic = onDiagnostic;
@@ -304,6 +305,7 @@ export class FontBook {
   }
 
   #clearCache() {
+    this.#generation++;
     this.#cache.clear();
     this.#styleKeys = new WeakMap();
     this.#cachedGlyphs = 0;
@@ -360,6 +362,7 @@ export class FontBook {
         names,
         fonts: names.map((name) => this.get(name)),
         prefix: JSON.stringify([
+          this.#generation,
           names,
           style.size,
           style.lineHeight ?? 1,
