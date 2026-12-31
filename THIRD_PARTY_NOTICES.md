@@ -25,3 +25,10 @@ source into generated projects as `fonts/Interface.ttf`, together with
 the pinned repository font and license by the public-distribution audit.
 
 The portable font compiler in assets/fontgen.wasm also includes FreeType 2.14.3 (selected FreeType License, licenses/FreeType-FTL.txt and licenses/FreeType-LICENSE.txt), its bundled zlib (licenses/FreeType-bundled-zlib.txt), and Brotli 1.1.0 (MIT, licenses/Brotli-MIT.txt). These dependencies are used for offline outline-font decoding, including WOFF and WOFF2. Build inputs, compiler and artifact hash are recorded in assets/fontgen-provenance.json. The WASI/LLVM notices above apply to this module as well.
+
+The optional experimental shaping subpath loads the consumer-installed
+[harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs) peer (MIT). Neither that
+binding nor its Wasm is included in this tarball. When distributing an app
+that bundles the peer, include its notices and those for
+[HarfBuzz](https://github.com/harfbuzz/harfbuzz/blob/main/COPYING) as well
+as the license for each font you supply.

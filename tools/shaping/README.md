@@ -1,6 +1,6 @@
 # Optional shaping experiment
 
-Only the browser probe calls createShaper. The package entry points still use
+Import createShaper from ludic-canvas/shaping explicitly. The default entries use
 offline atlases; no new runtime dependency or automatic font download. The probe
 uses the template Interface.ttf (109,428 bytes, OFL) and harfbuzzjs 1.6.4
 (444,394-byte Wasm, plus JS). Retain the font, binding (MIT) and upstream
@@ -21,3 +21,12 @@ memory), one measure callback over two layouts. This is not a speed comparison
 or qualification. The experiment covers one horizontal LTR face, cluster
 wrapping and single-line ranges, not fallback, bidi, rasterization or complete
 editing. Missing glyphs may agree on both sides. Keep the atlas default.
+
+Install the matching optional peer (harfbuzzjs 1.6.4) in the consuming
+project. Supply your own licensed font as ArrayBuffer. The root and core
+entries do not import this subpath. The browser consumer test builds without
+the peer first and checks emitted assets separately from network activity.
+An explicit dynamic import in the second build emits a 444,394-byte module
+and the example 109,428-byte font but requests neither before use. Handle
+missing assets and unsupported styles at the call site and keep the atlas
+path available. This experimental API is not an automatic text renderer.
