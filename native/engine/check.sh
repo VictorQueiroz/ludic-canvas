@@ -41,3 +41,6 @@ cmake --fresh -S native/engine -B build/engine-sanitize -DCMAKE_BUILD_TYPE=Debug
   -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
 cmake --build build/engine-sanitize --parallel 2
 ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build/engine-sanitize --output-on-failure
+
+# Release reactor must not acquire test-only exports or stale packaged bytes.
+cmp build/engine-wasm/engine.wasm assets/engine.wasm

@@ -355,3 +355,21 @@ update. Desktop WebGL 1 without extensions took 1.4 ms for the first
 encode/submit and 0.3 ms on the next draw (readback excluded); software
 GPU, not a budget comparison. Use webgl.spec.ts separately for shared
 state and instanced versus indexed rectangle parity.
+
+### Optional package reactor
+
+The engine-reactor target links only reachable shipping objects from the
+library, never the contract or its fixtures. Rebuild with the pinned WASI SDK
+above; after intentionally changing runtime code copy build/engine-wasm/engine.wasm
+to assets/engine.wasm and review the binary delta. CI compares the bytes. This
+is distinct from the existing Yoga layout module. The first packaged build
+is 205,627 bytes (SHA-256 78083ebe4d65eee85fc55fc808ffb033b4a16a9db96a6aacb3faae4879b613ca).
+The executable has no imports, shared memory or test export.
+
+Prepare one module per thread from a trusted, matching installation. Reuse
+the returned factory across roots. A different compiled module cannot silently
+reuse the first instance. Pass no loader to opt out. A failed load or ABI
+check returns the TypeScript mode with a reason. Each mirror must be attached
+to its own layout before creating a portable root, then disposed after the UI.
+This opt-in duplicates commit work for comparison; it does **not** switch the
+renderer, replace the authoritative layout or qualify a production migration.

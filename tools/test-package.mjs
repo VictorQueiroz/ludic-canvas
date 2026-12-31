@@ -27,6 +27,9 @@ try {
     'dist/text-input.d.ts',
     'dist/runtime/editing.js',
     'assets/fontgen.wasm',
+    'assets/engine.wasm',
+    'dist/engine.d.ts',
+    'dist/engine.js',
     'font-atlas.schema.json',
     'licenses/FreeType-FTL.txt',
   ])
