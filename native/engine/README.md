@@ -337,3 +337,18 @@ The stalled consumer in range-pixels.spec.ts (seed 88, installed Chrome)
 delivered 1,024 ordered records despite 933 visual replacements and 21
 rejections. Peak ownership was three leases (base, active, pending) plus
 at most 32 ordered bytes. This bounds count, not arbitrary input frame size.
+
+### Visible input coordinates
+
+Only publish the layer map of the frame actually shown. Range decoding yields
+complete commands, including reused layers. For already-sampled frames,
+presentedLayers composes CSS matrices at presentation, with the same DPR as
+paint. A pending packet, transport acknowledgement or unsampled motion target
+is not presentation. Keep the old map while replacing queued frames. On loss
+publish an empty map so capture cancels instead of falling through to layout.
+
+The root pointer router owns reverse paint order, modal exclusion, ancestor
+clips in each local space, and cancellation at the last valid local point.
+Wheel routing uses the same map. Host coordinates, cursor and capture APIs stay
+in the adapter. The differential probe exercises the range consumer locally,
+not cross-thread presentation timing or a new native event dispatcher.
