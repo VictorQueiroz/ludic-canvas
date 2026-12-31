@@ -62,9 +62,7 @@ function Scene() {
       />
       <View transition={120} style={{ width: 30, height: 20, background: '#0000ff', translateX: moved ? 100 : 0 }} />
       <View style={{ width: 30, height: 20, background: '#ffffff', translateX: x }} />
-      {shown && (
-        <View exit={{ opacity: 0, duration: 120 }} style={{ width: 30, height: 20, background: '#888888' }} />
-      )}
+      {shown && <View exit={{ opacity: 0, duration: 120 }} style={{ width: 30, height: 20, background: '#888888' }} />}
       <View style={{ flexDirection: 'row', gap: 8, height: 20 }}>
         <Image src={live.id} style={{ width: 20, height: 20 }} />
         {loaded && <Image src="picture" style={{ width: 20, height: 20 }} />}

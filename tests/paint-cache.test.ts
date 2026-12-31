@@ -312,6 +312,23 @@ describe.each([
   });
 });
 
+it('places a layer again when the hidden box around it moves', () => {
+  const [moved, full] = [true, false].map((cached) => {
+    const s = surface(cached, 2);
+    const region = s.add(s.root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 200, h: 100 });
+    const content = s.add(region, {}, { x: 0, y: 0, w: 200, h: 1000 });
+    const box = s.add(content, { style: { overflow: 'hidden' } }, { x: 0, y: 500, w: 100, h: 50 });
+    const layer = s.add(box, { layer: true, style: { scaleX: 2 } }, { x: 10, y: 10, w: 40, h: 20 });
+    const inner = s.add(layer, button(), { x: 5, y: 5, w: 10, h: 10 });
+    return (translateY: number) => {
+      content.update({ style: { translateY } });
+      s.paint();
+      return [bounds(layer), bounds(inner), layer.layerMatrix];
+    };
+  });
+  for (const y of [0, -20, -45]) expect(moved?.(y)).toEqual(full?.(y));
+});
+
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
   const a = table(true),
     b = table(false);

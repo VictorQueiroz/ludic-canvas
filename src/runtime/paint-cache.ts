@@ -398,6 +398,10 @@ export class PaintCache {
         !canMove(last.visible, from.visible, length.visible, next.clip, dx, dy))
     )
       return false;
+    // A layer inside has a transform of its own, even where nothing of it shows.
+    if (moved)
+      for (let i = from.visible; i < from.visible + length.visible; i++)
+        if (last.visible[i]?.hitLayer !== undefined) return false;
     if (length.images) {
       if (this.#read < this.#pending.length) return false;
       for (let i = from.images; i < from.images + length.images; i++) {
