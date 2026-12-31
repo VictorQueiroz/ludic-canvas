@@ -1,4 +1,5 @@
 import type { HostNode } from '../runtime/nodes.ts';
+import { horizontal } from '../runtime/scroll-axis.ts';
 import type { Painter } from '../runtime/paint.ts';
 import type { ScrollPresentation } from '../runtime/presentation.ts';
 
@@ -64,6 +65,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
       if (
         (modal && node !== modal && !descends(node, modal)) ||
         node.props.style?.overflow !== 'scroll' ||
+        horizontal(node) ||
         node.props.scrollMode === 'canvas' ||
         node.props.scrollContent ||
         node.props.disabled ||

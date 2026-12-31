@@ -1,5 +1,6 @@
 import { compose, correction, identity, type Correction } from './affine.ts';
 import type { HostNode } from '../nodes.ts';
+import { horizontal } from '../scroll-axis.ts';
 import type { LayerProperties } from '../../platform/contracts.ts';
 import { layerTransform, relativeBounds, type LayerTransform } from '../../platform/layer-geometry.ts';
 
@@ -29,15 +30,15 @@ export interface Origin {
   attachment?: { x: number; y: number; scale: number };
   space?: LayerSpace;
   line?: { w: number; h: number };
-  scroll?: { y: number; scale: number; layer: number | undefined; anchorShift?: number };
+  /** `y` is the offset along the region's axis, horizontal when `across`. */
+  scroll?: { y: number; scale: number; layer: number | undefined; anchorShift?: number; across?: boolean };
 }
 
 // The layout origin is frozen, but surviving scroll regions continue to
 // carry their content. Use accepted offsets (not a virtual window's changing
 // origin) and convert each delta in the space where it was last painted.
 // A surviving layer already carries all movement outside its own space.
-function scrollDelta(node: HostNode, layer: number | undefined) {
-  let delta = 0;
+function addScroll(point: { x: number; y: number }, node: HostNode, layer: number | undefined) {
   for (let p = node.parent; p; p = p.parent) {
     const basis = p.shownOrigin?.scroll;
     if (basis && basis.layer === layer && !p.retained && p.props.style?.overflow === 'scroll') {
@@ -45,10 +46,10 @@ function scrollDelta(node: HostNode, layer: number | undefined) {
       // offsets. Removed rows no longer have a live layout to cancel that
       // displacement, so carry only the user-driven portion of the delta.
       const shift = (p.anchorShift ?? 0) - (basis.anchorShift ?? 0);
-      delta += (basis.y - p.paintedScrollY + shift) * basis.scale;
+      if (Boolean(basis.across) === horizontal(p))
+        point[basis.across ? 'x' : 'y'] += (basis.y - p.paintedScrollY + shift) * basis.scale;
     }
   }
-  return delta;
 }
 
 /** Keep a child which started exiting first attached to its retiring parent.
@@ -104,7 +105,7 @@ function rebase(node: HostNode, origin: Origin, space: LayerSpace | undefined, t
     let departed = origin.correction?.axes ?? identity;
     let entered = identity;
     for (let old = origin.space; old && old !== previous; old = old.parent) {
-      local.y += scrollDelta(node, old.id);
+      addScroll(local, node, old.id);
       const matrix = layerTransform(old.props, old.dpr);
       local = relativeBounds(undefined, matrix, local);
       departed = compose(matrix, departed);
@@ -114,7 +115,7 @@ function rebase(node: HostNode, origin: Origin, space: LayerSpace | undefined, t
       entered = compose(layerTransform(added.props, added.dpr), entered);
       uniform /= Math.sqrt(added.props.scaleX * added.props.scaleY);
     }
-    local.y += scrollDelta(node, previous?.id);
+    addScroll(local, node, previous?.id);
     if (!current && tile) {
       local.x -= tile.x;
       local.y -= tile.y;
@@ -134,6 +135,6 @@ function rebase(node: HostNode, origin: Origin, space: LayerSpace | undefined, t
     origin.scale = scale;
     origin.x = x;
     origin.y = y;
-  } else origin.y += scrollDelta(node, previous?.id);
+  } else addScroll(origin, node, previous?.id);
   origin.space = space;
 }

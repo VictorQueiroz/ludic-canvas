@@ -1,6 +1,7 @@
 import { present } from './present.ts';
 import type { HostNode } from './runtime/nodes.ts';
 import type { Dim } from './runtime/types.ts';
+import { horizontal, maxScroll, viewportOf } from './runtime/scroll-axis.ts';
 
 /** auto uses browser-native scrolling where supported, with canvas fallback. */
 export type ScrollMode = 'auto' | 'canvas' | 'native';
@@ -23,13 +24,18 @@ export function nativeScrollCallback<T extends (...args: never[]) => unknown>(ca
 export const isNativeScrollCallback = (callback: unknown) =>
   typeof callback === 'function' && nativeCallbacks.has(callback);
 
-/** Latest laid-out vertical scroll state, in local CSS pixels (before visual transforms). */
+/** Latest laid-out scroll state of a region, in local CSS pixels (before visual transforms). */
 export interface ScrollSnapshot {
   readonly connected: boolean;
   readonly mode: 'canvas' | 'native';
+  readonly axis: 'vertical' | 'horizontal';
+  /** Along the axis, like `maxOffset`. */
   readonly offset: number;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
+  /** The viewport's width unless the region scrolls horizontally. */
+  readonly contentWidth: number;
+  /** The viewport's height unless the region scrolls vertically. */
   readonly contentHeight: number;
   readonly maxOffset: number;
 }
@@ -56,9 +62,11 @@ const empty = (): ScrollSnapshot =>
   Object.freeze({
     connected: false,
     mode: 'canvas',
+    axis: 'vertical',
     offset: 0,
     viewportWidth: 0,
     viewportHeight: 0,
+    contentWidth: 0,
     contentHeight: 0,
     maxOffset: 0,
   });
@@ -118,13 +126,14 @@ function innerWidth(node: HostNode): number {
   const horizontal = style?.paddingX ?? style?.padding;
   const left = style?.paddingLeft ?? horizontal;
   const right = style?.paddingRight ?? horizontal;
-  const owner =
-    node.parent && (typeof left === 'string' || typeof right === 'string')
-      ? style?.position === 'absolute'
-        ? node.parent.box.w
-        : innerWidth(node.parent)
-      : 0;
+  const owner = typeof left === 'string' || typeof right === 'string' ? ownerWidth(node) : 0;
   return Math.max(0, node.box.w - spacing(left, owner) - spacing(right, owner));
+}
+
+/** The width a box's percentages refer to. An absolute box measures its parent's padding too. */
+function ownerWidth(node: HostNode): number {
+  if (!node.parent) return 0;
+  return node.props.style?.position === 'absolute' ? node.parent.box.w : innerWidth(node.parent);
 }
 
 function displayHidden(node: HostNode) {
@@ -157,11 +166,30 @@ function flowExtent(node: HostNode) {
   return Math.max(0, bottom + node.ctx.layout.paddingBottom(node.yoga));
 }
 
+/** The far edge of a horizontal region's content, from resolved boxes and its style's own right-hand spacing. */
+function rowExtent(node: HostNode) {
+  let right = 0;
+  for (const child of node.children) {
+    if (!('box' in child) || child.unmounted) continue;
+    const style = child.props.style;
+    if (style?.display === 'none') continue;
+    const inFlow = style?.position !== 'absolute' && child.type !== 'line';
+    const margin = inFlow ? (style?.marginRight ?? style?.marginX ?? style?.margin) : undefined;
+    right = Math.max(right, child.box.x + child.box.w + spacing(margin, innerWidth(node)));
+  }
+  const style = node.props.style;
+  return right + spacing(style?.paddingRight ?? style?.paddingX ?? style?.padding, ownerWidth(node));
+}
+
 /** @internal Publish after layout, before paint. */
 export function prepareScroll(node: HostNode, layoutVersion: number) {
   if (node.props.style?.overflow !== 'scroll') return;
   if (node.props.scrollMode !== undefined && !['auto', 'canvas', 'native'].includes(node.props.scrollMode))
     throw new Error('Unknown scrollMode');
+  const across = horizontal(node);
+  if (across && node.props.scrollMode === 'native') throw new Error('Horizontal scrolling uses the canvas');
+  if (across && node.props.scrollContent) throw new Error('scrollContent requires a vertical region');
+  if (across) node.scrollDriver = undefined;
   if (node.props.scrollMode === 'native' && !node.ctx.nativeScrollSupported)
     throw new Error('Native scrolling requires a supported browser root');
   const handle = node.props.scrollHandle;
@@ -190,10 +218,7 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
     if (node.scrollDriver)
       node.scrollY = Math.max(
         0,
-        Math.min(
-          node.scrollDriver.getOffset(),
-          node.scrollSnapshot?.maxOffset ?? Math.max(0, node.contentHeight - node.box.h),
-        ),
+        Math.min(node.scrollDriver.getOffset(), node.scrollSnapshot?.maxOffset ?? maxScroll(node)),
       );
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
@@ -204,19 +229,20 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
     node.contentHeight = content.height;
     node.scrollExtentVersion = undefined;
   } else if (node.scrollExtentVersion !== layoutVersion) {
-    node.contentHeight = flowExtent(node);
+    node.contentHeight = across ? rowExtent(node) : flowExtent(node);
     node.scrollExtentVersion = layoutVersion;
   }
-  const maxOffset = Math.max(0, node.contentHeight - node.box.h);
+  const maxOffset = maxScroll(node);
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
-  node.scrollDriver?.setExtent(node.contentHeight, node.box.h);
+  const viewport = viewportOf(node);
+  node.scrollDriver?.setExtent(node.contentHeight, viewport);
   if (node.hiddenScrollOffset !== undefined) {
     if (state?.pending === undefined) setScrollPosition(node, node.hiddenScrollOffset);
     node.hiddenScrollOffset = undefined;
   }
-  if (!node.scrollInitialized && (node.box.h > 0 || state?.pending !== undefined)) {
+  if (!node.scrollInitialized && (viewport > 0 || state?.pending !== undefined)) {
     if (state?.pending === undefined && node.props.initialScrollOffset) {
-      const offset = node.props.initialScrollOffset(node.box.h);
+      const offset = node.props.initialScrollOffset(viewport);
       finite(offset);
       setScrollPosition(node, offset);
     }
@@ -302,7 +328,7 @@ export function setScrollPosition(node: HostNode, offset: number, contact?: obje
   node.elastic = undefined;
   node.overscrollY = 0;
   node.scrollSeek = undefined;
-  node.scrollY = Math.max(0, Math.min(offset, Math.max(0, node.contentHeight - node.box.h)));
+  node.scrollY = Math.max(0, Math.min(offset, maxScroll(node)));
   node.scrollDriver?.setOffset(node.scrollY);
   node.ctx?.wake?.();
 }
@@ -345,7 +371,7 @@ export const RUBBER_BAND = {
   restPx: 0.5,
 };
 
-/** The visible stretch for `overscroll` pixels of input past an end of a region `extent` pixels tall. */
+/** The visible stretch for `overscroll` pixels of input past an end of a region `extent` pixels long. */
 export function stretchFor(overscroll: number, extent: number) {
   const e = Math.max(1, extent);
   return Math.sign(overscroll) * (1 - 1 / ((Math.abs(overscroll) * RUBBER_BAND.coefficient) / e + 1)) * e;
@@ -419,8 +445,8 @@ function bounce(node: HostNode, state: ElasticState, now: number, direction: num
  * Returns whether the region took it.
  */
 export function wheelScroll(node: HostNode, delta: number, elastic: boolean, now: number): boolean {
-  const max = Math.max(0, node.contentHeight - node.box.h);
-  const extent = node.box.h;
+  const max = maxScroll(node);
+  const extent = viewportOf(node);
   if (!delta || !Number.isFinite(delta)) return false;
   interruptGlide(node);
   if (!elastic || node.ctx.motionPreferences?.reducedMotion || node.scrollDriver || max === 0 || extent <= 0) {
@@ -521,21 +547,24 @@ export function attachScroll(node: HostNode) {
 /** @internal Publish after layout and presentation synchronization, before paint. */
 export function updateScroll(node: HostNode, notifications: (() => void)[], publication: 'verify' | 'publish') {
   if (node.props.style?.overflow !== 'scroll') return;
-  const maxOffset = Math.max(0, node.contentHeight - node.box.h);
+  const maxOffset = maxScroll(node);
   const state = node.props.scrollHandle ? stores.get(node.props.scrollHandle) : undefined;
   const mode = node.scrollDriver ? 'native' : 'canvas';
+  const across = horizontal(node);
+  const axis = across ? 'horizontal' : 'vertical';
   const range = node.scrollRenderRange;
   const previousRange = node.scrollPublishedRange;
   const prev = node.scrollSnapshot;
   const unchanged =
     prev &&
     prev.mode === mode &&
+    prev.axis === axis &&
     previousRange?.start === range?.start &&
     previousRange?.end === range?.end &&
     prev.offset === node.scrollY &&
     prev.viewportWidth === node.box.w &&
     prev.viewportHeight === node.box.h &&
-    prev.contentHeight === node.contentHeight;
+    (across ? prev.contentWidth : prev.contentHeight) === node.contentHeight;
   if (publication === 'verify' && state?.listeners.size && (!unchanged || state.snapshot !== prev))
     throw new Error('Scroll subscriptions did not settle within the publication budget');
   if (unchanged) {
@@ -548,10 +577,12 @@ export function updateScroll(node: HostNode, notifications: (() => void)[], publ
   const snapshot: ScrollSnapshot = Object.freeze({
     connected: true,
     mode,
+    axis,
     offset: node.scrollY,
     viewportWidth: node.box.w,
     viewportHeight: node.box.h,
-    contentHeight: node.contentHeight,
+    contentWidth: across ? node.contentHeight : node.box.w,
+    contentHeight: across ? node.box.h : node.contentHeight,
     maxOffset,
   });
   node.scrollSnapshot = snapshot;
