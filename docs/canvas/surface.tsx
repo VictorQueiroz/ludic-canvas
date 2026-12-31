@@ -57,6 +57,7 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
       if (++quiet > 3 || performance.now() - laidOut > 400) reveal();
     }
     if (--left > 0 || !shown) frame = requestAnimationFrame(draw);
+    else if (!waiting) root.removeAttribute('data-stale');
   };
   const nativeHeader = () => document.querySelector('body > header')?.getBoundingClientRect().bottom ?? 0;
   const reveal = () => {
@@ -113,7 +114,10 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
       forget(target);
       changed = true;
     }
-    if (!changed || waiting) return;
+    if (!changed) return;
+    // Boxes can still move until this change has been laid out.
+    root.toggleAttribute('data-stale', true);
+    if (waiting) return;
     // A counter can change every frame. Follow it at a readable rate.
     waiting = setTimeout(refresh, Math.max(0, refreshed + 300 - performance.now()));
   });
@@ -172,6 +176,7 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     clearTimeout(waiting);
     observer.disconnect();
     root.classList.remove('painted');
+    root.removeAttribute('data-stale');
   });
   canvas.style.removeProperty('touch-action');
 
