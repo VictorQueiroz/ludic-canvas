@@ -338,6 +338,58 @@ delivered 1,024 ordered records despite 933 visual replacements and 21
 rejections. Peak ownership was three leases (base, active, pending) plus
 at most 32 ordered bytes. This bounds count, not arbitrary input frame size.
 
+### Flat browser replay
+
+FlatReplay feeds validated version 1 runs to the existing renderer. The
+surface must invalidate reader and writer on context loss, then recreate
+fonts and textures before a full repaint. Do not send layered frames,
+native text runs or animation sidecars here. Keep the ordinary paint path
+for those and for shared-context state setup and restoration.
+
+In the range-pixels.spec.ts Chrome 159 probe, WebGL 1 with and without
+optional vertex arrays and instancing, and WebGL 2, matched every RGBA byte
+before and after WEBGL_lose_context restoration. The fixture used a
+synthetic atlas and a changing RGBA image. One draw, 660 packet bytes on
+first paint, 204 on update. Three texture writes at startup then one per
+update. Desktop WebGL 1 without extensions took 1.4 ms for the first
+encode/submit and 0.3 ms on the next draw (readback excluded); software
+GPU, not a budget comparison. Use webgl.spec.ts separately for shared
+state and instanced versus indexed rectangle parity.
+
+### Optional package reactor
+
+The engine-reactor target links only reachable shipping objects from the
+library, never the contract or its fixtures. Rebuild with the pinned WASI SDK
+above; after intentionally changing runtime code copy build/engine-wasm/engine.wasm
+to assets/engine.wasm and review the binary delta. CI compares the bytes. This
+is distinct from the existing Yoga layout module. The first packaged build
+is 205,627 bytes (SHA-256 78083ebe4d65eee85fc55fc808ffb033b4a16a9db96a6aacb3faae4879b613ca).
+The executable has no imports, shared memory or test export.
+
+Prepare one module per thread from a trusted, matching installation. Reuse
+the returned factory across roots. A different compiled module cannot silently
+reuse the first instance. Pass no loader to opt out. A failed load or ABI
+check returns the TypeScript mode with a reason. Each mirror must be attached
+to its own layout before creating a portable root, then disposed after the UI.
+This opt-in duplicates commit work for comparison; it does **not** switch the
+renderer, replace the authoritative layout or qualify a production migration.
+
+### Differential replay
+
+Run npm run test:package. The independent consumer loads its installed
+engine.wasm in a new process. Its layout and motion checks write the original
+module, hash, expected/actual values, fixture ID, revision and command to
+build/differential. From that revision, replay with the recorded command.
+Append --inject-mismatch to change one sparse count; the same assertion must
+exit nonzero. A native word pin independently fixes the v1 mutation bytes;
+test reactors also check cross-language writes and version rejection.
+
+The browser matrix uses the distribution asset by default. The installed
+consumer separately checks bundling, opt-out and teardown. Coverage for
+recording, input and platform semantics lives in their browser suites, not
+in the standalone Wasm layout probe. Inspect browser traces and skips there.
+These are deterministic gates, not timing budgets or a hardware baseline.
+
 ### Visible input coordinates
 
 Only publish the layer map of the frame actually shown. Range decoding yields
