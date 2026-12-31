@@ -37,6 +37,8 @@ const scrollTo = (page: Page, offset: number) =>
 
 test.beforeEach(async ({ page }) => {
   await page.goto('http://127.0.0.1:6174/native-scroll/');
+  // Taking its final layout moves the page, which would look like scrolling.
+  await expect(page.locator('html')).toHaveClass(/\bpainted\b/);
   await expect(page.locator('#scroll-status')).toContainText('Ready.');
 });
 

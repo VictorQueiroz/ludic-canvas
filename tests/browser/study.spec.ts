@@ -6,6 +6,8 @@ test('motion study has deterministic poses and an explicit playback control', as
   const worker = page.waitForEvent('worker', { predicate: (w) => w.url().includes('motion-worker'), timeout: 10000 });
   await page.goto('http://127.0.0.1:6174/');
   await worker;
+  // The study is resized when the page takes its final layout.
+  await expect(page.locator('html')).toHaveClass(/\bpainted\b/);
   const surface = page.locator('#motion-study');
   await expect(page.getByRole('button', { name: 'Play motion' })).toBeVisible();
   const ink = () =>
