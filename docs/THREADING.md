@@ -10,8 +10,8 @@ starts before the maintainer approves this document.** Tracker:
 
 1. Moving only the drawing to a worker takes no measurable work off the page.
    React, layout, text and preparing the draw list are nearly all of the cost.
-   Sending WebGL calls is about 0.4 ms of it. In exchange, everything drawn
-   appears one frame later than the page around it.
+   Sending WebGL calls is about 0.4 ms of it. In exchange, the
+   drawing can appear one frame later than the page around it.
 2. Moving the whole application to a worker does help, in one case: it keeps
    animating while the page is busy. It delays input by up to a frame, doubles
    the download, and loses text editing, accessibility and native scrolling
@@ -50,8 +50,12 @@ Two workloads redraw on every frame: `telemetry` changes 240 text cells, and
 `scroll` moves a list of 300 rows. The canvas is 2000 × 1400 pixels. Results
 are from an Apple M3 with 8 cores and 8 GB, in headless Chrome 159 and
 Playwright's WebKit 27.2. They are medians of each run's 60 frames, then of
-three runs in Chrome. WebKit had two, and the table takes the higher one.
-[Raw results](qualification/threading) include every run.
+three runs in Chrome. WebKit had two, and the summary takes the higher one.
+
+[Raw results](qualification/threading) hold two complete acquisitions. The
+tables show the second. In the first, the `shared` mode's page could overwrite a
+frame while the worker copied it, so ignore its `shared` rows. The other modes
+did not change between the two, and serve as a check on how much results vary.
 
 ### Frame time and input delay, in Chrome
 
@@ -61,19 +65,22 @@ sent. "Gap" is the time between drawn frames at the 95th percentile; 60 Hz is
 
 | Condition, `telemetry`               | Mode     | Page work | Worker work | Delay | Gap p95 |
 | ------------------------------------ | -------- | --------: | ----------: | ----: | ------: |
-| Quiet                                | `page`   |       3.7 |           – |   3.7 |    18.4 |
-|                                      | `replay` |       3.6 |         0.4 |   4.0 |    18.1 |
-|                                      | `shared` |       3.7 |         0.4 |   4.1 |    17.5 |
-|                                      | `worker` |       0.0 |         3.7 |  20.4 |    18.0 |
-| Page blocked 40 of every 100 ms      | `page`   |       2.8 |           – |   2.8 |    53.2 |
-|                                      | `replay` |       2.8 |         0.3 |   3.0 |    50.9 |
-|                                      | `worker` |       0.0 |         2.8 |  19.2 |    35.7 |
-| The same, application animates alone | `page`   |       2.7 |           – |     – |    51.9 |
-|                                      | `replay` |       2.8 |         0.3 |     – |    50.1 |
-|                                      | `worker` |         – |         2.7 |     – |    17.9 |
-| Every core busy                      | `page`   |       2.7 |           – |   2.7 |    17.7 |
-|                                      | `replay` |       2.8 |         0.5 |   3.9 |    21.4 |
-|                                      | `worker` |       0.0 |         2.7 |  19.5 |    18.7 |
+| Quiet                                | `page`   |       3.3 |           – |   3.3 |    18.4 |
+|                                      | `replay` |       3.3 |         0.4 |   3.6 |    18.0 |
+|                                      | `shared` |       3.3 |         0.4 |   3.7 |    18.1 |
+|                                      | `worker` |       0.0 |         3.3 |  20.0 |    18.5 |
+| Page blocked 40 of every 100 ms      | `page`   |       3.1 |           – |   3.1 |    52.5 |
+|                                      | `replay` |       3.4 |         0.4 |   3.8 |    53.4 |
+|                                      | `shared` |       3.1 |         0.4 |   3.5 |    51.6 |
+|                                      | `worker` |       0.0 |         3.2 |  19.3 |    36.2 |
+| The same, application animates alone | `page`   |       3.2 |           – |     – |    51.2 |
+|                                      | `replay` |       3.3 |         0.4 |     – |    52.1 |
+|                                      | `shared` |       3.1 |         0.4 |     – |    53.3 |
+|                                      | `worker` |         – |         3.2 |     – |    19.0 |
+| Every core busy                      | `page`   |       3.0 |           – |   3.0 |    18.9 |
+|                                      | `replay` |       2.9 |         0.5 |   4.2 |    23.0 |
+|                                      | `shared` |       2.9 |         0.6 |   4.2 |    22.8 |
+|                                      | `worker` |       0.0 |         3.1 |  20.3 |    19.2 |
 
 The `worker` delay includes waiting for the worker's next animation frame.
 Drawing as soon as a message arrives would shorten it, at the risk of drawing
@@ -81,19 +88,30 @@ twice in one refresh. A blocked page also cannot receive input, so no mode
 improves the real delay in that case; the delay here starts when the page
 handles the input.
 
-WebKit agrees with one exception: with every core busy, `worker` was the worst
-choice, with gaps of 289 ms at the 95th percentile against 172 ms for `page`.
+WebKit agrees on a quiet machine and with a blocked page: when animating alone,
+`worker` had gaps of 21 ms against 54 ms for `page`. With every core busy its
+results varied too much to rank the modes. For `telemetry`, gaps were 87 ms for
+`page` and 103 ms for `worker` in one acquisition, and 172 ms and 289 ms in the
+other. No worker mode helped `telemetry` there.
 
 ### What the screen shows
 
 Chrome's screen recording compared a number drawn in the canvas with the same
 number set as ordinary page content in the same frame.
 
-| Mode               | Canvas behind the page                |
-| ------------------ | ------------------------------------- |
-| `page`             | 0 frames in 120 of 120                |
-| `replay`, `shared` | 1 frame in 119 of 120                 |
-| `worker`           | 0 frames in 107 of 119, 1 frame in 12 |
+Recorded frames in which the canvas was one frame behind:
+
+| Mode     | First acquisition | Second acquisition |
+| -------- | ----------------: | -----------------: |
+| `page`   |          0 of 120 |           0 of 120 |
+| `replay` |        119 of 120 |         119 of 120 |
+| `shared` |         Not valid |           2 of 121 |
+| `worker` |         12 of 119 |         117 of 118 |
+
+So a worker's drawing is sometimes in step and sometimes a frame late, and one
+run does not predict the next. Each mode was recorded once per acquisition, so
+this does not show that `shared` is reliably in step. Nothing in the browser
+lets the page require it, except drawing on the page.
 
 One frame is visible: DOM editors, native scrolling and any HTML placed over
 the canvas would move before the drawing they belong to. The recorder samples
@@ -106,13 +124,13 @@ floats.
 
 ### Startup, memory and download
 
-| Chrome, quiet, `telemetry` | `page` | `replay` | `worker` |
-| -------------------------- | -----: | -------: | -------: |
-| Startup, ms                |     20 |       47 |       35 |
-| Startup, every core busy   |     44 |      138 |      213 |
+| Chrome, `telemetry`, ms  | `page` | `replay` | `shared` | `worker` |
+| ------------------------ | -----: | -------: | -------: | -------: |
+| Startup, quiet           |     23 |       52 |       50 |       41 |
+| Startup, every core busy |     83 |       98 |      329 |      191 |
 
-- **Download.** The prototype's page bundle is 129 KB compressed, and the
-  worker's is another 125 KB because it holds the application, React and the
+- **Download.** The prototype's page bundle is 130 KB compressed, and the
+  worker's is another 126 KB because it holds the application, React and the
   library again. A worker that only draws needs about 9 KB. Fonts and
   `layout.wasm` are the same files either way.
 - **Memory is inconclusive.** Chrome reported 23 MB for `page`, 15 MB for
@@ -126,18 +144,19 @@ layout module, and copies each finished picture to that root's own canvas.
 
 | Roots | Mode     | Startup, Chrome / WebKit | Frame for all, Chrome / WebKit | Font textures | Blank roots |
 | ----: | -------- | -----------------------: | -----------------------------: | ------------: | ----------: |
-|     8 | Separate |             155 / 182 ms |                   20.7 / 21 ms |          8 MB |           0 |
-|     8 | Shared   |               21 / 31 ms |                   22.4 / 34 ms |          1 MB |           0 |
-|    20 | Separate |             312 / 431 ms |                   51.9 / 51 ms |         20 MB |       **4** |
-|    20 | Shared   |               27 / 46 ms |                   54.0 / 97 ms |          1 MB |           0 |
+|     8 | Separate |             155 / 183 ms |                   20.8 / 22 ms |          8 MB |           0 |
+|     8 | Shared   |               24 / 30 ms |                   22.8 / 35 ms |          1 MB |           0 |
+|    20 | Separate |             456 / 435 ms |                   60.4 / 52 ms |         20 MB |       **4** |
+|    20 | Shared   |               43 / 71 ms |                   57.0 / 77 ms |          1 MB |           0 |
 
 Both browsers keep at most 16 contexts here and drop the oldest without asking.
-Every root redrew on every frame, which is the worst case. The copy costs about
-0.1 ms per root in Chrome and 2 ms in WebKit. Roots that are idle do not pay it.
+Every root redrew on every frame, which is the worst case. Across both
+acquisitions the copy cost at most 0.3 ms per root in Chrome, and 1.3 to 2.3 ms
+in WebKit. Roots that are idle do not pay it.
 
 When one of four roots threw, the other three kept drawing. When the shared
 context was lost, all four stopped together, and creating a replacement took
-8 ms in Chrome and 15 ms in WebKit.
+9 ms in Chrome and 15 ms in WebKit.
 
 ### Limits of this evidence
 
@@ -155,8 +174,8 @@ keep the same share of the work.
 
 ### Is it faster?
 
-Not in general. `replay` and `shared` are slower in every measure that matters
-to a user. `worker` is better only for motion while the page is blocked, and
+Not in general. `replay` and `shared` take no work off the page, and add delay
+and startup time. `worker` is better only for motion while the page is blocked, and
 worse for input, startup and download. See the tables above.
 
 ### What stays on the page's thread, and how does it stay in step?
@@ -297,15 +316,15 @@ handed to that root's canvas.
 
 ## Rejected alternatives
 
-| Alternative                                       | Why not                                                                                |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Worker mode as the default                        | Loses editing, accessibility and native scrolling, and delays input                    |
-| A worker that only draws                          | No page time saved, one frame late, no backdrop blur or inner glow in the command list |
-| Shared memory                                     | Same speed as transferred buffers in this test, and needs isolation headers            |
-| Threaded Wasm for layout or text                  | Answers are needed synchronously, and the page may not block                           |
-| One worker pool per page                          | There are no small independent jobs to share                                           |
-| One canvas over the whole page for all roots      | Breaks stacking with the page's HTML, and scrolling between roots                      |
-| Moving the renderer to C++ before the first phase | Adds a large change to a path that is not the bottleneck                               |
+| Alternative                                       | Why not                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Worker mode as the default                        | Loses editing, accessibility and native scrolling, and delays input                         |
+| A worker that only draws                          | No page time saved, can be a frame late, no backdrop blur or inner glow in the command list |
+| Shared memory                                     | Same speed as transferred buffers in this test, and needs isolation headers                 |
+| Threaded Wasm for layout or text                  | Answers are needed synchronously, and the page may not block                                |
+| One worker pool per page                          | There are no small independent jobs to share                                                |
+| One canvas over the whole page for all roots      | Breaks stacking with the page's HTML, and scrolling between roots                           |
+| Moving the renderer to C++ before the first phase | Adds a large change to a path that is not the bottleneck                                    |
 
 ## Risks
 

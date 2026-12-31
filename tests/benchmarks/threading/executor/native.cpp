@@ -14,13 +14,15 @@ int main() {
   using Box = ludic::threading::Mailbox<capacity>;
   const auto box = std::make_unique<Box>();
   std::uint32_t drawn = 0;
-  bool valid = true;
+  // One result per thread, combined after the join.
+  bool received = true;
+  bool published = true;
   std::thread executor([&] {
     for (std::uint32_t last = 0; last < frames; ++drawn) {
       const auto frame = box->wait();
-      valid = valid && frame.id > last;
+      received = received && frame.id > last;
       for (const float value : frame.commands)
-        valid = valid && value == static_cast<float>(frame.id);
+        received = received && value == static_cast<float>(frame.id);
       last = frame.id;
     }
   });
@@ -29,10 +31,11 @@ int main() {
   for (std::uint32_t id = 1; id <= frames; ++id) {
     std::ranges::fill(commands, static_cast<float>(id));
     const auto start = std::chrono::steady_clock::now();
-    valid = box->publish(id, commands) && valid;
+    published = box->publish(id, commands) && published;
     total += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
   }
   executor.join();
+  const bool valid = received && published;
   std::cout << "valid " << valid << ", drawn " << drawn << " of " << frames << ", publish " << total / frames
             << " us\n";
   return valid ? 0 : 1;

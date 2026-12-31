@@ -1,3 +1,4 @@
+import { followFrames } from './shared-frames.ts';
 import { clock, createDrawing, createInterface, replay } from './shared.ts';
 import type { Drawing, Drawn, ToWorker } from './shared.ts';
 
@@ -32,26 +33,6 @@ function drawInterface() {
   report({ type: 'drawn', id, at: clock(), ms });
 }
 
-// In every current browser, but not yet in this project's TypeScript library setting.
-type WaitAsync = (
-  array: Int32Array,
-  index: number,
-  value: number,
-) => { async: boolean; value: Promise<string> | string };
-const waitAsync = Reflect.get(Atomics, 'waitAsync') as WaitAsync;
-
-/** Header: sequence, id, length. The writer overwrites a frame that nobody has drawn yet. */
-async function follow(buffer: SharedArrayBuffer) {
-  const header = new Int32Array(buffer, 0, 4);
-  const body = new Float32Array(buffer, 16);
-  for (let seen = 0; ;) {
-    await waitAsync(header, 0, seen).value;
-    seen = Atomics.load(header, 0);
-    pending = { id: Atomics.load(header, 1), commands: body.slice(0, Atomics.load(header, 2)) };
-    drawPending();
-  }
-}
-
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === 'start') {
     drawing = await createDrawing(data.canvas, data.font);
@@ -66,7 +47,11 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
     const idle = !pending;
     pending = data;
     if (idle) setTimeout(drawPending, 0);
-  } else if (data.type === 'shared') await follow(data.buffer);
+  } else if (data.type === 'shared')
+    await followFrames(data.buffer, (frame) => {
+      pending = frame;
+      drawPending();
+    });
   else if (data.type === 'animate') {
     const tick = () => {
       input = shown + 1;

@@ -1,3 +1,4 @@
+import { createPublisher, createSharedFrames } from './shared-frames.ts';
 import { clock, createCommands, createDrawing, createInterface, height, loadFont, scale, width } from './shared.ts';
 import type { Drawn, ToWorker } from './shared.ts';
 import { runRoots } from './roots.ts';
@@ -96,17 +97,11 @@ export async function run(options: Options) {
       frame = (id) => post({ type: 'input', id });
       if (options.animate) animate = () => post({ type: 'animate', frames });
     } else {
-      const shared = mode === 'shared' ? new SharedArrayBuffer(16 + 4 * 24 * 20000) : undefined;
-      const header = shared && new Int32Array(shared, 0, 4);
-      const body = shared && new Float32Array(shared, 16);
+      const shared = mode === 'shared' ? createSharedFrames() : undefined;
+      const publish = shared && createPublisher(shared);
       const { face, renderer } = createCommands(font.json, ({ commands }, id) => {
-        if (header && body) {
-          body.set(commands);
-          Atomics.store(header, 1, id);
-          Atomics.store(header, 2, commands.length);
-          Atomics.add(header, 0, 1);
-          Atomics.notify(header, 0);
-        } else {
+        if (publish) publish(id, commands);
+        else {
           // Borrowed until the next frame, so the worker gets a copy.
           const copy = commands.slice();
           post({ type: 'frame', id, commands: copy }, [copy.buffer]);
