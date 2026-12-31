@@ -1,4 +1,6 @@
-# Fixed-height collections
+# Virtual collections
+
+## Fixed-height collections
 
 `VirtualList` owns a vertical scrolling region and mounts only the viewport, two overscan
 rows on each side by default, and retained interaction targets. Its range math is
@@ -54,7 +56,7 @@ root-local scroll store. The native browser adapter measures its own DOM scroll
 extent; it adds no external DOM virtualizer dependency.
 This keeps manual engine frames, Yoga geometry and root ownership in one contract.
 
-## Focus, selection and semantics
+### Focus, selection and semantics
 
 This first component is a single-select listbox. Options may contain complex visual
 layouts; place independent buttons, checkboxes and text editors outside options.
@@ -85,3 +87,67 @@ metadata, so application data/index memory remains linear in item count.
 
 Browser contracts cover these behaviors; actual screen-reader and physical-mobile
 qualification remains recorded separately in [QUALIFICATION_RESULTS.md](QUALIFICATION_RESULTS.md).
+
+## Measured reading content
+
+Use `VirtualFlow` for articles, transcripts or logs. It is a vertical **list**, not a
+listbox. Mounted list items expose their one-based position and total count.
+Buttons and editors inside rows own their focus and interaction. A focused or
+pointer-held descendant keeps its row mounted while its key survives. There is
+no selection model, roving tab stop or navigation through unmounted controls.
+
+```tsx
+const [flow] = useState(createVirtualFlowHandle);
+return (
+  <VirtualFlow
+    label="Transcript"
+    handle={flow}
+    items={entries}
+    getItemKey={entryKey}
+    estimateItemHeight={72}
+    gap={8}
+    contentPadding={12}
+    initialIndex={bookmark}
+    initialAlignment="center"
+    keyboardScroll
+    style={{ flex: 1 }}
+    renderItem={(entry) => <Text>{entry.body}</Text>}
+  />
+);
+```
+
+Give the viewport a constrained height. Use in-flow content with intrinsic
+height, not a percentage of its row or only absolutely positioned children.
+Estimates are positive CSS pixels or a function of (item, index). Use realistic
+estimates: a very poor guess can require extra mounts and layout passes. Gap,
+padding and overscan are nonnegative CSS pixels. Overscan defaults to one
+viewport on each side, in addition to native raster coverage.
+
+Use immutable arrays and stable, unique string or finite number keys. Building
+the key index and pitch sums takes linear time and space. Each measurement,
+offset and range lookup takes logarithmic time. The extent is provisional:
+Yoga replaces estimates for mounted keys before paint. A width, padding or
+text-scale change discards cached heights and remeasures mounted rows.
+Offscreen content edits with the same key retain their last height until
+remount. Keep persistent state outside the window.
+
+The first visible key and its local pixel offset anchor the viewport, including
+during scrolling. In a gap the following row anchors. If the key disappears,
+the nearest surviving neighbor is preferred, with ties going forward. Scroll
+bounds still clamp the result. This preserves a row position, not a particular
+word after reflow. Browser rounding, native extent limits and ordinary
+ScrollArea eligibility rules still apply. Keep driving frames during native
+scrolling. Unstable layouts can exhaust the bounded pre-paint settlement loop.
+
+`flow.scrollToIndex(index, align)` and `flow.scrollToKey(key, align)` return false
+without a laid-out positive viewport or for missing targets. Otherwise drive
+the next frame to mount, measure and align the target. Alignment defaults to
+`auto` (reveal); `start`, `center` and `end` are explicit. A valid zero-based
+`initialIndex` uses `initialAlignment` (default `start`) on the first positive
+viewport instead of `initialScrollOffset`. A queued pixel command wins.
+`flow.scroll` is a normal ScrollHandle. Use one handle per mounted flow.
+
+[Browser text selection](TEXT_SELECTION.md) can span mounted selectable Text
+runs only. Scrolling endpoints out of the window can lose the range. Select
+all and copy do not materialize missing rows. For a complete transcript,
+provide an application action that copies the original data.

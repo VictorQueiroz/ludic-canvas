@@ -474,6 +474,7 @@ export class HostNode {
     this.#hovered = value;
     this.repaint();
   }
+  declare pointerHeld?: boolean;
   #pressed = false;
   get pressed() {
     return this.#pressed;
@@ -494,6 +495,7 @@ export class HostNode {
   }
   // Cumulative viewport-anchor correction, separate from user scrolling.
   // Belongs to this viewport, not to its replaceable scroll controller.
+  declare flowShift?: number;
   declare anchorShift?: number;
   scrollInitialized = false;
   hiddenScrollOffset?: number;

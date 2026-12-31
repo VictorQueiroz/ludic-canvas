@@ -459,6 +459,7 @@ for (const file of [
   'runtime/text-metrics',
   'scroll',
   'virtual-list',
+  'virtual-flow',
   'text-input',
   'virtual/range',
   'gfx/font',

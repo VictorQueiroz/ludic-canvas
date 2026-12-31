@@ -26,6 +26,12 @@ export { rasterizeStrokeMask, type StrokeMask, type MaskStroke } from './stroke-
 export { createScrollHandle } from './scroll.ts';
 export type { ScrollHandle, ScrollSnapshot, ScrollMode } from './scroll.ts';
 export { NavigationSplitView, type NavigationSplitViewProps } from './navigation-split.tsx';
+export {
+  VirtualFlow,
+  createVirtualFlowHandle,
+  type VirtualFlowProps,
+  type VirtualFlowHandle,
+} from './virtual-flow.tsx';
 export { VirtualList, createVirtualListHandle } from './virtual-list.tsx';
 export type {
   VirtualListProps,

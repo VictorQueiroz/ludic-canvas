@@ -26,7 +26,8 @@ function syncRegionFocus(group: HTMLDivElement, node: HostNode, enabled: boolean
 type Direction = 'up' | 'down' | 'left' | 'right';
 const pressable = (n: HostNode) => Boolean(n.props.onPress || n.props.focusable);
 const semanticGroup = (n: HostNode) =>
-  n.props.style?.overflow === 'scroll' || ['tablist', 'dialog', 'region', 'listbox'].includes(n.props.role ?? '');
+  n.props.style?.overflow === 'scroll' ||
+  ['tablist', 'dialog', 'region', 'listbox', 'list', 'listitem'].includes(n.props.role ?? '');
 
 export class InputSystem extends PointerRouter {
   readonly #canvas: HTMLCanvasElement;
@@ -723,6 +724,8 @@ export class InputSystem extends PointerRouter {
         'aria-multiselectable',
         n.props.role === 'listbox' && n.props.multiSelectable ? 'true' : undefined,
       );
+      attribute(group, 'aria-posinset', n.props.positionInSet?.toString());
+      attribute(group, 'aria-setsize', n.props.setSize?.toString());
       attribute(group, 'aria-orientation', n.props.orientation);
     }
     const dormant = new Set<HTMLElement>();

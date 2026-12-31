@@ -49,7 +49,21 @@ export interface ScrollHandle {
   scrollTo(offset: number): void;
   scrollBy(delta: number): void;
 }
+interface MeasuredWindow {
+  measure(node: HostNode, offset: number, pending?: number): { height: number; offset: number };
+  publish(node: HostNode): (() => void) | undefined;
+}
+/** @internal The committed window participates in the root's pre-paint layout loop. */
+export function attachWindow(handle: ScrollHandle, window: MeasuredWindow) {
+  const store = present(stores.get(handle), 'scroll handle');
+  if (store.window) throw new Error('A flow handle can attach to only one VirtualFlow at a time');
+  store.window = window;
+  return () => {
+    store.window = undefined;
+  };
+}
 interface Store {
+  window?: MeasuredWindow;
   snapshot: ScrollSnapshot;
   listeners: Set<() => void>;
   frameListeners: Set<() => void>;
@@ -223,7 +237,15 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   }
   // Resolved margins can change even if a shrink-wrapped box does not.
   // Re-read on calculation, never on a scroll-only frame or command retry.
-  if (content) {
+  const live = state?.window
+    ? (node.hiddenScrollOffset ?? node.scrollDriver?.getOffset() ?? node.scrollY)
+    : node.scrollY;
+  const measured = state?.window?.measure(node, live, state.pending);
+  if (measured) {
+    node.contentHeight = measured.height;
+    if (state?.pending !== undefined) state.pending = measured.offset;
+    else if (node.hiddenScrollOffset !== undefined) node.hiddenScrollOffset = measured.offset;
+  } else if (content) {
     node.contentHeight = content.height;
     node.scrollExtentVersion = undefined;
   } else if (node.scrollExtentVersion !== layoutVersion) {
@@ -234,6 +256,17 @@ export function prepareScroll(node: HostNode, layoutVersion: number) {
   // Update the browser's range before commands/anchors, so it cannot clamp to an old extent.
   const viewport = viewportOf(node);
   node.scrollDriver?.setExtent(node.contentHeight, viewport);
+  if (measured && state?.pending === undefined && node.hiddenScrollOffset === undefined && measured.offset !== live) {
+    // Rebase, don't issue a command: a command would cancel a seek or finger coast.
+    node.scrollY = Math.max(0, Math.min(measured.offset, maxOffset));
+    node.scrollDriver?.setOffset(node.scrollY);
+    const shift = (node.scrollDriver?.getOffset() ?? node.scrollY) - live;
+    node.flowShift = (node.flowShift ?? 0) + shift;
+    if (node.scrollSeek) {
+      node.scrollSeek.target += shift;
+      if ('running' in node.scrollSeek && node.scrollSeek.running) node.scrollSeek.running.target += shift;
+    }
+  }
   if (node.hiddenScrollOffset !== undefined) {
     if (state?.pending === undefined) setScrollPosition(node, node.hiddenScrollOffset);
     node.hiddenScrollOffset = undefined;
@@ -546,6 +579,10 @@ export function updateScroll(node: HostNode, notifications: (() => void)[], publ
   if (node.props.style?.overflow !== 'scroll') return;
   const maxOffset = maxScroll(node);
   const state = node.props.scrollHandle ? stores.get(node.props.scrollHandle) : undefined;
+  const refresh = state?.window?.publish(node);
+  if (refresh && publication === 'verify')
+    throw new Error('Measured window did not settle within the publication budget');
+  if (refresh) notifications.push(refresh);
   const mode = node.scrollDriver ? 'native' : 'canvas';
   const across = horizontal(node);
   const axis = across ? 'horizontal' : 'vertical';

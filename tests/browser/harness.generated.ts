@@ -14,6 +14,7 @@ import type { Harness as Scroll } from './scroll/main.tsx';
 import type { Harness as SelectionHits } from './selection/hits.tsx';
 import type { Harness as Typography } from './typography/main.tsx';
 import type { Harness as Vector } from './vector/main.tsx';
+import type { Harness as VirtualFlow } from './virtual-flow/main.tsx';
 import type { Harness as Virtual } from './virtual/main.tsx';
 import type { Harness as Webgpu } from './webgpu/main.tsx';
 
@@ -68,6 +69,8 @@ declare global {
     typography: Typography['typography'];
     // tests/browser/vector/main.tsx
     vectors: Vector['vectors'];
+    // tests/browser/virtual-flow/main.tsx
+    flow: VirtualFlow['flow'];
     // tests/browser/virtual/main.tsx
     virtual: Virtual['virtual'];
     // tests/browser/webgpu/main.tsx

@@ -73,6 +73,7 @@ interface ScrollDrag {
   readonly startX: number;
   readonly startY: number;
   scroll: number;
+  anchor?: number;
   moved: boolean;
   /** When the contact began, on its events' clock. */
   began?: number;
@@ -512,8 +513,10 @@ export class PointerRouter {
         // placement on every accepted move, even back inside the slop.
         interruptAncestorSeeks(node);
         node.scrollSeek = undefined;
-        if (this.#drag.momentum) setScrollPosition(node, offset, this.#drag);
-        else node.scrollY = offset;
+        // Geometry corrections move the drag origin, not the sampled finger velocity.
+        const corrected = offset + ((node.flowShift ?? 0) - (this.#drag.anchor ?? 0));
+        if (this.#drag.momentum) setScrollPosition(node, corrected, this.#drag);
+        else node.scrollY = corrected;
       }
     } else this.hover(x, y);
   }
@@ -546,6 +549,7 @@ export class PointerRouter {
       if (from.ctx.pendingGlide === drag) delete from.ctx.pendingGlide;
       drag.node = node;
       drag.scroll = node.scrollY;
+      drag.anchor = node.flowShift;
       const glides = touch && canGlide(node) && (!drag.momentum || drag.velocity !== undefined);
       drag.momentum = glides;
       if (glides) {
@@ -650,6 +654,7 @@ export class PointerRouter {
     if (scroller !== initial) interruptScrollPath(scroller);
     this.#pointerId = e.pointerId;
     this.#capture = target;
+    if (target) target.pointerHeld = true;
     this.#lastLocal.clear();
     this.#tracker.reset();
     const time = this.#sample(e);
@@ -671,6 +676,7 @@ export class PointerRouter {
       if (prevented || (drag.momentum && e.defaultPrevented)) this.#dropDrag();
       else {
         drag.scroll = drag.node.scrollY;
+        drag.anchor = drag.node.flowShift;
         drag.began = time;
         drag.velocity?.addPosition(time, 0, drag.scroll);
       }
@@ -744,6 +750,7 @@ export class PointerRouter {
     this.#thumb = undefined;
     this.#starting = undefined;
     this.#pointerId = undefined;
+    if (target) target.pointerHeld = false;
     this.#capture = undefined;
     if (this.#pressed) this.#pressed.pressed = false;
     this.#pressed = undefined;

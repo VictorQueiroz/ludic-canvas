@@ -208,6 +208,8 @@ export interface Interactive {
     | 'tablist'
     | 'dialog'
     | 'region'
+    | 'list'
+    | 'listitem'
     | 'listbox'
     | 'option'
     | 'combobox'

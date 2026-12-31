@@ -933,6 +933,8 @@ export class Painter {
         node.props.role === 'tablist' ||
         node.props.role === 'dialog' ||
         node.props.role === 'region' ||
+        node.props.role === 'listitem' ||
+        node.props.role === 'list' ||
         node.props.role === 'listbox' ||
         style.overflow === 'scroll')
     )
