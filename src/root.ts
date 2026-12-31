@@ -263,8 +263,18 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   };
   try {
     const clear = options.clearColor === undefined ? undefined : parseColor(options.clearColor);
+    const skipped: string[] = [];
+    const features: string[] = [];
     const preferGPU =
       options.renderer === 'auto' && options.scrollMode === 'canvas' && !options.context && !!navigator.gpu;
+    if (options.renderer === 'auto' && !preferGPU)
+      skipped.push(
+        options.context
+          ? 'webgpu:supplied-context'
+          : options.scrollMode !== 'canvas'
+            ? 'webgpu:scroll-mode'
+            : 'webgpu:no-api',
+      );
     if (options.renderer === 'webgpu' || preferGPU) {
       if (options.context) throw new Error('WebGPU cannot share a WebGL context');
       if (options.scrollMode === 'native') throw new Error('WebGPU requires canvas scroll presentation');
@@ -279,13 +289,14 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           textures?.invalidate();
           notify(options.onContextLost);
         },
-        preferGPU,
+        preferGPU ? (reason) => skipped.push(reason) : undefined,
       );
       if (signal.aborted) {
         gpu?.batch.dispose();
         throwIfAborted(signal);
       }
       if (gpu) {
+        if (gpu.half) features.push('shader-f16');
         uploader = gpu.uploader;
         if (clear) gpu.batch.clearColor = clear;
         batch = gpu.batch;
@@ -294,6 +305,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     if (!uploader) {
       if (options.renderer === 'webgpu') throw new Error('WebGPU unavailable');
       gl = acquireWebGL(canvas, options.renderer, options.context);
+      if (options.renderer === 'auto' && !isWebGL2(gl))
+        skipped.push(options.context ? 'webgl2:supplied-context' : 'webgl2:no-context');
+      if (isWebGL2(gl)) features.push('vertex-arrays', 'instancing');
+      else {
+        if (gl.getExtension('OES_vertex_array_object')) features.push('vertex-arrays');
+        if (gl.getExtension('ANGLE_instanced_arrays')) features.push('instancing');
+      }
       uploader = webGLTextures(gl);
       canvas.addEventListener(
         'webglcontextlost',
@@ -462,6 +480,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             layoutScale: undefined,
           };
     const root: UIRoot = {
+      rendererInfo: { backend: !gl ? 'webgpu' : isWebGL2(gl) ? 'webgl2' : 'webgl1', features, skipped },
       tooltips: ui.input.tooltips ?? noTooltips,
       selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },

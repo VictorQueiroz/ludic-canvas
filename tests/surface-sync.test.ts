@@ -1,0 +1,20 @@
+import { test, expect } from 'vitest';
+import { SurfaceSync } from '../src/browser/surface-sync.ts';
+test('input keeps the last drawn scale until a matching resize commits', () => {
+  const sync = new SurfaceSync();
+  const old = sync.request(240, 120, 1);
+  expect(sync.commit(old)).toBe(false);
+  sync.apply(old);
+  expect(sync.commit(old)).toBe(true);
+  const stale = sync.request(300, 200, 1);
+  sync.apply(stale);
+  const next = sync.request(240, 120, 2);
+  expect(sync.commit(stale)).toBe(false);
+  expect(sync.apply(old)).toBe(false);
+  expect(sync.current?.scale).toBe(1);
+  expect(sync.apply(next)).toBe(true);
+  expect(sync.commit({ ...next, scale: 1 })).toBe(false);
+  expect(sync.commit(next)).toBe(true);
+  expect(sync.commit(next)).toBe(false);
+  expect(sync.current?.scale).toBe(2);
+});

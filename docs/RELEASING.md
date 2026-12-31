@@ -133,3 +133,39 @@ The workflow does not approve or merge the version PR.
 References: [Changesets Action](https://github.com/changesets/action),
 [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/),
 [npm trust prerequisites](https://docs.npmjs.com/cli/v11/commands/npm-trust/).
+
+## Experimental runtime rollout gate
+
+[Roadmap #137](https://github.com/VictorQueiroz/ludic-canvas/issues/137)
+does not authorize publication. Keep the TypeScript runtime and existing
+renderer as the default. A commit mirror is not a replacement renderer.
+
+1. **Source only.** The implementation maintainer records the exact merged
+   SHA, CI and both reviews on each PR head. On the integrated tree run
+   `npm run check`, browser and native checks, and `npm run test:consumer`.
+   Archive the tarball digest, optional payload sizes, [matched comparison](COMPARISONS.md)
+   evidence, fallback reasons, exclusions and unresolved failures. Stop if
+   any required target is missing or inconclusive.
+2. **Private opt-in trial.** The application owner pins the accepted artifact
+   and previous known-good version, keeps the old assets available and gates
+   each candidate independently. Exercise missing assets and wrong ABI,
+   worker loss, focus, input, teardown and a cold restart. On rollback,
+   save application state, destroy affected roots and workers, dispose
+   mirrors, disable optional loaders and recreate on the reference path.
+   Replace transferred canvases according to ownership. Check visible output,
+   input and no optional fetch after a fresh load, in development and preview.
+3. **Authorized package only.** The release maintainer follows the Changesets
+   flow above. Compare unpacked files and asset hashes against the accepted
+   candidate, accounting explicitly for version metadata. Record npm version,
+   integrity, tag and gitHead separately from the tested source and deployed
+   docs SHA. Run the independent release verifier and smoke-test the deployed
+   guide, copied examples, interaction and fallback before expanding exposure.
+   A default switch requires a separate reviewed decision.
+
+Stop expansion on any unexplained pixel or input divergence, teardown
+growth, failed recovery, unexpected download, mismatched artifact or
+breached budget. The application owner reverts the flag or restores the
+prior pinned lock and matching assets together. The docs owner restores the
+previous compatible deployment. The release maintainer records affected
+versions, traces and recovery checks on the roadmap; use a reviewed forward
+fix, not an overwritten version. Do not resume on a profile-only result.

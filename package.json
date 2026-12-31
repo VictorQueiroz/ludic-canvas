@@ -31,6 +31,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./engine": {
+      "types": "./dist/engine.d.ts",
+      "import": "./dist/engine.js"
+    },
+    "./engine.wasm": "./assets/engine.wasm",
     "./layout.wasm": "./assets/layout.wasm",
     "./default-font.png": "./assets/default-font.png",
     "./default-font.json": "./assets/default-font.json",
@@ -106,6 +111,7 @@
     "@types/react": "19.3.0",
     "@types/react-reconciler": "0.34.1",
     "@types/three": "0.186.0",
+    "harfbuzzjs": "1.6.4",
     "husky": "9.1.7",
     "lint-staged": "17.6.0",
     "prettier": "3.9.10",
