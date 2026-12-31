@@ -499,6 +499,23 @@ it.each([
   }
 });
 
+it('draws the background of a span that reaches into the clip from text outside it', () => {
+  const { add, root, paint } = surface();
+  const region = add(root, { style: { overflow: 'hidden' } }, { x: 0, y: 0, w: 200, h: 100 });
+  const spans = [{ start: 0, end: 5, style: { background: '#ff0000', paddingY: 80 } }];
+  const text = add(
+    region,
+    { children: 'Hello', spans, style: { fontSize: 14 } },
+    { x: 0, y: 150, w: 200, h: 20 },
+    'text',
+  );
+  const rects = () => paint().commands.filter((op, i) => i % stride === 0 && op === DrawOp.Rect).length;
+  expect(rects()).toBe(1);
+  text.box = { ...text.box, y: 300 };
+  text.repaint();
+  expect(rects()).toBe(0);
+});
+
 it('moves only fully contained rows, keeps chrome and updates descendant hit geometry', () => {
   const a = table(true),
     b = table(false);
