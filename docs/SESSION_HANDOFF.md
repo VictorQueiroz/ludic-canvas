@@ -1,4 +1,13 @@
-# Session handoff — 2026-11-06
+# Session handoff — 2026-12-31
+
+## 2026-12-31 Measured reading lists
+
+[VirtualFlow](VIRTUALIZATION.md#measured-reading-content) was added beside `VirtualList`.
+The [Yoga and index tests](../tests/virtual-flow.test.tsx) include a simulated native
+driver, not a browser compositor. The [browser specs](../tests/browser/virtual-flow.spec.ts)
+passed in installed Chrome on macOS, in desktop and emulated mobile projects. Firefox,
+WebKit and physical devices were not run locally: verify native drag and momentum there
+before qualification.
 
 ## 2026-11-06 Kestrel dialog stacking fix
 

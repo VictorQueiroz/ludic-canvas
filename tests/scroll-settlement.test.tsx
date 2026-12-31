@@ -116,6 +116,22 @@ it('bounds repeated extent changes by the layout budget', async () => {
   expect(calculate).toHaveBeenCalledTimes(3);
 });
 
+it('does not increase the publication budget for an ordinary list role', async () => {
+  const { ui, render } = await fixture();
+  const handle = createScrollHandle();
+  await render(
+    <View role="list" scrollHandle={handle} style={{ height: 100, overflow: 'scroll' }}>
+      <View style={{ height: 500, flexShrink: 0 }} />
+    </View>,
+  );
+  const stop = handle.subscribe(() => {
+    if (handle.getSnapshot().offset < 4) handle.scrollBy(1);
+  });
+  handle.scrollTo(1);
+  expect(() => ui.frame()).toThrow(/publication budget/);
+  stop();
+});
+
 it('bounds imperative loops, retaining the unreported change for the next frame', async () => {
   const { ui, render } = await fixture();
   const handle = createScrollHandle();
