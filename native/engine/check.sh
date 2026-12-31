@@ -24,3 +24,9 @@ for build in build/engine-host build/engine-wasm; do
   cmake --build "$build" --clean-first --parallel 2
   ctest --test-dir "$build" --output-on-failure
 done
+
+cmake --fresh -S native/engine -B build/engine-sanitize -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_CXX_COMPILER="${CXX:-clang++-18}" \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+cmake --build build/engine-sanitize --parallel 2
+ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build/engine-sanitize --output-on-failure

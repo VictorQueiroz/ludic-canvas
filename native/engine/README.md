@@ -14,3 +14,33 @@ Both builds run the same byte-range contract, including addition overflow.
 Node checks for imports and unshared memory before invoking the test export.
 The test reactor is not a browser distribution or a replacement for
 `assets/layout.wasm`; no part of this target runs during UI startup.
+
+## Lifetimes
+
+Import the engine adapter once per execution realm. The first compiled module
+instantiates the reactor for that thread; pass compiled modules, not instances
+or handles, to workers. Root IDs are instance-local, monotonic and never
+recycled. Each operation names its root. A node also carries its owner, slot
+and generation. Zero is invalid; exhausted counters fail rather than wrap.
+Slots can be reused but a stale handle cannot address their new occupants.
+
+Each successful insertion transfers two optional release obligations to the
+root: unsubscribe first, then release the external resource. External owners
+keep the contexts alive through release. On insertion failure they retain both
+obligations. Removal invalidates the handle before cleanup. Disposal unlinks
+the entire root before cleanup; repeated disposal returns false. The engine
+releases remaining roots on native destruction; hosts must explicitly dispose
+roots before dropping a reactor or terminating a worker.
+
+A root owns its scratch buffer. Borrow only until the next operation on that
+root; write bytes before reading them. Never retain JS views across **any**
+engine call: growth caused by another root can detach them. Reacquire from
+the current memory buffer and copy data needed asynchronously.
+
+The check script also runs ASan, UBSan and leak detection. The contract
+interleaves 512 create/reuse/dispose cycles with a surviving root per run;
+allocation counts cover live scene, slot and scratch blocks, not allocator
+high-water marks. Node repeats this in a worker using the same compiled
+module. Slot lookup by handle is constant time after root lookup; insertion
+currently scans for a vacant slot. These are ownership checks, not throughput
+or browser-default qualification.

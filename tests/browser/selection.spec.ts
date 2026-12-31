@@ -413,7 +413,13 @@ for (const [layer, x, expected] of [
   });
 }
 
-test('a drag scans advance cells only on the winning line', async ({ page, isMobile }) => {
+test('selection only checks occlusion for a geometric hit', async ({ page }) => {
+  await page.evaluate(() => (window as any).renderParagraph((window as any).selectionDemo.roots[0]));
+  await page.waitForFunction(() => (window as any).paragraphReady);
+  expect(await page.evaluate(() => (window as any).selectionProbes())).toEqual({ miss: 0, hit: 1 });
+});
+
+test('a drag scans cells and segments text only for the winning line', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Mouse drag');
   await page.evaluate(() => (window as any).renderParagraph((window as any).selectionDemo.roots[0]));
   await page.waitForFunction(() => (window as any).paragraphReady);
@@ -428,11 +434,17 @@ test('a drag scans advance cells only on the winning line', async ({ page, isMob
   );
   await page.mouse.move(4, 6);
   await page.mouse.down();
-  const visits = await page.evaluate(() => {
+  const work = await page.evaluate(() => {
     const node = (window as any).paragraph;
-    const cells = node.shape(node.box.w).selection.cells;
+    const { cells, text } = node.shape(node.box.w).selection;
     const iterate = cells[Symbol.iterator];
-    let visits = 0;
+    let visits = 0,
+      segments = 0;
+    const segment = Intl.Segmenter.prototype.segment;
+    Intl.Segmenter.prototype.segment = function (input) {
+      if (input === text) segments++;
+      return segment.call(this, input);
+    };
     cells[Symbol.iterator] = function* () {
       for (const cell of iterate.call(cells)) {
         visits++;
@@ -451,13 +463,15 @@ test('a drag scans advance cells only on the winning line', async ({ page, isMob
           buttons: 1,
         }),
       );
-      return visits / cells.length;
+      return { visits: visits / cells.length, segments };
     } finally {
+      Intl.Segmenter.prototype.segment = segment;
       delete cells[Symbol.iterator];
     }
   });
-  expect(visits).toBeGreaterThan(0);
-  expect(visits).toBeLessThanOrEqual(1);
+  expect(work.visits).toBeGreaterThan(0);
+  expect(work.visits).toBeLessThanOrEqual(1);
+  expect(work.segments).toBeLessThanOrEqual(1);
   await page.mouse.up();
 });
 
