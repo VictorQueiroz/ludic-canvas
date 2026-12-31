@@ -6,3 +6,4 @@ docs/**/*.html
 docs/public/font-atlas.schema.json
 # Immutable acquisition records, including their original notes and checksums.
 docs/public/performance/
+src/runtime/engine/wire.ts

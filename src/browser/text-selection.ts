@@ -1,3 +1,4 @@
+import { hitLine } from './text-hit.ts';
 import type { LightingPointers } from '../runtime/lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 import type { TextSelectionLayout } from '../gfx/font.ts';
@@ -329,22 +330,7 @@ export class TextSelectionManager {
       run: { node, layout, scale },
       line,
     } = winner;
-    let offset = line.start;
-    let hit: number | undefined;
-    for (const cell of layout.cells) {
-      if (layout.lines[cell.line] !== line) continue;
-      // Word gestures use the glyph under the pointer, not the nearest caret.
-      if (x >= node.abs.x + cell.x0 * scale && x < node.abs.x + cell.x1 * scale) hit = cell.start;
-      offset = x < node.abs.x + ((cell.x0 + cell.x1) * scale) / 2 ? cell.start : cell.end;
-      if (offset === cell.start) break;
-    }
-    const best = { node, offset, hit };
-    const text = layout.text;
-    const cluster = this.#graphemes.segment(text).containing(best.offset);
-    if (cluster && best.offset > cluster.index)
-      best.offset =
-        cluster.index + (best.offset - cluster.index < cluster.segment.length / 2 ? 0 : cluster.segment.length);
-    return best;
+    return { node, ...hitLine(layout, line, x, node.abs.x, scale, this.#graphemes) };
   }
   #compare(a: Position, b: Position) {
     return a.node === b.node

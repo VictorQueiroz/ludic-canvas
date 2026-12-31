@@ -1,3 +1,4 @@
+import { HostedValues } from './runtime/motion/hosted-values.ts';
 import { AnimatedValue } from './runtime/motion/animated-value.ts';
 import type { AnimatedValueSystem } from './runtime/motion/values.ts';
 import { createContext, useContext, useInsertionEffect, useState, useSyncExternalStore } from 'react';
@@ -21,7 +22,10 @@ export function useAnimatedValue(initial: number): AnimatedValue {
   if (!system) throw new Error('useAnimatedValue requires a Ludic Canvas root');
   const [value] = useState(() => new AnimatedValue(system, initial));
   // Dispose on actual removal, not during StrictMode layout effect replay.
-  useInsertionEffect(() => () => value.destroy(), [value]);
+  useInsertionEffect(() => {
+    if (system instanceof HostedValues) system.mount(value);
+    return () => value.destroy();
+  }, [system, value]);
   return value;
 }
 

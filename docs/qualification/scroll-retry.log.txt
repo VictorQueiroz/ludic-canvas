@@ -1,0 +1,14 @@
+  ✓   1 [chromium] › tests/browser/native-scroll.spec.ts:10:1 › native scrolling moves actual painted tiles without another application paint (1.7s)
+  ✓   2 [chromium] › tests/browser/native-scroll.spec.ts:31:1 › distant jumps paint the correct window and native item activation survives scrolling (1.6s)
+  ✓   3 [chromium] › tests/browser/native-scroll.spec.ts:47:1 › resizing preserves browser ownership and teardown releases surfaces and listeners (1.6s)
+  ✓   4 [chromium] › tests/browser/native-scroll.spec.ts:74:1 › diagnostics download identifies the source and retains raw copy samples (1.5s)
+  -   5 [chromium] › tests/browser/native-scroll.spec.ts:88:1 › touch panning belongs to the native scroller and does not select a row
+  ✓   6 [chromium] › tests/browser/native-scroll.spec.ts:105:1 › persisted page transitions preserve the experiment and ordinary exit tears it down (1.6s)
+  ✓   7 [mobile-chromium] › tests/browser/native-scroll.spec.ts:10:1 › native scrolling moves actual painted tiles without another application paint (2.0s)
+  ✓   8 [mobile-chromium] › tests/browser/native-scroll.spec.ts:31:1 › distant jumps paint the correct window and native item activation survives scrolling (2.4s)
+  ✓   9 [mobile-chromium] › tests/browser/native-scroll.spec.ts:47:1 › resizing preserves browser ownership and teardown releases surfaces and listeners (2.0s)
+  ✓  10 [mobile-chromium] › tests/browser/native-scroll.spec.ts:74:1 › diagnostics download identifies the source and retains raw copy samples (1.3s)
+  ✓  11 [mobile-chromium] › tests/browser/native-scroll.spec.ts:88:1 › touch panning belongs to the native scroller and does not select a row (2.9s)
+  ✓  12 [mobile-chromium] › tests/browser/native-scroll.spec.ts:105:1 › persisted page transitions preserve the experiment and ordinary exit tears it down (920ms)
+  1 skipped
+  11 passed (25.9s)
