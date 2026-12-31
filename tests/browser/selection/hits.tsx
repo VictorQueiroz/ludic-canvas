@@ -1,3 +1,5 @@
+import { TextSelectionManager } from '../../../src/browser/text-selection.ts';
+import { LightingPointers } from '../../../src/runtime/lighting-pointers.ts';
 import { createScrollHandle, ScrollArea, Button, Image, View, Text, type UIRoot } from 'ludic-canvas';
 
 const source = document.createElement('canvas');
@@ -137,5 +139,34 @@ Object.assign(window, {
         <View style={{ height: 500, flexShrink: 0 }} />
       </ScrollArea>,
     );
+  },
+});
+
+Object.assign(window, {
+  selectionProbes() {
+    const node = (window as any).paragraph;
+    let calls = 0;
+    const noop = () => {};
+    const manager = new TextSelectionManager(
+      document.createElement('canvas'),
+      document.createElement('div'),
+      { visible: [node] } as import('../../../src/runtime/paint.ts').Painter,
+      noop,
+      () => {
+        calls++;
+        return true;
+      },
+      noop,
+      new LightingPointers(),
+    );
+    try {
+      manager.sync(true, undefined);
+      manager.hover(240, 6);
+      const miss = calls;
+      manager.hover(4, 6);
+      return { miss, hit: calls - miss };
+    } finally {
+      manager.destroy();
+    }
   },
 });

@@ -395,3 +395,40 @@ test('a disabled editor retains its ancestor hint at the current painted scale',
   await expect.poll(async () => (await hint())?.width).toBeCloseTo(before.width * 0.75);
   expect((await hint()).text).toBe('Ada');
 });
+
+test('Escape closes a childless dialog when the canvas owns focus', async ({ page }) => {
+  const first = page.locator('#first');
+  await page.evaluate(() => (window as any).editing.controls.first.scope(true));
+  const dialog = first.getByRole('dialog', { name: 'Compact' });
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await first.locator('canvas').focus();
+  await expect(first.locator('canvas')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('a hidden mounted editor keeps its place beside a visible sibling across frames', async ({ page }) => {
+  const first = page.locator('#first');
+  const player = first.getByRole('textbox', { name: 'Player name', exact: true });
+  const last = first.getByRole('textbox', { name: 'Last field', exact: true });
+  const before = await player.elementHandle();
+  const after = await last.elementHandle();
+  const ordered = () =>
+    before.evaluate(
+      (a, b) =>
+        a.parentNode === b.parentNode && Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING),
+      after,
+    );
+  expect(await ordered()).toBe(true);
+  await page.evaluate(() => (window as any).editing.controls.first.hidePlayer(true));
+  await expect(player).toHaveCount(0);
+  await page.evaluate(() => {
+    const root = (window as any).editing.roots[0];
+    root.frame();
+    root.frame();
+  });
+  expect(await ordered()).toBe(true);
+  await page.evaluate(() => (window as any).editing.controls.first.hidePlayer(false));
+  await expect(player).toBeVisible();
+  expect(await player.evaluate((a, b) => a === b, before)).toBe(true);
+});

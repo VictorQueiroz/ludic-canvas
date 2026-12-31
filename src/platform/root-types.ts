@@ -107,8 +107,17 @@ export interface PortableFocus {
 
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot extends Partial<PortableFocus> {
+  /** Root-local capabilities at creation. A supplied portable renderer is reported as host. */
+  readonly rendererInfo?: {
+    readonly backend: 'webgpu' | 'webgl2' | 'webgl1' | 'host';
+    readonly features: readonly string[];
+    /** Ordered reasons for skipping candidates during automatic selection. */
+    readonly skipped: readonly string[];
+  };
   /** Current hovered hint and its root-local geometry. */
   readonly tooltips: TooltipStore;
+  /** Deliver host reports for the negotiated scalar animation clock. */
+  animatedValueEvent?(event: import('../runtime/motion/values.ts').AnimatedValueEvent): void;
   /** Return terminal events from the negotiated layer timeline clock. */
   timelineEvent?(event: import('../motion/timeline.ts').TimelineEvent): void;
   /** Return compositor reports so completed state tags can retire. */
