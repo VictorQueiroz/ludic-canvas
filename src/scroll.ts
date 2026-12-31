@@ -124,13 +124,14 @@ function innerWidth(node: HostNode): number {
   const horizontal = style?.paddingX ?? style?.padding;
   const left = style?.paddingLeft ?? horizontal;
   const right = style?.paddingRight ?? horizontal;
-  const owner =
-    node.parent && (typeof left === 'string' || typeof right === 'string')
-      ? style?.position === 'absolute'
-        ? node.parent.box.w
-        : innerWidth(node.parent)
-      : 0;
+  const owner = typeof left === 'string' || typeof right === 'string' ? ownerWidth(node) : 0;
   return Math.max(0, node.box.w - spacing(left, owner) - spacing(right, owner));
+}
+
+/** The width a box's percentages refer to. An absolute box measures its parent's padding too. */
+function ownerWidth(node: HostNode): number {
+  if (!node.parent) return 0;
+  return node.props.style?.position === 'absolute' ? node.parent.box.w : innerWidth(node.parent);
 }
 
 function displayHidden(node: HostNode) {
@@ -175,8 +176,7 @@ function rowExtent(node: HostNode) {
     right = Math.max(right, child.box.x + child.box.w + spacing(margin, innerWidth(node)));
   }
   const style = node.props.style;
-  const owner = node.parent ? innerWidth(node.parent) : 0;
-  return right + spacing(style?.paddingRight ?? style?.paddingX ?? style?.padding, owner);
+  return right + spacing(style?.paddingRight ?? style?.paddingX ?? style?.padding, ownerWidth(node));
 }
 
 /** @internal Publish after layout, before paint. */

@@ -147,6 +147,23 @@ describe('a horizontal region', () => {
     ui.frame();
   });
 
+  it('measures percentage padding of an absolute region against its whole parent', async () => {
+    const scroll = createScrollHandle();
+    await mount(
+      <View style={{ width: 400, height: 100, paddingX: 50 }}>
+        <ScrollArea
+          label="Row"
+          scrollAxis="horizontal"
+          scrollHandle={scroll}
+          style={{ position: 'absolute', left: 0, top: 0, width: 200, height: 50, paddingRight: '10%' }}
+        >
+          <View style={{ width: 500, flexShrink: 0 }} />
+        </ScrollArea>
+      </View>,
+    );
+    expect(scroll.getSnapshot()).toMatchObject({ contentWidth: 540, maxOffset: 340 });
+  });
+
   it('refuses arrangements that only work vertically', async () => {
     const show = (props: ViewProps) =>
       mount(<ScrollArea label="Row" scrollAxis="horizontal" {...props} style={{ width: 100, height: 50 }} />);
@@ -204,6 +221,19 @@ describe('a horizontal region inside a vertical one', () => {
     frame(200);
     expect(offsets()[moved]).toBeGreaterThan(100);
     expect(offsets()[1 - moved]).toBe(0);
+  });
+
+  it('coasts the column after a flick with a single move', async () => {
+    const { content, offsets } = nested({ touchMomentum: true }, { touchMomentum: true });
+    const { pointer, frame } = await mount(content);
+    pointer('pointerdown', 100, 80, 0);
+    pointer('pointermove', 98, 30, 16);
+    pointer('pointerup', 98, 30, 20);
+    frame(20);
+    const released = nth(offsets(), 1);
+    frame(120);
+    expect(nth(offsets(), 1)).toBeGreaterThan(released);
+    expect(nth(offsets(), 0)).toBe(0);
   });
 
   it('takes sideways arrows and leaves the vertical keys to the region around it', async () => {

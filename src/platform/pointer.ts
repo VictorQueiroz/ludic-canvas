@@ -74,6 +74,8 @@ interface ScrollDrag {
   readonly startY: number;
   scroll: number;
   moved: boolean;
+  /** When the contact began, on its events' clock. */
+  began?: number;
 }
 type PointerHandler = 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel';
 const pointerTarget = (n: HostNode) =>
@@ -547,7 +549,9 @@ export class PointerRouter {
       const glides = touch && canGlide(node) && (!drag.momentum || drag.velocity !== undefined);
       drag.momentum = glides;
       if (glides) {
+        // The contact has been moving toward this region since it began.
         drag.velocity = new VelocityTracker();
+        if (drag.began !== undefined) drag.velocity.addPosition(drag.began, 0, drag.scroll);
         node.ctx.pendingGlide = drag;
       } else delete drag.velocity;
       return;
@@ -667,6 +671,7 @@ export class PointerRouter {
       if (prevented || (drag.momentum && e.defaultPrevented)) this.#dropDrag();
       else {
         drag.scroll = drag.node.scrollY;
+        drag.began = time;
         drag.velocity?.addPosition(time, 0, drag.scroll);
       }
     }
