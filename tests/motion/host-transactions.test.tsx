@@ -8,6 +8,7 @@ import {
   LayerTimelinePlayer,
   LayerValuePlayer,
   ManualClock,
+  TextInput,
   View,
   withAnimation,
   useAnimatedValue,
@@ -29,6 +30,7 @@ async function fixture(
     reducedMotion?: boolean;
     presentation?: PortableUIOptions['presentation'];
     bound?: boolean;
+    exitingParent?: boolean;
   } = {},
 ) {
   const clock = new ManualClock();
@@ -74,7 +76,15 @@ async function fixture(
       />
     );
   }
-  ui.render(<Card />);
+  ui.render(
+    options.exitingParent ? (
+      <View exit={{ opacity: 0, animation: linear }}>
+        <Card />
+      </View>
+    ) : (
+      <Card />
+    ),
+  );
   await vi.waitFor(() => expect(card.current).not.toBeNull(), { interval: 2 });
   ui.frame();
   const layers = new LayerSnapshots();
@@ -85,9 +95,10 @@ async function fixture(
       await vi.waitFor(() => expect(committed).toBe(props), { interval: 2 });
     },
     frames,
+    host,
     card,
     player,
-    change(props: ViewProps, transaction = 0) {
+    change(props: ViewProps, transaction: Parameters<typeof withAnimation>[0] = 0) {
       withAnimation(transaction, () => update(props));
     },
     reject(value: boolean) {
@@ -365,4 +376,118 @@ test.each([0.2, 1])('hands a hosted fade to local interaction styling with targe
   } finally {
     f.ui.destroy();
   }
+});
+
+test('a rejected local takeover preserves the pending retarget policy', async ({ onTestFinished }) => {
+  const f = await fixture({});
+  onTestFinished(f.ui.destroy);
+  f.change({ style: { opacity: 0.2 } }, linear);
+  f.frame(0);
+  expectLayer(f.present(50), { opacity: 0.6 });
+  f.change({ style: { opacity: 1 }, hoverStyle: { opacity: 0.8 } }, linear);
+  f.reject(true);
+  expect(() => f.frame(50)).toThrow('Rejected frame');
+  f.reject(false);
+  expect(f.frame(60).commands[8]).toBeCloseTo(0.52);
+  expect(f.frame(110).commands[8]).toBeCloseTo(0.76);
+});
+
+test('an unrelated commit preserves the accepted reduced-motion keep policy', async ({ onTestFinished }) => {
+  const f = await fixture({}, { reducedMotion: true });
+  onTestFinished(f.ui.destroy);
+  const style = { opacity: 0.2 };
+  f.change({ style }, { ...linear, reducedMotion: 'keep' });
+  f.frame(0);
+  expectLayer(f.present(50), { opacity: 0.6 });
+  f.change({ style, label: 'Updated' });
+  expect(f.frame(50).animations).toBeUndefined();
+  expectLayer(f.present(75), { opacity: 0.4 });
+});
+
+test('a nested platform editor inherits the parent fade on the local clock', async ({ onTestFinished }) => {
+  const children = (
+    <View>
+      <TextInput id="editor" label="Edit" value="text" onValueChange={() => {}} />
+    </View>
+  );
+  const f = await fixture({ transition: linear, children });
+  onTestFinished(f.ui.destroy);
+  const opacity = () => f.host.semantics.find((node) => node.id === 'editor')?.opacity;
+  expect(opacity()).toBe(1);
+  f.change({ transition: linear, children, style: { opacity: 0.2 } });
+  f.frame(0);
+  f.frame(50);
+  expect(opacity()).toBeCloseTo(0.6);
+  f.frame(100);
+  expect(opacity()).toBeCloseTo(0.2);
+});
+
+test('mounting an editor mid-fade restores the accepted clock for its ancestor', async ({ onTestFinished }) => {
+  const f = await fixture({ transition: linear, children: <View /> });
+  onTestFinished(f.ui.destroy);
+  const next = { transition: linear, style: { opacity: 0.2 } };
+  f.change({ ...next, children: <View /> });
+  expect(f.frame(0).animations?.[0]?.property).toBe('opacity');
+  f.change({
+    ...next,
+    children: (
+      <View>
+        <TextInput id="editor" label="Edit" value="text" onValueChange={() => {}} />
+      </View>
+    ),
+  });
+  f.frame(50);
+  expect(f.host.semantics.find((node) => node.id === 'editor')?.opacity).toBeCloseTo(0.6);
+});
+
+test('an exit-bearing ancestor keeps descendant styles on the local clock', async ({ onTestFinished }) => {
+  const f = await fixture({ transition: linear }, { exitingParent: true });
+  onTestFinished(f.ui.destroy);
+  f.change({ transition: linear, style: { opacity: 0.2 } });
+  expect(f.frame(0).animations).toBeUndefined();
+  const mid = f.frame(50);
+  expect(mid.commands[8]).toBeCloseTo(0.6);
+  f.ui.render(null);
+  await vi.waitFor(() => expect(f.card.current).toBeNull(), { interval: 2 });
+  expect(f.frame(50).commands[8]).toBeCloseTo(0.6);
+});
+
+test('additive scale retargets keep carried velocity on the clamped painter', async ({ onTestFinished }) => {
+  const f = await fixture({ transition: linear, style: { scale: 2 } });
+  onTestFinished(f.ui.destroy);
+  f.change({ transition: linear, style: { scale: 1 } });
+  f.frame(0);
+  expectLayer(f.present(90), { scaleX: 1.1 });
+  f.change({ transition: { ...linear, duration: 1000, additive: true }, style: { scale: 0.1 } });
+  expect(f.frame(90).animations?.every((change) => !change.spec)).toBe(true);
+});
+
+test('repeating length springs stay on the logical-unit clock at DPR 2', async ({ onTestFinished }) => {
+  const transition = { type: 'spring', response: 500, dampingFraction: 0.4, repeat: 'forever' } as const;
+  const f = await fixture({ transition });
+  const reference = await fixture({ transition }, { motion: false });
+  for (const root of [f, reference]) {
+    onTestFinished(root.ui.destroy);
+    root.change({ transition, style: { translateX: 100 } });
+  }
+  for (const t of [0, 2500]) {
+    const frame = f.frame(t);
+    expect(frame.animations).toBeUndefined();
+    expect(frame.commands).toEqual(reference.frame(t).commands);
+  }
+});
+
+test('a temporarily hidden view resumes the interrupted clock on reveal', async ({ onTestFinished }) => {
+  const f = await fixture({ transition: linear });
+  onTestFinished(f.ui.destroy);
+  const props = { transition: linear, style: { opacity: 0.2 } };
+  f.change(props);
+  f.frame(0);
+  expectLayer(f.present(50), { opacity: 0.6 });
+  f.change({ ...props, style: { ...props.style, display: 'none' } });
+  f.frame(50);
+  f.report();
+  f.change(props);
+  expect(f.frame(60).commands[8]).toBeCloseTo(0.52);
+  expect(f.frame(100).commands[8]).toBeCloseTo(0.2);
 });

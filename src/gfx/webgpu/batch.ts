@@ -25,6 +25,7 @@ export class GpuBatch implements RenderContext {
   readonly #sampler: GPUSampler;
   readonly #frame: GPUBuffer;
   readonly #buffer: GPUBuffer;
+  readonly #uniform = new Float32Array(4);
   readonly #data = new Float32Array(CAPACITY * STRIDE);
   readonly #groups = new WeakMap<GPUTexture, GPUBindGroup>();
   readonly #ranges: Range[] = [];
@@ -72,7 +73,10 @@ export class GpuBatch implements RenderContext {
     this.#clip = undefined;
     this.#count = this.drawCalls = this.submittedQuads = 0;
     this.#ranges.length = 0;
-    this.#device.queue.writeBuffer(this.#frame, 0, new Float32Array([width, height, time, 0]));
+    this.#uniform[0] = width;
+    this.#uniform[1] = height;
+    this.#uniform[2] = time;
+    this.#device.queue.writeBuffer(this.#frame, 0, this.#uniform);
   }
 
   setClip(rect?: Clip) {

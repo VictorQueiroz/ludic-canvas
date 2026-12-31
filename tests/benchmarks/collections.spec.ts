@@ -32,10 +32,13 @@ async function finishTrace(client: CDPSession, path: string) {
   await save(path, Buffer.concat(chunks));
 }
 
-test('acquire repeated hardware collection runs and an optional diagnostic trace', async ({ page }, testInfo) => {
+test('acquire repeated hardware workloads and an optional diagnostic trace', async ({ page }, testInfo) => {
   const hardwareLabel = process.env.LUDIC_BENCHMARK_LABEL;
   if (!hardwareLabel)
     throw new Error('Set LUDIC_BENCHMARK_LABEL to the verified hardware/OS model before acquiring evidence');
+  const suite = process.env.LUDIC_BENCHMARK_SUITE ?? 'collections-v1';
+  if (suite !== 'collections-v1' && suite !== 'hud-v1') throw new Error('Expected hud-v1 or collections-v1');
+  const limit = process.env.LUDIC_BENCHMARK_CPU_P95_MS;
   const repetitions = Number(process.env.LUDIC_BENCHMARK_RUNS ?? 3);
   const sampleFrames = Number(process.env.LUDIC_BENCHMARK_FRAMES ?? 120);
   if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 10) throw new Error('Use 1 to 10 repetitions');
@@ -47,7 +50,7 @@ test('acquire repeated hardware collection runs and an optional diagnostic trace
     const report: BenchmarkReport = await page.evaluate(
       async (options) => (window as any).ludicPerformance.run(options),
       {
-        suite: 'collections-v1',
+        suite,
         hardwareLabel,
         execution: 'automated-browser',
         sampleFrames,
@@ -55,7 +58,7 @@ test('acquire repeated hardware collection runs and an optional diagnostic trace
         lifecycleCycles: 5,
         profile,
         order: index % 2 ? 'reverse' : 'forward',
-        budgets: { cpuFrameP95Ms: 4 },
+        budgets: limit === undefined ? {} : { cpuFrameP95Ms: Number(limit) },
       },
     );
     const name = profile ? 'diagnostic' : `run-${index + 1}`;
@@ -64,12 +67,15 @@ test('acquire repeated hardware collection runs and an optional diagnostic trace
       acquisition: {
         browser: 'installed Chrome, isolated Playwright context, headed',
         tracing: profile && process.env.LUDIC_BENCHMARK_TRACE === '1',
-        timingAcceptance: profile ? 'diagnostic-only' : 'operator-supplied-budget',
+        timingAcceptance: profile ? 'diagnostic-only' : limit === undefined ? 'not-set' : 'operator-supplied-budget',
       },
     };
     await save(join(directory, name + '.json'), JSON.stringify(acquired, null, 2) + '\n');
     expect(report.revision).not.toMatch(/dirty|unrecorded/);
     expect(report.environment.gpu).not.toMatch(/SwiftShader|llvmpipe|software/i);
+    expect(report.suite).toBe(suite);
+    expect(report.configuration.profile).toBe(profile);
+    expect(report.results.every((result) => result.frames.length === sampleFrames)).toBe(true);
     expect(report.errors).toEqual([]);
     expect(report.lifecycle.every((cycle) => cycle.remainingMirrors === 0)).toBe(true);
     console.log(
