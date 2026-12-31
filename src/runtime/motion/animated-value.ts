@@ -111,6 +111,7 @@ export class AnimatedValue extends AnimatedNode {
   #velocity = 0;
   /** The animation this handle started last, until it ends. */
   #current: number | undefined;
+  #hostTarget: { value: number; instant: boolean } | undefined;
   /** The animation stop() interrupted, until the engine reports where it stopped. */
   #stopped: number | undefined;
   readonly #pending = new Map<number, Pending>();
@@ -158,6 +159,8 @@ export class AnimatedValue extends AnimatedNode {
     promise.catch(() => {});
     if (this.system.native) {
       const previous = this.#current;
+      const previousTarget = this.#hostTarget;
+      this.#hostTarget = { value: target, instant: spec.reducedMotion === 'instant' };
       this.#current = id;
       this.#stopped = undefined;
       try {
@@ -171,6 +174,7 @@ export class AnimatedValue extends AnimatedNode {
         });
       } catch (error) {
         this.#current = previous;
+        this.#hostTarget = previousTarget;
         this.#pending.delete(id);
         throw error;
       }
@@ -194,6 +198,16 @@ export class AnimatedValue extends AnimatedNode {
     }
     this.#current = id;
     return promise;
+  }
+
+  /** @internal Complete, rather than interrupt, when the platform disables motion. */
+  finishHosted() {
+    if (this.#current === undefined || !this.#hostTarget) return;
+    if (!this.#hostTarget.instant && this.system.animationScale() !== 0) return;
+    const { value } = this.#hostTarget;
+    // Retire this id before the host can synchronously report the snap as an interruption.
+    this.receive({ phase: 'completed', id: this.#current, handle: this.handle, value, velocity: 0 });
+    this.system.command({ op: 'snap', handle: this.handle, value });
   }
 
   /** Shows `value` at once, interrupting what runs; for a gesture, call it on every move. */
@@ -267,7 +281,7 @@ export class AnimatedValue extends AnimatedNode {
     if (!animation) return false;
     // A live zero scale completes the original promise, unlike an interrupting snapTo.
     const { value, velocity, settled } =
-      this.system.animationScale() === 0
+      this.system.animationScale() === 0 || (animation.spec.reducedMotion === 'instant' && this.system.reducedMotion())
         ? { value: animation.target, velocity: 0, settled: true }
         : this.#sample(animation, now);
     this.#value = value;

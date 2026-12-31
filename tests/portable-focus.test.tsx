@@ -42,7 +42,7 @@ async function setup(retainFrame = false, renderer = new RecordingRenderer()) {
     paint();
   }
   const focused = () => host.semantics.find((n) => n.key === host.focused)?.id;
-  return { root, host, show, paint, focused };
+  return { root, host, show, paint, focused, layout };
 }
 const item = (id: string, props: ViewProps = {}) => (
   <View key={id} id={id} label={id} focusable style={{ width: 40, height: 20 }} {...props} />
@@ -526,4 +526,35 @@ test('reveals positive area instead of accepting rounded edge contact in nested 
   const offset = inner.getSnapshot().offset + outer.getSnapshot().offset;
   expect(offset * c).toBeGreaterThan(20);
   expect(offset * s).toBeLessThan(80);
+});
+
+test('scroll-only hit and focus geometry agrees with a forced Yoga calculation', async () => {
+  async function trace(force: boolean) {
+    const { root, layout, show, paint, focused, host } = await setup();
+    if (force) Object.defineProperty(layout, 'canReuseLayout', { value: false });
+    const calculate = vi.spyOn(layout, 'calculate');
+    const scroll = createScrollHandle();
+    const hits: string[] = [];
+    await show(
+      <View scrollHandle={scroll} style={{ width: 100, height: 40, overflow: 'scroll' }}>
+        {[0, 1, 2, 3].map((i) =>
+          item('row' + i, { onPress: () => hits.push('row' + i), style: { height: 20, width: 80, flexShrink: 0 } }),
+        )}
+      </View>,
+    );
+    calculate.mockClear();
+    scroll.scrollTo(40);
+    paint();
+    const pointer = { x: 10, y: 10, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    host.dispatch({ ...pointer, type: 'pointerdown' });
+    host.dispatch({ ...pointer, type: 'pointerup' });
+    expect(root.focus('row2')).toBe(true);
+    paint();
+    if (force) expect(calculate).toHaveBeenCalled();
+    else expect(calculate).not.toHaveBeenCalled();
+    return { hits, focused: focused(), y: host.semantics.find((n) => n.id === focused())?.y };
+  }
+  const incremental = await trace(false);
+  expect(incremental).toEqual({ hits: ['row2'], focused: 'row2', y: 0 });
+  expect(await trace(true)).toEqual(incremental);
 });

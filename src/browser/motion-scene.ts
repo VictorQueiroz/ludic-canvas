@@ -3,9 +3,9 @@ import { createTimelineSampler, resolveTimeline, toLayer } from '../motion/timel
 import type { MotionLayer, MotionScene } from './motion-compositor.ts';
 
 export type SceneCommand =
-  | { type: 'play' | 'pause' | 'destroy' }
+  | { type: 'play' | 'pause' | 'destroy' | 'suspend' | 'resume' | 'restore' }
   | { type: 'seek'; time: number }
-  | { type: 'resize'; width: number; height: number };
+  | ({ type: 'resize' } & import('./surface-sync.ts').Extent);
 export interface StartScene {
   type: 'start';
   canvas: OffscreenCanvas;
@@ -89,6 +89,8 @@ export function presentScene(canvas: HTMLCanvasElement | OffscreenCanvas, scene:
       }
     }
   }
+  let suspended = false,
+    resume = false;
   function tick() {
     const now = performance.now();
     time += now - last;
@@ -100,14 +102,36 @@ export function presentScene(canvas: HTMLCanvasElement | OffscreenCanvas, scene:
   draw();
   return (command: SceneCommand) => {
     switch (command.type) {
+      case 'restore':
+        draw();
+        return;
+      case 'suspend':
+        if (suspended) return;
+        suspended = true;
+        resume = frame !== undefined;
+        if (resume) cancelAnimationFrame(frame!);
+        frame = undefined;
+        return;
+      case 'resume':
+        suspended = false;
+        if (!resume) return;
+        resume = false;
+        last = performance.now();
+        frame = requestAnimationFrame(tick);
+        return;
       case 'play':
         if (frame !== undefined || duration <= 0) return;
         if (time === duration) time = 0;
+        if (suspended) {
+          resume = true;
+          return;
+        }
         last = performance.now();
         frame = requestAnimationFrame(tick);
         break;
       case 'pause':
       case 'destroy':
+        resume = false;
         if (frame !== undefined) cancelAnimationFrame(frame);
         frame = undefined;
         break;
