@@ -1,3 +1,5 @@
+import { Mutations } from '../../src/runtime/engine/mutations.ts';
+import { Batch, Record } from '../../src/runtime/engine/wire.ts';
 import { interop } from './interop.ts';
 import { openEngine } from './adapter.ts';
 import { readFileSync } from 'node:fs';
@@ -44,3 +46,19 @@ if (isMainThread) {
 }
 b.read((value) => assert.equal(value, 17));
 b.dispose();
+
+const reader = openEngine(module, 1, 12)!;
+const writer = new Mutations();
+writer.create(1, 'text');
+writer.text(1, 'x'.repeat(5000));
+reader.commit(writer.finish());
+const keys = Array.from({ length: 3 }, () => ({ id: 1, key: 0 }));
+const data = reader.fields(keys);
+assert.equal(data.length, Batch.size + 3 * (Record.size + 10000));
+writer.reset();
+writer.remove(1);
+reader.commit(writer.finish());
+assert.equal(reader.fields(keys).length, Batch.size);
+reader.dispose();
+assert.throws(() => reader.fields(keys));
+assert.equal(data.at(-2), 120);

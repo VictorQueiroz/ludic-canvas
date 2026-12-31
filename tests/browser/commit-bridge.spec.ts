@@ -17,6 +17,11 @@ test('three commits submit before a frame without waking a sibling', async ({ pa
     artifact ? 'wasm' : 'writer',
     report.calls.map((c) => c.bytes),
   );
+  if (artifact) {
+    expect(report.reads.map((r) => r.labels)).toEqual(report.snapshots);
+    expect(report.reads.map((r) => r.width)).toEqual([10, 10, undefined]);
+    expect(report.reads.map((r) => r.bytes)).toEqual([88, 88, 60]);
+  }
   expect(report.sibling).toBe(0);
   expect(report.snapshots).toEqual([
     ['a0', 'b0'],

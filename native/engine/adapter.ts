@@ -1,3 +1,4 @@
+import { Batch, Request, version as wireVersion } from '../../src/runtime/engine/wire.ts';
 import { threadInstance } from './instance.ts';
 
 type Bridge = {
@@ -6,13 +7,14 @@ type Bridge = {
   lc_reserve(root: number, capacity: number): number;
   lc_commit(root: number, length: number): number;
   lc_submit(root: number, length: number): number;
+  lc_read(root: number, count: number): number;
   lc_result(root: number): number;
   lc_close(root: number): number;
 };
 const word = (n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 
 export function openEngine(module: WebAssembly.Module, version = 1, required = 1) {
-  if (version !== 1 || !word(required) || required & ~5) return;
+  if (version !== 1 || !word(required) || required & ~13) return;
   let api: Bridge;
   let root: number;
   try {
@@ -20,6 +22,7 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
     for (const name of ['lc_open', 'lc_reserve', 'lc_submit', 'lc_result', 'lc_close'])
       if (typeof exports[name] !== 'function') return;
     if (required & 4 && typeof exports.lc_commit !== 'function') return;
+    if (required & 8 && typeof exports.lc_read !== 'function') return;
     api = exports as unknown as Bridge;
     root = api.lc_open(version, required) >>> 0;
     if (!root) return;
@@ -30,17 +33,42 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
   let ready = false;
   let offset = 0,
     reserved = 0;
+  function prepare(length: number) {
+    if (!root || !word(length)) throw new Error('Invalid buffer request');
+    if (length > reserved) {
+      const capacity = Math.max(4096, length);
+      const next = api.lc_reserve(root, capacity) >>> 0;
+      if (!next) throw new Error('Engine allocation failed');
+      offset = next;
+      reserved = capacity;
+    }
+    ready = false;
+  }
   return {
+    fields(requests: readonly { id: number; key: number }[]) {
+      if (!root || !(required & 8) || !requests.length) throw new Error('Invalid read');
+      prepare(requests.length * Request.size);
+      const input = new DataView(api.memory.buffer, offset, requests.length * Request.size);
+      for (const [i, { id, key }] of requests.entries()) {
+        if (!id || !word(id) || !word(key)) throw new RangeError('Invalid field');
+        Request.write(input, i * Request.size, id, key);
+      }
+      const result = api.lc_read(root, requests.length) >>> 0;
+      // A read can grow this root's scratch as well as linear memory.
+      offset = result - requests.length * Request.size;
+      if (!result) {
+        reserved = 0;
+        throw new Error('Read failed');
+      }
+      const header = new DataView(api.memory.buffer, result, Batch.size);
+      const size = Batch.bytes(header, 0);
+      if (Batch.version(header, 0) !== wireVersion || size < Batch.size) throw new Error('Invalid result');
+      reserved = Math.max(reserved, requests.length * Request.size + size);
+      return new Uint8Array(api.memory.buffer, result, size).slice();
+    },
     commit(bytes: Uint8Array) {
       if (!root || !(required & 4) || !word(bytes.length) || !bytes.length) throw new Error('Invalid commit');
-      if (bytes.length > reserved) {
-        const capacity = Math.max(4096, bytes.length);
-        const next = api.lc_reserve(root, capacity) >>> 0;
-        if (!next) throw new Error('Engine allocation failed');
-        offset = next;
-        reserved = capacity;
-      }
-      ready = false;
+      prepare(bytes.length);
       new Uint8Array(api.memory.buffer, offset, bytes.length).set(bytes);
       const status = api.lc_commit(root, bytes.length);
       if (status) throw new Error('Engine commit rejected: ' + status);

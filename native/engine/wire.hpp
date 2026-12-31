@@ -142,6 +142,25 @@ inline std::uint32_t count(const std::uint8_t* in) {
   return (std::uint32_t(in[8]) << 0) | (std::uint32_t(in[9]) << 8) | (std::uint32_t(in[10]) << 16) | (std::uint32_t(in[11]) << 24);
 }
 }
+namespace Request {
+inline constexpr unsigned size = 8;
+inline void write(std::uint8_t* out, std::uint32_t id, std::uint32_t key) {
+  out[0] = static_cast<std::uint8_t>(id >> 0);
+  out[1] = static_cast<std::uint8_t>(id >> 8);
+  out[2] = static_cast<std::uint8_t>(id >> 16);
+  out[3] = static_cast<std::uint8_t>(id >> 24);
+  out[4] = static_cast<std::uint8_t>(key >> 0);
+  out[5] = static_cast<std::uint8_t>(key >> 8);
+  out[6] = static_cast<std::uint8_t>(key >> 16);
+  out[7] = static_cast<std::uint8_t>(key >> 24);
+}
+inline std::uint32_t id(const std::uint8_t* in) {
+  return (std::uint32_t(in[0]) << 0) | (std::uint32_t(in[1]) << 8) | (std::uint32_t(in[2]) << 16) | (std::uint32_t(in[3]) << 24);
+}
+inline std::uint32_t key(const std::uint8_t* in) {
+  return (std::uint32_t(in[4]) << 0) | (std::uint32_t(in[5]) << 8) | (std::uint32_t(in[6]) << 16) | (std::uint32_t(in[7]) << 24);
+}
+}
 namespace Record {
 inline constexpr unsigned size = 20;
 inline void write(std::uint8_t* out, std::uint32_t bytes, std::uint32_t kind, std::uint32_t id, std::uint32_t key, std::uint32_t value) {

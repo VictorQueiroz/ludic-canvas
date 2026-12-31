@@ -1,3 +1,5 @@
+#include "wire.hpp"
+#include <cstring>
 #include "mutations.hpp"
 #include "abi.h"
 #include "scene.hpp"
@@ -13,7 +15,7 @@ thread_local lc::engine::Engine engine;
 }  // namespace
 
 EXPORT(lc_open) uint32_t lc_open(uint32_t version, uint32_t required) {
-  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS))) return 0;
+  if (version != LC_ABI || (required & ~(LC_PROBE | LC_MUTATIONS | LC_READ))) return 0;
   return engine.create();
 }
 
@@ -45,4 +47,37 @@ EXPORT(lc_result) const uint8_t* lc_result(uint32_t root) {
 
 EXPORT(lc_close) uint32_t lc_close(uint32_t root) {
   return engine.destroy(root) ? LC_OK : LC_INVALID_ROOT;
+}
+
+// Queries occupy the front of scratch. Grow once, preserving them; output
+// follows the last request and never overlaps a later unread key.
+EXPORT(lc_read) const uint8_t* lc_read(uint32_t root, uint32_t count) {
+  using namespace lc::wire;
+  auto* model = engine.model(root);
+  if (!model || count > engine.buffer(root).size() / Request::size) return nullptr;
+  const auto input = count * Request::size;
+  if (input > UINT32_MAX - Batch::size) return nullptr;
+  auto bytes = Batch::size;
+  auto* requests = reinterpret_cast<uint8_t*>(engine.buffer(root).data());
+  for (uint32_t i = 0; i < count; ++i) {
+    auto* q = requests + i * Request::size;
+    const auto record = model->field(Request::id(q), Request::key(q));
+    if (record.size() > UINT32_MAX - input - bytes) return nullptr;
+    bytes += static_cast<uint32_t>(record.size());
+  }
+  if (!engine.reserve(root, input + bytes)) return nullptr;
+  requests = reinterpret_cast<uint8_t*>(engine.buffer(root).data());
+  auto* out = requests + input;
+  auto* next = out + Batch::size;
+  uint32_t found = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    auto* q = requests + i * Request::size;
+    const auto record = model->field(Request::id(q), Request::key(q));
+    if (record.empty()) continue;
+    std::memcpy(next, record.data(), record.size());
+    next += record.size();
+    ++found;
+  }
+  Batch::write(out, version, bytes, found);
+  return out;
 }

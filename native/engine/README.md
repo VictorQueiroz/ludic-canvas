@@ -47,11 +47,11 @@ or browser-default qualification.
 
 ## Compatibility and failure behavior
 
-| ABI   | Required mask                    | Result                          |
-| ----- | -------------------------------- | ------------------------------- |
-| 1     | 0, 1 (probe), 4 (mutations) or 5 | Explicit root, native or wasm32 |
-| 1     | any other bit                    | Unsupported, no root            |
-| Other | any                              | Unsupported, no root            |
+| ABI   | Required mask                                    | Result                          |
+| ----- | ------------------------------------------------ | ------------------------------- |
+| 1     | any subset of 1 (probe), 4 (mutations), 8 (read) | Explicit root, native or wasm32 |
+| 1     | any other bit                                    | Unsupported, no root            |
+| Other | any                                              | Unsupported, no root            |
 
 The adapter returns undefined on unsupported initialization so the caller
 can keep using TypeScript. After opening, never retry a submission on a
@@ -127,3 +127,34 @@ then 32 bytes at unmount. One reserve call on first use (or capacity growth)
 returns a four-byte offset; each commit returns a four-byte status. No
 reverse callback, per-node crossing, paint request or sibling submission.
 Opening and closing each root are separate lifecycle calls.
+
+## Synchronous reads and delivery
+
+After resetAfterCommit the matching engine root can read the accepted model
+without a React flush, frame or callback. Pass one array of generated Request
+pairs (node ID, field key) to lc_read. Key zero selects text. Results are a
+Batch of present records in request order. The pointer follows the request
+array in scratch; null indicates failure. Copy before reentry, including
+growth from another root. IDs and copied bytes are not live subscriptions.
+Never delay a read across a replacement commit or reuse a disposed adapter.
+
+The browser probe checks two labels and one width immediately after each
+commit against the committed host nodes. This adds one explicit read per
+commit, 24 input bytes and 88/88/60 result bytes, plus a four-byte offset
+per call. Clearing width removes its record. No engine-initiated JS calls.
+These are **model** reads, not geometry; measuring still requires the
+root's layout pass. Do not request these records during ordinary rendering.
+
+- Layout readback groups changed nodes after scroll settlement. Dispatch
+  on the root scheduler in a microtask. Skip destroyed/retired nodes; report
+  handler errors through onError and keep processing the group. State changes
+  commit separately, not recursively through the engine. The callback test
+  records layout 10, a thrown handler, then the final sibling. A second
+  group for width 20 is discarded on teardown.
+- Focus remains with the root input service and its platform editor. Do not
+  send DOM references or handler closures. Focus changes need no engine
+  acknowledgment while the platform owns input.
+- The image provider ticks at frame start. Its revision invalidates retained
+  paint; completion never enters the engine as a JS callback. Release the
+  provider on root destruction. Future native completions must match the
+  requesting root generation and resource token before dispatch.
