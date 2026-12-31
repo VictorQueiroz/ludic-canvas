@@ -106,8 +106,11 @@ export class NativeScrollPresentation implements ScrollPresentation {
         // geometry is published after paint, or it would clamp to the previous frame's extent.
         let extent = node.contentHeight;
         let limit = Math.max(0, extent - node.box.h);
-        node.scrollDriver = {
+        // The host may reattach the same node. Never route a queued write
+        // from its previous mount into the new region.
+        const driver: NonNullable<HostNode['scrollDriver']> = {
           setExtent: (contentHeight, viewportHeight) => {
+            if (node.scrollDriver !== driver) return;
             extent = contentHeight;
             const previous = limit;
             limit = Math.max(0, extent - viewportHeight);
@@ -118,11 +121,13 @@ export class NativeScrollPresentation implements ScrollPresentation {
           },
           getOffset: () => (raw = this.read(node.semanticKey) ?? node.scrollY),
           setOffset: (offset) => {
+            if (node.scrollDriver !== driver) return;
             raw = offset;
             this.write(node.semanticKey, offset, extent);
           },
           elasticOffset: (logicalOffset) => raw - logicalOffset,
         };
+        node.scrollDriver = driver;
       }
       next.add(node);
       // Compare against what was actually painted, not a newer host offset.

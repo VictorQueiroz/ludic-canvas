@@ -60,6 +60,12 @@ test('host offsets stretch paint without changing the logical range and detach w
   presentation.setEnabled(false);
   assert.equal(list.scrollDriver, undefined);
   assert.deepEqual(sync.at(-1), []);
+  presentation.setEnabled(true);
+  presentation.afterPaint();
+  assert.notEqual(list.scrollDriver, driver);
+  driver.setOffset(42);
+  driver.setExtent(80, 80);
+  assert.deepEqual(writes, [[list.id, 600, 900]]);
   presentation.destroy();
 });
 
