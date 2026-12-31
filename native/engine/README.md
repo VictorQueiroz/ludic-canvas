@@ -228,3 +228,30 @@ anchor insertion, subscriber redirect, shrink and empty frames took
 The probe queries shadow geometry after each requesting frame. Visibility
 and focus use the portable renderer, not a native renderer. See also
 tests/scroll-settlement.test.tsx for exhaustion and next-frame recovery.
+
+## Retained visual packets
+
+RangeWriter accepts a successful portable recording, expanding local V2
+layer references before transport. Call record around the entire paint,
+not inside a renderer end hook. The caller owns the root ID, the resource
+token table and an epoch for font, theme, texture or device resets. Tokens
+are unique and must not be rebound while leased. Ordered motion sidecars
+are rejected, not made replaceable. This adapter is not the default.
+
+One packet contains a generated Draw header, resource tokens and ordered
+Range records. Each run is a literal span of portable 24-float commands
+or a same-position reference into the acknowledged full stream. Compare
+the exact parent-relative commands, including clip state. The comparison
+is linear; it does not reuse shifted ranges or remap changed texture
+slots. Root, epoch, dimensions and texture identity must match. A new
+pending packet replaces its predecessor, never the accepted base.
+Acknowledge only after successful synchronous acceptance. On rejection
+call recover and provide a full repaint including complete layers.
+Acknowledgment permits reuse; it does not prove display.
+
+The three-panel Chrome WebGL fixture sends 460 bytes then 196 (three
+runs, one changed panel), one call each. At 384 command bytes per full
+recording, the writer keeps at most two transport frames plus local
+V2 decode history; the reader keeps one accepted frame. The seeded
+32-frame scrolling test walked 132 vs 512 nodes, sending 12,284 bytes
+vs 52,224 raw command bytes. These are fixture costs, not timing gates.
