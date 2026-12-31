@@ -331,6 +331,7 @@ export interface Scheduler {
 
 export interface RuntimeDependencies {
   nativeText?: NativeTextProvider | undefined;
+  sendValues?: (commands: AnimatedValueCommand[]) => void;
   layout: LayoutBackend;
   fonts: FontBook;
   observer?: import('../runtime/observer.ts').FrameObserver;

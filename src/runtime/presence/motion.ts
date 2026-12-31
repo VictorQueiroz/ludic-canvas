@@ -90,6 +90,8 @@ export function present(
   context: SpecContext,
   store: boolean,
   textColor: string,
+  controlled?: Set<string>,
+  liveTarget?: (key: (typeof channels)[number]) => number | undefined,
 ) {
   const phase = node.phase;
   const start = phase ? (phase.start ?? now) : node.mountedAt;
@@ -127,7 +129,7 @@ export function present(
       }
     }
     if (edge === undefined) continue;
-    const target = phase?.exit ? edge : pose[key];
+    const target = phase?.exit ? edge : (liveTarget?.(key) ?? pose[key]);
     const from = phase?.from[key] ?? edge;
     const spec = resolveSpec(timing, context);
     if (!spec || spec.type === 'keyframes' || from === target || start === -Infinity) {
@@ -148,6 +150,7 @@ export function present(
     )
       continue;
     const sample = sampleOnClock<number>(timed, from, target, now, start, undefined, context.defaults);
+    if (!sample.settled) controlled?.add(key);
     running ||= !sample.settled;
     pose[key] = sample.settled ? target : sample.value;
   }

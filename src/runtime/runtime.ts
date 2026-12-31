@@ -1,3 +1,4 @@
+import { HostedValues } from './motion/hosted-values.ts';
 import { drawTime } from './motion/effects.ts';
 import { MotionPreferences } from './motion-preferences.ts';
 // UiRuntime: per-frame glue between React's host tree, Yoga and the painter.
@@ -64,7 +65,8 @@ export class UiRuntime {
     this.#profilesReact = options.observer?.react ?? false;
     this.#layout = options.layout;
     this.#presentation = options.presentation;
-    this.#values = new AnimatedValueSystem(() => options.scheduler.now());
+    const now = () => options.scheduler.now();
+    this.#values = options.sendValues ? new HostedValues(now, options.sendValues) : new AnimatedValueSystem(now);
     this.#values.reducedMotion = () => this.reducedMotion;
     this.#values.defaults = () => motionDefaults(this.motion);
     this.#values.animationScale = () => (this.motion ? animationScale(this.motion) : 1);
@@ -209,7 +211,11 @@ export class UiRuntime {
         try {
           this.#root.destroy();
         } finally {
-          this.#layout.dispose();
+          try {
+            if (this.#values instanceof HostedValues) this.#values.clear();
+          } finally {
+            this.#layout.dispose();
+          }
         }
       }
     }
@@ -259,7 +265,9 @@ export class UiRuntime {
     const timed = profile || !!observer;
     const startedAt = timed ? this.ctx.scheduler!.now() : 0;
     const { width, height, dpr } = size;
+    const hosted = this.#values instanceof HostedValues ? this.#values : undefined;
     if (this.#values.animating) this.#values.tick(now);
+    if (hosted && this.reducedMotion) hosted.finishAnimations();
     const layoutScale = size.layoutScale ?? dpr;
     if (this.#scale !== layoutScale) {
       this.#layout.setPointScale(layoutScale);
@@ -429,6 +437,13 @@ export class UiRuntime {
     let accepted: (() => void) | undefined;
     try {
       try {
+        if (hosted) {
+          hosted.begin();
+          for (const node of this.#scrollNodes) {
+            const value = node.props.scrollValue;
+            if (value) batch.bind!({ scrollRegion: node.id, handle: value.handle, offset: node.scrollY });
+          }
+        }
         this.#painter.paint(
           root,
           { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active },
@@ -443,11 +458,13 @@ export class UiRuntime {
       this.blends?.finish(false);
       this.#painter.surface.finish(false);
       this.#painter.invalidateRecording();
+      hosted?.finish(false);
       throw error;
     }
     this.#presentedSize = this.#size;
     this.#painter.surface.finish(true);
     this.blends?.finish(true);
+    hosted?.finish(true);
     accepted?.();
     // Input must release capture before even an instantaneous exit is freed.
     // Take a snapshot: input callbacks can start other exits during this pass.
