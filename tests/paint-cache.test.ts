@@ -161,18 +161,19 @@ it('requires contiguous successful submissions and honors declined replay', () =
   expect(painter.walked).toBe(2);
 });
 
-function table(cached: boolean) {
-  const s = surface(cached);
+function table(cached: boolean, layer = false) {
+  const s = surface(cached, layer ? 2 : 1);
   const chrome = s.add(s.root, button());
   s.add(chrome, button());
-  const scroll = s.add(s.root, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 200, h: 100 });
+  const panel = layer ? s.add(s.root, { layer }, { x: 0, y: 0, w: 200, h: 100 }) : s.root;
+  const scroll = s.add(panel, { style: { overflow: 'scroll' } }, { x: 0, y: 0, w: 200, h: 100 });
   scroll.contentHeight = 300;
   const rows = Array.from({ length: 6 }, (_, i) => {
     const row = s.add(scroll, button(), { x: 0, y: 20 * i, w: 200, h: 20 });
     const cell = s.add(row, button('#00ff00'), { x: 80, y: 0, w: 100, h: 20 });
     return { row, cell };
   });
-  return { ...s, scroll, rows };
+  return { ...s, panel, scroll, rows };
 }
 
 it('matches inline commands, resource slots, visible bounds and hits through retained placement and demotion', () => {
@@ -506,77 +507,102 @@ it('falls back across nonrecorded passes and protects input when the clip change
   expect(a.painter.walked).toBe(a.painter.visible.length);
 });
 
-for (let seed = 1; seed <= 12; seed++)
-  it('matches complete traversal over 60 mutations: seed ' + seed, () => {
-    let state = seed;
-    const roll = (n: number) => {
-      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-      return Math.floor((state / 2 ** 32) * n);
-    };
-    const a = table(true),
-      b = table(false);
-    for (let i = 0; i < 60; i++) {
-      const which = roll(6),
-        op = roll(15),
-        v = roll(90),
-        on = v % 2 === 1;
-      for (const s of [a, b]) {
-        const { row, cell } = nth(s.rows, which);
-        switch (op) {
-          case 0:
-            s.scroll.scrollY = v;
-            break;
-          case 1:
-            row.hidden = !row.hidden;
-            break;
-          case 2:
-            cell.focused = on;
-            break;
-          case 3:
-            row.hovered = on;
-            break;
-          case 4:
-            cell.pressed = on;
-            break;
-          case 5:
-            cell.update({ ...button(on ? '#334455' : '#006633'), disabled: on });
-            break;
-          case 6:
-            row.update({ ...row.props, pointerEvents: on ? 'none' : 'auto', zIndex: v });
-            break;
-          case 7:
-            cell.update({ style: { background: '#77aa88', scale: v / 60, opacity: v / 90 }, transition: 100 });
-            break;
-          case 8:
-            row.update({ style: { overflow: on ? 'hidden' : 'visible', background: '#2299aa', translateX: v - 10 } });
-            break;
-          case 9:
-            s.frame.reducedMotion = on;
-            break;
-          case 10:
-            s.frame.dpr = on ? 1 : 1.25;
-            break;
-          case 11:
-            s.scroll.append(row);
-            break;
-          case 12:
-            row.update({ ...button(), hoverStyle: { glow: { color: '#335588' } } });
-            break;
-          case 13:
-            cell.update({ ...button(), fill: v / 90 });
-            break;
-          case 14:
-            s.frame.focusRing = on ? '#ddaa88' : '#99bbcc';
-            break;
+it('copies the unchanged siblings in a layer until the layer itself changes', () => {
+  const a = table(true, true),
+    b = table(false, true);
+  const change = (update: (s: typeof a) => void) => {
+    for (const s of [a, b]) update(s);
+    const { quads: _seen, ...copied } = a.paint();
+    const { quads: _expected, ...walked } = b.paint();
+    expect(copied).toEqual(walked);
+    return a.painter.walked;
+  };
+  const everything = change(() => {});
+  // The root, the panel, its region, the row and its cell.
+  expect(change((s) => nth(s.rows, 1).cell.update(button('#123456')))).toBe(5);
+  expect(change((s) => nth(s.rows, 1).cell.update(button('#654321')))).toBe(5);
+  for (const style of [{ translateX: 3 }, { translateX: 3, opacity: 0.5 }, { scale: 1.5 }, { overflow: 'hidden' as const }])
+    expect(change((s) => s.panel.update({ layer: true, style }))).toBeGreaterThan(everything / 2);
+});
+
+for (const layer of [false, true])
+  for (let seed = 1; seed <= 12; seed++)
+    it(`matches complete traversal over 60 mutations${layer ? ' in a layer' : ''}: seed ${seed}`, () => {
+      let state = seed;
+      const roll = (n: number) => {
+        state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+        return Math.floor((state / 2 ** 32) * n);
+      };
+      const a = table(true, layer),
+        b = table(false, layer);
+      for (let i = 0; i < 60; i++) {
+        const which = roll(6),
+          op = roll(layer ? 17 : 15),
+          v = roll(90),
+          on = v % 2 === 1;
+        for (const s of [a, b]) {
+          const { row, cell } = nth(s.rows, which);
+          switch (op) {
+            case 0:
+              s.scroll.scrollY = v;
+              break;
+            case 1:
+              row.hidden = !row.hidden;
+              break;
+            case 2:
+              cell.focused = on;
+              break;
+            case 3:
+              row.hovered = on;
+              break;
+            case 4:
+              cell.pressed = on;
+              break;
+            case 5:
+              cell.update({ ...button(on ? '#334455' : '#006633'), disabled: on });
+              break;
+            case 6:
+              row.update({ ...row.props, pointerEvents: on ? 'none' : 'auto', zIndex: v });
+              break;
+            case 7:
+              cell.update({ style: { background: '#77aa88', scale: v / 60, opacity: v / 90 }, transition: 100 });
+              break;
+            case 8:
+              row.update({ style: { overflow: on ? 'hidden' : 'visible', background: '#2299aa', translateX: v - 10 } });
+              break;
+            case 9:
+              s.frame.reducedMotion = on;
+              break;
+            case 10:
+              s.frame.dpr = on ? 1 : 1.25;
+              break;
+            case 11:
+              s.scroll.append(row);
+              break;
+            case 12:
+              row.update({ ...button(), hoverStyle: { glow: { color: '#335588' } } });
+              break;
+            case 13:
+              cell.update({ ...button(), fill: v / 90 });
+              break;
+            case 14:
+              s.frame.focusRing = on ? '#ddaa88' : '#99bbcc';
+              break;
+            case 15:
+              s.panel.update({ layer: true, style: { translateX: v, opacity: on ? 1 : 0.5 } });
+              break;
+            case 16:
+              row.update({ ...button(), layer: on });
+              break;
+          }
         }
+        const [{ quads: _seen, ...copied }, { quads: _expected, ...walked }] = [a.paint(), b.paint()];
+        expect({ ...copied, commands: drawn(copied.commands) }, 'iteration ' + i).toEqual({
+          ...walked,
+          commands: drawn(walked.commands),
+        });
       }
-      const [{ quads: _seen, ...copied }, { quads: _expected, ...walked }] = [a.paint(), b.paint()];
-      expect({ ...copied, commands: drawn(copied.commands) }, 'iteration ' + i).toEqual({
-        ...walked,
-        commands: drawn(walked.commands),
-      });
-    }
-  });
+    });
 
 it('resumes replay once focus, press and hover settle at ordinary frame intervals', () => {
   function scene(cached: boolean) {

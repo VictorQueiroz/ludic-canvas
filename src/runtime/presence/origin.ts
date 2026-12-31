@@ -1,5 +1,5 @@
 import { compose, correction, identity, type Correction } from './affine.ts';
-import type { HostNode } from '../nodes.ts';
+import type { Box, HostNode } from '../nodes.ts';
 import type { LayerProperties } from '../../platform/contracts.ts';
 import { layerTransform, relativeBounds, type LayerTransform } from '../../platform/layer-geometry.ts';
 
@@ -13,6 +13,50 @@ export interface LayerSpace {
   units: number;
   props: LayerProperties;
   dpr: number;
+}
+
+/** The space a layer gives the nodes painted in it. */
+export interface PaintedLayer extends LayerSpace {
+  alpha: number;
+  scale: number;
+  clip: Box | undefined;
+  cull: Box | undefined;
+  omitIfEmpty: boolean;
+}
+const sameBox = (a: Box | undefined, b: Box | undefined) =>
+  a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+const placement = [
+  'x',
+  'y',
+  'w',
+  'h',
+  'anchorX',
+  'anchorY',
+  'opacity',
+  'translateX',
+  'translateY',
+  'scaleX',
+  'scaleY',
+  'rotation',
+  'cornerRadius',
+  'clip',
+] as const satisfies readonly (keyof LayerProperties)[];
+/** Whether everything in the layer would be painted alike. A parent that stayed the same is the same object. */
+export function samePaintedLayer(a: PaintedLayer, b: PaintedLayer) {
+  return (
+    a.id === b.id &&
+    a.group === b.group &&
+    a.parent === b.parent &&
+    a.units === b.units &&
+    a.dpr === b.dpr &&
+    a.alpha === b.alpha &&
+    a.scale === b.scale &&
+    a.omitIfEmpty === b.omitIfEmpty &&
+    sameBox(a.clip, b.clip) &&
+    sameBox(a.cull, b.cull) &&
+    a.matrix.every((value, i) => value === b.matrix[i]) &&
+    placement.every((key) => a.props[key] === b.props[key])
+  );
 }
 
 export interface Origin {

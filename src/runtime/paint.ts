@@ -11,7 +11,7 @@ import type { PlatformMotion } from './types.ts';
 // press blending) so React never re-renders for motion.
 
 import { intersect, layerBounds, layerTransform, unproject, type LayerTransform } from '../platform/layer-geometry.ts';
-import { placeExit, type LayerSpace, type Origin } from './presence/origin.ts';
+import { placeExit, samePaintedLayer, type LayerSpace, type PaintedLayer, type Origin } from './presence/origin.ts';
 import { rectsOneByOne } from '../platform/commands.ts';
 import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from '../platform/contracts.ts';
@@ -129,15 +129,7 @@ export class Painter {
   #recording = false;
   #delegate = false;
   #effect?: HostNode;
-  #layer:
-    | (LayerSpace & {
-        alpha: number;
-        scale: number;
-        clip: Box | undefined;
-        cull: Box | undefined;
-        omitIfEmpty: boolean;
-      })
-    | undefined;
+  #layer: PaintedLayer | undefined;
   walked = 0;
   /** Used by input when the host has not overridden the submitted transforms. */
   transforms: Record<number, LayerTransform> | undefined;
@@ -873,7 +865,7 @@ export class Painter {
       let bounds: Box | undefined;
       if (!group && !node.ctx.hostPlacesLayers)
         bounds = clip && parent?.cull ? intersect(clip, parent.cull) : (clip ?? parent?.cull);
-      this.#layer = {
+      const layer: PaintedLayer = {
         parent,
         group,
         units: scale,
@@ -887,6 +879,9 @@ export class Painter {
         alpha: group && !hosted ? alpha : (parent?.alpha ?? 1),
         scale: worldScale / scale,
       };
+      // Keep the object while the space is unchanged, so what is inside can tell.
+      if (!node.paintedLayer || !samePaintedLayer(node.paintedLayer, layer)) node.paintedLayer = layer;
+      this.#layer = node.paintedLayer;
       if (this.#surface && hosted) this.surface.track(node, this.#layer);
       if (group) opacity = 1;
       ax = ay = 0;
