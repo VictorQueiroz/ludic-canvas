@@ -470,6 +470,7 @@ for (const file of [
   'scroll',
   'virtual-list',
   'virtual-flow',
+  'document',
   'text-input',
   'virtual/range',
   'gfx/font',

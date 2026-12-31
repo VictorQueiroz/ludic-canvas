@@ -1,5 +1,17 @@
 # Session handoff — 2026-12-31
 
+## 2026-12-31 UTF-8 documents
+
+`createDocument` owns long text as UTF-8 rows ([guide](guide/index.html#virtualization),
+[API](api/index.html#createDocument), [tests](../tests/document.test.ts), including 4,000 seeded
+edits against an array of strings). Browser workers and native hosts remain unqualified.
+
+Node 24.22.1, seven alternating trials after two warmups, 30,000 distinct rows of about 120 bytes.
+Median retained heap and external memory after GC, MiB: Latin 4.12 as one batch, 4.27 appended a
+row at a time, 4.12 as strings; Burmese 4.12, 4.27 and 3.20. A slice of the whole document took
+about 41 ms (Latin) and 26 ms (Burmese) where joining strings took 1 to 2 ms. The store keeps long
+text out of the JavaScript heap. It does not make it smaller.
+
 ## 2026-12-31 Measured reading lists
 
 [VirtualFlow](VIRTUALIZATION.md#measured-reading-content) was added beside `VirtualList`.

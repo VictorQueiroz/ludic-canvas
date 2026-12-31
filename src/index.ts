@@ -1,3 +1,4 @@
+export { createDocument, type DocumentRows, type DocumentPosition, type TextDocument } from './document.ts';
 export type { TooltipStore, HoveredTooltip } from './platform/tooltip.ts';
 export type { TextMetrics, TextMeasureStyle } from './runtime/text-metrics.ts';
 export { withAnimation } from './runtime/reconciler.ts';
