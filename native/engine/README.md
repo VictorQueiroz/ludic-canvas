@@ -338,6 +338,24 @@ delivered 1,024 ordered records despite 933 visual replacements and 21
 rejections. Peak ownership was three leases (base, active, pending) plus
 at most 32 ordered bytes. This bounds count, not arbitrary input frame size.
 
+### Flat browser replay
+
+FlatReplay feeds validated version 1 runs to the existing renderer. The
+surface must invalidate reader and writer on context loss, then recreate
+fonts and textures before a full repaint. Do not send layered frames,
+native text runs or animation sidecars here. Keep the ordinary paint path
+for those and for shared-context state setup and restoration.
+
+In the range-pixels.spec.ts Chrome 159 probe, WebGL 1 with and without
+optional vertex arrays and instancing, and WebGL 2, matched every RGBA byte
+before and after WEBGL_lose_context restoration. The fixture used a
+synthetic atlas and a changing RGBA image. One draw, 660 packet bytes on
+first paint, 204 on update. Three texture writes at startup then one per
+update. Desktop WebGL 1 without extensions took 1.4 ms for the first
+encode/submit and 0.3 ms on the next draw (readback excluded); software
+GPU, not a budget comparison. Use webgl.spec.ts separately for shared
+state and instanced versus indexed rectangle parity.
+
 ### Optional package reactor
 
 The engine-reactor target links only reachable shipping objects from the
@@ -345,7 +363,7 @@ library, never the contract or its fixtures. Rebuild with the pinned WASI SDK
 above; after intentionally changing runtime code copy build/engine-wasm/engine.wasm
 to assets/engine.wasm and review the binary delta. CI compares the bytes. This
 is distinct from the existing Yoga layout module. The first packaged build
-is 183,022 bytes (SHA-256 7f3eeb64de298eb64b7154dd3ef537374ef7422a8b4653977d6e5119c945cb5f).
+is 205,627 bytes (SHA-256 78083ebe4d65eee85fc55fc808ffb033b4a16a9db96a6aacb3faae4879b613ca).
 The executable has no imports, shared memory or test export.
 
 Prepare one module per thread from a trusted, matching installation. Reuse

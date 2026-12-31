@@ -1,5 +1,5 @@
 import { Channel, Lifecycle, Batch, Box, Geometry, Request, version as wireVersion } from './wire.ts';
-import { threadInstance } from './instance.ts';
+import { withThreadInstance } from './instance.ts';
 
 type Bridge = {
   memory: WebAssembly.Memory;
@@ -18,10 +18,7 @@ const word = (n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
 
 export function openEngine(module: WebAssembly.Module, version = 1, required = 1) {
   if (version !== 1 || !word(required) || required & ~125) return;
-  let api: Bridge;
-  let root: number;
-  try {
-    const exports = threadInstance(module).exports;
+  const open = ({ exports }: WebAssembly.Instance) => {
     for (const name of ['lc_open', 'lc_reserve', 'lc_submit', 'lc_result', 'lc_close'])
       if (typeof exports[name] !== 'function') return;
     if (required & 4 && typeof exports.lc_commit !== 'function') return;
@@ -29,13 +26,20 @@ export function openEngine(module: WebAssembly.Module, version = 1, required = 1
     if (required & 16 && typeof exports.lc_layout !== 'function') return;
     if (required & 32 && typeof exports.lc_geometry !== 'function') return;
     if (required & 64 && typeof exports.lc_motion !== 'function') return;
-    api = exports as unknown as Bridge;
-    root = api.lc_open(version, required) >>> 0;
+    const api = exports as unknown as Bridge;
+    const root = api.lc_open(version, required) >>> 0;
     if (!root) return;
+    return { api, root };
+  };
+  let result;
+  try {
+    result = withThreadInstance(module, open);
   } catch {
-    // No commit has been submitted. The caller can still use TypeScript.
     return;
   }
+  if (!result) return;
+  const { api } = result;
+  let { root } = result;
   let ready = false;
   let offset = 0,
     reserved = 0;
