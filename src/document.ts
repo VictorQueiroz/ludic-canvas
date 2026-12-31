@@ -174,9 +174,8 @@ export function createDocument(rows: DocumentRows | readonly string[] = []): Tex
     if (errors.length) throw errors[0];
   }
 
-  function replace(first: number, count: number, input: DocumentRows | readonly string[]) {
-    // Reading the input can run a getter, so nothing is checked or changed before it is read.
-    const { bytes, ends } = own(input);
+  // Reading the input can run a getter that writes, so callers read it before they look at the rows.
+  function write(first: number, count: number, { bytes, ends }: DocumentRows) {
     if (disposed) throw new Error('Document disposed');
     if (!Number.isInteger(first) || !Number.isInteger(count) || first < 0 || count < 0 || first + count > length)
       throw new RangeError('Invalid row range');
@@ -238,7 +237,7 @@ export function createDocument(rows: DocumentRows | readonly string[] = []): Tex
     }
   }
 
-  replace(0, 0, rows);
+  write(0, 0, own(rows));
   return {
     get length() {
       return length;
@@ -249,11 +248,14 @@ export function createDocument(rows: DocumentRows | readonly string[] = []): Tex
     get byteLength() {
       return byteLength;
     },
-    replace,
     map,
     rowBytes,
     append(input) {
-      replace(length, 0, input);
+      const added = own(input);
+      write(length, 0, added);
+    },
+    replace(first, count, input) {
+      write(first, count, own(input));
     },
     rowId(row) {
       return row < length ? (ids[row] ?? 0) : 0;

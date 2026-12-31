@@ -148,6 +148,15 @@ test('reads its input once, before anything is checked or changed', () => {
   };
   doc.replace(0, 1, { bytes: Uint8Array.of(97), ends });
   expect(all(doc)).toBe('a\nB');
+  const late = {
+    get bytes() {
+      doc.append(['first']);
+      return Uint8Array.of(98);
+    },
+    ends: Uint32Array.of(1),
+  };
+  doc.append(late);
+  expect(all(doc)).toBe('a\nB\nfirst\nb');
   const input = {
     get bytes() {
       doc.dispose();
