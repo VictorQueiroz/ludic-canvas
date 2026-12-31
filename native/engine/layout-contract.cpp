@@ -75,6 +75,10 @@ int layout_contract() {
   if (YGNodeLayoutGetWidth(tree.node(2)) != 60 || YGNodeLayoutGetTop(tree.node(3)) != 10) return 42;
   if (YGNodeLayoutGetTop(tree.node(4)) != 2.5f || YGNodeLayoutGetLeft(tree.node(4)) != 3.5f) return 43;
   if (YGNodeLayoutGetLeft(tree.node(5)) != 51 || YGNodeLayoutGetHeight(tree.node(5)) != 7) return 44;
+  for (auto length : {"5e1%", "+50%", ".5e+2%", "500e-1%"}) {
+    f.string(2, Style::width, length);
+    if (!solve() || YGNodeLayoutGetWidth(tree.node(2)) != 50) return 47;
+  }
   f.string(2, Style::display, "none");
   f.add(Kind::Insert, 5, 3);
   if (!solve() || YGNodeLayoutGetWidth(tree.node(2)) != 0 || YGNodeGetChildCount(tree.node(3)) != 1 ||
