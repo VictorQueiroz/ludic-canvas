@@ -46,3 +46,15 @@ test('a throwing diagnostic callback reaches onError and leaves rendering usable
   await expect(page.locator('#status')).toContainText('"textWidth":40');
   expect(uncaught).toEqual([]);
 });
+
+test('one atlas run maps scaled hits and copy ranges through embedded NUL', async ({ page }) => {
+  await page.goto('/tests/browser/typography/');
+  const result = await page.evaluate(async () => {
+    const path = '/tests/support/text-corpus.ts';
+    const { atlasProbe } = (await import(path)) as typeof import('../support/text-corpus.ts');
+    return atlasProbe(await (await fetch('/assets/default-font.json')).json());
+  });
+  expect(result[2]?.copy).toBe('A\0B');
+  expect(result[4]?.copy).toBe('A😀B');
+  expect(result[7]?.lines).toBe(3);
+});

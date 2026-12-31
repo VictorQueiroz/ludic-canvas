@@ -100,12 +100,12 @@ scale finishes all tracks.
 Bindings apply to the local group. Translations use device pixels and
 include any inherited inline scale. Uniform scale drives both axes unless
 an axis has its own binding; use a numeric factor on the other channel to
-multiply the bound value. Timeline tracks take precedence on the channels
+multiply the bound value. Clamp each resulting scale axis at zero before presentation, including spring overshoot. Timeline tracks take precedence on the channels
 they own. Keep simultaneous interaction effects on a wrapper to avoid
 competing with a live binding on the same channel.
 
 Return the last displayed scalar samples by handle through `presentedValues`
-when a branch retires. A host using `LayerValuePlayer` can use its
+when local animation or retirement needs the current pose. A host using `LayerValuePlayer` can use its
 `snapshot()` immediately after sampling. This includes derived handles;
 do not substitute a pending command or the last lifecycle event.
 

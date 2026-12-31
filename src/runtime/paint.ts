@@ -41,7 +41,7 @@ import {
   type Transition,
 } from './motion/transition-spec.ts';
 import { blendSpec, type StateBlend } from './motion/state-blend.ts';
-import { retarget, settledTween, sampleTween } from './motion/channel.ts';
+import { retarget, settledTween, sampleTween, type Tween } from './motion/channel.ts';
 
 type StatePaint = (key: 'background' | 'borderColor' | 'color' | 'tint', c: Rgba, alpha?: number) => Rgba;
 export interface PaintFrame {
@@ -235,43 +235,43 @@ export class Painter {
     // Eligible cells have no transitions. The walk clears this hint before
     // sampling a changed node, so its next transition can retarget normally.
     if (node.reusablePaint) return target;
-    const now = this.#f.now;
-    const reducedMotion = this.#f.reducedMotion;
-    const channel = key === 'progressBar' || key === 'progressRing' ? 'progress' : key;
+    const values = node.ctx.animatedValues;
+    const uniformOrigin =
+      (key === 'scaleX' || key === 'scaleY') &&
+      values instanceof HostedValues &&
+      values.uniformOrigins.has(node.tweens.get(key)!);
+    const channel = uniformOrigin ? 'scale' : key === 'progressBar' || key === 'progressRing' ? 'progress' : key;
     const pending = node.transactions?.get(key);
     node.transactions?.delete(key);
     const property =
       pending === undefined
         ? transitionFor(transition, channel)
         : (transitionFor(node.props.transition, channel) ?? pending);
-    let tween = node.tweens.get(key);
-    const changed = tween?.to.some((v, i) => v !== target[i]);
-    // A completed autoreverse, decay or keyframe may rest away from its model target.
-    if (tween && !changed && !tween.spec) {
-      // A zero scale resets even settled keep animations to their model.
-      if (!this.#scale) tween.from = tween.to;
-      return tween.from;
-    }
-    // Pending specs live for one target change. Once running, the tween
-    // itself owns its reduced-motion policy, not the node's next default.
-    const policy = !changed && tween?.spec ? tween.spec : property;
-    if (!this.#scale || (reducedMotion && !(typeof policy === 'object' && policy.reducedMotion === 'keep'))) {
-      if (!tween || changed || tween.spec) node.tweens.set(key, settledTween(target, now));
-      return target;
-    }
-    if (!tween) {
-      node.tweens.set(key, settledTween(target, now));
-      return target;
-    }
-    if (changed) {
-      const spec = resolveSpec(property, { defaults: this.#defaults, scale: this.#scale, reducedMotion });
-      tween = retarget(tween, target, spec, now, this.#defaults);
-      node.tweens.set(key, tween);
-    }
+    const prior = node.tweens.get(key);
+    const tween = this.#target(prior, target, property);
+    if (tween !== prior) node.tweens.set(key, tween);
     if (!tween.spec) return tween.from;
-    const sample = sampleTween(tween, now, this.#defaults);
+    const sample = sampleTween(tween, this.#f.now, this.#defaults);
     if (this.#recording && sample.running) this.#cache.markChanging();
     return sample.value;
+  }
+
+  // Scalar channels and independently bound multipliers must make the
+  // same choice at a policy change, including settled autoreverses.
+  #target(tween: Tween | undefined, target: number[], property: ReturnType<typeof transitionFor>): Tween {
+    const { now, reducedMotion } = this.#f;
+    if (!tween) return settledTween(target, now);
+    const changed = tween.to.some((v, i) => v !== target[i]);
+    if (!changed && !tween.spec) {
+      if (!this.#scale) tween.from = tween.to;
+      return tween;
+    }
+    const policy = !changed && tween.spec ? tween.spec : property;
+    if (!this.#scale || (reducedMotion && !(typeof policy === 'object' && policy.reducedMotion === 'keep')))
+      return settledTween(target, now);
+    if (!changed) return tween;
+    const spec = resolveSpec(property, { defaults: this.#defaults, scale: this.#scale, reducedMotion });
+    return retarget(tween, target, spec, now, this.#defaults);
   }
 
   #blend(node: HostNode, parentOpacity: number) {
@@ -503,6 +503,8 @@ export class Painter {
       if (this.#surface && node.shownOrigin) this.surface.suppress(node.shownOrigin, true);
       return;
     }
+    const values = node.ctx.animatedValues;
+    if (this.#surface && !node.retained && values instanceof HostedValues) values.handoff(node, style, this.#f.now);
     if (node.phase?.recovery) this.#f.blends?.recover(node, this.#f.now);
     this.#delegate = this.#surface && !!this.#f.transitions?.prepare(node, parentOpacity, parentScale);
     const candidate = !this.#delegate && node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
@@ -516,10 +518,20 @@ export class Painter {
     if (node.retained && this.#surface) this.#f.blends?.freeze(node, this.#f.now);
     const hover = node.props.hoverStyle;
     const press = node.props.pressStyle;
+    let controlled: Set<string> | undefined;
     const pick = (key: (typeof transformChannels)[number], base: number) => {
       let v = base;
       const h = hover?.[key];
       const p = press?.[key];
+      if (
+        values instanceof HostedValues &&
+        !node.retained &&
+        ((node.hoverT && typeof h === 'number') || (node.pressT && typeof p === 'number'))
+      ) {
+        (controlled ??= new Set()).add(key);
+        const source = style[key];
+        if (typeof source === 'object') v = values.sample(node, source) ?? base;
+      }
       if (typeof h === 'number') v += (h - v) * node.hoverT;
       if (typeof p === 'number') v += (p - v) * node.pressT;
       return v;
@@ -533,6 +545,25 @@ export class Painter {
         if (node.transactions?.has(key)) node.tweens.set(key, settledTween([fallback], this.#f.now));
         else if (!transitions && style[key] === undefined) return pick(key, fallback);
       }
+      if (
+        (key === 'scaleX' || key === 'scaleY') &&
+        bound &&
+        typeof style[key] !== 'object' &&
+        typeof style.scale === 'object' &&
+        bound.absoluteAxes.has(node.tweens.get(key)!)
+      ) {
+        const amount = this.#value(node, key, [0], duration)[0]!;
+        const tween = node.tweens.get(key)!;
+        const basis = bound.sample(node, style.scale) ?? style.scale.value;
+        if (tween.spec && basis <= 0) {
+          bound.absoluteAxes.add(tween);
+          return pick(key, amount);
+        }
+        // As soon as the live uniform basis recovers, rejoin it without
+        // changing the presented width/height on the handoff frame.
+        const origin = tween.spec ? amount / basis : (style[key] ?? fallback);
+        node.tweens.set(key, settledTween([origin], this.#f.now));
+      }
       return pick(key, this.#value(node, key, [style[key] ?? fallback], duration)[0]!);
     };
     // Only the exiting node drives a new pose. Descendants stay at the
@@ -541,8 +572,8 @@ export class Painter {
     const [baseOpacity] = this.#value(node, 'opacity', [style.opacity ?? 1], duration);
     const [tx] = this.#value(node, 'translateX', [style.translateX ?? 0], duration);
     const [ty] = this.#value(node, 'translateY', [style.translateY ?? 0], duration);
+    const pendingScale = node.transactions?.get('scale');
     const [sc] = this.#value(node, 'scale', [style.scale ?? 1], duration);
-    const values = node.ctx.animatedValues;
     const bound =
       !node.retained &&
       this.#surface &&
@@ -573,12 +604,18 @@ export class Painter {
       pose.scale = pick('scale', sc!);
       pose.scaleX = axis('scaleX', 1);
       pose.scaleY = axis('scaleY', 1);
+      if (
+        bound &&
+        (bound.absoluteAxes.has(node.tweens.get('scaleX')!) || bound.absoluteAxes.has(node.tweens.get('scaleY')!))
+      )
+        pose.scale = 1;
       pose.rotate = axis('rotate', 0);
       pose.anchorX = axis('anchorX', 0.5);
       pose.anchorY = axis('anchorY', 0.5);
       pose.hoverGlow = !style.glow && hover?.glow ? node.hoverT : 0;
     }
     if (!frozen && (node.props.enter || node.props.exit || node.phase)) {
+      if (bound) controlled ??= new Set();
       const running = present(
         node,
         pose,
@@ -586,6 +623,15 @@ export class Painter {
         { scale: this.#scale, defaults: this.#defaults, reducedMotion: this.#f.reducedMotion },
         this.#surface,
         this.#f.textColor,
+        controlled,
+        bound
+          ? (key) => {
+              // A hover or press has already sampled and blended its own target.
+              if (key === 'hoverGlow' || controlled?.has(key)) return;
+              const source = style[key];
+              if (typeof source === 'object') return bound.sample(node, source);
+            }
+          : undefined,
       );
       if (node.exiting && !running) return;
       if (running && this.#recording) this.#cache.markChanging();
@@ -670,8 +716,20 @@ export class Painter {
     if (node.retainedDisabled ?? node.props.disabled) alphaFactor *= 0.45;
     let opacity = localOpacity * alphaFactor;
     const localScale = Math.max(0, zoom);
-    const sx = Math.max(0, scaleX) * localScale;
-    const sy = Math.max(0, scaleY) * localScale;
+    let sx = Math.max(0, scaleX) * localScale;
+    let sy = Math.max(0, scaleY) * localScale;
+    // With two bindings, each axis is an absolute layer scale. A local
+    // presence sample replacing that binding must use the same units.
+    if (bound && typeof style.scale === 'object' && timeline?.scale === undefined && controlled) {
+      const independentX = controlled.has('scaleX') && typeof style.scaleX === 'object';
+      const independentY = controlled.has('scaleY') && typeof style.scaleY === 'object';
+      if (independentX || independentY) {
+        const target = bound.sample(node, style.scale) ?? style.scale.value;
+        const factor = controlled.has('scale') && target > 0 ? localScale / target : 1;
+        if (independentX) sx = Math.max(0, scaleX) * factor;
+        if (independentY) sy = Math.max(0, scaleY) * factor;
+      }
+    }
     let scale = parentScale * (sx === sy ? sx : Math.sqrt(sx * sy));
     const x = px + (node.box.x + dx) * parentScale;
     const y = py + (node.box.y + dy) * parentScale;
@@ -755,7 +813,31 @@ export class Painter {
         cornerRadius: 0,
         clip: false,
       };
-      bound?.bind(f.batch, node.id, style, d * parentScale, alphaFactor, localScale, timeline);
+      bound?.bind(
+        f.batch,
+        node,
+        (source) => {
+          // Sample a copy; a rejected layer submission must not settle the
+          // accepted clock. Use the uniform policy, not the axis policy.
+          const target = typeof style.scale === 'number' ? style.scale : 1;
+          let clock = source ? { ...source } : settledTween([1], f.now);
+          const transition = transitionFor(node.props.transition, 'scale') ?? pendingScale;
+          clock = this.#target(clock, [target], transition);
+          const sample = sampleTween(clock, f.now, this.#defaults);
+          if (this.#recording && sample.running) this.#cache.markChanging();
+          return { clock, value: sample.value[0]! };
+        },
+        style,
+        d * parentScale,
+        alphaFactor,
+        localScale,
+        pose,
+        sx,
+        sy,
+        timeline,
+        sc!,
+        controlled,
+      );
       f.batch.openLayer(node.id, props);
       node.layerMatrix = layerTransform(props, d, parent?.matrix);
       // Placement-only layers translate the inherited culling bounds, not
