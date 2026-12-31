@@ -27,7 +27,13 @@ describe('CI applicability', () => {
   it('keeps package verification for prose-only changes and explains the exclusions', () => {
     expect(planChecks(['README.md', 'docs/PORTABILITY.md', '.changeset/change.md'])).toMatchObject({
       scope: 'documentation',
-      required: { verify: true, 'native-macos': false, 'browser-tests': false, 'browser-webkit': false },
+      required: {
+        verify: true,
+        'native-macos': false,
+        'browser-tests': false,
+        'browser-webkit': false,
+        'site-image': false,
+      },
     });
   });
   it.each([
@@ -46,6 +52,7 @@ describe('CI applicability', () => {
       'native-macos': true,
       'browser-tests': true,
       'browser-webkit': true,
+      'site-image': true,
     });
   });
   it('defaults to full verification for missing, empty or invalid changes', () => {

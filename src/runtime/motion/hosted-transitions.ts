@@ -168,7 +168,7 @@ export class HostedTransitions {
       // The local painter consumes pending policies and replaces tweens in
       // place. Only a successful handoff may publish that new state.
       const { tweens, transactions } = node;
-      node.tweens = new Map(tweens);
+      node.tweens = tweens.copy();
       if (transactions) node.transactions = new Map(transactions);
       this.#rollback.push(() => {
         node.tweens = tweens;

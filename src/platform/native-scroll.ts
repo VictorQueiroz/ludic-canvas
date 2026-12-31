@@ -138,7 +138,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
     }
     for (const node of this.attached)
       if (!next.has(node)) {
-        delete node.scrollDriver;
+        node.scrollDriver = undefined;
         this.offsets.delete(node);
       }
     this.attached = next;
@@ -170,7 +170,7 @@ export class NativeScrollPresentation implements ScrollPresentation {
   }
 
   private clear() {
-    for (const node of this.attached) delete node.scrollDriver;
+    for (const node of this.attached) node.scrollDriver = undefined;
     this.attached.clear();
     this.offsets.clear();
     if (this.geometry.length) this.sync([]);

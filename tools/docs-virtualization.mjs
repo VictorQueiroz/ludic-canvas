@@ -56,5 +56,49 @@ return <VirtualFlow label="Transcript" items={entries} handle={flow}
     'Measured reading list',
   )}
 <p>Use <code>flow.scrollToKey(key, 'start')</code> or <code>flow.scrollToIndex(index, 'center')</code> and drive the next frame. Overscan is in pixels and defaults to one viewport per side. Focused and pointer-held controls retain their rows. Browser text selection spans mounted runs only; copying the entire dataset requires application support.</p>
+<h3>Keep long text as UTF-8 rows</h3>
+<p>For a chapter or log, <a href="/api/#createDocument"><code>createDocument</code></a> owns bytes and a typed row index. Use <code>text(row)</code> to decode on demand or <code>rowBytes(row)</code> to estimate size without decoding. Strings can take less space, especially for text that a JavaScript engine stores as one or two bytes per character.</p>
+${code(
+  `import { createDocument } from 'ludic-canvas/core';
+
+const log = createDocument(['Ready']);
+log.append(['Loading', 'Done']);
+log.replace(1, 1, ['Loaded']);
+const { version, length } = log;
+const report = log.slice(
+  { row: 0, offset: 0, version },
+  { row: length, offset: 0, version },
+);
+log.dispose();`,
+  'tsx',
+  'Read a complete log',
+)}
+<p>Pass strings or <code>{ bytes, ends }</code> to each write. The store copies the bytes. Ends are cumulative, exclusive byte offsets, repeated for empty rows and finishing at the byte length. Invalid ends or row ranges throw <code>RangeError</code> before editing. Malformed UTF-8 and lone surrogates become U+FFFD on read. Small writes share chunks of up to 32 KB. Unused chunks are released, and a chunk is repacked when less than half of what was written to it is still in use. <code>byteLength</code> counts what was written to the retained chunks, including gaps, but neither the index nor room reserved for the next small write.</p>
+<p>Rows start at zero. To insert, replace zero rows; to remove, pass an empty array. Each nonempty edit advances <code>version</code> once. For a single row use <code>useSyncExternalStore(log.subscribe, () =&gt; log.rowId(row))</code>. IDs follow surviving rows, change on replacement and return zero for missing rows. If a subscriber throws, the write stands, the others are told, and the first error is thrown to the writer. Disposal clears storage, notifies subscribers once and rejects writes.</p>
+<p><a href="/api/#DocText"><code>DocText</code></a> does this for you. It takes the props of <code>Text</code> except its children and spans, and holds the row's string only while it is mounted. An edit renders it again if it replaces that row or moves another one there. Its parent can render it again too, as with any component, which does not decode the row again. In a <code>VirtualFlow</code>, use row IDs as keys:</p>
+${code(
+  `import { useMemo, useSyncExternalStore } from 'react';
+import { DocText, VirtualFlow, type TextDocument } from 'ludic-canvas/core';
+
+function Log({ log }: { log: TextDocument }) {
+  const version = useSyncExternalStore(log.subscribe, () => log.version);
+  const { length } = log;
+  const rows = useMemo(() => Array.from({ length }, (_, i) => i), [length, version]);
+  return (
+    <VirtualFlow
+      label="Log"
+      items={rows}
+      getItemKey={(row) => log.rowId(row)}
+      estimateItemHeight={24}
+      style={{ flex: 1 }}
+      renderItem={(row) => <DocText document={log} row={row} />}
+    />
+  );
+}`,
+  'tsx',
+  'Show a document',
+)}
+<p>Selection by the browser reaches mounted rows only. To copy all of it, offer a command that uses <code>slice</code>.</p>
+<p><code>slice</code> joins rows with LF and excludes the end position. Offsets count UTF-8 bytes, clamp to the row end and round back to a character boundary. Both <code>slice</code> and <code>map</code> translate positions through the last 256 edits. Earlier rows stay put, removed rows map to the start of the edit and following rows shift, including rows at an insertion point. A future or expired version throws <code>RangeError</code>; refresh long-lived positions regularly.</p>
 <p>Try <a href="/play/?example=kestrel-survey">Kestrel Survey</a> → Collection → Regional archive: 4,000 records, custom row layouts, two font families and responsive sizing, inside the existing 3D game loop. The three live mission samples remain a short ordinary list.</p><p>The <a href="/performance/">performance lab</a> compares matched 400/4,000-item collections and a 40,000-item windowed probe. Read the <a href="https://github.com/VictorQueiroz/ludic-canvas/blob/main/docs/VIRTUALIZATION.md">full collection contract</a> and <a href="https://github.com/VictorQueiroz/ludic-canvas/blob/main/docs/PERFORMANCE.md">measurement limits</a>. Browser tests do not replace physical-device and screen-reader qualification.</p>`;
 }
