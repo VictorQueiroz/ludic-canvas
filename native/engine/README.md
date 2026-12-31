@@ -255,3 +255,18 @@ recording, the writer keeps at most two transport frames plus local
 V2 decode history; the reader keeps one accepted frame. The seeded
 32-frame scrolling test walked 132 vs 512 nodes, sending 12,284 bytes
 vs 52,224 raw command bytes. These are fixture costs, not timing gates.
+
+### Root-local upload pressure
+
+RecordingSurface is an opt-in synchronous consumer. Each root supplies its byte
+limit, source revisions (including live image, mask and atlas changes), and an
+epoch for resize/device replacement. Only uploaded replicas are owned. Changed
+revisions acquire fresh tokens; least recently used nonparticipants are evicted
+first. Oversized frames use borrowed originals for a complete uncached repaint.
+After invalidation submit complete layers, not references to a lost recording.
+
+The resource probe in range-pixels.spec.ts compared replay with uncached
+resources in installed Chrome (desktop and mobile emulation): 32 bytes peak,
+71 uploads and evictions, 70 repaints, one oversized fallback, zero bytes after
+teardown. These are synthetic leases and injected loss, not GPU memory readings
+or qualification of physical device recovery.
