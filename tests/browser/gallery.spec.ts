@@ -11,6 +11,9 @@ async function expectPlayerVisible(player: Locator) {
   await expect(player).toBeInViewport({ ratio: Math.max(0, 0.5 - 1 / box.height) });
 }
 
+// A game loads its scene, fonts and shaders before its first control exists.
+const started = { timeout: 20000 };
+
 test('the Play gallery switches one game viewport and its integration notes', async ({ page }, testInfo) => {
   test.setTimeout(60000);
   const errors: string[] = [];
@@ -25,7 +28,7 @@ test('the Play gallery switches one game viewport and its integration notes', as
   await expectPlayerVisible(player);
   await expect(orbital).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('iframe')).toHaveCount(1);
-  await expect(game.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached();
+  await expect(game.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached(started);
   expect(
     await page
       .locator('.game-thumbnail img')
@@ -48,7 +51,7 @@ test('the Play gallery switches one game viewport and its integration notes', as
       .toBeLessThanOrEqual(1);
   }
   await expectPlayerVisible(player);
-  await expect(game.getByRole('button', { name: 'Pause survey', exact: true })).toBeAttached();
+  await expect(game.getByRole('button', { name: 'Pause survey', exact: true })).toBeAttached(started);
   await expect(page.getByRole('heading', { name: 'How Kestrel Survey uses Ludic Canvas.', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'How Orbital Relay uses Ludic Canvas.', exact: true })).toHaveCount(0);
   await expect(game.locator('body')).toHaveClass('game-page embedded');
@@ -57,7 +60,7 @@ test('the Play gallery switches one game viewport and its integration notes', as
   await page.screenshot({ path: testInfo.outputPath('play-gallery.png') });
   await orbital.press('Enter');
   await expect(player).toHaveAttribute('data-example', 'orbital-relay');
-  await expect(game.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached();
+  await expect(game.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached(started);
   await expect(page.locator('iframe')).toHaveCount(1);
   expect(errors).toEqual([]);
 });
@@ -76,21 +79,21 @@ test('gallery selection supports deep links and browser history', async ({ page 
   if (stacked) await expectPlayerVisible(player);
   await expect(
     page.frameLocator('#example-player').getByRole('button', { name: 'Pause survey', exact: true }),
-  ).toBeAttached();
+  ).toBeAttached(started);
   await expect(page.getByRole('button', { name: /Kestrel Survey/ })).toHaveAttribute('aria-pressed', 'true');
   for (let reload = 0; reload < 3; reload++) {
     await page.reload();
     await expect(player).toHaveAttribute('src', '/3d/?embed=1');
     await expect(
       page.frameLocator('#example-player').getByRole('button', { name: 'Pause survey', exact: true }),
-    ).toBeAttached();
+    ).toBeAttached(started);
   }
   await page.goForward();
   await expect(player).toHaveAttribute('data-example', 'orbital-relay');
   if (stacked) await expectPlayerVisible(player);
   await expect(
     page.frameLocator('#example-player').getByRole('button', { name: 'Launch courier', exact: true }),
-  ).toBeAttached();
+  ).toBeAttached(started);
 });
 
 test('the gallery and selected game fit 320 pixels, and legacy embeds still work', async ({ page }) => {
@@ -105,6 +108,6 @@ test('the gallery and selected game fit 320 pixels, and legacy embeds still work
   ).toBeLessThanOrEqual(320);
   await page.goto('http://127.0.0.1:6174/play/?embed=1');
   await expect(page).toHaveURL(/\/play\/orbital-relay\/\?embed=1$/);
-  await expect(page.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached();
+  await expect(page.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached(started);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -3,8 +3,10 @@ import { decodeScreenshot, screenshotColors } from './rendered-pixels.ts';
 import { present } from '../../src/present.ts';
 test.beforeEach(async ({ page }) => {
   await page.goto('http://127.0.0.1:6174/3d/');
-  await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true');
-  await expect(page.getByRole('button', { name: 'Pause survey', exact: true })).toBeAttached();
+  // Starting the 3D scene and its interface covers a cold load and shader
+  // compilation in software. Later waits measure single interactions.
+  await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true', { timeout: 20000 });
+  await expect(page.getByRole('button', { name: 'Pause survey', exact: true })).toBeAttached({ timeout: 10000 });
 });
 test('a Three.js world and custom canvas controls complete a full survey', async ({ page }) => {
   test.setTimeout(90000);
