@@ -489,6 +489,7 @@ export class HostNode {
   // Belongs to this viewport, not to its replaceable scroll controller.
   declare anchorShift?: number;
   scrollInitialized = false;
+  hiddenScrollOffset?: number;
   scrollY = 0;
   paintedScrollY = 0;
   /** The destination is reserved before the host supplies its start time. */
@@ -741,6 +742,7 @@ export class HostNode {
       this.scrollSeek = undefined;
     const scrollChanged = (prev.style?.overflow === 'scroll') !== (next.style?.overflow === 'scroll');
     if (scrollChanged) {
+      this.hiddenScrollOffset = undefined;
       this.elastic = undefined;
       this.overscrollY = 0;
     }
