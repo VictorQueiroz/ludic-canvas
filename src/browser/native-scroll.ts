@@ -341,8 +341,11 @@ export class NativeScrollManager implements ScrollPresentation {
     this.active.add(node);
     let representable = true;
     let fallbackOffset = node.scrollY;
-    node.scrollDriver = {
+    // The host may reattach the same node. Never route a queued write
+    // from its previous mount into the new region.
+    const driver: NonNullable<HostNode['scrollDriver']> = {
       setExtent: (height, viewportHeight) => {
+        if (node.scrollDriver !== driver) return;
         // Only a real change touches the DOM: a write while iOS scrolls with momentum costs a style pass.
         if (entry.contentHeight === height && host.style.height === `${viewportHeight}px`) return;
         edge?.reset();
@@ -355,11 +358,13 @@ export class NativeScrollManager implements ScrollPresentation {
       getOffset: () => (representable ? viewport.scrollTop : fallbackOffset),
       elasticOffset: edge?.current,
       setOffset: (offset) => {
+        if (node.scrollDriver !== driver) return;
         edge?.reset();
         fallbackOffset = offset;
         if (representable) viewport.scrollTop = offset;
       },
     };
+    node.scrollDriver = driver;
     return entry;
   }
 
