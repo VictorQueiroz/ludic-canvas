@@ -3,7 +3,14 @@ import type { TextStyle } from '../../src/gfx/font.ts';
 
 type Glyph = { id: number; cluster: number; x: number; y: number; advance: number };
 type Point = { x: number; y: number };
-type Paragraph = { glyphs: Glyph[]; points: Point[]; height: number; lineHeight: number; width: number };
+type Paragraph = {
+  ends: Map<number, Point>;
+  glyphs: Glyph[];
+  points: Point[];
+  height: number;
+  lineHeight: number;
+  width: number;
+};
 
 // Explicit experiment, not imported by the public entry points. One horizontal
 // LTR face; callers keep the default rasterizer for unsupported paragraphs.
@@ -24,6 +31,7 @@ export async function createShaper(bytes: ArrayBuffer) {
   function layout(text: string, style: TextStyle, limit: number) {
     const scale = style.size / face.upem;
     const lineHeight = (extents.ascender - extents.descender + extents.lineGap) * scale * (style.lineHeight ?? 1);
+    const ends = new Map<number, Point>();
     const glyphs: Glyph[] = [],
       points: Point[] = [];
     let y = 0,
@@ -47,6 +55,8 @@ export async function createShaper(bytes: ArrayBuffer) {
         const next = shaped[end]?.cluster ?? line.length;
         if (next <= first.cluster || (!i && first.cluster !== 0)) throw new Error('Expected monotone LTR clusters');
         if (x > 0 && x + advance > limit) {
+          // The same logical offset ends one line and starts the next.
+          ends.set(base + first.cluster, { x, y });
           y += lineHeight;
           x = 0;
         }
@@ -68,7 +78,7 @@ export async function createShaper(bytes: ArrayBuffer) {
       y += lineHeight;
       base += line.length + 1;
     }
-    return { width, height: y, lineHeight, glyphs, points };
+    return { width, height: y, lineHeight, glyphs, points, ends };
   }
   return {
     shape(text, style, width, weight) {
@@ -93,9 +103,9 @@ export async function createShaper(bytes: ArrayBuffer) {
       return get(id).points.map((p) => p.x);
     },
     range(id, start, end) {
-      const { points, lineHeight } = get(id);
+      const { points, lineHeight, ends } = get(id);
       const a = points[start],
-        b = points[end];
+        b = start === end ? points[end] : (ends.get(end) ?? points[end]);
       if (!a || !b || end < start) throw new Error('Invalid range');
       if (a.y === b.y) return [[a.x, a.y, b.x - a.x, lineHeight]];
       throw new Error('Query one line at a time');
