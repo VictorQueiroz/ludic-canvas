@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "generatorHash": "9bdd2603eb77ad3d116e82e624622c7b389a87fc3b6d86696483297e7c7e3015",
+  "fonts": [
+    {
+      "name": "body",
+      "atlas": "body.png",
+      "metrics": "body.json",
+      "inputHash": "1650427d7872d54c9e15603c135fbd38bd1fd6c28d9750f90a554fef3ba31dd9",
+      "atlasHash": "17da120c3dd489810a1d2b7f086fc63a8c33e8f5745f4969639ea890b1ef6d6f",
+      "metricsHash": "8c12ca286c85390ed84a11b2908f0611d8c18758576b6c06d4054a7cfd072b69"
+    },
+    {
+      "name": "strong",
+      "atlas": "strong.png",
+      "metrics": "strong.json",
+      "inputHash": "34325dca3df4cba26d3e7a6faa7ba4b1f4779ca56ac819ea5fc713dc245afc5d",
+      "atlasHash": "b3b89f55c1d4299d76365a312219f2cca668bdcec506a299dfe094531a00ff1a",
+      "metricsHash": "19a9d8e536e8aeb4c2cc97fdef74f1d6da71649038c04012d9a69e93d3baacf6"
+    },
+    {
+      "name": "mono",
+      "atlas": "mono.png",
+      "metrics": "mono.json",
+      "inputHash": "ae0ade897fe8810bab72b4ac7c8448f2316188d541ef867199989e6d6844315d",
+      "atlasHash": "33825b4dbe20df64fa18363cd84258661a7464ba06e4c3ba212719c0d3e21b0d",
+      "metricsHash": "ea2af8cd89246550ff0c95f350c8acf5471d9dd8934ec0a0329e5f9232130b81"
+    }
+  ]
+}

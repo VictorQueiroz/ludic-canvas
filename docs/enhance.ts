@@ -1,4 +1,4 @@
-import { startReader } from './reader/lifetime.ts';
+import { startDocs } from './canvas/index.ts';
 import { present } from '../src/present.ts';
 // Static documentation enhancements. Highlighted code remains readable without JS.
 const feedback = document.createElement('p');
@@ -49,4 +49,4 @@ for (const toc of document.querySelectorAll<HTMLDetailsElement>('.page-toc')) {
   });
 }
 
-startReader();
+await startDocs();

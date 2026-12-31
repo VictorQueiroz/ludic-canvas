@@ -43,7 +43,7 @@ ${[
 ]
   .map(
     ([mode, title]) =>
-      `<section><h2>${title}</h2><div id="map-${mode}" style="position:relative;width:100%;max-width:640px;height:300px;border-radius:12px;overflow:hidden"></div><output id="zoom-${mode}" aria-live="polite">Loading…</output></section>`,
+      `<section><h2>${title}</h2><div id="map-${mode}" class="map-example" data-island></div><output id="zoom-${mode}" aria-live="polite">Loading…</output></section>`,
   )
   .join('')}
 <p><a href="/guide/#world-input">Read the input integration guide</a> · <a href="https://github.com/VictorQueiroz/ludic-canvas/tree/main/examples/input-routing">View the example source</a></p>`;
