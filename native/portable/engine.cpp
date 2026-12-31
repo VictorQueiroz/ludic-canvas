@@ -177,14 +177,16 @@ Engine::Engine() {
     auto handles = args[1].asObject(rt), boxes = args[2].asObject(rt);
     auto in = handles.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt),
          out = boxes.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-    const size_t n = handles.getProperty(rt, "length").asNumber(),
-                 inputOffset = handles.getProperty(rt, "byteOffset").asNumber(),
-                 outputOffset = boxes.getProperty(rt, "byteOffset").asNumber();
+    const auto size = [&rt](const jsi::Object &array, const char *name) {
+      return static_cast<size_t>(array.getProperty(rt, name).asNumber());
+    };
+    const size_t n = size(handles, "length"), inputOffset = size(handles, "byteOffset"),
+                 outputOffset = size(boxes, "byteOffset");
     uint8_t *moved = nullptr;
     if (changedOnly) {
       auto rows = args[3].asObject(rt);
       auto buffer = rows.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-      const size_t offset = rows.getProperty(rt, "byteOffset").asNumber();
+      const size_t offset = size(rows, "byteOffset");
       if (n > 1000000 || offset > buffer.size(rt) || n * 4 > buffer.size(rt) - offset)
         throw jsi::JSError(rt, "Invalid layout buffer");
       moved = buffer.data(rt) + offset;
@@ -192,8 +194,8 @@ Engine::Engine() {
     if (n > 1000000 || inputOffset > in.size(rt) || n * 4 > in.size(rt) - inputOffset ||
         outputOffset > out.size(rt) || n * 16 > out.size(rt) - outputOffset)
       throw jsi::JSError(rt, "Invalid layout buffer");
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < n; ++i) {
+    size_t count = 0;
+    for (size_t i = 0; i < n; ++i) {
       uint32_t handle = 0;
       std::memcpy(&handle, in.data(rt) + inputOffset + i * 4, 4);
       auto *node = found->second->node(handle);
@@ -203,8 +205,10 @@ Engine::Engine() {
       if (moved != nullptr) {
         std::array<float, 4> last{};
         std::memcpy(last.data(), box, sizeof(last));
-        if (last != result)
-          std::memcpy(moved + static_cast<size_t>(count++) * 4, &i, sizeof(i));
+        if (last != result) {
+          const auto row = static_cast<uint32_t>(i);
+          std::memcpy(moved + count++ * 4, &row, sizeof(row));
+        }
       }
       std::memcpy(box, result.data(), sizeof(result));
       YGNodeSetHasNewLayout(node, false);
