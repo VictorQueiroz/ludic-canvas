@@ -28,7 +28,7 @@ static NSDictionary *editor(NSString *type, NSString *value) {
            @"width": @240, @"height": @40, @"opacity": @1,
            @"editor": @{@"type": type, @"value": value}};
 }
-int main() {
+int main() try {
   @autoreleasepool {
     {
       using namespace lc::wire;
@@ -80,8 +80,8 @@ int main() {
         };
       )", "native-input");
       surface->listener = std::make_shared<jsi::Function>(rt.global().getPropertyAsFunction(rt, "acceptInput"));
-      const unichar units[] = {'A', 0, 0xd800};
-      NSString *value = [NSString stringWithCharacters:units length:3];
+      const std::array<unichar, 3> units{'A', 0, 0xd800};
+      NSString *value = [NSString stringWithCharacters:units.data() length:units.size()];
       check([surface emit:@{@"type": @"edit", @"key": @1, @"value": value, @"composing": @YES}],
             "input preserves UTF-16 code units and scalar types without JSON");
       check([surface emit:@{@"type": @"focus", @"key": NSNull.null}], "null focus key");
@@ -106,6 +106,9 @@ int main() {
       NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
           modifierFlags:0 timestamp:0 windowNumber:window.windowNumber context:nil
           characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code.unsignedShortValue];
+      check(event != nil, "synthesized a key event");
+      if (!event)
+        continue;
       [view keyDown:event];
       check([view.events.lastObject[@"key"] isEqual:navigation[code]], "navigation key reaches the portable host");
     }
@@ -123,9 +126,10 @@ int main() {
     [view sync:@[editor(@"text", @"controlled value")]];
     [view focusKey:1];
     NSTextField *field = (NSTextField *)view.editors[@1];
-    check(field.currentEditor != nil, "text field acquired native focus");
+    NSTextView *fieldEditor = (NSTextView *)field.currentEditor;
+    check(fieldEditor != nil, "text field acquired native focus");
     [view.events removeAllObjects];
-    check(![view control:field textView:(NSTextView *)field.currentEditor doCommandBySelector:@selector(moveLeft:)],
+    check(fieldEditor && ![view control:field textView:fieldEditor doCommandBySelector:@selector(moveLeft:)],
           "caret movement remains owned by the field editor");
     check([view.events.lastObject[@"type"] isEqual:@"editorNavigation"] &&
           [view.events.lastObject[@"key"] isEqual:@1], "field command interrupts its own scroll route");
@@ -159,11 +163,12 @@ int main() {
     [view focusKey:1];
     NSTextView *area = (NSTextView *)((NSScrollView *)view.editors[@1]).documentView;
     [view.events removeAllObjects];
-    check(![view textView:area doCommandBySelector:@selector(moveToEndOfDocumentAndModifySelection:)],
+    check(area && ![view textView:area doCommandBySelector:@selector(moveToEndOfDocumentAndModifySelection:)],
           "text area retains native selection extension");
     check([view.events.lastObject[@"type"] isEqual:@"editorNavigation"] &&
           [view.events.lastObject[@"key"] isEqual:@1], "text area reports the focused editor without an edit");
-    [view textView:area doCommandBySelector:@selector(insertNewline:)];
+    if (area)
+      [view textView:area doCommandBySelector:@selector(insertNewline:)];
     check(view.events.count == 1, "ordinary text commands are not caret notifications");
     NSView *viewport = view.editors[@1];
     [view observeEditorPress:[viewport convertPoint:NSMakePoint(12, 8) toView:nil]];
@@ -208,4 +213,7 @@ int main() {
       std::cout << "AppKit editor replacement and window focus contracts passed.\n";
     return failures ? 1 : 0;
   }
+} catch (const std::exception &error) {
+  std::cerr << "FAIL: " << error.what() << '\n';
+  return 1;
 }

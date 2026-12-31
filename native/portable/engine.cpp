@@ -1,4 +1,6 @@
 #include "engine.hpp"
+#include <array>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -9,7 +11,7 @@ std::string readFile(const std::filesystem::path &path) {
   if (!stream)
     throw std::runtime_error("Cannot open " + path.string());
   auto length = stream.tellg();
-  if (length < 0 || length > 128 * 1024 * 1024)
+  if (length < 0 || length > std::streamoff{128} * 1024 * 1024)
     throw std::runtime_error("Invalid asset size");
   std::string bytes(static_cast<size_t>(length), '\0');
   stream.seekg(0);
@@ -164,7 +166,7 @@ Engine::Engine() {
     const auto found = layouts_.find(static_cast<uint32_t>(args[0].asNumber()));
     if (found == layouts_.end())
       throw jsi::JSError(rt, "Invalid layout context");
-    const auto node = found->second->node(static_cast<uint32_t>(args[1].asNumber()));
+    auto *const node = found->second->node(static_cast<uint32_t>(args[1].asNumber()));
     return jsi::Value(static_cast<double>(YGNodeLayoutGetMargin(node, YGEdgeBottom)));
   });
   bind("readLayouts", 3, [this](auto &rt, const auto &, const auto *args, size_t) {
@@ -181,12 +183,12 @@ Engine::Engine() {
         outputOffset > out.size(rt) || n * 16 > out.size(rt) - outputOffset)
       throw jsi::JSError(rt, "Invalid layout buffer");
     for (size_t i = 0; i < n; ++i) {
-      uint32_t handle;
+      uint32_t handle = 0;
       std::memcpy(&handle, in.data(rt) + inputOffset + i * 4, 4);
-      auto node = found->second->node(handle);
-      float result[4] = {YGNodeLayoutGetLeft(node), YGNodeLayoutGetTop(node), YGNodeLayoutGetWidth(node),
-                         YGNodeLayoutGetHeight(node)};
-      std::memcpy(out.data(rt) + outputOffset + i * 16, result, sizeof(result));
+      auto *node = found->second->node(handle);
+      const std::array<float, 4> result{YGNodeLayoutGetLeft(node), YGNodeLayoutGetTop(node),
+                                        YGNodeLayoutGetWidth(node), YGNodeLayoutGetHeight(node)};
+      std::memcpy(out.data(rt) + outputOffset + i * 16, result.data(), sizeof(result));
       YGNodeSetHasNewLayout(node, false);
     }
     return jsi::Value::undefined();
@@ -260,6 +262,7 @@ Engine::~Engine() {
   try {
     shutdown();
   } catch (...) {
+    std::fputs("Engine destroyed outside its owner thread\n", stderr);
   }
   timers_.clear();
   layouts_.clear();

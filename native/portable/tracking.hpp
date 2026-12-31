@@ -13,8 +13,8 @@ class ClusterOrder {
   struct Slot {
     size_t number = 0;
     bool rtl = false;
-    size_t leading() const { return number - 1 + rtl; }
-    size_t trailing() const { return number - rtl; }
+    [[nodiscard]] size_t leading() const { return number - 1 + rtl; }
+    [[nodiscard]] size_t trailing() const { return number - rtl; }
   };
   std::vector<Slot> slots_;
 
@@ -35,7 +35,7 @@ public:
         slot = {++next_, rtl};
     }
   }
-  size_t offset(size_t cluster) const {
+  [[nodiscard]] size_t offset(size_t cluster) const {
     const auto slot = slots_.at(cluster - origin_);
     if (!slot.number)
       throw std::out_of_range("Missing text cluster");
@@ -46,7 +46,7 @@ public:
   // edge. At a bidi boundary Core Text can offer two different edges:
   // preserve its primary choice. Coincident offsets alone cannot tell
   // two adjacent zero-advance graphemes apart, so prefer the next edge.
-  size_t caret(size_t cluster, double primary, double secondary) const {
+  [[nodiscard]] size_t caret(size_t cluster, double primary, double secondary) const {
     const auto i = cluster - origin_;
     const auto *before = i && i <= slots_.size() && slots_[i - 1].number ? &slots_[i - 1] : nullptr;
     const auto *after = i < slots_.size() && slots_[i].number ? &slots_[i] : nullptr;
@@ -79,7 +79,7 @@ public:
     double width = 0;
     for (size_t i = 0; i < advances.size(); ++i) {
       width += advances[i];
-      prefix_[i + 1] = width + spacing * (i + 1);
+      prefix_[i + 1] = width + spacing * static_cast<double>(i + 1);
     }
     minima_ = prefix_;
     // Prefer legal line breaks over a cheaper cluster in a later word.
@@ -103,17 +103,17 @@ public:
       begin = end;
     }
   }
-  bool contains(size_t start) const { return start >= origin_ && start - origin_ + 1 < prefix_.size(); }
-  size_t fit(size_t start, double width) const {
+  [[nodiscard]] bool contains(size_t start) const { return start >= origin_ && start - origin_ + 1 < prefix_.size(); }
+  [[nodiscard]] size_t fit(size_t start, double width) const {
     const auto offset = start - origin_;
     const auto target = prefix_.at(offset) + width;
-    const auto next = std::upper_bound(ends_.begin(), ends_.end(), offset);
+    const auto next = std::ranges::upper_bound(ends_, offset);
     const auto firstBreak = breakMinima_.begin() + (next - ends_.begin());
     const auto past = std::upper_bound(firstBreak, breakMinima_.end(), target);
     if (past != firstBreak)
       return ends_[past - breakMinima_.begin() - 1] - offset;
-    const auto first = minima_.begin() + offset + 1;
-    const auto last = next == ends_.end() ? minima_.end() : minima_.begin() + *next + 1;
+    const auto first = minima_.begin() + static_cast<std::ptrdiff_t>(offset) + 1;
+    const auto last = next == ends_.end() ? minima_.end() : minima_.begin() + static_cast<std::ptrdiff_t>(*next) + 1;
     return std::upper_bound(first, last, target) - first;
   }
 };
@@ -126,7 +126,7 @@ public:
 template <class Count> size_t trackingLimit(double width, double spacing, size_t remaining, Count clusters) {
   if (spacing < 0) {
     for (int i = 0; i < 4 && remaining; ++i) {
-      const auto n = clusters(width - spacing * remaining);
+      const auto n = clusters(width - spacing * static_cast<double>(remaining));
       if (n >= remaining)
         break;
       remaining = n;
@@ -139,7 +139,7 @@ template <class Count> size_t trackingLimit(double width, double spacing, size_t
 // A probe returns the native advance and cluster count for the suggested line.
 template <class Measure, class Fit>
 double trackingBudget(double width, double spacing, size_t limit, Measure measure, Fit fit) {
-  if (!spacing || !limit)
+  if (spacing == 0 || !limit)
     return width;
   if (spacing < 0) {
     // Truncation probes also include a marker. A shorter word or marker
@@ -152,7 +152,7 @@ double trackingBudget(double width, double spacing, size_t limit, Measure measur
         limit = std::min(limit, fit());
       if (!limit)
         break;
-      const auto budget = width - spacing * limit;
+      const auto budget = width - spacing * static_cast<double>(limit);
       const auto [advance, count] = measure(budget);
       if (advance + spacing * count <= width)
         return budget;

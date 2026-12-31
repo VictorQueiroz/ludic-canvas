@@ -15,7 +15,7 @@ namespace lc {
 // Image is an owning handle (sk_sp<SkImage> in the host).
 template <class Image> class DisplayList {
   static constexpr size_t stride = 24;
-  static constexpr size_t maxFloats = 64 * 1024 * 1024 / sizeof(float);
+  static constexpr size_t maxFloats = size_t{64} * 1024 * 1024 / sizeof(float);
   struct Range {
     size_t start, end;
   };
@@ -32,15 +32,15 @@ template <class Image> class DisplayList {
   // Validate before converting a float header or advancing the reuse base.
   static void checkSurface(const float *record) {
     const float *shape = record + (record[0] == 2 ? 14 : 11);
-    if (!shape[0])
+    if (shape[0] == 0)
       return;
     const float w = record[3], h = record[4];
     if (shape[0] < 4096 || shape[0] >= 8192 || std::floor(shape[0]) != shape[0] || w <= 0 || h <= 0 ||
         shape[5] < 0 || shape[6] < 0 || (record[0] == 1 && record[10] <= 0))
       throw std::runtime_error("Invalid surface header");
-    const int flags = static_cast<int>(shape[0]);
-    for (int i = 0; i < 4; i++) {
-      const int kind = (flags >> (2 * i)) & 3;
+    const auto flags = static_cast<uint32_t>(shape[0]);
+    for (uint32_t i = 0; i < 4; i++) {
+      const uint32_t kind = (flags >> (2 * i)) & 3;
       const float limit = kind == 2 ? h : kind == 3 ? w : std::fmin(w, h);
       const float r = shape[i + 1];
       if (r < 0 || r > limit / 2 || (kind == 2 && r > shape[5]) || (kind == 3 && r > shape[6]))
@@ -48,18 +48,18 @@ template <class Image> class DisplayList {
       // An open join extends the stroke perpendicular to the flare.
       if (record[0] == 1 && r > 0 && kind >= 2) {
         const bool horizontal = kind == 2;
-        const int edge = horizontal ? (i & 2 ? 10 : 8) : (i & 1 ? 9 : 11);
-        if ((flags & (1 << edge)) && shape[horizontal ? 6 : 5] < record[10])
+        const uint32_t edge = horizontal ? (i & 2 ? 10u : 8u) : (i & 1 ? 9u : 11u);
+        if ((flags & (1u << edge)) && shape[horizontal ? 6 : 5] < record[10])
           throw std::runtime_error("Invalid surface join padding");
       }
     }
   }
 
 public:
-  int version() const { return current_.version; }
-  const auto &commands() const { return current_.commands; }
-  const auto &images() const { return current_.images; }
-  const auto &text() const { return current_.text; }
+  [[nodiscard]] int version() const { return current_.version; }
+  [[nodiscard]] const auto &commands() const { return current_.commands; }
+  [[nodiscard]] const auto &images() const { return current_.images; }
+  [[nodiscard]] const auto &text() const { return current_.text; }
   void clear() { current_ = Frame{}; }
 
   void submit(int version, const std::vector<float> &data, const std::vector<uint32_t> &resources,

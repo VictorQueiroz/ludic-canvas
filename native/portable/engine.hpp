@@ -13,6 +13,8 @@ class Engine {
 public:
   Engine();
   ~Engine();
+  Engine(const Engine &) = delete;
+  Engine &operator=(const Engine &) = delete;
   jsi::Runtime &runtime() {
     checkThread();
     return *runtime_;
@@ -22,10 +24,10 @@ public:
   void load(const std::filesystem::path &path);
   void pump();
   void shutdown();
-  double now() const;
+  [[nodiscard]] double now() const;
   std::vector<std::string> errors;
-  size_t layoutCount() const { return layouts_.size(); }
-  size_t nodeCount() const;
+  [[nodiscard]] size_t layoutCount() const { return layouts_.size(); }
+  [[nodiscard]] size_t nodeCount() const;
 
 private:
   void checkThread() const;

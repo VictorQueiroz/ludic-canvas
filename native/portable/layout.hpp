@@ -35,12 +35,12 @@ public:
     return found->second->node;
   }
   void free(uint32_t id) {
-    auto n = node(id);
+    auto *n = node(id);
     YGNodeFree(n);
     nodes_.erase(id);
   }
   void measured(uint32_t id, uint32_t measurement) {
-    auto n = node(id);
+    auto *n = node(id);
     nodes_.at(id)->measurement = measurement;
     YGNodeSetMeasureFunc(n, measurement ? [](YGNodeConstRef node, float w, YGMeasureMode wm, float h, YGMeasureMode hm) {
       const auto& e = *static_cast<Entry*>(YGNodeGetContext(node));
@@ -65,12 +65,12 @@ public:
     config_ = nullptr;
     measure_ = {};
   }
-  size_t nodeCount() const { return nodes_.size(); }
+  [[nodiscard]] size_t nodeCount() const { return nodes_.size(); }
 
 private:
   struct Entry {
-    NativeLayout *owner;
-    YGNodeRef node;
+    NativeLayout *owner = nullptr;
+    YGNodeRef node = nullptr;
     uint32_t measurement = 0;
   };
   void ensure() const {

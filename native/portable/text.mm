@@ -82,7 +82,7 @@ NSAttributedString *attributed(const TextRequest &request) {
   // adjustments in shaping and apply spacing to the resulting clusters.
   if (!request.kerning)
     attributes[NSKernAttributeName] = @0.0;
-  if (request.tracking)
+  if (request.tracking != 0)
     attributes[NSLigatureAttributeName] = @0;
 
   auto result = [[NSMutableAttributedString alloc] init];
@@ -113,7 +113,7 @@ std::vector<size_t> clusterMap(NSString *text) {
   size_t cluster = 0;
   for (NSUInteger i = 0; i < text.length;) {
     const auto end = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:i]);
-    std::fill(result.begin() + i, result.begin() + end, cluster);
+    std::fill_n(result.begin() + static_cast<std::ptrdiff_t>(i), end - i, cluster);
     if (![[NSCharacterSet newlineCharacterSet] characterIsMember:[text characterAtIndex:i]])
       ++cluster;
     i = end;
@@ -128,7 +128,7 @@ NSAttributedStringKey const tokenKey = @"LudicTruncationToken";
 std::pair<size_t, size_t> clusterSpan(CTRunRef run, const std::vector<size_t> &clusters) {
   if (clusters.empty())
     return {};
-  NSDictionary *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
+  auto *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
   if (attributes[tokenKey])
     return {0, 1};
   const auto range = CTRunGetStringRange(run);
@@ -161,9 +161,9 @@ std::vector<double> clusterAdvances(CTLineRef line, const std::vector<size_t> &c
                                     CFIndex end) {
   const auto origin = clusters.at(start);
   std::vector<double> widths(clusters.at(end) - origin);
-  const auto runs = CTLineGetGlyphRuns(line);
+  const auto *const runs = CTLineGetGlyphRuns(line);
   for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
-    auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
+    const auto *run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
     const auto count = CTRunGetGlyphCount(run);
     if (!count)
       continue;
@@ -187,9 +187,9 @@ Measure measureLine(CTLineRef line, const std::vector<size_t> &clusters) {
   if (!line)
     return {};
   size_t count = 0;
-  const auto runs = CTLineGetGlyphRuns(line);
+  const auto *const runs = CTLineGetGlyphRuns(line);
   for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
-    auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
+    const auto *run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
     const auto [first, last] = clusterSpan(run, clusters);
     count += last - first;
   }
@@ -198,26 +198,26 @@ Measure measureLine(CTLineRef line, const std::vector<size_t> &clusters) {
 
 void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
                   const std::vector<size_t> &clusters, double spacing, ClusterOrder &order) {
-  const auto runs = CTLineGetGlyphRuns(line);
+  const auto *const runs = CTLineGetGlyphRuns(line);
   for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
-    auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
+    const auto *run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
     auto count = CTRunGetGlyphCount(run);
-    NSDictionary *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
-    const bool marker = spacing && attributes[tokenKey];
-    if (spacing && !marker) {
+    auto *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
+    const bool marker = spacing != 0 && attributes[tokenKey];
+    if (spacing != 0 && !marker) {
       const auto range = CTRunGetStringRange(run);
       order.visit(clusters, range.location, range.length, CTRunGetStatus(run) & kCTRunStatusRightToLeft);
     }
     if (!count)
       continue;
-    auto font = (__bridge CTFontRef)attributes[NSFontAttributeName];
+    const auto *font = (__bridge CTFontRef)attributes[NSFontAttributeName];
     if (!font)
       throw std::runtime_error("Missing shaped font");
     auto typeface = SkMakeTypefaceFromCTFont(font);
     if (!typeface)
       throw std::runtime_error("Cannot draw shaped font");
     Glyphs span{
-        SkFont(std::move(typeface), CTFontGetSize(font)), [attributes[emphasisKey] boolValue] != NO, {}, {}};
+        SkFont(std::move(typeface), static_cast<SkScalar>(CTFontGetSize(font))), [attributes[emphasisKey] boolValue] != NO, {}, {}};
     span.font.setSubpixel(true);
     span.ids.resize(count);
     CTRunGetGlyphs(run, CFRangeMake(0, count), span.ids.data());
@@ -226,14 +226,15 @@ void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
     span.positions.reserve(count);
     const auto tokenOffset = marker ? order.marker() : 0;
     std::vector<CFIndex> indices;
-    if (spacing && !marker) {
+    if (spacing != 0 && !marker) {
       indices.resize(count);
       CTRunGetStringIndices(run, CFRangeMake(0, count), indices.data());
     }
     for (CFIndex j = 0; j < count; ++j) {
       const auto visual = indices.empty() ? tokenOffset : order.offset(clusters.at(indices[j]));
       span.positions.push_back(
-          SkPoint::Make(x + positions[j].x + spacing * visual, baseline - positions[j].y));
+          SkPoint::Make(static_cast<float>(x + positions[j].x + spacing * static_cast<double>(visual)),
+                        static_cast<float>(baseline - positions[j].y)));
     }
     out.glyphs.push_back(std::move(span));
   }
@@ -252,16 +253,16 @@ RunPtr shapeText(const TextRequest &request) {
       throw std::runtime_error("Invalid native text request");
     auto result = std::make_shared<ShapedRun>();
     auto text = attributed(request);
-    const auto input = (__bridge CFAttributedStringRef)text;
+    const auto *const input = (__bridge CFAttributedStringRef)text;
     Owned<CTTypesetterRef> typesetter(CTTypesetterCreateWithAttributedString(input));
     if (!typesetter)
       throw std::runtime_error("Cannot create text typesetter");
 
-    const CFIndex length = text.length;
-    const float height = request.size * request.lineHeight;
+    const auto length = static_cast<CFIndex>(text.length);
+    const auto height = static_cast<float>(request.size * request.lineHeight);
     const bool bounded = std::isfinite(request.width);
     const auto spacing = request.tracking * request.size;
-    const auto clusters = spacing ? clusterMap(text.string) : std::vector<size_t>{};
+    const auto clusters = spacing != 0 ? clusterMap(text.string) : std::vector<size_t>{};
     TrackingIndex index;
     CFIndex start = 0;
     for (uint32_t row = 0;; ++row) {
@@ -309,7 +310,7 @@ RunPtr shapeText(const TextRequest &request) {
             [&] { return fit(request.width); });
         CFIndex count = suggest(bounded ? budget : 1e15);
         if (!count && start < length)
-          count = [text.string rangeOfComposedCharacterSequenceAtIndex:start].length;
+          count = static_cast<CFIndex>([text.string rangeOfComposedCharacterSequenceAtIndex:start].length);
         const auto end = start + count;
         CFIndex stop = end;
         while (stop > start && [[NSCharacterSet newlineCharacterSet]
@@ -326,7 +327,7 @@ RunPtr shapeText(const TextRequest &request) {
           attrs[tokenKey] = @1;
           auto token = [[NSAttributedString alloc] initWithString:@"…" attributes:attrs];
           [tail appendAttributedString:token];
-          if (spacing)
+          if (spacing != 0)
             tailClusters = clusterMap(tail.string);
           Owned<CTLineRef> full(CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)tail));
           Owned<CTLineRef> dots(CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)token));
@@ -347,7 +348,8 @@ RunPtr shapeText(const TextRequest &request) {
                   // Only the copied prefix can precede the marker. A later
                   // shrinking suffix of the paragraph is not a candidate.
                   TrackingIndex tailIndex;
-                  tailIndex.reset(0, clusterAdvances(full.get(), tailClusters, 0, tail.length - 1), spacing);
+                  tailIndex.reset(0, clusterAdvances(full.get(), tailClusters, 0,
+                                                      static_cast<CFIndex>(tail.length) - 1), spacing);
                   return 1 + tailIndex.fit(0, request.width - marker);
                 });
             line = truncate(available);
@@ -362,8 +364,8 @@ RunPtr shapeText(const TextRequest &request) {
             throw std::runtime_error("Cannot shape text line");
           if (truncated && bounded) {
             const auto advance = CTLineGetTypographicBounds(line.get(), nullptr, nullptr, nullptr);
-            const auto n = spacing ? clusters.at(stop) - clusters.at(start) : 0;
-            if (advance + n * spacing > request.width)
+            const auto n = spacing != 0 ? clusters.at(stop) - clusters.at(start) : 0;
+            if (advance + static_cast<double>(n) * spacing > request.width)
               line.reset();
           }
         }
@@ -373,19 +375,20 @@ RunPtr shapeText(const TextRequest &request) {
         if (line) {
           // For a contiguous line the source range is authoritative, even
           // when two font runs share a cluster or emit an extra glyph.
-          const auto count = !spacing ? 0 : fromTail ? measureLine(line.get(), map).second
+          const auto count = spacing == 0 ? 0 : fromTail ? measureLine(line.get(), map).second
                                                      : clusters.at(stop) - clusters.at(start);
-          width = CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr) + spacing * count;
+          width = static_cast<float>(CTLineGetTypographicBounds(line.get(), &ascent, &descent, nullptr) +
+                                     spacing * static_cast<double>(count));
           result->width = std::max(result->width, width);
         }
         // Carets keep the aligned origin even on rows without any glyphs.
         float x = 0;
         if (bounded && request.align != "left")
-          x = (request.width - width) * (request.align == "center" ? 0.5 : 1);
-        ClusterOrder order(spacing ? map.at(fromTail ? 0 : start) : 0);
+          x = static_cast<float>((request.width - width) * (request.align == "center" ? 0.5 : 1));
+        ClusterOrder order(spacing != 0 ? map.at(fromTail ? 0 : start) : 0);
         if (line)
-          appendGlyphs(*result, line.get(), x, result->height + (height + ascent - descent) / 2, map,
-                       spacing, order);
+          appendGlyphs(*result, line.get(), x,
+                       static_cast<float>(result->height + (height + ascent - descent) / 2), map, spacing, order);
         if (request.selection) {
           TextLine metrics{static_cast<uint32_t>(start), result->height, height, {}};
           metrics.positions.reserve(count + 1);
@@ -393,7 +396,7 @@ RunPtr shapeText(const TextRequest &request) {
             // A surrogate pair has one caret. With tracking, the whole
             // composed character shares its leading insertion position.
             if (index > start && index < stop &&
-                ((spacing && clusters[index] == clusters[index - 1]) ||
+                ((spacing != 0 && clusters[index] == clusters[index - 1]) ||
                  CFStringIsSurrogateLowCharacter([text.string characterAtIndex:index]))) {
               metrics.positions.push_back(metrics.positions.back());
               continue;
@@ -401,8 +404,8 @@ RunPtr shapeText(const TextRequest &request) {
             const auto at = std::min(index, stop);
             CGFloat secondary = 0;
             const auto primary = line ? CTLineGetOffsetForStringIndex(line.get(), at, &secondary) : 0;
-            const auto slot = spacing && line ? order.caret(clusters.at(at), primary, secondary) : 0;
-            metrics.positions.push_back(x + primary + spacing * slot);
+            const auto slot = spacing != 0 && line ? order.caret(clusters.at(at), primary, secondary) : 0;
+            metrics.positions.push_back(static_cast<float>(x + primary + spacing * static_cast<double>(slot)));
           }
           result->lines.push_back(std::move(metrics));
         }
