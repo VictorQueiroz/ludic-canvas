@@ -129,3 +129,38 @@ test('print and forced colors use the page itself', async ({ page, browserName }
   await expect(page.locator('main h1')).toBeVisible();
   await expect(page.locator('#docs-surface')).toHaveCount(0);
 });
+
+test('a painted page prints with its own layout', async ({ page, context }) => {
+  const layout = (target: Page) =>
+    target.evaluate(() =>
+      [...document.querySelectorAll('main, main h1, main h2, main pre, footer')].slice(0, 12).map((element) => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return [left, top + scrollY, width, height].map(Math.round);
+      }),
+    );
+  const native = await context.newPage();
+  await native.route('**/surface-*.js', (route) => route.abort());
+  await native.goto(site + '/guide/');
+  await expect(native.locator('html')).toHaveClass(/\bunpainted\b/);
+  await native.emulateMedia({ media: 'print' });
+  await native.evaluate(() => document.fonts.ready);
+  const own = await layout(native);
+  await native.close();
+
+  await page.goto(site + '/guide/');
+  await painted(page);
+  const screen = await layout(page);
+  await page.emulateMedia({ media: 'print' });
+  await expect.poll(() => layout(page)).toEqual(own);
+  await page.emulateMedia({ media: 'screen' });
+  await expect.poll(() => layout(page)).toEqual(screen);
+});
+
+test('a page embedded after its first paint drops its surroundings', async ({ page }) => {
+  await page.goto(site + '/play/orbital-relay/');
+  await painted(page);
+  await expect(page.locator('body > header')).toBeVisible();
+  await page.evaluate(() => document.body.classList.add('embedded'));
+  await expect(page.locator('body > header')).toBeHidden();
+  await expect(page.locator('#game-stage')).toBeVisible();
+});

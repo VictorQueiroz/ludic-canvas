@@ -14,6 +14,15 @@ export interface Scroll {
   aside: number;
 }
 
+/** Inline styles by property name. An empty value removes the property. */
+export type Css = readonly (readonly [name: string, value: string])[];
+const set = (element: HTMLElement, css: Css) => {
+  for (const [name, value] of css) element.style.setProperty(name, value);
+};
+const clear = (element: HTMLElement, css: Css) => {
+  for (const [name] of css) element.style.removeProperty(name);
+};
+
 export class DocsStore {
   page: Page | undefined;
   readonly scroll: Scroll = { page: 0, aside: 0 };
@@ -22,7 +31,7 @@ export class DocsStore {
   readonly #scrolled = new Set<(scroll: Scroll) => void>();
   readonly #changed: () => void;
   readonly #far = new Set<Element>();
-  readonly #held = new Map<HTMLElement, Map<string, () => void>>();
+  readonly #styles = new Map<HTMLElement, Map<string, Css>>();
   #shown = false;
   readonly #watchers = new Map<Element, () => void>();
   readonly #range = new IntersectionObserver(
@@ -79,28 +88,27 @@ export class DocsStore {
     };
   }
   /**
-   * Styles an element to match its painted box. Until the canvas is shown the page keeps its own layout,
-   * which these styles would disturb, so they wait for `show`.
+   * Styles an element to match its painted box while the canvas is the visible page. Before that, in print
+   * and without a context the page keeps its own layout, which these styles would disturb.
    */
-  style(element: HTMLElement, group: string, apply: () => void) {
-    if (this.#shown) {
-      apply();
-      return;
-    }
-    const groups = this.#held.get(element) ?? new Map<string, () => void>();
-    this.#held.set(element, groups.set(group, apply));
+  style(element: HTMLElement, group: string, css: Css) {
+    const groups = this.#styles.get(element) ?? new Map<string, Css>();
+    this.#styles.set(element, groups.set(group, css));
+    if (this.#shown) set(element, css);
   }
-  unstyle(element: HTMLElement, group: string, names: readonly string[]) {
-    this.#held.get(element)?.delete(group);
-    for (const name of names) element.style.removeProperty(name);
+  unstyle(element: HTMLElement, group: string) {
+    const groups = this.#styles.get(element);
+    clear(element, groups?.get(group) ?? []);
+    groups?.delete(group);
+    if (groups?.size === 0) this.#styles.delete(element);
   }
   show() {
     this.#shown = true;
-    for (const groups of this.#held.values()) for (const apply of groups.values()) apply();
-    this.#held.clear();
+    for (const [element, groups] of this.#styles) for (const css of groups.values()) set(element, css);
   }
   hide() {
     this.#shown = false;
+    for (const [element, groups] of this.#styles) for (const css of groups.values()) clear(element, css);
   }
   /** A box moved or a block scrolled: draw again. */
   touch() {

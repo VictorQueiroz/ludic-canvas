@@ -1,7 +1,7 @@
 import { createUI, type UIRoot } from 'ludic-canvas';
 import { fonts } from './fonts.ts';
 import { asideWidth, DocsPage, type Settled } from './page.tsx';
-import { forget, read } from './source.ts';
+import { forget, forgetAll, read } from './source.ts';
 import { DocsStore } from './store.ts';
 
 const root = document.documentElement;
@@ -93,7 +93,7 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
       ':is([data-box=island],[data-box=entry],[data-box=area])',
     )) {
       const covered = header - island.getBoundingClientRect().top;
-      island.style.clipPath = covered > 0 ? `inset(${covered}px 0 0 0)` : '';
+      store.style(island, 'clip', [['clip-path', covered > 0 ? `inset(${covered}px 0 0 0)` : '']]);
     }
   };
 
@@ -102,6 +102,7 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     for (const { target, type } of records) {
       // An embedded page drops its surroundings once its own script marks the body.
       if (type === 'attributes' && target === document.body) {
+        forgetAll();
         changed = true;
         continue;
       }
@@ -182,6 +183,15 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     attributeFilter: watched,
   });
   const listen = { signal, passive: true };
+  // Paper has its own width, so the printed page keeps none of the canvas's layout.
+  const printing = matchMedia('print');
+  const print = (on: boolean) => {
+    if (on) store.hide();
+    else if (shown) store.show();
+  };
+  printing.addEventListener('change', ({ matches }) => print(matches), listen);
+  addEventListener('beforeprint', () => print(true), listen);
+  addEventListener('afterprint', () => print(false), listen);
   addEventListener('scroll', scrolled, listen);
   aside?.addEventListener('scroll', scrolled, listen);
   new ResizeObserver(() => requestAnimationFrame(refresh)).observe(root);

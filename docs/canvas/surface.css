@@ -153,6 +153,10 @@
   .painted :is([data-box='box'], [data-box='text']) {
     overflow: visible;
   }
+  /* Text that has just changed keeps its old line breaks until the canvas has laid it out again. */
+  .painted main[data-box] {
+    overflow-x: clip;
+  }
   .painted [data-box] ::selection,
   .painted [data-box]::selection {
     background: #c3f18566;

@@ -60,7 +60,12 @@ const boxes =
   'main,section,article,header,footer,aside,nav,figure,figcaption,form,details,label,ul,ol,table,thead,tbody,tr,.brand,.actions,.game-card,.game-thumbnail,.game-card-copy,.learning-path,.learning-path a,.architecture-line,.feature-strip,.code-actions,.system-title,.system-foot,.pipeline-step,.pipeline-step div,.demo-toolbar,.demo-bottom,.survey-status,.game-toolbar,.game-toolbar div,.page-toc div,[role=group]';
 const ignored = 'script,style,template,noscript,br,[inert],[data-ludic-canvas],.visually-hidden,.orbit';
 
-const cache = new WeakMap<Element, Block>();
+let cache = new WeakMap<Element, Block>();
+
+/** Drops everything read so far, for a change that can restyle the whole page. */
+export function forgetAll() {
+  cache = new WeakMap();
+}
 
 /** Drops what was read from an element and everything containing it. */
 export function forget(node: Node) {

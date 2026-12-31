@@ -62,17 +62,17 @@ function usePlaced(store: DocsStore, element: HTMLElement, kind: string, hidden 
     element.dataset.box = hidden ? 'off' : kind;
     return () => {
       delete element.dataset.box;
-      store.unstyle(element, 'box', ['left', 'top', 'width', 'height']);
+      store.unstyle(element, 'box');
       store.touch();
     };
   }, [element, kind, hidden, store]);
   return (box: Box) => {
-    store.style(element, 'box', () => {
-      element.style.left = `${box.x}px`;
-      element.style.top = `${box.y}px`;
-      element.style.width = `${box.width}px`;
-      element.style.height = `${box.height}px`;
-    });
+    store.style(element, 'box', [
+      ['left', `${box.x}px`],
+      ['top', `${box.y}px`],
+      ['width', `${box.width}px`],
+      ['height', `${box.height}px`],
+    ]);
     store.touch();
   };
 }
@@ -92,15 +92,9 @@ function useSet(store: DocsStore, element: HTMLElement, type: Type, box: ViewSty
   ] as const;
   const key = css.map(([, value]) => value).join('|');
   useLayoutEffect(() => {
-    store.style(element, 'text', () => {
-      for (const [name, value] of css) element.style.setProperty(name, value);
-    });
+    store.style(element, 'text', css);
     return () => {
-      store.unstyle(
-        element,
-        'text',
-        css.map(([name]) => name),
-      );
+      store.unstyle(element, 'text');
     };
     // The key holds every value.
   }, [store, element, key]);
@@ -282,9 +276,7 @@ function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextB
         place(box);
         // Layout rounds to whole pixels, which can leave a single line a fraction too little room.
         const single = box.height - top - bottom < type.line * 1.5;
-        store.style(block.element, 'wrap', () => {
-          block.element.style.whiteSpace = single ? 'nowrap' : '';
-        });
+        store.style(block.element, 'wrap', [['white-space', single ? 'nowrap' : '']]);
       }}
       style={{ ...seen.box, ...(hovered ? seen.hover : {}), ...far }}
     >
@@ -533,9 +525,7 @@ function Surface({ store, page, settled }: { store: DocsStore; page: Page; settl
         {page.main && content && (
           <View
             onLayout={({ x, y }) => {
-              store.style(content, 'offset', () => {
-                content.style.translate = `${x}px ${y}px`;
-              });
+              store.style(content, 'offset', [['translate', `${x}px ${y}px`]]);
               store.touch();
             }}
             style={{ flexGrow: 1, marginLeft: beside ? asideWidth : 0 }}
