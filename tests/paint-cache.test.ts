@@ -1588,3 +1588,40 @@ it('reconstructs sibling ranges in order across seeded edits and scrolling', () 
   expect(walked).toBeLessThan(referenceWalked);
   expect(bytes).toBeLessThan(raw);
 });
+
+it('repaints glyphs and pending images while a retained row crosses a nested scissor', () => {
+  function setup(cached: boolean) {
+    const s = surface(cached);
+    const mask = s.add(s.root, { style: { overflow: 'hidden' } }, { x: 3, y: 2, w: 96, h: 64 });
+    const scroll = s.add(mask, { style: { overflow: 'scroll' } }, { x: 1, y: 2, w: 95, h: 88 });
+    scroll.contentHeight = 310;
+    const row = s.add(scroll, button(), { x: 0, y: 73, w: 92, h: 24 });
+    s.add(row, { children: 'ready', style: { fontSize: 12 } }, { x: 0, y: 0, w: 64, h: 20 }, 'text');
+    s.add(row, { src: 'late' }, { x: 65, y: 0, w: 16, h: 16 }, 'image');
+    s.get.mockReturnValue(undefined);
+    const moved = cached ? vi.spyOn(s.batch.recording, 'replayMoved') : undefined;
+    s.frame.dpr = 1.25;
+    return { ...s, scroll, moved };
+  }
+  const cached = setup(true),
+    fresh = setup(false);
+  for (const y of [0, 14.5, 33, 34, 75, 103, 30]) {
+    for (const s of [cached, fresh]) {
+      s.scroll.scrollY = y;
+      if (y === 34) {
+        s.get.mockReturnValue(texture('live'));
+        s.frame.fonts.replace(
+          new Font('default', 0, metrics, {
+            ...texture('ready'),
+            width: metrics.atlas.width,
+            height: metrics.atlas.height,
+          }),
+        );
+      }
+    }
+    const result = cached.paint();
+    expect(result).toEqual(fresh.paint());
+    if (y === 34 || y === 30) expect(result.resources.map((t) => t.handle)).toEqual(['ready', 'live']);
+  }
+  expect(cached.moved).not.toHaveBeenCalled();
+});

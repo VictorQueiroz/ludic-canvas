@@ -166,6 +166,7 @@ export class PaintCache {
     const inputs = [
       frame.dpr,
       frame.pixelSize,
+      frame.disableCulling,
       frame.focusRing,
       frame.textColor,
       frame.emphasisColor,
