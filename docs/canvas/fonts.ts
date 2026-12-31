@@ -26,12 +26,6 @@ export const webFont = (face: Face, size: number, line: number) =>
 export const leading = (face: Face, size: number, line: number) =>
   line / (size * faces[face].metrics.metrics.lineHeight);
 
-/** Where text sits inside a line box, from its top. */
-export function baseline(face: Face, size: number, line: number) {
-  const { ascender, descender } = faces[face].metrics.metrics;
-  return (line - (descender - ascender) * size) / 2 - ascender * size;
-}
-
 const advances = (metrics: AtlasJson) => new Map(metrics.glyphs.map((glyph) => [glyph.unicode, glyph.advance]));
 const tables: Record<Face, Map<number, number>> = {
   body: advances(faces.body.metrics),

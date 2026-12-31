@@ -1,7 +1,16 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Image, Text, useAnimatedValue, View, type ViewStyle } from 'ludic-canvas';
-import { advance, baseline, draws, family, leading, webFont } from './fonts.ts';
-import { setLines, type RunStyle } from './lines.ts';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import { Image, Text, useAnimatedValue, View, type TextSpan, type ViewStyle } from 'ludic-canvas';
+import { advance, draws, family, leading, webFont } from './fonts.ts';
 import { look, palette, type Look, type Room, type Type } from './look.ts';
 import type { Block, CodeBlock, FieldBlock, Span, TextBlock } from './source.ts';
 import type { DocsStore, Page } from './store.ts';
@@ -77,18 +86,18 @@ function usePlaced(store: DocsStore, element: HTMLElement, kind: string, hidden 
   };
 }
 /** Sets the page's text in the same face, size and place as the painted text. */
-function useSet(store: DocsStore, element: HTMLElement, type: Type, box: ViewStyle) {
+function useSet(store: DocsStore, element: HTMLElement, type: Type, box: ViewStyle, wraps = false) {
+  const [top, right, bottom, left] = insets(box);
   const css = [
     ['font', webFont(type.face, type.size, type.line)],
     ['letter-spacing', `${(type.tracking ?? 0) * type.size}px`],
     ['text-align', type.align ?? 'left'],
     ['text-transform', type.upper ? 'uppercase' : 'none'],
-    [
-      'padding',
-      insets(box)
-        .map((value) => `${value}px`)
-        .join(' '),
-    ],
+    ['padding-top', `${top}px`],
+    ['padding-bottom', `${bottom}px`],
+    ['padding-left', `${left}px`],
+    // Text that wraps takes its width from the painted lines instead.
+    ...(wraps ? [] : [['padding-right', `${right}px`] as const]),
   ] as const;
   const key = css.map(([, value]) => value).join('|');
   useLayoutEffect(() => {
@@ -132,151 +141,98 @@ function Rule({ rule }: { rule: NonNullable<Look['rule']> }) {
   );
 }
 
-interface Piece extends RunStyle {
-  color: string;
-  chip: boolean;
-  link: Span | undefined;
-}
-/** One style object per distinct stretch, so equal neighbours join. */
-function pieces(block: TextBlock, type: Type): (index: number) => Piece {
-  const tracking = (type.tracking ?? 0) * type.size;
-  const plain: Piece = {
-    face: type.face,
-    size: type.size,
-    tracking,
-    inset: 0,
-    color: type.color,
-    chip: false,
-    link: undefined,
-  };
-  const styles = Array.from<Piece>({ length: block.text.length }).fill(plain);
-  const known = new Map<string, Piece>();
-  for (let index = 0; index < styles.length; index++) {
-    const over = block.spans.filter((span) => span.start <= index && index < span.end);
-    // Oxanium has no arrows. Setting them as Space Mono keeps the line's own height.
-    const borrowed = !draws(type.face, block.text.charCodeAt(index)) && block.text[index] !== '\n';
-    if (!over.length && !borrowed) continue;
-    const key = `${over.map((span) => block.spans.indexOf(span)).join()}${borrowed ? '+' : ''}`;
-    let style = known.get(key);
-    if (!style) {
-      const link = over.find((span) => span.mark === 'link');
-      const anchor = link?.element.matches('.anchor');
-      const code = over.some((span) => span.mark === 'code');
-      const strong = over.some((span) => span.mark === 'strong');
-      style = {
-        ...plain,
-        color: anchor ? palette.muted : link ? palette.accent : code || strong ? type.emphasis : type.color,
-        link,
-        ...(code
-          ? { face: 'mono', size: type.size * 0.86, tracking: 0, inset: 5, chip: true }
-          : strong && type.face === 'body' && type.size < 26
-            ? { face: 'strong' }
-            : {}),
-        ...(borrowed ? { face: 'mono' } : {}),
-        ...(anchor ? { inset: 10 } : {}),
-      };
-      known.set(key, style);
+/** The page's links, code and emphasis as spans that never change the height of a line. */
+function spansOf(block: TextBlock, type: Type, hot: Span | undefined): TextSpan[] {
+  const spans: TextSpan[] = [];
+  const marked = (mark: Span['mark']) => block.spans.filter((span) => span.mark === mark);
+  for (const { start, end } of marked('strong'))
+    spans.push({
+      start,
+      end,
+      style: {
+        color: type.emphasis,
+        lineHeight: 0,
+        ...(type.face === 'body' && type.size < 26 ? { fontFamily: family('strong') } : {}),
+      },
+    });
+  const codes = marked('code');
+  for (const { start, end } of codes)
+    spans.push({
+      start,
+      end,
+      style: {
+        color: type.emphasis,
+        fontFamily: family('mono'),
+        fontSize: type.size * 0.86,
+        letterSpacing: 0,
+        lineHeight: 0,
+        paddingX: 5,
+        paddingY: type.size * 0.05,
+        background: palette.raised,
+        borderRadius: 4,
+      },
+    });
+  for (const span of marked('link')) {
+    const { start, end, element } = span;
+    const color = span === hot ? palette.text : palette.accent;
+    if (element.matches('.anchor'))
+      spans.push({
+        start,
+        end,
+        style: { color: span === hot ? palette.text : palette.muted, lineHeight: 0, paddingX: 10 },
+      });
+    else {
+      spans.push({
+        start,
+        end,
+        style: {
+          color,
+          lineHeight: 0,
+          textDecoration: 'underline',
+          textDecorationColor: span === hot ? palette.accent : `${palette.accent}73`,
+        },
+      });
+      for (const code of codes)
+        if (code.start < end && code.end > start)
+          spans.push({ start: code.start, end: code.end, style: { textDecoration: 'none' } });
     }
-    styles[index] = style;
   }
-  return (index) => styles[index] ?? plain;
-}
-
-/** A paragraph whose links, code and emphasis are set as separate runs on shared baselines. */
-function Runs({ store, block, type, width }: { store: DocsStore; block: TextBlock; type: Type; width: number }) {
-  useDrawn(store);
-  const [measured, setMeasured] = useState<number>();
-  const link = useSyncExternalStore(store.subscribe, () =>
-    block.spans.find((span) => span.mark === 'link' && !!store.hovered && span.element.contains(store.hovered)),
-  );
-  const text = type.upper ? block.text.toUpperCase() : block.text;
-  const styleAt = pieces(block, type);
-  const natural = Math.ceil(Math.max(...setLines(text, styleAt).map((line) => line.width)));
-  const limit = measured ?? width;
-  const lines = setLines(text, styleAt, limit);
-  const base = baseline(type.face, type.size, type.line);
-  return (
-    <View
-      onLayout={(box) => {
-        setMeasured(box.width);
-        store.touch();
-      }}
-      style={{ height: lines.length * type.line, flexShrink: 1, maxWidth: '100%' }}
-    >
-      <View style={{ height: 0, width: natural }} />
-      {lines.flatMap((line, row) => {
-        const left = type.align === 'center' ? (limit - line.width) / 2 : 0;
-        return line.runs.map((run, column) => {
-          const { style } = run;
-          const top = row * type.line + base - baseline(style.face, style.size, type.line);
-          const hot = style.link !== undefined && style.link === link;
-          return [
-            style.chip && (
-              <View
-                key={`${row}/${column}/chip`}
-                style={{
-                  position: 'absolute',
-                  left: left + run.x - style.inset,
-                  top: row * type.line + (type.line - style.size * 1.6) / 2,
-                  width: run.width + style.inset * 2,
-                  height: style.size * 1.6,
-                  borderRadius: 4,
-                  background: palette.raised,
-                }}
-              />
-            ),
-            <Text
-              key={`${row}/${column}`}
-              style={{
-                position: 'absolute',
-                left: left + run.x,
-                top,
-                width: run.width + style.size,
-                fontFamily: family(style.face),
-                fontKerning: 'none',
-                fontSize: style.size,
-                letterSpacing: style.tracking / style.size,
-                lineHeight: leading(style.face, style.size, type.line),
-                color: hot ? palette.text : style.color,
-              }}
-            >
-              {run.text}
-            </Text>,
-            style.link && !style.chip && !style.inset && (
-              <View
-                key={`${row}/${column}/line`}
-                style={{
-                  position: 'absolute',
-                  left: left + run.x,
-                  top: row * type.line + base + Math.round(type.size * 0.18),
-                  width: run.width,
-                  height: 1,
-                  background: palette.accent,
-                  opacity: hot ? 1 : 0.45,
-                }}
-              />
-            ),
-          ];
-        });
-      })}
-    </View>
-  );
+  // Oxanium has no arrows. As a span, Space Mono's taller line does not move the text around them.
+  for (let index = 0; index < block.text.length; index++)
+    if (block.text[index] !== '\n' && !draws(type.face, block.text.charCodeAt(index)))
+      spans.push({ start: index, end: index + 1, style: { fontFamily: family('mono'), lineHeight: 0 } });
+  return spans;
 }
 
 function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextBlock; seen: Seen; room: Room }) {
   const far = useFar(store, block.element);
   const place = usePlaced(store, block.element, 'text');
   const hovered = useHovered(store, block.element, Boolean(seen.hover ?? seen.hoverColor));
-  useSet(store, block.element, seen.type, seen.box);
+  useSet(store, block.element, seen.type, seen.box, true);
   const type = hovered && seen.hoverColor ? { ...seen.type, color: seen.hoverColor } : seen.type;
-  const [top = 0, right = 0, bottom = 0, left = 0] = insets(seen.box);
+  const hot = useSyncExternalStore(store.subscribe, () =>
+    block.spans.find((span) => span.mark === 'link' && !!store.hovered && span.element.contains(store.hovered)),
+  );
+  const spans = useMemo(() => spansOf(block, type, hot), [block, type, hot]);
+  const [top = 0, , bottom = 0, left = 0] = insets(seen.box);
+  const indent = left + (block.dot ? 17 : 0);
+  const laidOut = useRef({ box: 0, text: 0, single: true });
+  const wrap = () => {
+    const { box, text, single } = laidOut.current;
+    store.style(block.element, 'wrap', [
+      ['white-space', single ? 'nowrap' : ''],
+      // Each box rounds to whole pixels by itself, and one pixel can move a line break.
+      ['padding-right', `${Math.max(0, box - indent - text)}px`],
+    ]);
+  };
   return (
     <View
       onLayout={(box) => {
         place(box);
         // Layout rounds to whole pixels, which can leave a single line a fraction too little room.
         const single = box.height - top - bottom < type.line * 1.5;
-        store.style(block.element, 'wrap', [['white-space', single ? 'nowrap' : '']]);
+        Object.assign(laidOut.current, { box: box.width, single });
+        wrap();
       }}
       style={{ ...seen.box, ...(hovered ? seen.hover : {}), ...far }}
     >
@@ -294,25 +250,26 @@ function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextB
         />
       )}
       <View style={{ paddingLeft: block.dot ? 17 : 0, flexShrink: 1 }}>
-        {block.spans.length || [...block.text].some((letter) => letter > '\u2100') ? (
-          <Runs store={store} block={block} type={type} width={Math.min(room.width, 860) - left - right} />
-        ) : (
-          <Text
-            style={{
-              fontFamily: family(type.face),
-              fontKerning: 'none',
-              fontSize: type.size,
-              letterSpacing: type.tracking ?? 0,
-              lineHeight: leading(type.face, type.size, type.line),
-              color: type.color,
-              textAlign: type.align ?? 'left',
-              textWrap: 'normal',
-              flexShrink: 1,
-            }}
-          >
-            {type.upper ? block.text.toUpperCase() : block.text}
-          </Text>
-        )}
+        <Text
+          spans={spans}
+          onLayout={({ width }) => {
+            laidOut.current.text = width;
+            wrap();
+          }}
+          style={{
+            fontFamily: family(type.face),
+            fontKerning: 'none',
+            fontSize: type.size,
+            letterSpacing: type.tracking ?? 0,
+            lineHeight: leading(type.face, type.size, type.line),
+            color: type.color,
+            textAlign: type.align ?? 'left',
+            textWrap: 'normal',
+            flexShrink: 1,
+          }}
+        >
+          {type.upper ? block.text.toUpperCase() : block.text}
+        </Text>
       </View>
       {seen.rule && <Rule rule={seen.rule} />}
     </View>

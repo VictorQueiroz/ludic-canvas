@@ -1,3 +1,4 @@
+import { spanMarks } from './text-spans.ts';
 import { present as known } from '../present.ts';
 import { HostedValues } from './motion/hosted-values.ts';
 import { SurfaceJournal } from './presence/surface.ts';
@@ -1343,9 +1344,33 @@ export class Painter {
     const ts = node.textStyle();
     const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
     const size = ts.size * scale;
-    const range = (font: ReturnType<typeof f.fonts.get>) =>
-      Math.max(1, font.distanceRange * ((size * d) / font.atlasEm));
+    const range = (font: ReturnType<typeof f.fonts.get>, own?: number) =>
+      Math.max(1, font.distanceRange * (((own === undefined ? size : own * scale) * d) / font.atlasEm));
     const base = stateColor('color', style.color ?? f.textColor);
+    const spans = shaped.runs && node.spanPaint();
+    const marks = spans && spanMarks(shaped, spans);
+    const mark = (line: boolean) => {
+      for (const m of marks ?? []) {
+        if (m.line !== line) continue;
+        const [left, right] = [Math.round((x + m.x * scale) * d), Math.round((x + (m.x + m.w) * scale) * d)];
+        const top = Math.round((y + m.y * scale) * d);
+        const bottom = line
+          ? top + Math.max(1, Math.round(m.h * scale * d))
+          : Math.round((y + (m.y + m.h) * scale) * d);
+        const c = m.color === undefined ? base : this.#color(m.color);
+        f.batch.rect(
+          left,
+          top,
+          right - left,
+          bottom - top,
+          m.color === undefined
+            ? statePaint('color', base)
+            : [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity],
+          m.radius * scale * d,
+        );
+      }
+    };
+    mark(false);
     const emph = this.#color(style.emphasisColor ?? f.emphasisColor);
     const weight = style.weight ?? 0;
     const oy = 0;
@@ -1398,11 +1423,12 @@ export class Painter {
           (y + oy + g.y1 * scale + off) * d,
           g.uv,
           sh,
-          Math.max(1, range(font) * 0.3),
-          weight + 0.1,
+          Math.max(1, range(font, g.size) * 0.3),
+          ((g.span === undefined ? undefined : spans?.[g.span]?.weight) ?? weight) + 0.1,
         );
       }
     }
+    mark(true);
     for (const g of shaped.glyphs) {
       if (
         (clip || this.#layer?.cull) &&
@@ -1410,8 +1436,15 @@ export class Painter {
       )
         continue;
       const font = f.fonts.get(g.font);
+      const span = g.span === undefined ? undefined : spans?.[g.span];
       const c: Rgba =
-        selected && g.end > selected[0] && g.start < selected[1] ? [1, 1, 1, 1] : g.emphasis ? emph : base;
+        selected && g.end > selected[0] && g.start < selected[1]
+          ? [1, 1, 1, 1]
+          : span?.color !== undefined
+            ? this.#color(span.color)
+            : g.emphasis
+              ? emph
+              : base;
       f.batch.glyph(
         font,
         (x + g.x0 * scale) * d,
@@ -1420,8 +1453,8 @@ export class Painter {
         (y + oy + g.y1 * scale) * d,
         g.uv,
         c === base ? statePaint('color', base) : [c[0] * opacity, c[1] * opacity, c[2] * opacity, c[3] * opacity],
-        range(font),
-        weight + (g.emphasis ? 0.03 : 0),
+        range(font, g.size),
+        (span?.weight ?? weight) + (g.emphasis ? 0.03 : 0),
       );
     }
     return shaped;

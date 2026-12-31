@@ -107,6 +107,8 @@
 <a href="#ViewProps">ViewProps</a>
 <a href="#ProgressBar">ProgressBar</a>
 <a href="#ProgressRing">ProgressRing</a>
+<a href="#TextSpanStyle">TextSpanStyle</a>
+<a href="#TextSpan">TextSpan</a>
 <a href="#TextProps">TextProps</a>
 <a href="#ImageProps">ImageProps</a>
 <a href="#LineProps">LineProps</a>
@@ -1481,9 +1483,47 @@
 <span class="line"><span style="color:#FFA657">    width</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
+<section id="TextSpanStyle" class="api-entry">
+<h2>TextSpanStyle<a class="anchor" href="#TextSpanStyle" aria-label="Link to TextSpanStyle">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-TextSpanStyle-caption" class="code-title">TextSpanStyle</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-TextSpanStyle" aria-label="Copy TextSpanStyle code" hidden>Copy</button></span></figcaption><pre id="code-api-TextSpanStyle" aria-labelledby="code-api-TextSpanStyle-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** Values a span leaves out come from the spans under it, then from its Text. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> TextSpanStyle</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    color</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Registered face name or explicit ordered fallback chain (maximum four). */</span></span>
+<span class="line"><span style="color:#FFA657">    fontFamily</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> FontFamily</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    fontSize</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    letterSpacing</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Multiplies the face's natural line height. Zero keeps the span from changing its line. */</span></span>
+<span class="line"><span style="color:#FFA657">    lineHeight</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    weight</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    textDecoration</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'none'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'underline'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'line-through'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Default: the span's text color. */</span></span>
+<span class="line"><span style="color:#FFA657">    textDecorationColor</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Filled behind the span on each line it touches. */</span></span>
+<span class="line"><span style="color:#FFA657">    background</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    borderRadius</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Room before the span's first character and after its last, inside the background. */</span></span>
+<span class="line"><span style="color:#FFA657">    paddingX</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Extends the background without changing the line. */</span></span>
+<span class="line"><span style="color:#FFA657">    paddingY</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
+<section id="TextSpan" class="api-entry">
+<h2>TextSpan<a class="anchor" href="#TextSpan" aria-label="Link to TextSpan">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-TextSpan-caption" class="code-title">TextSpan</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-TextSpan" aria-label="Copy TextSpan code" hidden>Copy</button></span></figcaption><pre id="code-api-TextSpan" aria-labelledby="code-api-TextSpan-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** UTF-16 indexes in the Text's children; `end` is exclusive. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> TextSpan</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#FFA657">    start</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    end</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#FFA657">    style</span><span style="color:#FF7B72">:</span><span style="color:#FFA657"> TextSpanStyle</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
 <section id="TextProps" class="api-entry">
 <h2>TextProps<a class="anchor" href="#TextProps" aria-label="Link to TextProps">#</a></h2>
 <figure class="code-block" data-language="typescript"><figcaption><span id="code-api-TextProps-caption" class="code-title">TextProps</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-TextProps" aria-label="Copy TextProps code" hidden>Copy</button></span></figcaption><pre id="code-api-TextProps" aria-labelledby="code-api-TextProps-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> TextProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> CommonProps</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#8B949E">    /**</span></span>
+<span class="line"><span style="color:#8B949E">     * Restyles ranges of the text within one line-breaking context. Spans can nest or overlap; a later</span></span>
+<span class="line"><span style="color:#8B949E">     * one wins. Atlas text only.</span></span>
+<span class="line"><span style="color:#8B949E">     */</span></span>
+<span class="line"><span style="color:#FFA657">    spans</span><span style="color:#FF7B72">?:</span><span style="color:#FF7B72"> readonly</span><span style="color:#FFA657"> TextSpan</span><span style="color:#E6EDF3">[];</span></span>
 <span class="line"><span style="color:#8B949E">    /** UTF-16 selection or collapsed caret on hosts with native text. */</span></span>
 <span class="line"><span style="color:#FFA657">    nativeSelection</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> {</span></span>
 <span class="line"><span style="color:#FFA657">        start</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> number</span><span style="color:#E6EDF3">;</span></span>

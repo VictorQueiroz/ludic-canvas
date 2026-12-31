@@ -1,3 +1,4 @@
+import { spanMarks } from '../runtime/text-spans.ts';
 import { nativeEdge } from './native-edge.ts';
 import { selectedBreakWidth } from '../runtime/selection-break.ts';
 import { resolveTreatments } from '../runtime/treatments.ts';
@@ -852,6 +853,13 @@ function paintedBounds(node: HostNode, pixelSize: number, margin = 0): Box {
         top = Math.min(top, node.abs.y + line.y * scale);
         bottom = Math.max(bottom, node.abs.y + (line.y + line.height) * scale);
       }
+    }
+    // Rounding to device pixels can move a background or a line by up to one.
+    for (const mark of spanMarks(shaped, node.spanPaint() ?? [])) {
+      left = Math.min(left, node.abs.x + mark.x * scale - pixelSize);
+      right = Math.max(right, node.abs.x + (mark.x + mark.w) * scale + pixelSize);
+      top = Math.min(top, node.abs.y + mark.y * scale - pixelSize);
+      bottom = Math.max(bottom, node.abs.y + (mark.y + mark.h) * scale + pixelSize * 2);
     }
     for (const glyph of shaped.glyphs) {
       left = Math.min(left, node.abs.x + glyph.x0 * scale);

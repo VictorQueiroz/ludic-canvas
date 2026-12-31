@@ -79,6 +79,8 @@ export type {
   ProgressBar,
   ProgressRing,
   TextProps,
+  TextSpan,
+  TextSpanStyle,
   ImageProps,
   LineProps,
   RectBatchProps,

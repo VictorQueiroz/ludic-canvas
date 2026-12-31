@@ -1,6 +1,7 @@
 import { HostedValues } from './motion/hosted-values.ts';
 import { detachContent } from './presence/content.ts';
 import { BatchRuns } from './text-batch.ts';
+import { flattenSpans, sameShape, type FlatSpans, type SpanPaint } from './text-spans.ts';
 import type { NativeTextProvider, NativeTextRun } from '../platform/contracts.ts';
 // Host nodes: what the reconciler creates. Each node owns a Yoga node in
 // lc_layout.wasm and keeps the last computed box; painting and hit-testing
@@ -276,6 +277,7 @@ export class HostNode {
           'fill',
           'fillColor',
           'rich',
+          'spans',
           'nativeSelection',
           'src',
           'src2',
@@ -548,6 +550,7 @@ export class HostNode {
 
   #textCache = '';
   #resolvedTextStyle: TextStyle | undefined;
+  #spans: { source: AnyProps['spans']; scale: number; flat: FlatSpans | undefined } | undefined;
 
   constructor(type: HostType, props: AnyProps, ctx: RuntimeContext) {
     this.id = ctx.nextNodeId = (ctx.nextNodeId ?? 0) + 1;
@@ -571,6 +574,7 @@ export class HostNode {
         return [shaped.width, shaped.height];
       });
       this.#textCache = textOf(this);
+      this.#flatSpans();
     }
   }
 
@@ -578,8 +582,26 @@ export class HostNode {
     return this.#textCache;
   }
 
+  #flatSpans(): FlatSpans | undefined {
+    const source = this.props.spans;
+    const scale = this.ctx.textScale;
+    const known = this.#spans;
+    if (known?.source === source && known?.scale === scale) return known.flat;
+    if (source?.length && this.ctx.nativeText) throw new Error('Text spans require atlas text');
+    let flat = source?.length ? flattenSpans(source, scale) : undefined;
+    // New colors alone keep the shaped text.
+    if (flat && known?.flat && sameShape(flat, known.flat)) flat = { ...flat, shape: known.flat.shape };
+    this.#spans = { source, scale, flat };
+    return flat;
+  }
+  /** How to paint the shaped spans, by index. */
+  spanPaint(): readonly SpanPaint[] | undefined {
+    return this.#flatSpans()?.paint;
+  }
+
   /** Text style resolved for the font book. */
   textStyle(): TextStyle {
+    const spans = this.#flatSpans()?.shape;
     const s = (this.props.style ?? {}) as TextStyleProp;
     const previous = this.#resolvedTextStyle;
     const wrap = this.ctx.nativeText ? undefined : s.textWrap;
@@ -597,7 +619,8 @@ export class HostNode {
       previous.rich === Boolean(this.props.rich) &&
       previous.wrap === wrap &&
       previous.maxLines === s.maxLines &&
-      previous.ellipsis === (s.textOverflow === 'ellipsis')
+      previous.ellipsis === (s.textOverflow === 'ellipsis') &&
+      previous.spans === spans
     )
       return previous;
     return (this.#resolvedTextStyle = {
@@ -612,6 +635,7 @@ export class HostNode {
       ...(wrap !== undefined ? { wrap } : {}),
       ...(s.maxLines !== undefined ? { maxLines: s.maxLines } : {}),
       ellipsis: s.textOverflow === 'ellipsis',
+      ...(spans ? { spans } : {}),
     });
   }
 
@@ -753,8 +777,9 @@ export class HostNode {
     let layoutChanged = applyLayout(this.ctx.layout, this.yoga, layoutOf(prev), layoutOf(next));
     if (this.type === 'text') {
       const before = this.#textCache;
+      const spans = this.#spans?.flat;
       this.#textCache = textOf(this);
-      if (before !== this.#textCache || textStyleChanged(prev, next)) {
+      if (before !== this.#textCache || textStyleChanged(prev, next) || this.#flatSpans()?.shape !== spans?.shape) {
         this.ctx.layout.markDirty(this.yoga);
         layoutChanged = true;
       }
@@ -827,9 +852,11 @@ function samePaint(prev: AnyProps, next: AnyProps, type: HostType) {
     const depth =
       key === 'style' || key === 'hoverStyle' || key === 'pressStyle'
         ? 2
-        : key === 'from' || key === 'to' || key === 'scrollContent'
-          ? 1
-          : 0;
+        : key === 'spans'
+          ? 4
+          : key === 'from' || key === 'to' || key === 'scrollContent'
+            ? 1
+            : 0;
     if (!sameValue(a[key], b[key], depth)) return false;
   }
   return true;

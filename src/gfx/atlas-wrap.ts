@@ -1,10 +1,11 @@
-import type { PlacedChar, ResolvedChar, TextStyle } from './font.ts';
+import type { CharSpot, PlacedChar, ResolvedChar, TextStyle } from './font.ts';
 
 export interface Scalar {
   code: number;
   start: number;
   end: number;
   emphasis: boolean;
+  spot?: CharSpot;
 }
 
 // These controls affect boundaries, not glyph choice or tracking.
@@ -39,8 +40,14 @@ const east = (c: number) =>
   (c >= 0xac00 && c <= 0xd7af) ||
   (c >= 0xff00 && c <= 0xffef) ||
   (c >= 0x20000 && c <= 0x3ffff);
-function opportunity(a: number, b: number) {
-  if (space(a) || a === 45 || a === 0x2010 || a === 0xf0b) return true;
+const letter = (c: number) => /\p{L}/u.test(String.fromCodePoint(c));
+const word = (c: number) => /[\p{L}\p{N}]/u.test(String.fromCodePoint(c));
+function opportunity(a: number, b: number, before: number | undefined) {
+  // A hyphen ends a line inside a word, but stays with a number or an option after it.
+  if (a === 45) return before !== undefined && word(before) && letter(b);
+  if (space(a) || a === 0x2010 || a === 0xf0b) return true;
+  // An em dash can end or start a line; an en dash can only end one.
+  if (a === 0x2014 || a === 0x2013 || b === 0x2014) return true;
   return (
     (east(a) || east(b)) &&
     !'（「｢『【《〈〔［｛“‘('.includes(String.fromCodePoint(a)) &&
@@ -68,7 +75,7 @@ export function wrapParagraph(
   policy: NonNullable<TextStyle['wrap']>,
   maxWidth: number,
   hyphen: number | undefined,
-  resolve: (code: number, emphasis: boolean) => ResolvedChar,
+  resolve: (code: number, scalar: Pick<Scalar, 'emphasis' | 'spot'>) => ResolvedChar,
   advance: (previous: ResolvedChar | undefined, char: ResolvedChar) => number,
   append: (char: PlacedChar) => void,
   nextLine: (start: number) => void,
@@ -88,7 +95,7 @@ export function wrapParagraph(
       }
       continue;
     }
-    const char: PlacedChar = { ...resolve(c === 9 ? 32 : c, s.emphasis), start: s.start, end: s.end };
+    const char: PlacedChar = { ...resolve(c === 9 ? 32 : c, s), start: s.start, end: s.end };
     if (
       last &&
       !last.after &&
@@ -114,12 +121,20 @@ export function wrapParagraph(
         stop > start &&
         before &&
         !unit.blank &&
-        (policy === 'anywhere' || before.after || opportunity(before.code, unit.code))
+        (policy === 'anywhere' || before.after || opportunity(before.code, unit.code, units[stop - 2]?.code))
       ) {
         const soft = before.after;
         const marker =
           soft?.code === 0xad && hyphen !== undefined
-            ? { ...resolve(hyphen, soft.emphasis), start: soft.start, end: soft.end, discretionary: true }
+            ? {
+                ...resolve(hyphen, {
+                  emphasis: soft.emphasis,
+                  ...(soft.spot ? { spot: { ...soft.spot, lead: 0, tail: 0 } } : {}),
+                }),
+                start: soft.start,
+                end: soft.end,
+                discretionary: true,
+              }
             : undefined;
         if (!marker || width + advance(previous, marker) <= maxWidth + 0.01) {
           preferred = stop;

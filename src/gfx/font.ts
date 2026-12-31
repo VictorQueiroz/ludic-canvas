@@ -198,6 +198,35 @@ export interface TextStyle {
   maxLines?: number;
   ellipsis?: boolean;
   kerning?: boolean;
+  /** Sorted stretches that do not overlap, with their own face, size or spacing. */
+  spans?: readonly ShapeSpan[];
+}
+
+/** Ranges are UTF-16 indexes in the source text. Omitted values come from the text's own style. */
+export interface ShapeSpan {
+  start: number;
+  end: number;
+  font?: FontFamily;
+  size?: number;
+  tracking?: number;
+  lineHeight?: number;
+  /** Room before the first and after the last character. */
+  lead: number;
+  tail: number;
+}
+
+/** One line's part of a span. Vertical distances are from the baseline, down is positive. */
+export interface ShapedRun {
+  span: number;
+  line: number;
+  x0: number;
+  x1: number;
+  lead: number;
+  tail: number;
+  baseline: number;
+  size: number;
+  ascender: number;
+  descender: number;
 }
 
 export interface ShapedGlyph {
@@ -210,9 +239,13 @@ export interface ShapedGlyph {
   y1: number;
   uv: [number, number, number, number];
   emphasis: boolean;
+  /** Set inside a span: its index and font size. */
+  span?: number;
+  size?: number;
 }
 
 export interface ShapedText {
+  runs?: ShapedRun[];
   width: number;
   height: number;
   lines: number;
@@ -242,7 +275,22 @@ export interface TextSelectionLayout {
   lines: TextSelectionLine[];
 }
 
+/** A span as resolved for layout. */
+export interface CharSpan {
+  index: number;
+  fonts: Font[];
+  size: number;
+  tracking: number;
+  lineHeight: number;
+}
+/** Where a source character sits in its span. */
+export interface CharSpot {
+  span: CharSpan;
+  lead: number;
+  tail: number;
+}
 export interface ResolvedChar {
+  spot?: CharSpot;
   joined?: boolean;
   discretionary?: boolean;
   code: number;
@@ -272,11 +320,13 @@ const SHAPE_STYLE_KEYS = [
   'maxLines',
   'ellipsis',
   'kerning',
+  'spans',
 ] as const;
 interface ShapeStyle {
   input: TextStyle;
   names: string[];
   fonts: Font[];
+  spans: CharSpan[];
   prefix: string;
 }
 
@@ -362,13 +412,29 @@ export class FontBook {
         ? descriptor.names.length === 1 && descriptor.names[0] === family
         : descriptor.names.length === family.length && descriptor.names.every((name, i) => name === family[i]));
     if (!descriptor || !sameFamily || SHAPE_STYLE_KEYS.some((key) => input?.[key] !== style[key])) {
-      const names = typeof family === 'string' ? [family] : [...family];
-      if (!names.length || names.length > 4 || new Set(names).size !== names.length)
-        throw new Error('Provide a font name or an ordered chain of one to four unique font names');
+      const names = this.#names(family);
+      const fonts = names.map((name) => this.get(name));
+      const spans = (style.spans ?? []).map((span, index): CharSpan => {
+        const size = span.size ?? style.size;
+        const tracking = span.tracking ?? style.tracking ?? 0;
+        const lineHeight = span.lineHeight ?? style.lineHeight ?? 1;
+        // Zero keeps a span out of its line's height, as in CSS.
+        if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(lineHeight) || lineHeight < 0)
+          throw new Error('Text span font size must be positive and its line height nonnegative');
+        if (!Number.isFinite(tracking)) throw new Error('Text span spacing must be finite');
+        return {
+          index,
+          fonts: span.font === undefined ? fonts : this.#names(span.font).map((name) => this.get(name)),
+          size,
+          tracking: tracking * size,
+          lineHeight,
+        };
+      });
       descriptor = {
         input: { ...style },
         names,
-        fonts: names.map((name) => this.get(name)),
+        fonts,
+        spans,
         prefix: JSON.stringify([
           this.#generation,
           names,
@@ -382,6 +448,7 @@ export class FontBook {
           style.maxLines ?? 0,
           !!style.ellipsis,
           style.kerning !== false,
+          style.spans?.length ? style.spans : 0,
         ]),
       };
       this.#styleKeys.set(style, descriptor);
@@ -394,7 +461,7 @@ export class FontBook {
       this.#cache.delete(key);
       this.#cache.set(key, shaped);
     } else {
-      shaped = this.#layout(text, style, maxWidth, descriptor.fonts);
+      shaped = this.#layout(text, style, maxWidth, descriptor.fonts, descriptor.spans);
       if (text.length <= 16384 && shaped.glyphs.length <= 16384) {
         while (this.#cache.size >= 2000 || this.#cachedGlyphs + shaped.glyphs.length > 100000) {
           const oldest = this.#cache.keys().next().value;
@@ -408,6 +475,13 @@ export class FontBook {
       }
     }
     return shaped;
+  }
+
+  #names(family: FontFamily) {
+    const names = typeof family === 'string' ? [family] : [...family];
+    if (!names.length || names.length > 4 || new Set(names).size !== names.length)
+      throw new Error('Provide a font name or an ordered chain of one to four unique font names');
+    return names;
   }
 
   #resolve(code: number, emphasis: boolean, fonts: Font[]): ResolvedChar {
@@ -439,6 +513,18 @@ export class FontBook {
     const size = style.size,
       tracking = (style.tracking ?? 0) * size;
     return (previous: ResolvedChar | undefined, char: ResolvedChar) => {
+      const spot = char.spot;
+      if (spot || previous?.spot) {
+        const own = spot?.span.size ?? size;
+        const joined =
+          style.kerning !== false && previous?.font === char.font && (previous.spot?.span.size ?? size) === own;
+        return (
+          (spot?.lead ?? 0) +
+          (joined ? char.font.kerning(previous.code, char.code) * own : 0) +
+          char.glyph.advance * own +
+          (spot ? spot.span.tracking + spot.tail : tracking)
+        );
+      }
       const pair =
         style.kerning !== false && previous?.font === char.font
           ? char.font.kerning(previous.code, char.code) * size
@@ -470,7 +556,7 @@ export class FontBook {
     return { width, height, offsets };
   }
 
-  #layout(raw: string, style: TextStyle, maxWidth: number, fonts: Font[]): ShapedText {
+  #layout(raw: string, style: TextStyle, maxWidth: number, fonts: Font[], spans: CharSpan[]): ShapedText {
     const primary = present(fonts[0], 'primary font');
     const size = style.size;
     const tracking = (style.tracking ?? 0) * size;
@@ -515,11 +601,17 @@ export class FontBook {
     };
     const normalized = raw.replace(/\r\n?/g, '\n');
     const text = style.upper ? normalized.toUpperCase() : normalized;
+    const locate = spans.length ? spots(raw, text, style, spans) : undefined;
+    const face = (code: number, strong: boolean, spot: CharSpot | undefined): ResolvedChar => {
+      const char = this.#resolve(code, strong, spot?.span.fonts ?? fonts);
+      if (spot) char.spot = spot;
+      return char;
+    };
     let plain = '';
-    const resolve = (code: number, value: string) => {
+    const resolve = (code: number, value: string, spot: CharSpot | undefined) => {
       const start = plain.length;
       plain += value;
-      return { ...this.#resolve(code, emphasis, fonts), start, end: plain.length };
+      return { ...face(code, emphasis, spot), start, end: plain.length };
     };
     const scalars: Scalar[] = [];
     const hyphen = style.wrap ? [0x2010, 45].find((c) => fonts.some((font) => font.glyphs.has(c))) : undefined;
@@ -530,7 +622,7 @@ export class FontBook {
           style.wrap,
           maxWidth,
           hyphen,
-          (code, em) => this.#resolve(code, em, fonts),
+          (code, scalar) => face(code, scalar.emphasis, scalar.spot),
           advance,
           append,
           (start) => {
@@ -558,14 +650,15 @@ export class FontBook {
         if (code > 0xffff) i++;
         const start = plain.length;
         plain += String.fromCodePoint(code);
-        scalars.push({ code, start, end: plain.length, emphasis });
+        const spot = locate?.(code > 0xffff ? i - 1 : i, i + 1);
+        scalars.push({ code, start, end: plain.length, emphasis, ...(spot ? { spot } : {}) });
       } else if (ch === ' ') {
         flush();
-        pendingSpaces.push(resolve(32, ' '));
+        pendingSpaces.push(resolve(32, ' ', locate?.(i, i + 1)));
       } else {
         const code = text.codePointAt(i) ?? 0;
         if (code > 0xffff) i++;
-        word.push(resolve(code, String.fromCodePoint(code)));
+        word.push(resolve(code, String.fromCodePoint(code), locate?.(code > 0xffff ? i - 1 : i, i + 1)));
       }
     }
     finish();
@@ -606,6 +699,7 @@ export class FontBook {
     const boxWidth = Number.isFinite(maxWidth) ? Math.max(natural, maxWidth) : natural;
     const glyphs: ShapedGlyph[] = [];
     const selection: TextSelectionLayout = { text: plain, cells: [], lines: [] };
+    const runs: ShapedRun[] = [];
     let height = 0;
     for (const current of lines) {
       // All faces share a baseline; fallback metrics enlarge the line, never shrink it.
@@ -613,12 +707,28 @@ export class FontBook {
         descender = primary.descender,
         naturalHeight = primary.lineHeight;
       for (const char of current.chars) {
+        if (char.spot) continue;
         ascender = Math.min(ascender, char.font.ascender);
         descender = Math.max(descender, char.font.descender);
         naturalHeight = Math.max(naturalHeight, char.font.lineHeight);
       }
-      const lineH = Math.max(naturalHeight, descender - ascender) * size * (style.lineHeight ?? 1);
-      const baseline = height + (lineH - (descender - ascender) * size) / 2 - ascender * size;
+      let lineH = Math.max(naturalHeight, descender - ascender) * size * (style.lineHeight ?? 1);
+      let above = (lineH - (descender - ascender) * size) / 2 - ascender * size;
+      if (locate) {
+        // Every span shares the baseline and can only make room around the text's own line.
+        let below = lineH - above;
+        for (const { spot, font } of current.chars) {
+          if (!spot) continue;
+          const content = (font.descender - font.ascender) * spot.span.size;
+          const own = Math.max(font.lineHeight * spot.span.size, content) * spot.span.lineHeight;
+          if (!own) continue;
+          const top = (own - content) / 2 - font.ascender * spot.span.size;
+          above = Math.max(above, top);
+          below = Math.max(below, own - top);
+        }
+        lineH = above + below;
+      }
+      const baseline = height + above;
       let pen =
         style.align === 'center'
           ? (boxWidth - current.width) / 2
@@ -637,6 +747,29 @@ export class FontBook {
       for (const char of current.chars) {
         const g = char.glyph;
         const step = advance(previous, char);
+        const spot = char.spot;
+        if (spot) {
+          const { span, lead, tail } = spot;
+          let run = runs.at(-1);
+          if (run?.span !== span.index || run.line !== selection.lines.length - 1) {
+            const primaryFace = present(span.fonts[0], 'primary font');
+            run = {
+              span: span.index,
+              line: selection.lines.length - 1,
+              x0: pen,
+              x1: pen,
+              lead,
+              tail: 0,
+              baseline,
+              size: span.size,
+              ascender: primaryFace.ascender * span.size,
+              descender: primaryFace.descender * span.size,
+            };
+            runs.push(run);
+          }
+          run.x1 = pen + step;
+          run.tail = tail;
+        }
         selection.cells.push({
           start: char.start,
           end: char.end,
@@ -644,24 +777,66 @@ export class FontBook {
           x1: pen + step,
           line: selection.lines.length - 1,
         });
-        pen += step - g.advance * size - tracking;
+        const em = spot?.span.size ?? size;
+        const after = g.advance * em + (spot ? spot.span.tracking + spot.tail : tracking);
+        pen += step - after;
         if (g.plane && g.uv)
           glyphs.push({
             start: char.start,
             end: char.end,
             font: char.font.name,
-            x0: pen + g.plane.left * size,
-            y0: baseline + g.plane.top * size,
-            x1: pen + g.plane.right * size,
-            y1: baseline + g.plane.bottom * size,
+            x0: pen + g.plane.left * em,
+            y0: baseline + g.plane.top * em,
+            x1: pen + g.plane.right * em,
+            y1: baseline + g.plane.bottom * em,
             uv: g.uv,
             emphasis: char.emphasis,
+            ...(spot ? { span: spot.span.index, size: em } : {}),
           });
-        pen += g.advance * size + tracking;
+        pen += after;
         previous = char;
       }
       height += lineH;
     }
-    return { width: Math.ceil(natural), height: Math.ceil(height), lines: lines.length, glyphs, selection };
+    return {
+      width: Math.ceil(natural),
+      height: Math.ceil(height),
+      lines: lines.length,
+      glyphs,
+      selection,
+      ...(runs.length ? { runs } : {}),
+    };
   }
+}
+
+/** Finds the span at a range of the displayed text, asked in increasing order. */
+function spots(raw: string, text: string, style: TextStyle, spans: CharSpan[]) {
+  const ranges = present(style.spans, 'text spans');
+  // Line ending normalization and capitals can change the length of the text.
+  let source: number[] | undefined;
+  if (raw.length !== text.length) {
+    source = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] === '\r' && raw[i + 1] === '\n') continue;
+      const value = String.fromCodePoint(raw.codePointAt(i) ?? 0);
+      const shown = style.upper ? value.toUpperCase() : value;
+      for (let unit = 0; unit < shown.length; unit++) source.push(i + Math.min(unit, value.length - 1));
+      i += value.length - 1;
+    }
+  }
+  let next = 0;
+  return (from: number, to: number): CharSpot | undefined => {
+    const start = source ? (source[from] ?? raw.length) : from;
+    const end = source ? (source[to] ?? raw.length) : to;
+    let range = ranges[next];
+    while (range && range.end <= start) range = ranges[++next];
+    const span = spans[next];
+    if (!range || !span || range.start > start) return;
+    const first = range.start === start && (!source || source[from - 1] !== start);
+    return {
+      span,
+      lead: first ? range.lead : 0,
+      tail: end >= Math.min(range.end, raw.length) ? range.tail : 0,
+    };
+  };
 }
