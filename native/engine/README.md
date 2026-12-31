@@ -1,6 +1,7 @@
 # Engine contract
 
 From a clean Linux x86-64 checkout run `bash native/engine/check.sh`.
+On macOS the same script runs only the native Release and sanitized contracts.
 Install CMake ≥3.28, Make, Clang 18, a C++23 standard library, the current
 Node LTS from `.nvmrc`, tar, sha256sum and authenticated GitHub CLI.
 CI uses Ubuntu 24.04 and explicitly requests clang++-18. A local

@@ -55,10 +55,10 @@ The `native-macos` check builds the host and runs `native:test` on the standard
 macOS 26 ARM64 runner. Its dependency cache key includes source pins, build flags,
 architecture, workspace path and the recorded Xcode/SDK/compiler/tool versions.
 Builds and tests still run on cache hits. Toolchain details, logs and contract
-results are uploaded as `native-macos-report`; the job does not exercise AppKit
-interaction or establish device/performance support.
+results are uploaded as `native-macos-report`; the job does not exercise
+interactive editing or establish device/performance support.
 
-From a logged-in macOS GUI session, `npm run native:test:host` additionally checks
+In the runner's logged-in GUI session, `npm run native:test:host` additionally checks
 retained submission and legacy fallback, AppKit startup-error cleanup and an
 event callback that destroys its own surface
 before throwing. It checks error reporting, exit status and native ownership

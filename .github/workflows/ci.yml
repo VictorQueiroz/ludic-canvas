@@ -91,6 +91,12 @@ jobs:
         run: |
           set -euo pipefail
           npm run native:test 2>&1 | tee build/native/ci/test.log
+      # GitHub's macOS images run jobs inside a logged-in session, which AppKit needs.
+      - name: Check AppKit controls, layers, text and recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run native:test:host 2>&1 | tee build/native/ci/host-test.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
@@ -98,6 +104,7 @@ jobs:
           path: |
             build/native/ci/
             build/native/contracts/result.json
+            build/native/host-contracts/
             build/native/app/ludic-native.app/Contents/Resources/native-build.json
           retention-days: 14
   verify:
@@ -129,6 +136,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CXX: clang++-18
+        run: bash native/engine/check.sh
+      # arm64 has fused multiply-add, which changes rounding unless the build forbids it.
+      - name: Execute the native C++23 contract on arm64 macOS
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash native/engine/check.sh
       # Reuses the WASI SDK and Yoga sources the previous step verified.
       - name: Analyze first-party C++23 with clang-tidy
