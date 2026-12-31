@@ -471,6 +471,7 @@ for (const file of [
   'virtual-list',
   'virtual-flow',
   'document',
+  'doc-text',
   'text-input',
   'virtual/range',
   'gfx/font',
