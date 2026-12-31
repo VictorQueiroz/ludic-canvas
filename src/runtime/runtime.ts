@@ -45,6 +45,7 @@ export class UiRuntime {
   #treeDirty = true;
   #nodes: HostNode[] = [];
   #scrollNodes: HostNode[] = [];
+  #windowDepth = 0;
   blends?: import('./motion/hosted-blends.ts').HostedBlends;
   selectionColor?: string;
   theme = { focusRing: '#90b4ff', textColor: '#edf2ff', emphasisColor: '#90b4ff' };
@@ -231,12 +232,15 @@ export class UiRuntime {
     // New arrays preserve the previous readback order until it has compared node identity.
     const nodes: HostNode[] = [],
       regions: HostNode[] = [];
-    const visit = (node: HostNode) => {
+    this.#windowDepth = 0;
+    const visit = (node: HostNode, depth: number) => {
       nodes.push(node);
+      if (node.props.role === 'listbox' && node.props.scrollHandle)
+        this.#windowDepth = Math.max(this.#windowDepth, ++depth);
       if (node.props.style?.overflow === 'scroll') regions.push(node);
-      for (const child of node.children) if (child instanceof HostNode && !child.exiting) visit(child);
+      for (const child of node.children) if (child instanceof HostNode && !child.exiting) visit(child, depth);
     };
-    visit(root);
+    visit(root, 0);
     this.#nodes = nodes;
     this.#scrollNodes = regions;
     this.#treeDirty = false;
@@ -294,7 +298,7 @@ export class UiRuntime {
       layoutPasses = 0;
     // A scroll-window commit changes the mounted tree. Settle it before painting,
     // including when the application calls frame() immediately after scrollTo().
-    const settlementLimit = 3;
+    let settlementLimit = 3;
     let commandsOnly = false;
     for (let publications = 0; ; publications++) {
       this.ctx.timelines?.begin(now, dpr);
@@ -308,6 +312,9 @@ export class UiRuntime {
         this.#layout.calculate(root.yoga, cssW, cssH);
         const readAt = timed ? this.ctx.scheduler!.now() : 0;
         if (this.#treeDirty) this.#collect(root);
+        // Each nested virtual window mounts only after its parent publishes.
+        // Keep the ordinary feedback budget and bound recursive list creation.
+        settlementLimit = Math.max(settlementLimit, Math.min(16, this.#windowDepth + 2));
         this.#readback.update(this.#layout, this.#nodes, changed);
         this.#layoutVersion++;
         // A failed calculation or read must be retried even at the same viewport size.

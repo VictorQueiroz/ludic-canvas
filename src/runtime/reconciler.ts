@@ -1,3 +1,4 @@
+import { attachScroll } from '../scroll.ts';
 import { cacheInventory } from './react-cache.ts';
 import { stageTransaction, inTransaction } from './motion/transaction.ts';
 import type { Transition } from './motion/transition-spec.ts';
@@ -41,7 +42,8 @@ const hostConfig = {
   appendInitialChild(parent: HostNode, child: HostNode | TextInstance) {
     parent.append(child);
   },
-  finalizeInitialChildren: () => false,
+  finalizeInitialChildren: (node: HostNode) =>
+    Boolean(node.props.scrollHandle && node.props.style?.overflow === 'scroll'),
   shouldSetTextContent(type: HostType, props: AnyProps) {
     return type === 'text' && (typeof props.children === 'string' || typeof props.children === 'number');
   },
@@ -90,10 +92,13 @@ const hostConfig = {
   commitTextUpdate(text: TextInstance, _old: string, next: string) {
     text.setText(next);
   },
-  commitMount() {},
+  commitMount(node: HostNode) {
+    attachScroll(node);
+  },
   commitUpdate(node: HostNode, _type: HostType, _prev: AnyProps, next: AnyProps) {
     stageTransaction(node, _prev, next);
     node.update(next);
+    if (next.scrollHandle && next.style?.overflow === 'scroll') attachScroll(node);
   },
   hideInstance(node: HostNode) {
     node.hidden = true;
