@@ -303,3 +303,21 @@ until scratch reuse. The manual probe drives the clock explicitly, not from a
 real compositor: 40 intermediate calls produce no event bytes. Getters do not
 invoke the engine. Four lifecycle records in three batches cost 148 bytes total;
 the promise trace does not establish presentation or zero frame calls.
+
+### Timeline candidate
+
+Keep resolveTimeline and keyed React presence in TypeScript. They know the
+labels, group placement, accepted exit layers, focus and resource lifetimes.
+The native Timeline accepts a finite, resolved scalar schedule for a model;
+it is not a second React tree or a public backend. Stable start order makes
+the last declaration win ties. Explicit starts remain authoritative. An
+implicit handoff captures the predecessor at the interruption, so reverse and
+seek do not depend on which frames happened to be sampled. A stale generation
+cannot present against a remounted node. Cancel releases the schedule.
+
+Run timeline-contract.cpp via check.sh for sparse sampling, pause at an
+endpoint, labels, reversal, cancellation and stale generation. Separately run
+Vitest on motion/timeline, host-timelines, layout-move, presence and
+row-transitions for the TypeScript controls and keyed interaction rules.
+No native ownership of detached React effects is implied. Unbounded schedules
+and vector tracks stay local.
