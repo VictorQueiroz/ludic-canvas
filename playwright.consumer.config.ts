@@ -11,7 +11,12 @@ export default defineConfig({
   retries: 0,
   maxFailures: 1,
   outputDir: `test-results/consumers/${artifact}`,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: `playwright-report/consumers/${artifact}` }]],
+  // CI's pull request report counts the tests from the JSON file.
+  reporter: [
+    ['list'],
+    ['html', { open: 'never', outputFolder: `playwright-report/consumers/${artifact}` }],
+    ...(process.env.CI ? [['json', { outputFile: `build/ci/playwright-${artifact}.json` }] as const] : []),
+  ],
   use: {
     headless: process.env.LUDIC_HEADED !== '1',
     trace: 'retain-on-failure',

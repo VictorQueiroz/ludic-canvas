@@ -29,7 +29,8 @@ node --version
 
 check() {
   cmake --build "$1" --clean-first --parallel 2
-  ctest --test-dir "$1" --output-on-failure
+  # CTest otherwise succeeds when a build registers no tests.
+  ctest --test-dir "$1" --output-on-failure --no-tests=error
 }
 cmake --fresh -S native/engine -B build/engine-host -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_COMPILER="$cxx"

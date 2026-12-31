@@ -7,7 +7,12 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 2 : undefined,
-  reporter: [['list'], ['html', { open: 'never' }]],
+  // CI's pull request report counts the tests from the JSON file.
+  reporter: [
+    ['list'],
+    ['html', { open: 'never' }],
+    ...(process.env.CI ? [['json', { outputFile: 'build/ci/playwright.json' }] as const] : []),
+  ],
   use: {
     baseURL: 'http://127.0.0.1:6173',
     headless: process.env.LUDIC_HEADED !== '1',

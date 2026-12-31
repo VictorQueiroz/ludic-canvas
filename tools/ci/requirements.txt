@@ -1,0 +1,5 @@
+# Pinned by hash so CI and every contributor run the same workflow audit.
+zizmor==1.34.0 \
+    --hash=sha256:4b6acbbeebfcec4ef4d9b6b043fe851bded1b523b3b62fe54fc46c8fb29e30b5 \
+    --hash=sha256:59fba6dcc0e2c6f13d57da518dafc58ea155d278bd8b7f94e354524988c97cfd \
+    --hash=sha256:e571bfa5d8d97da8c5979bd03a8748a3abb9a3aab029bb9e7411572e49537e10
