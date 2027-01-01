@@ -1,5 +1,19 @@
 # ludic-canvas
 
+## 0.20.0
+
+### Minor Changes
+
+- 876fa76: Controls no longer have invisible DOM buttons. The canvas itself takes the page's focus as one Tab stop, and Tab moves through its painted controls inside it. Scrolling, resizing and mounting no longer create or move elements, which took most of their script time.
+
+  **Screen readers can no longer see controls, groups or announced text in a browser.** Accessibility support will be designed again separately. The native host keeps its accessibility tree.
+
+  Tests that looked up those buttons can ask the canvas instead: dispatch a `ludic-controls` event whose `detail` is an empty array, and it is filled with each painted control's role, label, state and box. Links still navigate, also with modifier keys and the middle button, but have no context menu or address preview.
+
+- 110d1d9: An interface that is not changing now costs nothing: the automatic loop draws only when something changed, instead of every frame. Roots that share a game's `context` still draw every frame. After writing new values into a `RectBatch` in place, call `ui.frames.request()`. An application that calls `frame()` only when `ui.frames` asks should also call it after moving the canvas without resizing it.
+
+  Regions now scroll on the canvas by default and coast after a touch drag. Set `scrollMode: 'auto'` on `createUI` or a region for the earlier behavior, where the browser scrolls copied canvas tiles, and `touchMomentum={false}` to stop where the finger lifts.
+
 ## 0.19.0
 
 ### Minor Changes

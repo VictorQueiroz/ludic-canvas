@@ -51,12 +51,32 @@ export type Input =
   /** Pixels per second. */
   | (ScrollInput & { type: 'fling'; velocity: number })
   | { type: 'reduce-motion'; enabled: boolean; time: number };
+/** Leaves layers out of the picture from now on, because they show on surfaces of their own. */
+export interface Omit {
+  type: 'omit';
+  layers: readonly number[];
+}
+/** A part of a layer, in its own coordinates, with `scale` pixels for each pixel of the picture. */
+export interface Part {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+}
+/** Draws part of a layer alone at the top left of the surface, without its placement and opacity. The surface
+ * shows it until the next `Present`. Nothing happens if there is no such layer. */
+export interface Capture extends Part {
+  type: 'capture';
+  layer: number;
+  time: number;
+}
 /** Show the state at a time. */
 export interface Present {
   type: 'present';
   time: number;
 }
-export type Message = Commit | AddImage | ReleaseImage | Input | Present;
+export type Message = Commit | AddImage | ReleaseImage | Input | Omit | Capture | Present;
 
 export type Result =
   | { type: 'accepted'; sequence: number }
