@@ -101,6 +101,8 @@ export class HostedScrolls {
     if (
       node.retained ||
       node.scrollDriver ||
+      // The application mounts these rows, and cannot know which ones a path will pass.
+      node.props.scrollContent ||
       node.ctx.exits?.size ||
       node.ctx.motionPreferences?.reducedMotion ||
       viewportOf(node) <= 0 ||
@@ -146,7 +148,9 @@ export class HostedScrolls {
     node.scrollRenderRange = range;
   }
   #spring(node: HostNode, now: number) {
-    return node.retained || node.ctx.exits?.size || this.#hasEditor(node) ? undefined : springPath(node, now);
+    return node.retained || node.props.scrollContent || node.ctx.exits?.size || this.#hasEditor(node)
+      ? undefined
+      : springPath(node, now);
   }
   #drop(node: HostNode) {
     const run = this.#runs.get(node);
