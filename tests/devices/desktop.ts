@@ -32,16 +32,19 @@ async function open() {
   environment[browser === 'Safari' ? 'Safari' : 'Chrome'] = await version(`/Applications/${browser}.app`);
   if (browser === 'Safari') await sh('open', '-a', 'Safari', `${page.url}&canvas-scroll`);
   else
-    // The system starts it, as for a person. Started from here, macOS gave it no input method.
-    await sh(
+    // The system starts it, as for a person. Started from here, macOS gave it no input method. The first start is slow.
+    await execute(
       'open',
-      '-na',
-      browser,
-      '--args',
-      '--no-first-run',
-      '--no-default-browser-check',
-      `--user-data-dir=${join(process.cwd(), 'build/chrome-profile')}`,
-      page.url,
+      [
+        '-na',
+        browser,
+        '--args',
+        '--no-first-run',
+        '--no-default-browser-check',
+        `--user-data-dir=${join(process.cwd(), 'build/chrome-profile')}`,
+        page.url,
+      ],
+      { timeout: 90_000 },
     );
   const limit = Date.now() + 90_000;
   while (!page.started()) {

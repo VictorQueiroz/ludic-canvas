@@ -77,7 +77,13 @@ async function open() {
     if (tries > 100) throw new Error(`The host did not start: ${errors.join('')}`);
     await wait(200);
   }
-  await wait(1000);
+  // The application renders before its windows have drawn and told the system what they hold.
+  for (let tries = 0; ; tries++) {
+    const tree = await sh(values.keys, 'tree', pid);
+    if (tree.includes('Camp name') && tree.includes('Signal base')) break;
+    if (tries > 100) throw new Error(`The windows stayed empty: ${tree} ${errors.join('')}`);
+    await wait(200);
+  }
   await raise('First camp');
   await screenshot('open');
   environment.tree = parseJson(await sh(values.keys, 'tree', pid));

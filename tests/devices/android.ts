@@ -123,6 +123,8 @@ const passed = await report.run(async () => {
   });
   shell('input keyevent KEYCODE_BACK');
   const lowered = await page.until((state) => present(state.viewport[2], 'height') > visible + 100, 15_000);
+  // The system says so a little after the page has its room back.
+  for (let tries = 0; tries < 20 && keyboardShown(); tries++) await wait(250);
   const hidden = !keyboardShown();
   check('closing it gives the room back', hidden && present(lowered.viewport[2], 'height') > visible + 100, {
     hidden,
