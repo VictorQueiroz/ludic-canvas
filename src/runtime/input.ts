@@ -637,6 +637,7 @@ export class InputSystem extends PointerRouter {
   }
   #key(e: KeyboardEvent) {
     if (!this.enabled) return;
+    this.pressedFocus = undefined;
     this.onActivity();
     if (e.target === this.#canvas && this.#selection.key(e)) return;
     const focused = this.#focused();

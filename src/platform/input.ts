@@ -319,6 +319,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     }
   }
   #key(e: HostKeyEvent) {
+    this.pressedFocus = undefined;
     const focused = this.#eligible(this.#focused) ? this.#focused : undefined,
       editor = focused?.props.editor;
     if (focused && editor) {

@@ -231,6 +231,7 @@ export class PointerRouter {
   }
   pointerCancel(e: HostPointerEvent) {
     if (e.pointerId === this.#pointerId || e.pointerId === this.#starting) {
+      this.pressedFocus = undefined;
       if (!this.#readPresentation()) return;
       this.cancelPointer(e);
     }
@@ -571,7 +572,8 @@ export class PointerRouter {
   }
   /**
    * The control of the latest press, if it already had focus. A press moves focus to the surface, but a dialog
-   * it opens must return focus to this control: screen readers focus a control and then click it.
+   * it opens must return focus to this control: screen readers focus a control and then click it. Any other way
+   * to open a dialog (a key, another control) forgets it.
    */
   protected pressedFocus: HostNode | undefined;
   protected interruptFocus(node: HostNode) {
@@ -702,6 +704,7 @@ export class PointerRouter {
     this.surface.capturePointer(e.pointerId);
   }
   protected press(node: HostNode) {
+    if (node !== this.pressedFocus) this.pressedFocus = undefined;
     if (node.props.role === 'link') this.call(() => node.props.onPress?.({ preventDefault() {} }));
     else this.call(node.props.onPress);
   }
@@ -749,6 +752,7 @@ export class PointerRouter {
     this.cancelPointer(e, false);
     if (!prevented && !dragged && pressed && !pressed.destroyed && this.hit(x, y, pointerTarget) === pressed)
       this.press(pressed);
+    else this.pressedFocus = undefined;
   }
   #sample(e: HostPointerEvent) {
     const route = this.#lastEvent;
