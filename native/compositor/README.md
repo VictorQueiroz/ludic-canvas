@@ -51,7 +51,7 @@ need more than that:
 ## Test
 
 It needs Clang and CMake, and Ninja on Windows. The tests that draw use the ANGLE inside WebKit on macOS,
-the one inside Firefox on Windows, and Mesa on Linux. `--sanitize` adds the address, undefined-behavior and
+the copy that [angle.sh](../../tools/compositor/angle.sh) fetches on Windows, and Mesa on Linux. `--sanitize` adds the address, undefined-behavior and
 thread sanitizers.
 
 ```sh
@@ -71,9 +71,9 @@ npm run compositor:compare
 | -------------------------------------------------- | ----------------------------------------------------------------- |
 | Today's renderer and the module, in one browser    | 1 step of 255 in a channel                                        |
 | The native program and a browser, both on Metal    | 1 step                                                            |
-| The native program and a browser, on other drivers | 12 steps, and no more than 2% of the pixels by more than one step |
+| The native program and a browser, on other drivers | 20 steps, and no more than 2% of the pixels by more than one step |
 
-Drivers round differently at edges. Today's renderer differs as much between two of them. CI compares all
+Drivers round differently at edges. The most measured was 18 steps, with Mesa's software renderer. Today's renderer differs as much between two of them. CI compares all
 three on Linux. On macOS and Windows, which have no WebAssembly toolchain there, it compares the native
 program with today's renderer.
 

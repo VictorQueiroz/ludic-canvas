@@ -170,6 +170,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+      - name: Fetch ANGLE for the compositor's drawing tests
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/compositor/angle.sh
       - name: Execute the C++23 compositor contract
         shell: bash
         env:

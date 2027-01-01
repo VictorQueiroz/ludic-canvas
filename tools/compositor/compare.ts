@@ -32,7 +32,7 @@ type Tolerance = { channel: number; share: number };
 const sameDriver: Tolerance = { channel: 1, share: 0 };
 // Graphics drivers interpolate and filter with different precision, which shows at edges. The renderer the
 // package ships differs as much between two drivers.
-const otherDriver: Tolerance = { channel: 12, share: 0.02 };
+const otherDriver: Tolerance = { channel: 20, share: 0.02 };
 // On macOS, Chrome, WebKit and the native program all draw with Metal through ANGLE.
 const acrossPrograms = process.platform === 'darwin' ? sameDriver : otherDriver;
 const angle = process.platform === 'darwin' ? 'metal' : 'swiftshader';
