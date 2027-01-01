@@ -66,6 +66,12 @@ int main() try {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     {
+      LCElement *heading = [LCElement new];
+      heading.nodeInfo = @{@"role" : @"heading", @"label" : @"Results", @"level" : @3};
+      check([heading.accessibilityRole isEqual:@"AXHeading"] && [heading.accessibilityValue isEqual:@3],
+            "a heading reports its level");
+    }
+    {
       Engine host;
       auto &rt = host.runtime();
       LCView *surface = [[LCView alloc] initWithFrame:NSMakeRect(0, 0, 40, 40)];

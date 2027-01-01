@@ -194,6 +194,9 @@ static NSString *role(NSString *value) {
     [self.owner focusKey:[self.nodeInfo[@"key"] integerValue]];
 }
 - (id)accessibilityValue {
+  // AppKit reports a heading's level as its value.
+  if ([self.nodeInfo[@"role"] isEqual:@"heading"])
+    return self.nodeInfo[@"level"];
   return self.nodeInfo[@"valueText"] ?: self.nodeInfo[@"valueNow"] ?: self.nodeInfo[@"checked"] ?: self.nodeInfo[@"selected"];
 }
 - (id)accessibilityParent {
