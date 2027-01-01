@@ -107,7 +107,8 @@ export interface PortableFocus {
 
 /** A mounted React interface and its layout, input and GPU resources. */
 export interface UIRoot extends Partial<PortableFocus> {
-  /** Root-local capabilities at creation. A supplied portable renderer is reported as host. */
+  /** Root-local capabilities. A supplied portable renderer is reported as host. They only change after creation
+   * when a compositor fails twice and the page takes over. */
   readonly rendererInfo?: {
     /** `compositor` draws in a worker. The other browser backends draw on the page's thread. */
     readonly backend: 'compositor' | 'webgpu' | 'webgl2' | 'webgl1' | 'host';

@@ -14,6 +14,7 @@ import { present } from '../../present.ts';
 import type { HostNode } from '../../runtime/nodes.ts';
 import { connectCompositor, type Link, type LinkOptions } from './link.ts';
 import type { Result } from './messages.ts';
+import type { Unsupported } from './protocol.ts';
 
 export interface SurfaceEvents {
   /** Everything uploaded is gone. */
@@ -21,7 +22,7 @@ export interface SurfaceEvents {
   /** Uploads work again. The next renderer starts from nothing. */
   restored(): void;
   /** Nothing more will be drawn. */
-  failed(error: Error): void;
+  failed(error: Error, reason: Unsupported): void;
 }
 interface Picture extends Pick<DrawFrame, 'width' | 'height' | 'physicalWidth' | 'physicalHeight' | 'commands'> {
   images: readonly number[];
@@ -34,10 +35,6 @@ const moved = [
   ...(['scaleX', 'scaleY', 'rotation'] as const),
 ];
 
-function imageId({ handle }: TextureResource) {
-  if (typeof handle !== 'number') throw new Error('This image belongs to another renderer');
-  return handle;
-}
 const equal = (a: ArrayLike<number>, b: ArrayLike<number>) => {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -114,6 +111,8 @@ export class CompositorSurface {
   /** Pictures up to this one were built on something that is gone. */
   #renewed = 0;
   #images = 0;
+  /** Images by their handle. One that belongs to another worker is unknown here, whatever its number. */
+  readonly #ids = new WeakMap<object, number>();
   /** No longer wanted, but the next picture can still name them. */
   readonly #released = new Set<number>();
 
@@ -158,9 +157,7 @@ export class CompositorSurface {
     this.uploader = {
       maxSize: () => link.maxTextureSize,
       upload: (source, options) => this.#upload(source, options),
-      release: (handle) => {
-        if (typeof handle === 'number') this.#released.add(handle);
-      },
+      release: (handle) => this.#release(handle),
     };
   }
 
@@ -247,11 +244,22 @@ export class CompositorSurface {
     const id = ++this.#images;
     this.#link.send({ type: 'bitmap', id, bitmap, premultiply: premultiply && !decoded }, [bitmap]);
     // A picture on its way can still show the old pixels, so they are never overwritten.
-    if (typeof into === 'number') this.#released.add(into);
-    return { handle: id, width, height, bytes: width * height * 4 };
+    this.#release(into);
+    const handle = {};
+    this.#ids.set(handle, id);
+    return { handle, width, height, bytes: width * height * 4 };
+  }
+  #imageId(handle: unknown) {
+    return typeof handle === 'object' && handle ? this.#ids.get(handle) : undefined;
+  }
+  #release(handle: unknown) {
+    const id = this.#imageId(handle);
+    if (id !== undefined) this.#released.add(id);
   }
   #submit({ width, height, physicalWidth, physicalHeight, commands, resources, animations = [] }: DrawFrame) {
-    const images = resources.map(imageId);
+    const images = resources.map(({ handle }: TextureResource) =>
+      present(this.#imageId(handle), 'image of this renderer'),
+    );
     const before = this.#shown;
     const size = { width, height, physicalWidth, physicalHeight };
     const still =
@@ -283,8 +291,8 @@ export class CompositorSurface {
     for (const result of results) {
       // Those built on a refused picture are refused as well.
       if (result.type !== 'refused' || result.sequence <= this.#renewed) continue;
-      this.#link.close();
-      this.#events.failed(new Error(`The compositor refused a picture: reason ${result.reason}`));
+      const error = new Error(`The compositor refused a picture: reason ${result.reason}`);
+      this.#events.failed(error, 'worker-failed');
       return;
     }
   }

@@ -24,6 +24,30 @@ export function webGLTextures(gl: GL): TextureUploader {
   };
 }
 
+/** Uploads to one renderer after another. What belongs to an earlier one is released there. */
+export class CurrentTextures implements TextureUploader {
+  current: TextureUploader | undefined;
+  readonly #owners = new WeakMap<object, TextureUploader>();
+  maxSize() {
+    return this.#renderer().maxSize();
+  }
+  upload(source: LiveImageSource | ImageBitmap, { into, ...options }: Parameters<TextureUploader['upload']>[1]) {
+    const renderer = this.#renderer();
+    const texture = renderer.upload(source, this.#owner(into) === renderer ? { ...options, into } : options);
+    if (typeof texture.handle === 'object' && texture.handle) this.#owners.set(texture.handle, renderer);
+    return texture;
+  }
+  release(handle: unknown) {
+    this.#owner(handle)?.release(handle);
+  }
+  #renderer() {
+    return present(this.current, 'texture uploader');
+  }
+  #owner(handle: unknown) {
+    return typeof handle === 'object' && handle ? this.#owners.get(handle) : undefined;
+  }
+}
+
 interface Slot {
   id: string;
   key: string;

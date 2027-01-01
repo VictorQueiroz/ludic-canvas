@@ -194,6 +194,86 @@ test('comes back after a lost context', async ({ page }) => {
   await expect.poll(async () => (await shot(page)).pixels.equals(before.pixels)).toBe(true);
 });
 
+const die = (page: Page) =>
+  present(page.workers()[0], 'worker').evaluate(() => {
+    setTimeout(() => {
+      throw new Error('Out of order');
+    }, 0);
+  });
+const canvases = (page: Page) => page.locator('canvas');
+
+test('a worker that fails is replaced, and the page takes over after the second', async ({ page }) => {
+  await open(page);
+  await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+  const before = await shot(page);
+  await die(page);
+  await expect.poll(() => page.evaluate(() => window.scene.log)).toEqual(['lost', expect.any(String), 'restored']);
+  expect((await page.evaluate(() => window.scene.log))[1]).toContain('Out of order');
+  await expect.poll(async () => (await shot(page)).pixels.equals(before.pixels)).toBe(true);
+  await expect(canvases(page)).toHaveCount(2);
+  expect(page.workers()).toHaveLength(1);
+  expect((await page.evaluate(() => window.scene.info()))?.backend).toBe('compositor');
+
+  // The second failure comes while a layer moves.
+  await page.evaluate(() => window.scene.act('slow'));
+  await page.evaluate(() => window.scene.act('right'));
+  const at = async () => present((await mover(page).boundingBox()) ?? undefined, 'box').x;
+  await expect.poll(at).toBeGreaterThan(20);
+  const left = await at();
+  await die(page);
+  await expect.poll(() => page.evaluate(() => window.scene.log.length)).toBe(6);
+  const info = await page.evaluate(() => window.scene.info());
+  expect(info?.backend).toMatch(/^web/);
+  expect(info?.skipped).toContain('compositor:worker-failed');
+  const resumed = await at();
+  expect(resumed).toBeGreaterThanOrEqual(left);
+  expect(resumed).toBeLessThan(200);
+  await expect.poll(async () => (await columns(page, red)).count).toBe(100);
+  await expect(canvases(page)).toHaveCount(1);
+  expect(page.workers()).toHaveLength(0);
+  await page.mouse.click((await at()) + 50, 30);
+  expect((await page.evaluate(() => window.scene.log)).at(-1)).toBe('press');
+  await page.evaluate(() => window.scene.act('live'));
+  await expect.poll(() => columns(page, red), { timeout: 10_000 }).toEqual({ left: 210, count: 100 });
+});
+
+test.describe('under a strict content security policy', () => {
+  /** Everything from its own origin, and no blob anywhere. */
+  async function restrict(page: Page, workers = "'self'") {
+    const policy = [
+      "default-src 'none'",
+      "script-src 'self' 'wasm-unsafe-eval'",
+      `worker-src ${workers}`,
+      "connect-src 'self'",
+      "img-src 'self' data: blob:",
+      "style-src 'unsafe-inline'",
+    ].join('; ');
+    await page.route('**/*', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
+    });
+    const broken: string[] = [];
+    page.on('console', (message) => {
+      if (/content security policy/i.test(message.text())) broken.push(message.text());
+    });
+    await page.reload();
+    await page.waitForFunction(() => 'scene' in window);
+    return broken;
+  }
+  test('the compositor runs', async ({ page }) => {
+    const broken = await restrict(page);
+    await open(page);
+    await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+    expect(broken).toEqual([]);
+  });
+  test('the page draws where workers are forbidden', async ({ page }) => {
+    await restrict(page, "'none'");
+    const info = await page.evaluate(() => window.scene.open());
+    expect(info?.skipped).toContain('compositor:worker-blocked');
+    await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+  });
+});
+
 test('leaves the page as it was', async ({ page }) => {
   await open(page);
   await expect(page.locator('canvas')).toHaveCount(2);
