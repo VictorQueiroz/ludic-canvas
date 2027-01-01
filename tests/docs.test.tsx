@@ -28,7 +28,7 @@ describe('documentation code', () => {
     );
     expect(html).toMatch(/style="color:#[A-Fa-f0-9]+"/);
     expect(html).toContain('tabindex="0"');
-    expect(decode(capture(html, /<code>([\s\S]*?)<\/code>/).replace(/<[^>]+>/g, ''))).toBe(source);
+    expect(decode(all(capture(html, /<code(>[\s\S]*?<)\/code>/), />([^<]*)</g).join(''))).toBe(source);
     expect(html).toContain('Copy src/main.ts code');
     expect(html).not.toContain('<script');
   });
