@@ -110,6 +110,21 @@ test('a spring goes on while the page is blocked', async ({ page }) => {
   await expect.poll(async () => (await mover(page).boundingBox())?.x).toBe(210);
 });
 
+test('a control rests exactly where its layer does', async ({ page }) => {
+  await open(page);
+  // With a clock that advances at every look, motion also ends in the middle of a frame.
+  await page.evaluate(() => {
+    const now = performance.now.bind(performance);
+    let ahead = 0;
+    performance.now = () => now() + (ahead += 3);
+  });
+  for (let turn = 0; turn < 12; turn++) {
+    const x = turn % 2 ? 50 : 210;
+    await page.evaluate((way) => window.scene.act(way), x === 50 ? 'back' : 'right');
+    await expect.poll(async () => (await mover(page).boundingBox())?.x).toBe(x);
+  }
+});
+
 test('controls and presses follow a layer that moves', async ({ page }) => {
   await open(page);
   await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
