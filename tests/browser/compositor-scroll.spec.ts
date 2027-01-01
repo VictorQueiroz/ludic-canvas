@@ -47,14 +47,40 @@ async function offsetShown(page: Page) {
 /** How far what shows is from what the page says. */
 const apart = async (page: Page) => Math.abs(((await offsetShown(page)) ?? NaN) - (await offset(page)));
 type Drawn = { time: number; offset: number };
-/** Records the offset of every picture that the worker draws, with the time on the page's clock. */
+/**
+ * Keeps a strip of every picture that the worker draws, with the time on the page's clock. The strips stay on the
+ * graphics card until `drawn` reads them: in Firefox, a worker that reads pixels waits for a page that is blocked.
+ */
 async function watch(page: Page) {
   await present(page.workers()[0], 'worker').evaluate(() => {
     const drawn: { time: number; offset: number }[] = [];
-    Object.assign(self, { drawn });
-    const column = new Uint8Array(4 * 400);
+    const columns = 1024;
     const { clear, drawElements } = WebGL2RenderingContext.prototype;
     let fresh = true;
+    let strips: { gl: WebGL2RenderingContext; texture: WebGLTexture; height: number; ratio: number } | undefined;
+    const read = () => {
+      if (!strips) return;
+      const { gl, texture, height, ratio } = strips;
+      const pixels = new Uint8Array(4 * columns * height);
+      const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const framebuffer = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      gl.readPixels(0, 0, columns, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
+      gl.deleteFramebuffer(framebuffer);
+      for (const [column, picture] of drawn.entries()) {
+        // From the region's middle down to the next row.
+        const at = (y: number) => ((height - 1 - y) * columns + column) * 4;
+        const row = (y: number) =>
+          Math.round((pixels[at(y) + 1] ?? 0) / 8) + 32 * Math.round((pixels[at(y) + 2] ?? 0) / 8);
+        // A pixel that two rows share can show a little of what is behind them.
+        let y = 2;
+        while (y < height && (row(y) !== row(y + 1) || row(y) !== row(y - 2) + 1)) y++;
+        picture.offset = pixels[at(height - 1)] === 0x80 && y < height - 1 ? row(y) * 40 - y / ratio - 80 : NaN;
+      }
+    };
+    Object.assign(self, { drawn, read });
     WebGL2RenderingContext.prototype.clear = function (mask) {
       fresh = true;
       clear.call(this, mask);
@@ -64,28 +90,27 @@ async function watch(page: Page) {
       const ratio = this.drawingBufferHeight / 240;
       const height = Math.round(80 * ratio);
       const bottom = this.drawingBufferHeight - Math.round(100 * ratio) - height;
-      this.readPixels(Math.round(150 * ratio), bottom, 1, height, this.RGBA, this.UNSIGNED_BYTE, column);
-      // From the region's middle down to the next row.
-      const row = (y: number) => {
-        const at = (height - 1 - y) * 4;
-        return Math.round((column[at + 1] ?? 0) / 8) + 32 * Math.round((column[at + 2] ?? 0) / 8);
-      };
-      // A pixel that two rows share can show a little of what is behind them.
-      let y = 2;
-      while (y < height && (row(y) !== row(y + 1) || row(y) !== row(y - 2) + 1)) y++;
-      const time = performance.now() + performance.timeOrigin;
-      const offset = column[0] === 0x80 && y < height - 1 ? row(y) * 40 - y / ratio - 80 : NaN;
+      const bound = this.getParameter(this.TEXTURE_BINDING_2D) as WebGLTexture | null;
+      if (!strips) {
+        strips = { gl: this, texture: this.createTexture(), height, ratio };
+        this.bindTexture(this.TEXTURE_2D, strips.texture);
+        this.texStorage2D(this.TEXTURE_2D, 1, this.RGB8, columns, height);
+      }
       // The last call of a picture has all of it.
       if (!fresh) drawn.pop();
       fresh = false;
-      drawn.push({ time, offset });
+      if (drawn.length === columns) throw new Error('Too many pictures to record');
+      this.bindTexture(this.TEXTURE_2D, strips.texture);
+      this.copyTexSubImage2D(this.TEXTURE_2D, 0, drawn.length, 0, Math.round(150 * ratio), bottom, 1, height);
+      this.bindTexture(this.TEXTURE_2D, bound);
+      drawn.push({ time: performance.now() + performance.timeOrigin, offset: NaN });
     };
   });
 }
 const drawn = (page: Page) =>
   present(page.workers()[0], 'worker').evaluate(() => {
-    const drawn = Reflect.get(self, 'drawn') as Drawn[];
-    return drawn;
+    (Reflect.get(self, 'read') as () => void)();
+    return Reflect.get(self, 'drawn') as Drawn[];
   });
 
 for (const [name, start, distance] of [

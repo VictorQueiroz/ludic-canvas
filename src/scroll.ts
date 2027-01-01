@@ -717,11 +717,14 @@ export function queueWindowJump(handle: ScrollHandle, offset: number, reveal: ob
 /** @internal Include unflushed commands when computing a subsequent reveal. */
 export function scrollTarget(handle: ScrollHandle): number {
   const state = stores.get(handle);
+  const node = state?.node;
+  // A renderer that plays the scroll can be ahead of the last frame.
+  const shown = node?.ctx.hostedScrolls?.shown(node);
   return (
     state?.pending ??
-    state?.node?.hiddenScrollOffset ??
-    (state?.window && state.node?.scrollDriver?.getOffset()) ??
-    state?.node?.scrollY ??
+    node?.hiddenScrollOffset ??
+    (state?.window && node?.scrollDriver?.getOffset()) ??
+    (node && shown !== undefined ? Math.max(0, Math.min(maxScroll(node), shown)) : node?.scrollY) ??
     handle.getSnapshot().offset
   );
 }

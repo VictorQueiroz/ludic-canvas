@@ -92,6 +92,10 @@ async function fixture(props: ViewProps = {}, exit?: ViewProps['exit']) {
     drop: () => drop(),
     wheel: (time: number, other: Record<string, unknown>) => send('wheel', time, { y: 40, ...other }),
     touch: (time: number) => send('pointerdown', time, {}),
+    scrollBy(time: number, delta: number) {
+      now = time;
+      scroll.scrollBy(delta);
+    },
     /** A drag of 50 pixels that leaves at a speed in pixels per millisecond. */
     fling(speed = 1) {
       const place = (by: number) => (across ? { x: 90 - by, y: 50 } : { y: 90 - by });
@@ -181,6 +185,21 @@ it('takes input from where the renderer shows the content, not from the last fra
   expect(expected).toBeGreaterThan(last + 100);
   expect(node.scrollY).toBeCloseTo(expected, 1);
   expect(frame(start + 316)).toBeCloseTo(expected, 1);
+});
+
+it('scrolls by a distance from where the renderer shows the content', async () => {
+  const { wheel, frame, scrollBy, shown, node } = await fixture();
+  wheel(0, { deltaY: 1, deltaMode: 2 });
+  const last = frame(0);
+  // The page was busy for 100 ms.
+  const expected = shown(100);
+  expect(expected).toBeGreaterThan(last + 50);
+  scrollBy(100, 10);
+  // A second command adds to the first.
+  scrollBy(100, 5);
+  frame(100);
+  expect(node.scrollY).toBeCloseTo(expected + 15, 1);
+  expect(frame(300)).toBeCloseTo(expected + 15, 1);
 });
 
 it('copies the rows of a moving region, and places them where they show', async () => {
