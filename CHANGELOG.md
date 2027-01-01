@@ -1,5 +1,17 @@
 # ludic-canvas
 
+## 0.17.0
+
+### Minor Changes
+
+- 505df85: Expose headings with levels and links with browser navigation from canvas views. Native hosts need semantic packet version 2.
+- 322d4da: Support styled ranges in one native text paragraph on hosts with text and draw version 2.
+
+### Patch Changes
+
+- c4df715: `layout.wasm` no longer contains text formatting code or imports WASI functions. It is 5 KB smaller and is now rebuilt and compared in CI.
+- 6b87f03: Reject multi-face lists, bidi controls and scripts outside Latin, Common and Inherited in the experimental single-face shaper instead of silently accepting unsupported text.
+
 ## 0.16.0
 
 ### Minor Changes

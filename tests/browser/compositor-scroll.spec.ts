@@ -113,9 +113,10 @@ const drawn = (page: Page) =>
     return Reflect.get(self, 'drawn') as Drawn[];
   });
 
-for (const [name, start, distance] of [
-  ['a coast', 'fling', 1000],
-  ['a smooth step', 'step', 400],
+for (const [name, start, distance, pictures] of [
+  ['a coast', 'fling', 1000, 8],
+  // Most of a step is over when the page stops. A software graphics driver can draw as few as 20 pictures a second.
+  ['a smooth step', 'step', 400, 3],
 ] as const)
   test(`${name} goes on while the page is blocked`, async ({ page }) => {
     await open(page);
@@ -132,8 +133,9 @@ for (const [name, start, distance] of [
       ({ time, offset }) => time > from + 30 && time < to && !Number.isNaN(offset),
     );
     const offsets = during.map(({ offset }) => offset);
-    expect(new Set(offsets).size).toBeGreaterThan(8);
-    expect(Math.max(...offsets)).toBeGreaterThan(before + 100);
+    expect(new Set(offsets).size).toBeGreaterThan(pictures);
+    // A step arrives while the page is still blocked.
+    expect(Math.max(...offsets)).toBeGreaterThan(start === 'step' ? distance - 1 : before + 100);
     offsets.reduce((a, b) => {
       expect(b).toBeGreaterThanOrEqual(a - 2);
       return b;
@@ -163,6 +165,8 @@ for (const [place, y] of [
       window.list.block(300);
       const time = performance.now() + performance.timeOrigin;
       window.list.touch(y);
+      // The finger rests on the row while the page is too busy to draw.
+      window.list.block(100);
       window.list.lift(y);
       await window.list.frames(3);
       return [time, before, window.list.offset()] as const;
