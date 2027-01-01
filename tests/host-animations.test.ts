@@ -87,6 +87,10 @@ it('negotiates motion independently, preserving legacy arity and the other slots
     expect(nth(submit.mock.calls, 2).slice(6)).toEqual([2, [slide], [link], [play]]);
   }
   expect(new RecordingRenderer({ version: 2 }).animate).toBeUndefined();
+  // A consumer that only moves layers leaves changes inside them to the painter.
+  const layers = new RecordingRenderer({ version: 2, motion: 'layers' });
+  expect(layers.animate).toBeDefined();
+  expect(layers.patch).toBeUndefined();
   expect(new RecordingRenderer({ motion: true }).animate).toBeUndefined();
 });
 

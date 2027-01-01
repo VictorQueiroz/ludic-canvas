@@ -1,5 +1,6 @@
 // Owns the canvas, the retained layers and the clock of one root. Nothing here waits for the page.
 import { createTexture } from '../../gfx/gl.ts';
+import { present } from '../../present.ts';
 import { fetchBytes } from '../../resources.ts';
 import { openCompositor, type Compositor } from './module.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
@@ -28,6 +29,14 @@ let last = 0;
 
 /** The page's clock. */
 const clock = (time: number) => time + performance.timeOrigin - (settings?.origin ?? 0);
+
+/** WebGL takes a bitmap's pixels as they are, whatever its settings. WebKit keeps those of a copied canvas
+ * without their alpha applied, but applies it when they come from a canvas. */
+function redraw(bitmap: ImageBitmap) {
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  present(canvas.getContext('2d'), '2D context').drawImage(bitmap, 0, 0);
+  return canvas;
+}
 
 /** Thrown from a task of its own, a failure reaches the page's `error` event. */
 function fail(error: unknown) {
@@ -136,7 +145,8 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       const { id, bitmap, premultiply } = data;
       if (surface) {
         const { gl, compositor } = surface;
-        const { handle, width, height } = createTexture(gl, bitmap, { premultiply, maxSize: Infinity });
+        const source = premultiply ? redraw(bitmap) : bitmap;
+        const { handle, width, height } = createTexture(gl, source, { premultiply, maxSize: Infinity });
         compositor.receive({ type: 'image', id, width, height, source: handle });
       }
       bitmap.close();

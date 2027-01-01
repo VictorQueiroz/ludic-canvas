@@ -282,10 +282,13 @@ export class Painter {
       node.tweens.set(key, sample);
       return sample.from;
     }
-    if (this.#delegate && key !== 'progressBar' && key !== 'progressRing') {
-      this.#f.transitions?.channel(node, key, target, transition);
+    if (
+      this.#delegate &&
+      key !== 'progressBar' &&
+      key !== 'progressRing' &&
+      this.#f.transitions?.channel(node, key, target, transition)
+    )
       return target;
-    }
     // Eligible cells have no transitions. The walk clears this hint before
     // sampling a changed node, so its next transition can retarget normally.
     if (node.reusablePaint) return target;
@@ -1140,12 +1143,13 @@ export class Painter {
     }
     if (node.props.fill !== undefined) {
       const [fill = NaN] = this.#value(node, 'fill', [Math.max(0, Math.min(1, node.props.fill))], duration || 350);
-      if (this.#delegate) b.patch?.('fill', fill);
-      if (this.#delegate || fill > 0.001)
+      const patched = this.#delegate && !!b.patch;
+      if (patched) b.patch?.('fill', fill);
+      if (patched || fill > 0.001)
         b.rect(
           ax * d,
           ay * d,
-          w * (this.#delegate ? 1 : fill) * d,
+          w * (patched ? 1 : fill) * d,
           h * d,
           fade(this.#color(node.props.fillColor ?? '#3be3c6')),
           radius,

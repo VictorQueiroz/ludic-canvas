@@ -109,9 +109,10 @@ export interface PortableFocus {
 export interface UIRoot extends Partial<PortableFocus> {
   /** Root-local capabilities at creation. A supplied portable renderer is reported as host. */
   readonly rendererInfo?: {
-    readonly backend: 'webgpu' | 'webgl2' | 'webgl1' | 'host';
+    /** `compositor` draws in a worker. The other browser backends draw on the page's thread. */
+    readonly backend: 'compositor' | 'webgpu' | 'webgl2' | 'webgl1' | 'host';
     readonly features: readonly string[];
-    /** Ordered reasons for skipping candidates during automatic selection. */
+    /** Ordered reasons for skipping candidates during automatic selection, and why there is no compositor. */
     readonly skipped: readonly string[];
   };
   /** Current hovered hint and its root-local geometry. */

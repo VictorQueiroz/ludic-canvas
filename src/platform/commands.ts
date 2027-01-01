@@ -47,8 +47,9 @@ export const patchCodes = {
 export interface CommandRendererOptions {
   /** Select 2 only when the consumer can retain and decode layer records. Default: 1. */
   version?: 1 | 2;
-  /** Accept retained layer animation transactions on a version 2 surface. */
-  motion?: boolean;
+  /** Accept retained layer animation transactions on a version 2 surface. A consumer that moves layers, but
+   * cannot change what is drawn in them, takes 'layers'. */
+  motion?: boolean | 'layers';
   /** Accept node-owned interaction tags alongside layer animations. */
   blends?: boolean;
   /** Opt into recurring layer effects and shader phase patches with motion. */
@@ -148,11 +149,12 @@ export class CommandRenderer implements RenderContext {
               throw new Error('Invalid state blend');
             this.#blend = { ...tag, other: [...tag.other] };
           };
-        this.patch = (kind, model = 0) => {
-          if (!this.#open || this.#patch || !Number.isFinite(Math.fround(model)))
-            throw new Error('Invalid content patch');
-          this.#patch = { code: patchCodes[kind], model };
-        };
+        if (options.motion !== 'layers')
+          this.patch = (kind, model = 0) => {
+            if (!this.#open || this.#patch || !Number.isFinite(Math.fround(model)))
+              throw new Error('Invalid content patch');
+            this.#patch = { code: patchCodes[kind], model };
+          };
       }
       const send = options.values;
       if (send) {
