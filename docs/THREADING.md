@@ -451,7 +451,7 @@ depend on them.
   browser renderer does.
 - **Two roots cannot share one ANGLE display.** Each root draws on its own
   thread. Through a shared EGL display on macOS, two threads waited for each other
-  forever in 14 of 19 runs on a busy computer, or read wrong pixels. On Windows 8
+  forever in 14 of 19 runs on a busy computer, or read wrong pixels. On Windows, 8
   of 20 rounds read wrong pixels. With a display for each root, every run passed:
   8 on macOS (40 rounds each) and 6 on Windows (20 each). A native host in phase 2
   must keep this rule. On Windows that takes a device context for each root.
@@ -465,6 +465,14 @@ depend on them.
 - **Some content moves without motion.** Pulsing glows and marching dashes depend on
   the clock alone. A scene that shows one keeps asking for pictures, so it never
   rests.
+- **The pixels match.** On one Mac, 13 scenes drew the same bytes in Chrome, in
+  WebKit and in the native program. Today's renderer drew 11 of them, without the
+  two that move, and differed by at most one step of 255. Between two graphics drivers the difference
+  reaches 18 steps at edges, for today's renderer as well.
+- **The download grew.** The module is 54 KB compressed, against 37 KB for the
+  prototype with the same compiler options. It now draws images, lines, glows and
+  treated surfaces. Backdrop blur and inner glow will add more, and today's
+  renderer still ships beside it.
 - **OpenGL functions were global.** Two roots may use different libraries, so each
   painter has its own table.
 

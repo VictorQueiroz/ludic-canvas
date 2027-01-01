@@ -19,6 +19,9 @@ It is phase 1 of that design. **The package does not use it yet.**
 | [contract.cpp](contract.cpp)                   | Tests of frames and motion                                                                                   |
 | [executor-contract.cpp](executor-contract.cpp) | The same tests on both executors, with a painter that only records                                           |
 | [gl-contract.cpp](gl-contract.cpp)             | Draws with the real graphics library and checks the pixels                                                   |
+| [web.cpp](web.cpp)                             | The compositor as a WebAssembly module. It needs no threads and no shared memory                             |
+| [capture.cpp](capture.cpp)                     | Draws a recording of messages on this machine and writes the pictures                                        |
+| [recording.hpp](recording.hpp)                 | The recording both of them play                                                                              |
 
 Springs and other motion come from [native/engine/motion](../engine/motion), unchanged.
 
@@ -54,3 +57,26 @@ thread sanitizers.
 ```sh
 npm run compositor:test -- --sanitize
 ```
+
+## Compare pixels
+
+The same 11 scenes go through the renderer the package ships, the WebAssembly module and the native program.
+Two more, a spring and a scroll that bounces, go through the last two.
+
+```sh
+npm run compositor:compare
+```
+
+| Compared                                           | May differ by                                                     |
+| -------------------------------------------------- | ----------------------------------------------------------------- |
+| Today's renderer and the module, in one browser    | 1 step of 255 in a channel                                        |
+| The native program and a browser, both on Metal    | 1 step                                                            |
+| The native program and a browser, on other drivers | 20 steps, and no more than 2% of the pixels by more than one step |
+
+Drivers round differently at edges. The most measured was 18 steps, with Mesa's software renderer. Today's renderer differs as much between two of them. CI compares all
+three on Linux. On macOS and Windows, which have no WebAssembly toolchain there, it compares the native
+program with today's renderer.
+
+The measurements in docs/THREADING.md come from the earlier prototype in
+[tests/benchmarks/threading/compositor](../../tests/benchmarks/threading/compositor). It stays as it was
+measured until phase 2 has its own page to measure.

@@ -9,10 +9,11 @@
 // LUDIC_LINT_JOBS the number of parallel processes.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { wasmToolchain } from './wasi.ts';
 
 type Configuration = { args: string[]; missing?: undefined } | { missing: string };
 type Project = {
@@ -42,20 +43,6 @@ const succeeds = (command: string, args: string[]): boolean => {
     return false;
   }
 };
-
-// The WASI SDK archive native/engine/check.sh verifies, or the sysroot from
-// `npm run toolchain` with the host's LLVM.
-function wasmToolchain(fallback: string): { file: string; bare?: boolean } | undefined {
-  const sdk = existsSync(toolchain)
-    ? readdirSync(toolchain)
-        .filter((name) => /^wasi-sdk-34\./.test(name))
-        .map((name) => join(toolchain, name, 'share/cmake/wasi-sdk-p1.cmake'))
-        .find((file) => existsSync(file))
-    : undefined;
-  if (sdk) return { file: sdk, bare: true };
-  if (existsSync(join(toolchain, 'toolchain.cmake'))) return { file: join(root, 'cmake/toolchains', fallback) };
-  return undefined;
-}
 
 const needsWasm = 'needs a WASI toolchain: run `npm run toolchain`, or native/engine/check.sh on Linux';
 // cmake/toolchains/wasm32-wasip1.cmake adds these for shipped modules; the bare SDK does not.
@@ -87,7 +74,13 @@ const projects: Record<string, Project> = {
   compositor: {
     source: 'native/compositor',
     sources: ['native/compositor/*.cpp'],
+    except: { 'native/compositor/web.cpp': 'WASI only; the compositor-web project covers it' },
     configure: () => ({ args: [] }),
+  },
+  'compositor-web': {
+    source: 'native/compositor',
+    sources: ['native/compositor/web.cpp', 'native/compositor/painter.cpp', 'native/compositor/recording.cpp'],
+    configure: wasm('wasm32-wasip1.cmake'),
   },
   layout: {
     source: '.',
