@@ -1,0 +1,82 @@
+#include "executor.hpp"
+
+#include <algorithm>
+#include <iterator>
+
+namespace lc::compositor {
+ThreadExecutor::ThreadExecutor(OpenPainter open, ThreadOptions options)
+    : thread_([this, open = std::move(open), options = std::move(options)] { run(open, options); }) {}
+
+ThreadExecutor::~ThreadExecutor() {
+  {
+    const std::scoped_lock lock(mutex_);
+    stopping_ = true;
+  }
+  posted_.notify_one();
+  thread_.join();
+}
+
+void ThreadExecutor::post(Message message) {
+  {
+    const std::scoped_lock lock(mutex_);
+    waiting_.push_back(std::move(message));
+    postCount_++;
+  }
+  posted_.notify_one();
+}
+
+std::vector<Result> ThreadExecutor::drain() {
+  const std::scoped_lock lock(mutex_);
+  return std::exchange(results_, {});
+}
+
+void ThreadExecutor::finish() {
+  std::unique_lock lock(mutex_);
+  handled_.wait(lock, [this, target = postCount_] { return handledCount_ >= target; });
+}
+
+void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) {
+  Compositor compositor(open());
+  const bool paced = options.interval.count() > 0 && options.clock;
+  auto next = Clock::now();
+  std::vector<Message> batch;
+  for (;;) {
+    auto results = compositor.drain();
+    const bool news = !results.empty();
+    {
+      const std::scoped_lock lock(mutex_);
+      std::ranges::move(results, std::back_inserter(results_));
+      handledCount_ += batch.size();
+    }
+    handled_.notify_all();
+    if (news && options.notify)
+      options.notify();
+    batch.clear();
+
+    const bool due = paced && compositor.due();
+    {
+      std::unique_lock lock(mutex_);
+      const auto ready = [this] { return stopping_ || !waiting_.empty(); };
+      if (due)
+        posted_.wait_until(lock, next, ready);
+      else
+        posted_.wait(lock, ready);
+      if (stopping_)
+        return;
+      std::swap(batch, waiting_);
+    }
+    // Only the last picture of a batch can be seen. Everything else in it still applies, in order.
+    const auto last = std::ranges::find_if(batch.rbegin(), batch.rend(), [](const Message &message) {
+      return std::holds_alternative<Present>(message);
+    });
+    for (auto at = batch.begin(); at != batch.end(); ++at)
+      if (!std::holds_alternative<Present>(*at) || std::next(at) == last.base())
+        compositor.receive(std::move(*at));
+    if (const auto now = Clock::now(); paced && compositor.due() && now >= next) {
+      compositor.receive(Present{options.clock()});
+      // A late picture starts a new rhythm instead of a burst.
+      next = std::max(next + options.interval, now);
+    }
+  }
+}
+} // namespace lc::compositor

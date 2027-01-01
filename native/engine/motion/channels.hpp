@@ -3,6 +3,7 @@
 #include "../mutations.hpp"
 #include "derived.hpp"
 #include "sample.hpp"
+#include <algorithm>
 #include <compare>
 #include <map>
 #include <utility>
@@ -55,6 +56,12 @@ public:
   [[nodiscard]] std::optional<Pose> read(Channel) const;
   static Pose derive(Pose, const Expression &);
   [[nodiscard]] std::size_t size() const { return channels.size(); }
+  /** True while a value still changes, or waits for its delay to end. */
+  [[nodiscard]] bool moving() const {
+    return std::ranges::any_of(channels, [](const auto &entry) { return entry.second.change.spec.has_value(); });
+  }
+  /** Drops a value without an event. Its owner's own value shows again. */
+  void forget(Channel key) { channels.erase(key); }
   std::vector<Event> drain() { return std::exchange(events, {}); }
 
 private:

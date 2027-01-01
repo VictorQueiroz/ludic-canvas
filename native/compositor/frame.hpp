@@ -50,7 +50,12 @@ enum class Refusal : std::uint8_t {
   unknownText,
   conflictingText,
   imageSlot,
-  unknownImage
+  unknownImage,
+  // Found by the compositor, not by the frame reader.
+  base,
+  motion,
+  scroll,
+  failed
 };
 
 constexpr const char *describe(Refusal refusal) {
@@ -91,6 +96,14 @@ constexpr const char *describe(Refusal refusal) {
     return "Invalid image slot";
   case Refusal::unknownImage:
     return "Unknown renderer resource";
+  case Refusal::base:
+    return "Built on a commit that is not shown";
+  case Refusal::motion:
+    return "Invalid layer animation";
+  case Refusal::scroll:
+    return "Invalid scroll region";
+  case Refusal::failed:
+    return "The graphics context failed";
   }
   return "Unknown refusal";
 }

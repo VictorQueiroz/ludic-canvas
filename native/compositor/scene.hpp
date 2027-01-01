@@ -1,0 +1,69 @@
+// The last good picture and everything that moves in it. No thread, clock or graphics.
+#pragma once
+
+#include "messages.hpp"
+#include "scroll.hpp"
+
+#include <map>
+#include <utility>
+
+namespace lc::compositor {
+/** An image on the graphics card. Whoever created it frees it when the last owner lets go. */
+struct Texture {
+  unsigned name = 0;
+  int width = 0, height = 0;
+};
+using Image = std::shared_ptr<const Texture>;
+
+class Scene {
+public:
+  // This compositor draws glyphs from atlases, so no text run is ever known.
+  using Reader = FrameReader<Image, std::shared_ptr<const void>>;
+  using Record = std::span<const float, commandStride>;
+
+  Scene() = default;
+  // The channels refer to this scene's layers.
+  Scene(const Scene &) = delete;
+  Scene &operator=(const Scene &) = delete;
+  ~Scene() = default;
+
+  /** Applies all of a commit, or none of it. */
+  Refusal apply(const Commit &commit, const Reader::Images &images, std::vector<Result> &results);
+  void input(const ScrollBy &, std::vector<Result> &results);
+  void input(const ScrollTo &, std::vector<Result> &results);
+  void input(const Fling &, std::vector<Result> &results);
+  void input(const ReduceMotion &, std::vector<Result> &results);
+  /** Forgets the picture, its motion and its images. */
+  void clear();
+  /** Moves everything to a time. */
+  void advance(double now, std::vector<Result> &results);
+
+  [[nodiscard]] bool moving() const;
+  [[nodiscard]] std::span<const float> commands() const { return picture_.commands; }
+  [[nodiscard]] const std::vector<Image> &images() const { return picture_.images; }
+  [[nodiscard]] const Size &size() const { return size_; }
+  /** The value to draw for a layer, given its header. */
+  [[nodiscard]] float value(Record header, Property property) const;
+  /** As above, for a layer of the current picture. */
+  [[nodiscard]] std::optional<float> presented(std::uint32_t layer, Property property) const;
+  /** One while the layer exists, for the motion channels. */
+  [[nodiscard]] std::uint32_t generation(std::uint32_t layer) const {
+    return picture_.layers.contains(layer) ? 1 : 0;
+  }
+
+private:
+  using Region = std::pair<std::uint32_t, Axis>;
+  Reader::Picture picture_;
+  std::uint64_t shown_ = 0;
+  bool reduced_ = false;
+  Size size_;
+  engine::motion::BasicChannels<Scene> channels_{*this};
+  std::map<Region, Scroll> scrolls_;
+
+  [[nodiscard]] Record header(const Reader::Picture &picture, std::uint32_t layer) const;
+  void regions(const Commit &commit);
+  void report(std::vector<Result> &results);
+  template <class Change>
+  void scroll(std::uint32_t layer, Axis axis, double time, std::vector<Result> &results, const Change &change);
+};
+} // namespace lc::compositor
