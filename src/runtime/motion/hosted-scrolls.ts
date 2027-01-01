@@ -110,7 +110,8 @@ export class HostedScrolls {
     )
       return;
     const path = node.ctx.touchGlide?.path(node) ?? seekPath(node);
-    // Nothing else may move a text field yet: the browser places its element.
+    // A field needs a surface as tall as everything that passes, which rarely fits in memory. The browser's own
+    // scrolling carries fields without one.
     return path && path.duration > 0 && !this.#hasEditor(node) ? path : undefined;
   }
   /** Follows a region after this frame has moved it, and before its content is chosen. */

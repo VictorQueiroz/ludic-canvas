@@ -13,6 +13,7 @@ import {
   type HostPointerEvent,
   type HostWheelEvent,
 } from '../platform/pointer.ts';
+import type { FieldCarrier } from '../browser/field-carrier.ts';
 import { EditorManager, type EditorElement } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
 import { keyboardRegion, scrollByKey } from '../platform/scroll-keys.ts';
@@ -100,6 +101,7 @@ export class InputSystem extends PointerRouter {
   readonly #groups = new Map<HostNode, HTMLDivElement>();
   readonly #controlNodes = new WeakMap<HTMLElement, HostNode>();
   readonly #native?: NativeScrollManager;
+  readonly #fields: (() => FieldCarrier | undefined) | undefined;
   #selectedTarget?: Element | null;
   readonly #selection: TextSelectionManager;
   get selection() {
@@ -128,6 +130,7 @@ export class InputSystem extends PointerRouter {
     nativeScrolling?: NativeScrollManager,
     selection?: boolean | TextSelectionOptions,
     presentedTransforms?: () => PresentedTransforms | undefined,
+    fields?: () => FieldCarrier | undefined,
   ) {
     let capture: HTMLElement = canvas;
     let pendingAnchor: HTMLAnchorElement | undefined;
@@ -151,6 +154,7 @@ export class InputSystem extends PointerRouter {
     this.#canvas = canvas;
     this.#a11y = a11y;
     this.#native = nativeScrolling;
+    this.#fields = fields;
     this.#selection = new TextSelectionManager(
       canvas,
       a11y,
@@ -218,6 +222,7 @@ export class InputSystem extends PointerRouter {
       () => this.onActivity(),
       this.#lighting,
       (event) => this.#local(event),
+      !!fields,
     );
     this.#live = document.createElement('div');
     this.#live.style.cssText =
@@ -811,6 +816,7 @@ export class InputSystem extends PointerRouter {
     }
     const live = new Set<HostNode>();
     const liveEditors = new Set<HostNode>();
+    const carrier = this.#fields?.();
     const liveGroups = new Set<HostNode>();
     for (const n of this.painter.hitList) {
       if (n.unmounted || !semanticGroup(n)) continue;
@@ -910,9 +916,9 @@ export class InputSystem extends PointerRouter {
       if (n.props.editor) {
         liveEditors.add(n);
         const visible = this.enabled && inside(n, modal);
-        const editor = this.#editors.sync(n, visible && !n.props.disabled, visible);
+        const editor = this.#editors.sync(n, visible && !n.props.disabled, visible, carrier);
         this.#controls.set(n, editor);
-        place(n, editor);
+        place(n, present(this.#editors.root(n), 'editor'));
         continue;
       }
       const previousControl = this.#controls.get(n);
@@ -992,6 +998,7 @@ export class InputSystem extends PointerRouter {
       }
       place(n, button);
     }
+    carrier?.placed();
     this.#editors.retain(liveEditors);
     for (const [node, button] of this.#controls)
       if (!live.has(node)) {
