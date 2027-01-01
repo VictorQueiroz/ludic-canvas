@@ -22,6 +22,8 @@ export function semanticFields(n: SemanticNode) {
     [18, n.valueNow],
     [19, n.valueText],
     [20, n.modal],
+    [21, n.href],
+    [22, n.level],
     [40, n.clip?.x],
     [41, n.clip?.y],
     [42, n.clip?.w],

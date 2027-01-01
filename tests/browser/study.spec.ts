@@ -1,35 +1,40 @@
 import { expect, test } from '@playwright/test';
+import { studyControls } from '../support/study.ts';
 
-test('motion study has deterministic poses and an explicit playback control', async ({ page, browserName }) => {
+test('motion study has identical keyboard poses in worker, recovered and local playback', async ({
+  page,
+  browserName,
+}) => {
   test.skip(browserName !== 'chromium', 'Check worker delivery with the built Chromium site');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const worker = page.waitForEvent('worker', { predicate: (w) => w.url().includes('motion-worker'), timeout: 10000 });
+  const poses = new Map<string, string>();
+  for (const local of [false, true]) {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    if (local) await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
+    const [worker] = await Promise.all([
+      local
+        ? undefined
+        : page.waitForEvent('worker', { predicate: (w) => w.url().includes('motion-worker'), timeout: 10000 }),
+      page.goto('http://127.0.0.1:6174/'),
+    ]);
+    await expect(page.locator('html')).toHaveClass(/\bpainted\b/);
+    await studyControls(page, poses, worker);
+  }
+});
+
+test('failed local setup leaves a readable landing page without motion controls', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'Worker', { value: undefined });
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
   await page.goto('http://127.0.0.1:6174/');
-  await worker;
-  // The study is resized when the page takes its final layout.
-  await expect(page.locator('html')).toHaveClass(/\bpainted\b/);
-  const surface = page.locator('#motion-study');
-  await expect(page.getByRole('button', { name: 'Play motion' })).toBeVisible();
-  const ink = () =>
-    surface.evaluate((canvas: HTMLCanvasElement) => {
-      const target = document.createElement('canvas');
-      target.width = 160;
-      target.height = 120;
-      const ctx = target.getContext('2d');
-      if (!ctx) throw new Error('Missing 2d context');
-      ctx.drawImage(canvas, 0, 0, 160, 120);
-      return ctx.getImageData(0, 0, 160, 120).data.filter((a, i) => i % 4 === 3 && a > 50).length;
-    });
-  await expect.poll(ink).toBeGreaterThan(100);
-  const initial = await ink();
-  await page.getByRole('button', { name: 'Wave', exact: true }).click();
-  await expect.poll(ink).not.toBe(initial);
-  await page.getByRole('button', { name: 'Orbit', exact: true }).click();
-  await expect.poll(ink).toBe(initial);
-  await page.getByRole('button', { name: 'Play motion' }).click();
-  await expect.poll(ink).not.toBe(initial);
-  await page.getByRole('button', { name: 'Pause motion' }).click();
-  await expect(page.getByRole('button', { name: 'Play motion' })).toBeVisible();
+  await expect(page.locator('#demo-status')).toContainText('could not start');
+  await expect(page.locator('html')).toHaveClass(/\bunpainted\b/);
+  const heading = page.getByRole('heading', { level: 1 });
+  await expect(heading).toBeVisible();
+  await expect(heading).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+  await expect(page.locator('.motion-study')).toBeHidden();
+  await expect(page.locator('.motion-study').getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Start building/ })).toHaveAttribute('href', '/guide/');
 });
 
 test('runtime guide exposes keyboard-copyable recovery code and rollback', async ({ page, browserName }) => {

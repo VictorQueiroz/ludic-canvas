@@ -30,3 +30,34 @@ An explicit dynamic import in the second build emits a 444,394-byte module
 and the example 109,428-byte font but requests neither before use. Handle
 missing assets and unsupported styles at the call site and keep the atlas
 path available. This experimental API is not an automatic text renderer.
+
+## Matched Chrome layout probe
+
+Run the matched test in `tests/browser/shaping.spec.ts` with the chromium
+project. For costs, start `npm run test:browser:serve` separately and run
+`node tests/benchmarks/shaping.ts` with Chrome installed. Read the timestamped
+JSON in `build/benchmarks/`. Use a clean checkout for attributable results.
+
+Both paths measure and wrap Barlow `AV😀` at 20 and 40 px with a one-em
+limit. Compare clusters and UTF-16 geometry, not pixels. Atlas metrics
+use a question mark; shaping returns glyph zero. No texture or rasterizer
+is loaded. Each fresh page records module and asset load, first pair of
+layouts, then warm batches of repeated pairs (atlas cache enabled).
+Browser and Vite processes stay warm. Resource Timing transfer sizes
+include development modules. CDP heap samples are not process memory,
+GPU memory or evidence of reclamation.
+
+Chrome 159 on an Apple M3, two fresh pages per path
+([raw results](../../docs/qualification/shaping-macos-chrome.json)):
+
+|                             |        Atlas |      Shaping |
+| --------------------------- | -----------: | -----------: |
+| Development transfer        |       159 KB |       920 KB |
+| Load, first and second page |    19 / 5 ms |   42 / 16 ms |
+| First pair of layouts       | 1.9 / 0.7 ms | 2.3 / 2.1 ms |
+| Warm pair of layouts        |   2.0–2.5 µs |         9 µs |
+| Script heap growth          |       660 KB |       614 KB |
+| Array buffers after load    |       158 KB |       475 KB |
+
+The atlas caches its layouts here. Loading depends on which page came first, so
+compare the order of magnitude only. Nothing here favors a new default.

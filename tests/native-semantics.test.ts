@@ -3,6 +3,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { nativeSemantics } from '../src/platform/native-semantics.ts';
 import type { SemanticNode } from '../src/platform/host.ts';
+import { validateSemantics } from '../src/runtime/nodes.ts';
 import { present } from '../src/present.ts';
 import { nth } from './support/narrow.ts';
 
@@ -108,4 +109,57 @@ test('in-place editor changes, ordering, clearing and reentrant invalidation', (
   delete a.editor;
   sync([b, a]);
   assert.equal(Record.value(nth(sent, 4), Batch.size), Value.Clear);
+});
+
+test('link destinations and heading levels are checked before use', () => {
+  for (const href of [
+    undefined,
+    '',
+    ' javascript:alert(1)',
+    'JaVaScRiPt:x',
+    'java\nscript:x',
+    '\0javascript:x',
+    'data:text/html,x',
+    'file:///x',
+  ])
+    assert.throws(() => validateSemantics({ role: 'link', href }), /href/);
+  for (const href of ['#a', '../docs', '/path', 'https://example.org', 'HTTP://example.org'])
+    validateSemantics({ role: 'link', href });
+  for (const level of [undefined, 0, 1.5, 7, NaN])
+    assert.throws(() => validateSemantics({ role: 'heading', level }), /level/);
+  assert.throws(() => validateSemantics({ role: 'heading', level: 1, href: '/' }), /href/);
+  assert.throws(() => validateSemantics({ role: 'link', level: 1, href: '/' }), /level/);
+});
+
+test('semantic v2 sends and clears the destination and heading level', () => {
+  const sent: DataView[] = [];
+  const sync = nativeSemantics((packet) => sent.push(new DataView(packet)));
+  const node = {
+    key: 1,
+    label: 'Read',
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+    opacity: 1,
+    disabled: false,
+    hidden: false,
+    tabIndex: 0,
+  };
+  sync([{ ...node, role: 'link', href: '/a' }]);
+  sync([{ ...node, role: 'link', href: '/b' }]);
+  const link = nth(sent, 1);
+  assert.equal(Batch.version(link, 0), 2);
+  assert.equal(Record.key(link, Batch.size), 21);
+  assert.equal(link.getUint16(Batch.size + Record.size + 2, true), 'b'.charCodeAt(0));
+  sync([{ ...node, role: 'heading', level: 3 }]);
+  const heading = nth(sent, 2);
+  const clear = Batch.size + Record.bytes(heading, Batch.size);
+  assert.equal(Record.key(heading, clear), 21);
+  assert.equal(Record.value(heading, clear), Value.Clear);
+  assert.equal(Record.key(heading, clear + Record.size), 22);
+  assert.equal(heading.getFloat64(clear + 2 * Record.size, true), 3);
+  sync([{ ...node, role: 'button' }]);
+  const button = nth(sent, 3);
+  assert.equal(Record.value(button, Batch.size + Record.bytes(button, Batch.size)), Value.Clear);
 });

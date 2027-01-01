@@ -1,12 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
 import { present } from '../../src/present.ts';
-
-declare global {
-  interface Window {
-    probeAdapter?: Pick<GPUAdapterInfo, 'vendor' | 'architecture' | 'description' | 'isFallbackAdapter'>;
-  }
-}
+import { graphicsReport, observeAdapter } from './graphics-report.ts';
 
 const hardware = process.env.LUDIC_GPU_PROBE === 'hardware';
 const sample = hardware || process.env.LUDIC_GPU_PROBE === 'software';
@@ -26,23 +21,7 @@ test.use({
 for (let block = 0; block < (sample ? 5 : 1); block++) {
   test('compare WebGPU color precision ' + block, async ({ page }, info) => {
     test.skip(info.project.name !== 'chromium', 'Chromium WebGPU probe');
-    await page.addInitScript(() => {
-      if (!navigator.gpu) return;
-      const request = navigator.gpu.requestAdapter.bind(navigator.gpu);
-      navigator.gpu.requestAdapter = async (options) => {
-        const adapter = await request(options);
-        if (adapter) {
-          const { vendor, architecture, description, isFallbackAdapter } = adapter.info;
-          window.probeAdapter = { vendor, architecture, description, isFallbackAdapter };
-          if (location.search === '?full') {
-            const features = new Set(adapter.features);
-            features.delete('shader-f16');
-            Object.defineProperty(adapter, 'features', { value: features });
-          }
-        }
-        return adapter;
-      };
-    });
+    await observeAdapter(page);
     const images: Buffer[] = [];
     for (const full of block % 2 ? [false, true] : [true, false]) {
       await page.goto('/tests/browser/webgpu/' + (full ? '?full' : ''));
@@ -62,6 +41,7 @@ for (let block = 0; block < (sample ? 5 : 1); block++) {
         return {
           adapter: window.probeAdapter,
           features: demo.info?.features,
+          renderer: demo.info,
           calls,
           errors: demo.errors,
           losses: demo.losses(),
@@ -70,6 +50,14 @@ for (let block = 0; block < (sample ? 5 : 1); block++) {
           p95: times[Math.ceil(times.length * 0.95) - 1],
         };
       }, sample);
+      await graphicsReport(
+        page,
+        'webgpu',
+        present(report.renderer, 'renderer'),
+        'local',
+        'local',
+        full ? [] : ['shader-f16'],
+      );
       console.log('precision', block, full ? 'full' : 'preferred', report);
       if (hardware) expect(present(report.adapter, 'probed adapter').isFallbackAdapter).toBe(false);
       expect(report.errors).toEqual([]);

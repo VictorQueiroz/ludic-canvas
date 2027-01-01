@@ -1,33 +1,42 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expectShape, object, optional, parseJson, string } from '../lib/json.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const sdk = process.env.LC_WASI_SDK;
+const build = resolve(root, process.argv[2] ?? 'build/fontgen-wasm');
+const assets = resolve(root, process.argv[3] ?? 'assets');
 execFileSync(
   'cmake',
   [
     '-S',
     resolve(root, 'tools/fontgen/wasm'),
     '-B',
-    resolve(root, 'build/fontgen-wasm'),
+    build,
+    `-DLC_ASSET_DIR=${assets}`,
     `-DCMAKE_TOOLCHAIN_FILE=${resolve(root, 'cmake/toolchains/fontgen-wasi.cmake')}`,
     '-DCMAKE_BUILD_TYPE=Release',
   ],
   { stdio: 'inherit' },
 );
-execFileSync('cmake', ['--build', resolve(root, 'build/fontgen-wasm'), '-j', '4'], { stdio: 'inherit' });
-const bytes = readFileSync(resolve(root, 'assets/fontgen.wasm'));
-chmodSync(resolve(root, 'assets/fontgen.wasm'), 0o644);
-const toolchain = expectShape(
-  parseJson(readFileSync(resolve(root, '.toolchain/toolchain.json'), 'utf8')),
-  object({ clangVersion: optional(string), wasiSdk: string }),
-  'toolchain description; run npm run toolchain',
-);
+execFileSync('cmake', ['--build', build, '-j', '2'], { stdio: 'inherit' });
+const bytes = readFileSync(resolve(assets, 'fontgen.wasm'));
+chmodSync(resolve(assets, 'fontgen.wasm'), 0o644);
+const toolchain = sdk
+  ? {
+      clangVersion: execFileSync(resolve(sdk, 'bin/clang'), ['--version'], { encoding: 'utf8' }).split('\n')[0],
+      wasiSdk: basename(sdk).split('.')[0],
+    }
+  : expectShape(
+      parseJson(readFileSync(resolve(root, '.toolchain/toolchain.json'), 'utf8')),
+      object({ clangVersion: optional(string), wasiSdk: string }),
+      'toolchain description; run npm run toolchain',
+    );
 writeFileSync(
-  resolve(root, 'assets/fontgen-provenance.json'),
+  resolve(assets, 'fontgen-provenance.json'),
   JSON.stringify(
     {
       source: 'tools/fontgen/wasm',

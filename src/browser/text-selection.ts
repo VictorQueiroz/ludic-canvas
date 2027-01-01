@@ -121,7 +121,7 @@ export class TextSelectionManager {
       surface.addEventListener(
         'contextmenu',
         (event) => {
-          if (!this.#enabled || this.#editing(event.target)) return;
+          if (!this.#enabled || this.#editing(event.target) || event.target instanceof HTMLAnchorElement) return;
           event.preventDefault();
           // Touch owns the long-press menu. Some engines also send a mouse
           // context event before releasing the original touch.
@@ -216,7 +216,7 @@ export class TextSelectionManager {
     }
     for (let n: HostNode | undefined = node; n; n = n.parent) {
       if (n.props.userSelect && n.props.userSelect !== 'auto') return n.props.userSelect;
-      if (n.props.onPress || n.props.focusable) return 'none';
+      if (n.props.role === 'link' || n.props.onPress || n.props.focusable) return 'none';
       if (
         ['onPointerDown', 'onPointerMove', 'onPointerUp'].some((key) => {
           const handler = n.props[key as 'onPointerDown'];
