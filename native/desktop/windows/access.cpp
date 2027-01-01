@@ -1,6 +1,10 @@
+#include "text.hpp"
+
+// Defines the ids that the headers after it declare. No library has those of oleacc.h, which uiautomation.h includes.
+#include <initguid.h>
+
 #include "access.hpp"
 
-#include <initguid.h>
 #include <oleacc.h>
 #include <wrl/client.h>
 
