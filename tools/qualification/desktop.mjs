@@ -5,7 +5,8 @@ import { cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { chromium, expect } from '@playwright/test';
+import { chromium } from '@playwright/test';
+import { control, expect } from '../../tests/controls.ts';
 import { verifyArtifact, verifyConsumer } from '../release/verify.mjs';
 import { writeCheckpoint } from './record.mjs';
 import { errorCode, errorMessage, expectShape, get, parseJson, string } from '../lib/json.ts';
@@ -221,7 +222,7 @@ await acquisition.mount();\n`,
   await page.goto(`http://127.0.0.1:${address.port}/`);
   const ready = async () => {
     await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true');
-    await expect(page.getByRole('button', { name: 'Pause survey', exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Pause survey', exact: true })).toBeAttached();
   };
   await ready();
   const graphics = await page.locator('#survey-world').evaluate((canvas) => {
@@ -277,9 +278,9 @@ await acquisition.mount();\n`,
   // Use real UI actions to finish the game before the sustained acquisition.
   if (seconds >= 1800) {
     for (const [index, name] of ['Basalt Rise', 'Amber Shelf', 'Echo Spire'].entries()) {
-      await page.getByRole('tab', { name: `Select ${name}`, exact: true }).press('Enter');
-      await page.getByRole('button', { name: `Navigate to ${name}`, exact: true }).press('Enter');
-      const collect = page.getByRole('button', { name: `Collect ${name} sample`, exact: true });
+      await control(page, 'tab', { name: `Select ${name}`, exact: true }).press('Enter');
+      await control(page, 'button', { name: `Navigate to ${name}`, exact: true }).press('Enter');
+      const collect = control(page, 'button', { name: `Collect ${name} sample`, exact: true });
       await expect(collect).toBeEnabled({ timeout: 90000 });
       await collect.press('Enter');
       await expect(page.locator('#survey-stage')).toHaveAttribute('data-samples', String(index + 1), {
@@ -287,7 +288,7 @@ await acquisition.mount();\n`,
       });
     }
     await expect(page.locator('#survey-stage')).toHaveAttribute('data-phase', 'complete');
-    await page.getByRole('button', { name: 'Begin a new survey', exact: true }).press('Enter');
+    await control(page, 'button', { name: 'Begin a new survey', exact: true }).press('Enter');
     report.coverage.fullSurvey = 'passed';
   }
   const acquiredAt = performance.now();
@@ -298,13 +299,13 @@ await acquisition.mount();\n`,
     await new Promise((done) =>
       setTimeout(done, Math.min(interval * 1000, seconds * 1000 - (performance.now() - acquiredAt))),
     );
-    await page.getByRole('button', { name: 'Pause survey', exact: true }).press('Enter');
-    await expect(page.getByRole('button', { name: 'Close panel', exact: true })).toBeFocused();
+    await control(page, 'button', { name: 'Pause survey', exact: true }).press('Enter');
+    await expect(control(page, 'button', { name: 'Close panel', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.locator('#survey-stage')).toHaveAttribute('data-phase', 'playing');
     const site = ['Basalt Rise', 'Amber Shelf', 'Echo Spire'][number % 3];
-    await page.getByRole('tab', { name: `Select ${site}`, exact: true }).press('Enter');
-    const navigate = page.getByRole('button', { name: /^Navigate to / });
+    await control(page, 'tab', { name: `Select ${site}`, exact: true }).press('Enter');
+    const navigate = control(page, 'button', { name: /^Navigate to / });
     await navigate.press('Enter');
     await checkpoint(`mounted-${++number}`);
     if ((performance.now() - acquiredAt) / 1000 >= nextCycle) {

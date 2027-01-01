@@ -1,8 +1,8 @@
-import { test, expect } from '@playwright/test';
+import { control, test, expect } from '../controls.ts';
 
 test('the shared native example works through the browser host', async ({ page }) => {
   await page.goto('/examples/portable/');
-  const add = page.getByRole('button', { name: 'Add one', exact: true });
+  const add = control(page, 'button', { name: 'Add one', exact: true });
   await expect(add).toBeEnabled();
   expect(
     await page.evaluate(() => {
@@ -21,8 +21,8 @@ test('the shared native example works through the browser host', async ({ page }
   await expect.poll(() => page.evaluate(() => JSON.stringify(window.portableUI.inspect()))).toContain('Count: 1');
   await page.getByRole('textbox', { name: 'Your name' }).fill('Ada');
   await expect.poll(() => page.evaluate(() => JSON.stringify(window.portableUI.inspect()))).toContain('Hello, Ada.');
-  await page.getByRole('button', { name: 'Open dialog' }).press('Enter');
-  const close = page.getByRole('button', { name: 'Close dialog' });
+  await control(page, 'button', { name: 'Open dialog' }).press('Enter');
+  const close = control(page, 'button', { name: 'Close dialog' });
   await expect(close).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(close).toHaveCount(0);

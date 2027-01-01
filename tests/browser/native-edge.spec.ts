@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { control, expect, test } from '../controls.ts';
 import { panTouch } from './touch-pan.ts';
 import { present } from '../../src/present.ts';
 
@@ -186,12 +186,23 @@ test('tile and control move together; a scroll command settles both without acti
 }) => {
   const result = await page.locator('[data-ludic-scroll]').evaluate((view) => {
     const { scroll, root, presses } = window.elastic;
-    const button = view.querySelector('button');
-    if (!button) throw new Error('Missing button');
+    const canvas = document.querySelector('canvas');
+    const control = () => {
+      const painted: { role: string; x: number; y: number }[] = [];
+      canvas?.dispatchEvent(new CustomEvent('ludic-controls', { detail: painted }));
+      const button = painted.find(({ role }) => role === 'button');
+      const box = canvas?.getBoundingClientRect();
+      if (!button || !box) throw new Error('Missing button');
+      return { x: box.x + button.x, y: box.y + button.y };
+    };
     const plane = view.querySelector('[data-ludic-scroll-tile]')?.parentElement;
     if (!plane) throw new Error('Missing scroll plane');
-    const delta = () => button.getBoundingClientRect().top - plane.getBoundingClientRect().top;
-    const click = () => button.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true, cancelable: true }));
+    const delta = () => control().y - plane.getBoundingClientRect().top;
+    const click = () => {
+      const { x, y } = control();
+      const at = { clientX: x + 5, clientY: y + 25, detail: 1, bubbles: true, cancelable: true };
+      view.dispatchEvent(new MouseEvent('click', at));
+    };
     view.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true }));
     root.frame();
     const alignment = delta();
@@ -246,14 +257,14 @@ test('blur, hidden pages and suspended roots unwind a held touch before acceptin
 test('nested scrolling falls back without leaving listeners or losing the semantic control', async ({ page }) => {
   const view = page.locator('[data-ludic-scroll]');
   const stale = present(await view.elementHandle(), 'stale element');
-  const control = page.getByRole('button', { name: 'Action' });
-  await expect(control).toHaveCount(1);
+  const action = control(page, 'button', { name: 'Action' });
+  await expect(action).toHaveCount(1);
   await view.evaluate((v) =>
     v.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true })),
   );
   await page.evaluate(() => window.elastic.render(true));
   await expect(view).toHaveCount(0);
-  await expect(control).toHaveCount(1);
+  await expect(action).toHaveCount(1);
   expect(
     await stale.evaluate((v) =>
       v.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true })),
@@ -261,7 +272,7 @@ test('nested scrolling falls back without leaving listeners or losing the semant
   ).toBe(true);
   await page.evaluate(() => window.elastic.render());
   await expect(view).toHaveCount(1);
-  await expect(view.getByRole('button', { name: 'Action' })).toHaveCount(1);
+  await expect(control(page, 'button', { name: 'Action' })).toHaveCount(1);
   expect(
     await view.evaluate((v) =>
       v.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true })),

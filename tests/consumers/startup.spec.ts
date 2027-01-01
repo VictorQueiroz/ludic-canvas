@@ -1,5 +1,5 @@
 import { studyControls } from '../support/study.ts';
-import { test, expect } from '@playwright/test';
+import { control, test, expect } from '../controls.ts';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFile, cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -191,17 +191,16 @@ async function check(page: Page, url: string, kind: string) {
   try {
     await page.goto(url);
     if (kind === 'first-interface') {
-      const add = page.getByRole('button', { name: /^Add one \(count \d+\)$/ });
+      const add = control(page, 'button', { name: /^Add one \(count \d+\)$/ });
       await expect(add).toBeAttached();
-      await expect(add).toHaveAccessibleName('Add one (count 0)');
-      // Mirror controls intentionally reject pointer events; click their actual
-      // canvas coordinates so this exercises the renderer's hit testing.
+      await expect(add).toHaveInfo({ label: 'Add one (count 0)' });
+      // Click the actual canvas coordinates so this exercises the renderer's hit testing.
       const box = await add.boundingBox();
       if (!box || !box.width || !box.height) throw new Error('Counter has no painted hit target');
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      await expect(add).toHaveAccessibleName('Add one (count 1)');
+      await expect(add).toHaveInfo({ label: 'Add one (count 1)' });
       await add.press('Enter');
-      await expect(add).toHaveAccessibleName('Add one (count 2)');
+      await expect(add).toHaveInfo({ label: 'Add one (count 2)' });
       await expect(add).toBeFocused();
       await expect(page.locator('#status')).toBeHidden();
       if (identity.kind === 'packed' && page.context().browser()?.browserType().name() === 'chromium') {
@@ -235,7 +234,7 @@ async function check(page: Page, url: string, kind: string) {
         for (const local of [false, true]) {
           if (local) {
             await page.reload();
-            await expect(page.getByRole('button', { name: 'Add one (count 0)' })).toBeAttached();
+            await expect(control(page, 'button', { name: 'Add one (count 0)' })).toBeAttached();
           }
           const [studyWorker] = await Promise.all([
             local ? undefined : page.waitForEvent('worker'),
@@ -246,17 +245,17 @@ async function check(page: Page, url: string, kind: string) {
       }
     } else if (kind === 'kestrel-survey') {
       await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true');
-      await page.getByRole('button', { name: 'Pause survey', exact: true }).press('Enter');
-      await expect(page.getByRole('button', { name: 'Close panel', exact: true })).toBeFocused();
+      await control(page, 'button', { name: 'Pause survey', exact: true }).press('Enter');
+      await expect(control(page, 'button', { name: 'Close panel', exact: true })).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(page.locator('#survey-stage')).toHaveAttribute('data-phase', 'playing');
     } else {
       await expect(page.locator('#loading')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Pause world', exact: true }).press('Enter');
-      const resume = page.getByRole('button', { name: 'Resume world', exact: true });
+      await control(page, 'button', { name: 'Pause world', exact: true }).press('Enter');
+      const resume = control(page, 'button', { name: 'Resume world', exact: true });
       await expect(resume).toBeAttached();
       await resume.press('Enter');
-      await expect(page.getByRole('button', { name: 'Pause world', exact: true })).toBeAttached();
+      await expect(control(page, 'button', { name: 'Pause world', exact: true })).toBeAttached();
     }
     await Promise.all(pending);
     const wasm = assets.filter((asset) => /\.wasm(?:\?|$)/.test(asset.url));

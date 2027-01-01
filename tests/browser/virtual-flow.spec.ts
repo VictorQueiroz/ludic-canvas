@@ -1,16 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { control, expect, test } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 for (const mode of ['canvas', 'native']) {
   test(mode + ' measured reading window aligns on the first frame and keeps nested controls', async ({ page }) => {
     await page.goto('/tests/browser/virtual-flow/?' + mode);
-    const list = page.getByRole('list', { name: 'Reading' });
-    const first = list.getByRole('button', { name: 'Visit 50000', exact: true });
+    const list = control(page, 'list', { name: 'Reading' });
+    const first = control(page, 'button', { name: 'Visit 50000', exact: true });
     await expect(first).toBeAttached();
     expect(present(await first.boundingBox()).y).toBeCloseTo(100, 0);
-    const row = list.locator('[role="listitem"][aria-posinset="50001"]');
-    await expect(row).toHaveAttribute('aria-posinset', '50001');
-    await expect(row).toHaveAttribute('aria-setsize', '100000');
+    const rows = await control(page, 'listitem').all();
+    expect(rows.find(({ positionInSet }) => positionInSet === 50001)?.setSize).toBe(100000);
     expect(await page.evaluate(() => window.flow.first.profile?.mountedNodes)).toBeLessThan(250);
     expect(await page.evaluate(() => window.flow.handle.scroll.getSnapshot().mode)).toBe(mode);
     const selected = await page.evaluate(() => {
@@ -30,7 +29,7 @@ for (const mode of ['canvas', 'native']) {
       root.frame();
     });
     await expect(first).toBeFocused();
-    const target = list.getByRole('button', { name: 'Visit 90000', exact: true });
+    const target = control(page, 'button', { name: 'Visit 90000', exact: true });
     expect(present(await target.boundingBox()).y).toBeCloseTo(0, 0);
     await target.focus();
     await page.evaluate(() => {

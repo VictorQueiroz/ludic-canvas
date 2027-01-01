@@ -85,13 +85,12 @@ nearby enabled replacement. A surviving viewport anchor keeps its key and local
 offset through data and explicit row-height changes. The library indexes item
 metadata, so application data/index memory remains linear in item count.
 
-Browser contracts cover these behaviors; actual screen-reader and physical-mobile
-qualification remains recorded separately in [QUALIFICATION_RESULTS.md](QUALIFICATION_RESULTS.md).
+Browser contracts cover these behaviors; physical-mobile qualification remains recorded separately in [QUALIFICATION_RESULTS.md](QUALIFICATION_RESULTS.md).
 
 ## Measured reading content
 
 Use `VirtualFlow` for articles, transcripts or logs. It is a vertical **list**, not a
-listbox. The browser accessibility tree and portable semantic nodes expose
+listbox. Portable semantic nodes expose
 `list` and `listitem` roles, with the one-based position and total count on each
 mounted item. The macOS host does not yet map these roles or collection metadata.
 Buttons and editors inside rows own their focus and interaction. A focused or

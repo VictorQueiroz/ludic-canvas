@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 const selectedText = (page: Page) => page.evaluate(() => window.nativeScrolling.root.selection?.text());
@@ -6,10 +6,10 @@ const selectedText = (page: Page) => page.evaluate(() => window.nativeScrolling.
 for (const mode of ['native', 'canvas']) {
   test(`smooth steps keep ${mode} keyboard and wheel ownership`, async ({ page }) => {
     await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=' + (mode === 'native' ? 'required' : 'canvas'));
-    const region = page.getByRole('region', { name: 'Native rows' });
-    await expect(region).toHaveAttribute('tabindex', '0');
+    const region = control(page, 'region', { name: 'Native rows' });
+    await expect(region).toHaveInfo({ tabIndex: 0 });
     await region.focus();
-    const result = await region.evaluate((el) => {
+    const result = await page.evaluate(() => {
       const { pause, root, scroll, errors } = window.nativeScrolling;
       pause();
       const frame = (now: number) => {
@@ -19,9 +19,9 @@ for (const mode of ['native', 'canvas']) {
       const target = document.querySelector('[data-ludic-scroll]') ?? document.querySelector('canvas');
       if (!target) throw new Error('Missing scroll surface');
       const now = performance.now();
-      const pressed = !el.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
-      );
+      const pressed = !document
+        .querySelector('canvas')
+        ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
       const initial = frame(now);
       const handled = !target.dispatchEvent(
         new WheelEvent('wheel', {
@@ -65,8 +65,8 @@ for (const action of [
             ? 'editor'
             : 'editor&editable';
     await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=' + kind);
-    const region = page.getByRole('region', { name: 'Native rows' });
-    await expect(region).toHaveAttribute('tabindex', '0');
+    const region = control(page, 'region', { name: 'Native rows' });
+    await expect(region).toHaveInfo({ tabIndex: 0 });
     expect(
       await page.evaluate(() => {
         const { pause, scroll } = window.nativeScrolling;
@@ -122,7 +122,7 @@ for (const action of [
       await page.keyboard.press('End');
       if (action === 'focus') {
         await page.keyboard.press('Tab');
-        await expect(region.getByRole('button', { name: 'Row 0', exact: true })).toBeFocused();
+        await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeFocused();
       } else {
         await page.mouse.move(8, 10);
         await page.mouse.down();
@@ -145,7 +145,7 @@ for (const endpoint of ['anchor', 'focus', 'menu', 'long press']) {
   test(`selection ownership stops a pending line step: ${endpoint}`, async ({ page, browserName, isMobile }) => {
     test.skip(browserName !== 'chromium' || !isMobile, 'Trusted touch input requires the mobile Chromium project.');
     await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=canvas&step-selection');
-    await expect(page.getByRole('region', { name: 'Native rows' })).toHaveAttribute('tabindex', '0');
+    await expect(control(page, 'region', { name: 'Native rows' })).toHaveInfo({ tabIndex: 0 });
     await page.evaluate(() => window.nativeScrolling.pause());
     const session = await page.context().newCDPSession(page);
     const press = (x: number, y: number, id: number) =>
