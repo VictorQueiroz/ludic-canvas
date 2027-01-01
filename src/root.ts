@@ -323,7 +323,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           for (const font of replacement) uploader.release(font.texture.handle);
           throw error;
         }
-        batch?.dispose();
+        if (batch !== next) batch?.dispose();
         for (const font of fonts.all()) uploader.release(font.texture.handle);
         for (const font of replacement) fonts.replace(font);
         batch = next;
@@ -371,7 +371,9 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           if (gpu.half) features.push('shader-f16');
           uploader.current = gpu.uploader;
           if (clear) gpu.batch.clearColor = clear;
-          gpuBatch = gpu.batch;
+          // Owned from here on, so that whatever fails before it has fonts gives the device back.
+          batch?.dispose();
+          batch = gpuBatch = gpu.batch;
         }
       }
       if (!gpuBatch) {

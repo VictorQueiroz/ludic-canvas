@@ -226,7 +226,7 @@ test('a worker that fails is replaced, and the page takes over after the second'
   await die(page);
   await expect.poll(() => page.evaluate(() => window.scene.log)).toEqual(['lost', expect.any(String), 'restored']);
   expect((await page.evaluate(() => window.scene.log))[1]).toContain('Out of order');
-  await expect.poll(async () => (await shot(page)).pixels.equals(before.pixels)).toBe(true);
+  await expect.poll(async () => differences(before, await shot(page))).toEqual({ different: 0, where: {} });
   await expect(canvases(page)).toHaveCount(2);
   expect(page.workers()).toHaveLength(1);
   expect((await page.evaluate(() => window.scene.info()))?.backend).toBe('compositor');
