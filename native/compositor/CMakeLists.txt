@@ -20,6 +20,25 @@ add_library(compositor_core STATIC compositor.cpp painter.cpp scene.cpp scroll.c
 target_link_libraries(compositor_core PUBLIC compositor_motion)
 # WebAssembly has no exceptions, so the compiler refuses them everywhere.
 target_compile_options(compositor_core PUBLIC -fno-exceptions)
+# The tests that compare platforms hand both the same recording.
+add_library(compositor_recording STATIC recording.cpp)
+target_link_libraries(compositor_recording PUBLIC compositor_core)
+lc_strict_warnings(compositor_motion compositor_core compositor_recording)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  if(NOT CMAKE_CXX_COMPILER_TARGET STREQUAL "wasm32-wasip1")
+    message(FATAL_ERROR "Use the single-thread wasm32-wasip1 toolchain")
+  endif()
+  # As the engine's module: a trap without the text formatting runtime.
+  add_executable(compositor-web web.cpp ../engine/diagnostics.cpp)
+  set_target_properties(compositor-web PROPERTIES OUTPUT_NAME compositor SUFFIX ".wasm")
+  target_link_libraries(compositor-web PRIVATE compositor_recording)
+  lc_strict_warnings(compositor-web)
+  target_link_options(compositor-web PRIVATE --no-wasm-opt -mexec-model=reactor -Wl,--strip-all
+    -Wl,--wrap=_ZSt9terminatev)
+  return()
+endif()
+
 find_package(Threads REQUIRED)
 add_library(compositor_thread STATIC executor.cpp)
 target_link_libraries(compositor_thread PUBLIC compositor_core Threads::Threads)
@@ -32,9 +51,11 @@ add_library(compositor_offscreen STATIC offscreen.cpp)
 target_link_libraries(compositor_offscreen PUBLIC compositor_core ${CMAKE_DL_LIBS})
 add_executable(gl-contract gl-contract.cpp)
 target_link_libraries(gl-contract PRIVATE compositor_offscreen compositor_thread)
+add_executable(capture capture.cpp)
+target_link_libraries(capture PRIVATE compositor_offscreen compositor_recording)
 # The macOS host's own contract for the shared frame reader.
 add_executable(display-list-contract ../portable/layer-test.cpp)
-lc_strict_warnings(compositor_offscreen gl-contract compositor_motion compositor_core compositor_thread executor-contract
+lc_strict_warnings(compositor_offscreen gl-contract capture compositor_thread executor-contract
   compositor-contract display-list-contract)
 
 enable_testing()
