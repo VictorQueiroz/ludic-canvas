@@ -69,7 +69,8 @@ Yoga owns their boxes and WebGL draws their decoration. See
 composition, focus or layering.
 
 The experimental portable core and macOS host are described in
-[PORTABILITY.md](docs/PORTABILITY.md). `npm run typecheck` checks both the normal
+[PORTABILITY.md](docs/PORTABILITY.md), and the C++23 services and adapters they move
+towards in [PLATFORM.md](docs/PLATFORM.md). `npm run typecheck` checks both the normal
 project and portable entry points without DOM libs. Native changes also require
 `npm run native:build` and `npm run native:test` on macOS, plus host interaction
 evidence. Preserve the separation between native contract tests and actual

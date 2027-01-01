@@ -40,6 +40,9 @@ private:
   Compositor compositor_;
 };
 
+/** Hands over messages in order. Only the last picture of them can be seen, so the others are not drawn. */
+void receiveAll(Compositor &compositor, std::vector<Message> &messages);
+
 struct ThreadOptions {
   /** Called on the compositor's thread after results arrive. It must not block. */
   std::function<void()> notify = nullptr;

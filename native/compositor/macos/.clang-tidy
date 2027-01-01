@@ -1,0 +1,3 @@
+# readability-redundant-parentheses mistakes boxed expressions, @(x), for parenthesized ones.
+InheritParentConfig: true
+Checks: '-readability-redundant-parentheses'

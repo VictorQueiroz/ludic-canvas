@@ -372,9 +372,9 @@ owns the window and draws with Skia. To meet the goal, it changes in two ways:
   remains until images and effects match.
 
 Linux and Windows need a window, input, text fields and accessibility of their
-own. The compositor is the small part of that work. Keeping a platform text field
-in step with moving content on a native host is **not measured**. It needs a
-real window, and it is the first thing phase 4 must prove.
+own. The compositor is the small part of that work. On macOS a platform text field
+[stays in step](#what-phase-4-found) with moving content. Linux and Windows are not
+measured.
 
 ## Phases
 
@@ -583,6 +583,54 @@ The same Apple M3, headless, while other work kept it busy. WebKit was read from
 
 No screen reader and no phone was tested.
 
+## What phase 4 found
+
+**An AppKit text field stays in step with moving pixels, also while the main thread is
+blocked,** if the compositor shows its picture and moves the field in one Core Animation
+transaction. No other way that leaves the motion to the compositor did.
+
+A compositor on a thread of its own drew a red mark that followed a spring, at up to 18
+points from one picture to the next. A real `NSTextField` was meant to stay beside it.
+ScreenCaptureKit recorded the window as the window server put it together, and the
+distance between the two was measured in each recorded picture. An Apple M3, macOS 27, a
+60 Hz display, three runs of 2.6 seconds each, while other builds kept the machine busy.
+Each cell has the 95th percentile and the longest distance in points, the worst of the
+three runs:
+
+| How the field follows                                                           | Main thread free | Blocked 40 of every 100 ms | Blocked once for 1000 ms |
+| ------------------------------------------------------------------------------- | ---------------: | -------------------------: | -----------------------: |
+| The compositor tells the main thread, which moves the field; ANGLE's swap chain |          31 / 34 |                    17 / 36 |                244 / 256 |
+| The main thread computes the same formula; swap chain                           |          17 / 18 |                    17 / 34 |                252 / 266 |
+| Core Animation plays the same motion; swap chain                                |          42 / 45 |                    31 / 51 |                  33 / 50 |
+| The main thread computes; IOSurface pictures                                    |          14 / 17 |                    31 / 53 |                241 / 253 |
+| Core Animation plays; IOSurface pictures                                        |          12 / 18 |                     8 / 16 |                  11 / 17 |
+| **Picture and field in one transaction**                                        |      0.24 / 0.25 |                0.24 / 0.25 |              0.23 / 0.25 |
+| **The same, and the main thread moves the real frame ten times a second**       |      0.24 / 0.25 |                0.24 / 0.25 |              0.24 / 0.25 |
+| Core Animation moves both in one layer                                          |      0.24 / 0.25 |                0.24 / 0.25 |              0.23 / 0.25 |
+
+- **One transaction is enough, and needed.** The compositor draws into an IOSurface, waits
+  for the graphics card, and then sets the layer's contents and the transform above the
+  field together. The remaining quarter of a point is the edge of a pixel.
+- **The same formula is not enough.** A field that Core Animation moves by itself, with the
+  same spring and the same clock, was mostly exact but still a whole picture off at times.
+  Two transactions can land on different refreshes.
+- **ANGLE's own swap chain is always at least a picture away.** It shows its pictures outside
+  any transaction. So the macOS host cannot use it where a field moves.
+- **The field's real place can follow.** Typing, the candidate window of an input method and
+  accessibility use the view's frame, not the transform. The main thread can move the frame
+  to where the field shows and clear the transform, in one transaction and under a lock that
+  the compositor holds while it shows a picture. Done ten times a second, nothing was seen.
+  The place must be that of the picture on screen, not of the one being drawn: with that
+  mistake, one picture of 1,413 had the field 14 points away.
+- **A shared parent layer works as well,** but only for motion that Core Animation can play by
+  itself. Scrolling that follows a finger is not.
+
+The limits: these are the window server's pictures, not light from a display. It is one
+Mac at 60 Hz, one field and one window. The load was a blocked main thread, not a busy
+graphics card. One of the 72 recordings, of the shared parent layer, came back empty for a
+reason that was not found. The raw results are in
+[window-macos-fields.json](qualification/threading/window-macos-fields.json).
+
 ## Several roots on one context
 
 [#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309) is built as
@@ -641,3 +689,14 @@ Each takes about a minute, adds to the same file and needs a quiet machine. The
 build needs LLVM and a WASI library; [build.ts](../tests/benchmarks/threading/compositor/build.ts)
 names the variables. Set `EGL` to an OpenGL ES library to include the native
 program.
+
+The text field over a real window on macOS. It needs a screen and the permission to record
+it, and shows a small panel in a corner for about four minutes:
+
+```sh
+cmake -S tests/benchmarks/threading/window -B build/window -DCMAKE_BUILD_TYPE=Release
+cmake --build build/window --target fields
+build/window/fields path/to/libANGLE-shared.dylib results.json 3
+```
+
+The library is in the folder of Playwright's WebKit.

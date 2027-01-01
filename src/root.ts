@@ -33,8 +33,9 @@ import type { CompositorSurface } from './browser/compositor/surface.ts';
 import { HostedScrolls } from './runtime/motion/hosted-scrolls.ts';
 import { HostedTransitions } from './runtime/motion/hosted-transitions.ts';
 import type { LayerAnimationEvent, RenderContext } from './platform/contracts.ts';
+import { FrameLoop } from './browser/frame-loop.ts';
 import { SharedHost, type HostMember, type UIHost } from './browser/shared-host.ts';
-import { watchSurface } from './browser/surface-activity.ts';
+import { surfacePlacement, watchSurface } from './browser/surface-activity.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
 import type { ScrollMode } from './scroll.ts';
@@ -72,7 +73,7 @@ export interface UIOptions {
   host?: UIHost;
   /** What a host calls this root when it reports a slow frame. Default: "root 1", "root 2" and so on. */
   name?: string;
-  /** Default scroll presentation. auto uses supported browser-native surfaces, otherwise canvas. */
+  /** How regions scroll unless they say otherwise. Default: canvas. auto uses the browser's own scrolling where it can. */
   scrollMode?: ScrollMode;
   /**
    * Trackpad scrolling past the end of a canvas-scrolled region stretches it and springs back, as the system's
@@ -101,7 +102,10 @@ export interface UIOptions {
   fonts?: readonly FontSource[];
   assets?: ImageAssets | AssetResolver;
   theme?: Partial<UITheme>;
-  /** Defaults to true. Set false and call frame() from the game's loop. */
+  /**
+   * Draw whenever something changed, or every frame when sharing `context`. Defaults to true. Set false and call
+   * frame() from the game's loop. After a change the root cannot see, call `frames.request()`.
+   */
   autoStart?: boolean;
   /** Collect runtime stage timings and counts. Default: false. Adds measurement overhead. */
   profile?: boolean;
@@ -245,7 +249,6 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     lost = false,
     generation = 0,
     liveImages = 0,
-    raf = 0,
     running = false,
     last = 0,
     resting = false;
@@ -257,7 +260,6 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     destroyed = true;
     generation++;
     running = false;
-    cancelAnimationFrame(raf);
     leaveLoop?.();
     lifetime.abort();
     options.signal?.removeEventListener('abort', abort);
@@ -529,7 +531,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       drawing &&
       new NativeScrollManager(canvas, a11y, drawing, {
         edge: options.nativeElasticScroll ? () => !!runtime && !runtime.reducedMotion : undefined,
-        mode: options.scrollMode ?? 'auto',
+        mode: options.scrollMode ?? 'canvas',
         budget: options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET,
         ownedContext: !options.context,
         clear: () => {
@@ -585,6 +587,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         microtask: (callback) => queueMicrotask(callback),
       },
     });
+    // A page's lists coast, so these do too.
+    runtime.ctx.touchMomentum = true;
     if (compositor) {
       runtime.ctx.hostPlacesLayers = true;
       runtime.transitions = new HostedTransitions();
@@ -748,27 +752,32 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         if (running) return;
         running = true;
         last = 0;
-        const tick = (now: number) => {
-          if (!running || destroyed) return;
-          try {
-            root.frame(now);
-          } catch (error) {
-            root.stop();
-            report(error);
-            return;
-          }
-          if (!hosted) raf = requestAnimationFrame(tick);
-        };
-        if (hosted) {
-          // A host draws a root only when something changed, because each picture costs a copy.
-          frames.request();
-          leaveLoop = hosted.run(frames, tick);
-        } else raf = requestAnimationFrame(tick);
+        // An engine that shares its context draws over the interface each frame, so that one is always drawn again.
+        const always = Boolean(options.context);
+        // Elements over the canvas have to follow it, even when the picture stays the same.
+        const overlaid = () => Boolean(compositor || nativeScrolling || ui.input.editing);
+        let placement = '';
+        frames.request();
+        leaveLoop = (hosted?.loop ?? new FrameLoop()).run({
+          frames,
+          due() {
+            const before = placement;
+            placement = overlaid() ? surfacePlacement(canvas) : '';
+            return always || frames.needed() || placement !== before;
+          },
+          draw(now) {
+            try {
+              root.frame(now);
+            } catch (error) {
+              root.stop();
+              report(error);
+            }
+          },
+          watching: () => always || overlaid(),
+        });
       },
       stop() {
         running = false;
-        cancelAnimationFrame(raf);
-        raf = 0;
         last = 0;
         leaveLoop?.();
         leaveLoop = undefined;
