@@ -176,6 +176,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/compositor/angle.sh
+      # The system's copy of ANGLE cannot give each root a display of its own on macOS 26.
+      - name: Install WebKit, whose ANGLE the compositor's drawing tests use
+        if: runner.os == 'macOS'
+        run: npx playwright install webkit
       - name: Execute the C++23 compositor contract
         shell: bash
         env:

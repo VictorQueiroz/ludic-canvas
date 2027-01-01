@@ -4,30 +4,19 @@
 //   npm run compositor:test                  an optimized build
 //   npm run compositor:test -- --sanitize    also with the address, undefined and thread sanitizers
 //
-// CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE of WebKit on macOS, the
-// one tools/compositor/angle.sh fetches on Windows, and Mesa on Linux. EGL names another library, and GLES
-// its second file if it has one.
+// CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE of Playwright's
+// WebKit on macOS, the one tools/compositor/angle.sh fetches on Windows, and Mesa on Linux. EGL names
+// another library, and GLES its second file if it has one.
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
+import { graphics } from './graphics.ts';
 
 const root = resolve(import.meta.dirname, '../..');
 const compiler = process.env.CXX ?? 'clang++';
 const sanitize = (names: string) =>
   `-fsanitize=${names} -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-optimize-sibling-calls`;
 
-const webCore = '/System/Library/Frameworks/WebKit.framework/Versions/A/Frameworks/WebCore.framework';
-function graphics(): { egl: string; gles: string } {
-  if (process.env.EGL) return { egl: process.env.EGL, gles: process.env.GLES ?? process.env.EGL };
-  if (process.platform === 'darwin') {
-    const angle = `${webCore}/Versions/A/Frameworks/libANGLE-shared.dylib`;
-    return { egl: angle, gles: angle };
-  }
-  if (process.platform === 'linux') return { egl: 'libEGL.so.1', gles: 'libGLESv2.so.2' };
-  const egl = join(root, '.toolchain/angle/libEGL.dll');
-  if (existsSync(egl)) return { egl, gles: join(root, '.toolchain/angle/libGLESv2.dll') };
-  throw new Error('Found no OpenGL ES library. Run tools/compositor/angle.sh, or set EGL and GLES.');
-}
 const { egl, gles } = graphics();
 
 const builds = [{ name: 'release', type: 'Release', flags: '' }];

@@ -47,8 +47,8 @@ need more than that:
 
 ## Test
 
-It needs Clang and CMake, and Ninja on Windows. The tests that draw use the ANGLE inside WebKit on macOS,
-the copy that [angle.sh](../../tools/compositor/angle.sh) fetches on Windows, and Mesa on Linux. `--sanitize` adds the address, undefined-behavior and
+It needs Clang and CMake, and Ninja on Windows. The tests that draw use the ANGLE of Playwright's WebKit on
+macOS (`npx playwright install webkit`), the copy that [angle.sh](../../tools/compositor/angle.sh) fetches on Windows, and Mesa on Linux. `--sanitize` adds the address, undefined-behavior and
 thread sanitizers.
 
 ```sh
