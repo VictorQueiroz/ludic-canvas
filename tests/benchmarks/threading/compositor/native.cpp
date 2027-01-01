@@ -331,6 +331,25 @@ void run(const std::string &folder, const char *egl, const char *gles) {
   std::printf("}\n");
   std::fflush(stdout);
 }
+
+/** A fling comes to rest inside the range from anywhere, its two ends and beyond them included. */
+void checkScrollEnds() {
+  constexpr double limit = 100;
+  for (const double from : {0.0, 50.0, limit})
+    for (const double velocity : {-1000.0, 0.0, 1000.0})
+      for (const double again : {0.0, 30.0}) {
+        Compositor compositor;
+        compositor.scrollable(1, limit);
+        compositor.scrollBy(1, from, 0);
+        compositor.fling(1, velocity, 0);
+        compositor.advance(again);
+        compositor.fling(1, velocity, again);
+        compositor.advance(10'000);
+        const double at = -compositor.presented(1, Property::translateY);
+        if (at < -0.01 || at > limit + 0.01)
+          throw std::runtime_error("A fling came to rest outside the scroll range");
+      }
+}
 } // namespace
 
 int main(int count, char **arguments) {
@@ -340,6 +359,7 @@ int main(int count, char **arguments) {
     return 2;
   }
   try {
+    checkScrollEnds();
     run(given[1], given[2], given.back());
     return 0;
   } catch (const std::exception &error) {

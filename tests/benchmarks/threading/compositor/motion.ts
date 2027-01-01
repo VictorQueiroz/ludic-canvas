@@ -35,10 +35,14 @@ export function springPath(previous: Path, target: number, response: number, dam
 }
 export function flingPath(previous: Path, velocity: number, limit: number, now: number): Path {
   const from = previous.at(now).value;
+  const edge = Math.min(Math.max(from, 0), limit);
+  // Already past an end, or leaving from it: there is nothing to coast through, so spring back at once.
+  if (from !== edge || (velocity < 0 && from <= 0) || (velocity > 0 && from >= limit))
+    return path(rubberBand, from, velocity, edge, now);
   const coast = path({ type: 'decay', rate }, from, velocity, 0, now);
   const end = velocity < 0 ? 0 : limit;
   const left = 1 + ((end - from) * 1000 * Math.log(rate)) / velocity;
-  if (!(left > 0 && left < 1)) return coast;
+  if (velocity === 0 || !(left > 0)) return coast;
   const turn = now + Math.log(left) / Math.log(rate);
   const back = path(rubberBand, end, velocity * left, end, turn);
   return {

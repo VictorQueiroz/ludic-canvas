@@ -195,14 +195,20 @@ void Compositor::scrollBy(std::uint32_t layer, double delta, double now) {
 void Compositor::fling(std::uint32_t layer, double velocity, double now) {
   auto &scroll = scrolls_.at(layer);
   scroll.offset.sample(now);
-  const double from = scroll.offset.value();
+  const double from = scroll.offset.value(), edge = std::clamp(from, 0.0, scroll.limit);
+  scroll.turnAt = std::numeric_limits<double>::infinity();
+  // Already past an end, or leaving from it: there is nothing to coast through, so spring back at once.
+  if (from != edge || (velocity < 0 && from <= 0) || (velocity > 0 && from >= scroll.limit)) {
+    scroll.offset.start({rubberBand}, from, velocity, edge, now);
+    return;
+  }
   scroll.offset.start({motion::DecaySpec{.rate = touchDecay}}, from, velocity, 0, now);
   // The end is reached at an exact time, not at whichever frame first sees it passed. Every clock
   // that samples this coast then agrees, however many frames it draws.
   scroll.turnTo = velocity < 0 ? 0 : scroll.limit;
   const double left = 1 + ((scroll.turnTo - from) * 1000 * std::log(touchDecay) / velocity);
-  const bool reaches = velocity != 0 && left > 0 && left < 1;
-  scroll.turnAt = reaches ? now + (std::log(left) / std::log(touchDecay)) : std::numeric_limits<double>::infinity();
+  if (velocity != 0 && left > 0)
+    scroll.turnAt = now + (std::log(left) / std::log(touchDecay));
   scroll.turnVelocity = velocity * left;
 }
 
