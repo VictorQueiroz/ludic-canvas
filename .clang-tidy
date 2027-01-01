@@ -78,7 +78,7 @@ Checks: >
 WarningsAsErrors: '*'
 # First-party headers only. Dependencies are SYSTEM includes; the exclusion also
 # covers sources unpacked below .toolchain/native and generated build files.
-HeaderFilterRegex: '(^|/)(native/(engine|layout|portable|runtime)|tools/(fontgen/wasm|shaping))/'
+HeaderFilterRegex: '(^|/)(native/(compositor|engine|layout|portable|runtime)|tools/(fontgen/wasm|shaping))/'
 ExcludeHeaderFilterRegex: '/(\.toolchain|build|_deps)/'
 CheckOptions:
   # Shifting an unsigned value by a literal is not signed arithmetic.

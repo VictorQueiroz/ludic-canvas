@@ -102,6 +102,7 @@
     "test:performance": "playwright test --config playwright.performance.config.ts",
     "test:consumer": "playwright test --config playwright.consumer.config.ts",
     "qualify:desktop": "node tools/qualification/desktop.mjs",
+    "compositor:test": "node tools/compositor/check.ts",
     "native:build": "node tools/native/build.mjs",
     "native:test": "node tools/native/test.mjs",
     "native:test:host": "node tools/native/test-host.mjs",

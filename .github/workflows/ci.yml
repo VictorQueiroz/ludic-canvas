@@ -165,6 +165,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tools/ci/gate.ts 'C++23 engine, warnings as errors' -- bash native/engine/check.sh
+      - name: Execute the C++23 compositor contract
+        shell: bash
+        env:
+          CXX: ${{ runner.os == 'Linux' && 'clang++-18' || 'clang++' }}
+        run: node tools/ci/gate.ts 'C++23 compositor, warnings as errors' -- npm run compositor:test -- ${{ runner.os == 'Linux' && '--sanitize' || '' }}
       # Reuses the WASI SDK and Yoga sources the previous step verified.
       - name: Analyze first-party C++23 with clang-tidy
         if: runner.os == 'Linux'
@@ -173,7 +178,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libharfbuzz-dev pkg-config python3-venv
-          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- engine engine-wasm layout fontgen shaping
+          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- compositor engine engine-wasm layout fontgen shaping
       # Runs each command of `npm run check`, stopping at the first failure.
       - run: node tools/ci/gate.ts --script check
       - name: Check the package, generated files and links

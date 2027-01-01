@@ -84,6 +84,11 @@ const projects: Record<string, Project> = {
     prepare: fetchYoga,
     configure: wasm('wasm32-wasip1.cmake'),
   },
+  compositor: {
+    source: 'native/compositor',
+    sources: ['native/compositor/*.cpp'],
+    configure: () => ({ args: [] }),
+  },
   layout: {
     source: '.',
     sources: ['native/layout/*.cpp', 'native/runtime/*.cpp'],
