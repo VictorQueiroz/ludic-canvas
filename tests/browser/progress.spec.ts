@@ -1,8 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { control, expect, test } from '../controls.ts';
 
 test('indeterminate progress updates only moving native scroll tiles', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=progress');
-  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
   const result = await page.evaluate(() => {
     const c = window.nativeScrolling;

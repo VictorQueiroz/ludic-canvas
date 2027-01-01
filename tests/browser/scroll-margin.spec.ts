@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { control, expect, test } from '../controls.ts';
 
 for (const mode of ['native', 'canvas']) {
   test(`the final flow margin reaches the end of a ${mode} scroll region`, async ({ page }) => {
     await page.goto('/tests/browser/native-scrolling/?margin&kind=' + (mode === 'native' ? 'required' : 'canvas'));
-    await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
     const observed = await page.evaluate(() => {
       const { root, scroll, errors } = window.nativeScrolling;
       scroll.scrollTo(10000);

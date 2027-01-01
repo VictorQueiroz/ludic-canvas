@@ -368,9 +368,9 @@ struct Squares final : Font {
       return {};
     const int size = static_cast<int>(side * scale);
     GlyphPicture picture{.top = -size, .width = size, .height = size, .colored = glyph == 2, .pixels = {}};
+    const std::uint8_t other = glyph == 2 ? 0 : 255;
     for (int pixel = 0; pixel < size * size; pixel++)
-      picture.pixels.insert(picture.pixels.end(), {255, std::uint8_t(glyph == 2 ? 0 : 255),
-                                                   std::uint8_t(glyph == 2 ? 0 : 255), 255});
+      picture.pixels.insert(picture.pixels.end(), {255, other, other, 255});
     return picture;
   }
 };

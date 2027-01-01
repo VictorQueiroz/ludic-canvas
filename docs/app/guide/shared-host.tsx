@@ -21,8 +21,8 @@ host.destroy(); // Every root that is left, then the context.`}</Code>
       <p>
         The host owns the context, shaders, fonts, compiled layout module and frame loop. Set <code>renderer</code>,{' '}
         <code>fonts</code> and <code>layout</code> in <code>createUIHost</code>. Each root keeps its own canvas, size,
-        images, input, focus, accessibility and <code>onError</code>. A root that throws while drawing stops alone.
-        Without a host, roots work as before.
+        images, input, focus and <code>onError</code>. A root that throws while drawing stops alone. Without a host,
+        roots work as before.
       </p>
       <p>
         The roots share a thread too. A slow one still delays the others; <code>onSlowFrame</code> only says which. It
