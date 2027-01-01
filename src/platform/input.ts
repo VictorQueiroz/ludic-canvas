@@ -186,6 +186,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     }
     this.#syncTextCaret();
   }
+  protected override focusedControl() {
+    return this.#focused;
+  }
   #reveal(node: HostNode) {
     if (focusPath(node, true, this.#projected)) this.interruptFocus(node);
   }
@@ -507,7 +510,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       if (modal && !this.#returns.has(modal))
         this.#returns.set(
           modal,
-          previous && removed(previous) ? this.#returns.get(previous) : this.#focused?.semanticKey,
+          previous && removed(previous)
+            ? this.#returns.get(previous)
+            : (this.#focused ?? this.pressedFocus)?.semanticKey,
         );
       for (const [scope, target] of [...this.#returns].reverse())
         if (removed(scope)) {

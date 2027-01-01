@@ -567,6 +567,9 @@ export class InputSystem extends PointerRouter {
       ([node, button]) => (includeUnmounted || !node.unmounted) && button === document.activeElement,
     )?.[0];
   }
+  protected override focusedControl() {
+    return this.#focused();
+  }
   #eligible() {
     return [...this.#controls].filter(
       ([n, button]) => !disabled(button) && !n.props.disabled && !n.unmounted && inside(n, this.modal),
@@ -791,9 +794,10 @@ export class InputSystem extends PointerRouter {
         const active =
           document.activeElement instanceof HTMLElement &&
           document.activeElement !== document.body &&
-          document.activeElement !== document.documentElement
+          document.activeElement !== document.documentElement &&
+          document.activeElement !== this.#canvas
             ? document.activeElement
-            : this.#canvas;
+            : ((this.pressedFocus && this.#controls.get(this.pressedFocus)) ?? this.#canvas);
         this.#modalFocus.set(modal, previous ?? active);
       }
       this.paintedModal = modal;

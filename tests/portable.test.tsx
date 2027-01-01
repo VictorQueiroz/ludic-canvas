@@ -1382,6 +1382,40 @@ describe('portable UI contract', () => {
     ui.destroy();
   });
 
+  it('returns focus from a dialog to the pressed control only if that had focus before', async () => {
+    const { ui, host } = await fixture();
+    function Scene() {
+      const [open, setOpen] = useState(false);
+      return (
+        <View>
+          <Button id="open" label="Open" style={{ width: 80, height: 40 }} onPress={() => setOpen(true)} />
+          <Dialog label="Dialog" open={open} onOpenChange={setOpen}>
+            <Button id="close" label="Close" onPress={() => {}} />
+          </Dialog>
+        </View>
+      );
+    }
+    ui.render(<Scene />);
+    await settle();
+    ui.frame(0);
+    const pointer = { ...key(''), x: 20, y: 20, pointerId: 1, pointerType: 'mouse', button: 0 } as const;
+    const control = (id: string) => host.semantics.find((n) => n.id === id)?.key;
+    for (const focused of [false, true]) {
+      if (focused) ui.focus('open');
+      expect(host.focused === control('open')).toBe(focused);
+      host.dispatch({ ...pointer, type: 'pointerdown', buttons: 1 });
+      host.dispatch({ ...pointer, type: 'pointerup', buttons: 0 });
+      await settle();
+      ui.frame(16);
+      expect(host.focused).toBe(control('close'));
+      host.dispatch(key('Escape'));
+      await settle();
+      ui.frame(32);
+      expect(host.focused).toBe(focused ? control('open') : undefined);
+    }
+    ui.destroy();
+  });
+
   it('preserves editor identity, controlled values and external resets during composition', async () => {
     const { ui, host } = await fixture();
     const ref = createRef<TextInputHandle>();
