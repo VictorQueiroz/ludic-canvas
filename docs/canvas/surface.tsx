@@ -27,6 +27,8 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
 
   let ui: UIRoot | undefined;
   let frame = 0;
+  let settleFrame = 0;
+  let resizeFrame = 0;
   let quiet = 0;
   let laidOut = 0;
   let height = 0;
@@ -57,10 +59,12 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     else if (!frame && !waiting) settle();
   };
   // Boxes are reported after the frame that lays them out, and ask for the next one if they moved.
-  const settle = () =>
-    requestAnimationFrame(() => {
+  const settle = () => {
+    settleFrame ||= requestAnimationFrame(() => {
+      settleFrame = 0;
       if (!frame && !waiting && !ui?.frames?.needed()) root.removeAttribute('data-stale');
     });
+  };
   const nativeHeader = () => document.querySelector('body > header')?.getBoundingClientRect().bottom ?? 0;
   const reveal = () => {
     shown = true;
@@ -172,8 +176,18 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     },
     onContextRestored: mount,
   });
+  signal.throwIfAborted();
+  const resize = new ResizeObserver(() => {
+    resizeFrame ||= requestAnimationFrame(() => {
+      resizeFrame = 0;
+      refresh();
+    });
+  });
   signal.addEventListener('abort', () => {
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(settleFrame);
+    cancelAnimationFrame(resizeFrame);
+    resize.disconnect();
     clearTimeout(waiting);
     observer.disconnect();
     root.classList.remove('painted');
@@ -200,7 +214,7 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
   addEventListener('afterprint', () => print(false), listen);
   addEventListener('scroll', scrolled, listen);
   aside?.addEventListener('scroll', scrolled, listen);
-  new ResizeObserver(() => requestAnimationFrame(refresh)).observe(root);
+  resize.observe(root);
   addEventListener('resize', refresh, listen);
   for (const type of ['input', 'change', 'reset', 'toggle'])
     document.addEventListener(

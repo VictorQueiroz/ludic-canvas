@@ -155,11 +155,18 @@ export interface Framebuffer {
 
 export function createFramebuffer(gl: GL, width: number, height: number): Framebuffer {
   const texture = createTexture(gl, { width, height, data: null }, { premultiply: false });
-  const fbo = present(gl.createFramebuffer(), 'framebuffer');
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { fbo, texture };
+  let fbo: WebGLFramebuffer | undefined;
+  try {
+    fbo = present(gl.createFramebuffer(), 'framebuffer');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fbo, texture };
+  } catch (error) {
+    if (fbo) gl.deleteFramebuffer(fbo);
+    gl.deleteTexture(texture.handle);
+    throw error;
+  }
 }
 
 export function deleteFramebuffer(gl: GL, fb: Framebuffer | undefined) {
