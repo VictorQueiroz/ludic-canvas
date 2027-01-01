@@ -629,6 +629,7 @@ export class InputSystem extends PointerRouter {
       deltaZ: e.deltaZ,
       deltaMode,
       elastic: this.elasticWheel && trackpadLike(e),
+      notch: !trackpadLike(e) && !e.ctrlKey,
       timeStamp: e.timeStamp,
       shiftKey: e.shiftKey,
       ctrlKey: e.ctrlKey,

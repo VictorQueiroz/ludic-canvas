@@ -49,9 +49,9 @@ or a non-participating scroll region. Only movement cancels the platform default
 On browser-native surfaces, the starting offset is read directly from the
 viewport, including movement since the last frame.
 
-Set `smoothScrollSteps` to ease line and page wheel events on canvas regions.
+Set `smoothScrollSteps` to ease the notches of a mouse wheel on canvas regions, as browsers do.
 Add `keyboardScroll` as well to ease keyboard navigation. The two options are
-independent; neither changes browser-native scrolling ownership. Pixel deltas,
+independent; neither changes browser-native scrolling ownership. Trackpad deltas,
 continuous gesture phases and platform momentum stay direct.
 
 Repeated steps accumulate against the clamped destination, not the intermediate

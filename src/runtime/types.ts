@@ -403,7 +403,7 @@ export interface ViewProps extends Omit<CommonProps, 'role' | 'onPress'> {
   scrollContent?: { height: number; origin: number };
   /** Finite CSS-pixel offset computed once at the first positive viewport size along the axis. Queued commands take precedence. */
   initialScrollOffset?: (viewportSize: number) => number;
-  /** Ease discrete line/page wheel and keyboard steps on canvas. Does not enable keyboard focus. */
+  /** Ease mouse wheel notches and keyboard steps on canvas. Trackpads stay direct. Does not enable keyboard focus. */
   smoothScrollSteps?: boolean;
   /** Browser presentation: auto selects supported native surfaces; canvas preserves custom input/rendering. */
   scrollMode?: ScrollMode;

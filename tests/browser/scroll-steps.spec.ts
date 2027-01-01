@@ -247,3 +247,37 @@ test('a wheel over a text field stops the surrounding seek and scrolls the field
   expect(result).toEqual({ queued: true, field: true, offset: 0 });
   await expect(notes).toHaveInfo({ scroll: [0, 2] });
 });
+
+test('a mouse wheel glides one notch at a time, and a trackpad moves with the fingers', async ({ page }) => {
+  await page.goto('/tests/browser/native-scrolling/?keys&steps&kind=canvas');
+  await expect(control(page, 'region', { name: 'Native rows' })).toHaveInfo({ tabIndex: 0 });
+  const result = await page.evaluate(() => {
+    const { pause, root, scroll } = window.nativeScrolling;
+    pause();
+    const offset = (later = 0) => {
+      root.frame(performance.now() + later);
+      return scroll.getSnapshot().offset;
+    };
+    const wheel = (deltaY: number, wheelDeltaY: number) => {
+      const event = new WheelEvent('wheel', {
+        deltaY,
+        clientX: 100,
+        clientY: 100,
+        bubbles: true,
+        cancelable: true,
+      });
+      // What tells a mouse from a trackpad.
+      Object.defineProperty(event, 'wheelDeltaY', { value: wheelDeltaY });
+      document.querySelector('canvas')?.dispatchEvent(event);
+    };
+    offset();
+    wheel(100, -120);
+    const begun = offset();
+    wheel(100, -120);
+    const settled = offset(1000);
+    wheel(20, -60);
+    return { begun, settled, trackpad: offset(1000) };
+  });
+  expect(result.begun).toBeLessThan(90);
+  expect(result).toMatchObject({ settled: 200, trackpad: 220 });
+});
