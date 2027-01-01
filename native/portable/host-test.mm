@@ -1,9 +1,9 @@
-#include "macos.hpp"
+#include "app.hpp"
+#include "view.hpp"
+#include <cstdlib>
 #include <iostream>
 #include "semantic-delta.hpp"
 #include <array>
-
-NSArray *applySemanticDelta(NSArray *, std::span<const uint8_t>);
 
 // Observe the native event boundary without adding inspection APIs to the host.
 @interface LCRecordingView : LCView
@@ -242,6 +242,23 @@ int main() try {
     [view dispose];
     window.delegate = nil;
     [window close];
+
+    // As after the last window has closed: nobody touches the application any more.
+    __block bool ended = false;
+    LCDelegate *last = [[LCDelegate alloc] init];
+    [NSTimer scheduledTimerWithTimeInterval:0.5
+                                    repeats:NO
+                                      block:^(NSTimer *) {
+                                        [last applicationShouldTerminate:NSApp];
+                                      }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      if (ended)
+        return;
+      std::cerr << "FAIL: the application does not end without another event\n";
+      std::_Exit(1);
+    });
+    [NSApp run];
+    ended = true;
     if (!failures)
       std::cout << "AppKit editor replacement and window focus contracts passed.\n";
     return failures ? 1 : 0;

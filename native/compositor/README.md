@@ -18,7 +18,7 @@ The package ships it as `assets/compositor.wasm`, and
 | [shaders.hpp](shaders.hpp)                     | The web renderer's shaders, generated from `src/gfx/batch.ts` by `node tools/compositor/shaders.ts`          |
 | [egl.hpp](egl.hpp)                             | An OpenGL ES context from ANGLE or Mesa                                                                      |
 | [offscreen.hpp](offscreen.hpp)                 | Draws without a window, and reads the pixels back                                                            |
-| [macos](macos)                                 | A thread that follows the display, and pictures for Core Animation. Not used by a host yet                   |
+| [macos](macos)                                 | A root in a view: a thread that follows the display, its pictures, and the text fields that move with them   |
 | [contract.cpp](contract.cpp)                   | Tests of frames and motion                                                                                   |
 | [executor-contract.cpp](executor-contract.cpp) | The same tests on both executors, with a painter that only records                                           |
 | [gl-contract.cpp](gl-contract.cpp)             | Draws with the real graphics library and checks the pixels                                                   |

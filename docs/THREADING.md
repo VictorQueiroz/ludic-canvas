@@ -510,7 +510,8 @@ submitted pictures:
   bounces at an end. The page stops there and hands the rest of the travel to the
   region around it. With two formulas, hit testing would disagree with the picture. So
   the page sends the rest of its own path once, as keyframes that stay within 0.1
-  pixels of it. Phase 4 must choose one behavior for native hosts.
+  pixels of it. Native hosts stop at an end too, and macOS sends the coast itself. So there
+  the compositor needs neither formula.
 - **WebKit draws by a timer in the worker,** which brought it from about 51 to 59
   pictures a second. Whether each one reaches the screen needs a real display.
 - **Without a graphics card, the page draws.** Input was up to 17 times slower through
