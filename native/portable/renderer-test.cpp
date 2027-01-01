@@ -291,6 +291,24 @@ int main() {
       paragraph.padding.push_back({0, 2, 0, 4});
       const auto padded = lc::shapeText(paragraph);
       check(std::abs(padded->width - plain->width - 8) < 0.01);
+      // As in the atlas, padding stays beside drawn characters and a later span replaces earlier room.
+      const auto extra = [&](const char *text, std::vector<lc::TextPadding> pads) {
+        paragraph.text = text;
+        paragraph.padding.clear();
+        const auto bare = lc::shapeText(paragraph)->width;
+        paragraph.padding = std::move(pads);
+        return static_cast<double>(lc::shapeText(paragraph)->width - bare);
+      };
+      const auto near = [](double value, double expected) { return std::abs(value - expected) < 0.01; };
+      paragraph.rich = true;
+      check(near(extra("**A**", {{0, 5, 0, 4}}), 8));
+      paragraph.rich = false;
+      check(near(extra("A\u200B", {{0, 2, 0, 4}}), 8));
+      check(near(extra("\u200BA", {{0, 2, 0, 4}}), 8));
+      check(near(extra("AB\u200B", {{2, 3, 0, 4}}), 0));
+      check(near(extra("ABCD", {{0, 2, 0, 4}, {0, 2, 1, 2}}), 4));
+      check(near(extra("ABCD", {{0, 4, 0, 4}, {1, 2, 1, 3}}), 14));
+      check(near(extra("ABCD", {{1, 2, 0, 3}, {0, 4, 1, 4}}), 8));
     }
     // A system-only cascade cannot satisfy both orders for the same text.
     // Inspect the glyph IDs and faces retained for Skia, not just the advances.

@@ -5,7 +5,9 @@
 #import <AppKit/AppKit.h>
 #import <CoreFoundation/CFStringTokenizer.h>
 #import <CoreText/CoreText.h>
+#include <algorithm>
 #include <cmath>
+#include <map>
 #include <type_traits>
 #include <utility>
 
@@ -71,6 +73,11 @@ NSAttributedStringKey const heightKey = @"LudicHeight";
 NSAttributedStringKey const leadKey = @"LudicLead";
 NSAttributedStringKey const tailKey = @"LudicTail";
 
+bool undrawn(unichar code) {
+  return code == '\n' || code == '\r' || code == 0xAD || (code >= 0x200B && code <= 0x200D) ||
+         (code >= 0xFE00 && code <= 0xFE0F);
+}
+
 // Resolve source offsets before removing markers or expanding capitals. A
 // composed character takes the style of its first UTF-16 unit.
 NSAttributedString *styledText(const TextRequest &request, NSString *text) {
@@ -82,38 +89,50 @@ NSAttributedString *styledText(const TextRequest &request, NSString *text) {
       throw std::runtime_error("Invalid native text span");
     previous = span.end;
   }
-  struct Edges {
-    std::pair<uint32_t, double> lead, tail;
+  const auto marker = [&](NSUInteger at) {
+    return request.rich && at + 1 < text.length && [text characterAtIndex:at] == '*' &&
+           [text characterAtIndex:at + 1] == '*';
   };
-  std::unordered_map<NSUInteger, Edges> edges;
-  const auto boundary = [&](NSUInteger offset) {
-    if (offset >= text.length)
-      return text.length;
-    const auto range = [text rangeOfComposedCharacterSequenceAtIndex:offset];
-    return range.location == offset ? offset : NSMaxRange(range);
-  };
-  for (const auto &pad : request.padding) {
-    if (!(pad.room >= 0 && pad.room <= 1e6) || pad.end < pad.start)
-      throw std::runtime_error("Invalid native text padding");
-    const auto first = boundary(pad.start), end = boundary(pad.end);
-    if (first >= end)
-      continue;
-    const auto last = [text rangeOfComposedCharacterSequenceAtIndex:end - 1].location;
-    auto &lead = edges[first].lead;
-    lead = std::max(lead, {pad.order, pad.room});
-    auto &tail = edges[last].tail;
-    tail = std::max(tail, {pad.order, pad.room});
+  // Room goes beside the first and last characters that are drawn, as in the
+  // atlas: not beside emphasis markers, line breaks and wrapping controls.
+  std::map<NSUInteger, double> leads, tails;
+  if (std::ranges::any_of(request.padding, [](const TextPadding &pad) { return pad.room != 0; })) {
+    std::vector<NSUInteger> drawn;
+    for (NSUInteger at = 0; at < text.length;) {
+      if (marker(at)) {
+        at += 2;
+        continue;
+      }
+      if (!undrawn([text characterAtIndex:at]))
+        drawn.push_back(at);
+      at = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:at]);
+    }
+    auto pads = request.padding;
+    std::ranges::stable_sort(pads, {}, &TextPadding::order);
+    for (const auto &pad : pads) {
+      if (!(pad.room >= 0 && pad.room <= 1e6) || pad.end < pad.start)
+        throw std::runtime_error("Invalid native text padding");
+      const auto first = std::ranges::lower_bound(drawn, pad.start), end = std::ranges::lower_bound(drawn, pad.end);
+      if (first >= end)
+        continue;
+      // A later span replaces what earlier ones left at the characters it covers.
+      for (auto *side : {&leads, &tails})
+        side->erase(side->lower_bound(*first), side->upper_bound(*std::prev(end)));
+      leads[*first] = pad.room;
+      tails[*std::prev(end)] = pad.room;
+    }
   }
+  const auto edged = [&](NSUInteger at) { return leads.contains(at) || tails.contains(at); };
+  const auto room = [](const std::map<NSUInteger, double> &side, NSUInteger at) {
+    const auto found = side.find(at);
+    return found == side.end() ? 0 : found->second;
+  };
 
   auto result = [[NSMutableAttributedString alloc] init];
   size_t index = 0;
   bool bold = false;
   NSFont *font = nil;
   int current = -2;
-  const auto marker = [&](NSUInteger at) {
-    return request.rich && at + 1 < text.length && [text characterAtIndex:at] == '*' &&
-           [text characterAtIndex:at + 1] == '*';
-  };
   for (NSUInteger start = 0; start < text.length;) {
     if (marker(start)) {
       bold = !bold;
@@ -130,22 +149,21 @@ NSAttributedString *styledText(const TextRequest &request, NSString *text) {
       font = face(style, bold);
       current = slot;
     }
-    const auto edge = edges.find(start);
     auto end = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:start]);
     // Append a stretch at once, not an attributed string per character.
-    if (edge == edges.end()) {
+    if (!edged(start)) {
       const auto limit = index == request.spans.size() ? text.length
                          : slot < 0 ? request.spans[index].start : request.spans[index].end;
-      while (end < limit && end < text.length && !marker(end) && !edges.contains(end))
+      while (end < limit && end < text.length && !marker(end) && !edged(end))
         end = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:end]);
     }
-    const auto [lead, tail] = edge == edges.end() ? Edges{} : edge->second;
+    const double lead = room(leads, start), tail = room(tails, start);
     // Kern participates in the typesetter's width probes. Reserve both
     // edges in the advance, then inset the leading glyph at draw time.
-    const double kern = style.tracking * style.size + lead.second + tail.second;
+    const double kern = style.tracking * style.size + lead + tail;
     NSMutableDictionary *attrs = [@{NSFontAttributeName : font, emphasisKey : @(bold), spanKey : @(slot),
                                     heightKey : @(style.size * style.lineHeight),
-                                    leadKey : @(lead.second), tailKey : @(tail.second)} mutableCopy];
+                                    leadKey : @(lead), tailKey : @(tail)} mutableCopy];
     if (kern != 0 || !request.kerning)
       attrs[NSKernAttributeName] = @(kern);
     NSString *part = [text substringWithRange:NSMakeRange(start, end - start)];
