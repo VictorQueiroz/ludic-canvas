@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <iterator>
+#include <utility>
 
 namespace lc::desktop {
 namespace {
@@ -372,6 +373,17 @@ GtkHostWindow::Item GtkHostWindow::makeField(const Node &node) {
                        }
                    }),
                    this);
+  // GtkEntry has a limit of its own. A text view refuses what does not fit.
+  if (item.scroller != nullptr)
+    g_signal_connect(changes, "insert-text",
+                     G_CALLBACK(+[](GtkTextBuffer *buffer, GtkTextIter *, char *text, int bytes, gpointer data) {
+                       for (const auto &[key, each] : self(data).items_)
+                         if (each.scroller != nullptr && each.longest &&
+                             gtk_text_view_get_buffer(GTK_TEXT_VIEW(each.field)) == buffer &&
+                             gtk_text_buffer_get_char_count(buffer) + g_utf8_strlen(text, bytes) > *each.longest)
+                           g_signal_stop_emission_by_name(buffer, "insert-text");
+                     }),
+                     this);
   g_signal_connect(item.text, "preedit-changed", G_CALLBACK(+[](GtkWidget *text, char *written, gpointer data) {
                      if (const auto found = self(data).items_.find(self(data).keyOf(text));
                          found != self(data).items_.end())
@@ -465,13 +477,16 @@ void GtkHostWindow::describe(Item &item, const Node &node) {
 
 void GtkHostWindow::fill(Item &item, const Node &node) {
   const bool enabled = !node.flag(tag::disabled) && !node.flag(tag::hidden);
-  const bool writable = enabled && !node.flag(tag::editorReadOnly);
+  item.longest.reset();
+  if (node.has(tag::editorMaxLength))
+    item.longest = static_cast<int>(std::clamp(node.number(tag::editorMaxLength), 0.0, 1e9));
+  // GtkEntry takes a limit of zero for none.
+  const bool writable = enabled && !node.flag(tag::editorReadOnly) && item.longest != 0;
   const auto &value = node.text(tag::editorValue);
   const auto &align = node.text(tag::editorTextStyleTextAlign);
   const bool keep = item.composing || ahead(node.key()) || textOf(item.field) == value;
   gtk_widget_set_opacity(item.widget.get(), node.number(tag::opacity, 1));
   gtk_widget_set_sensitive(item.field, enabled ? TRUE : FALSE);
-  item.longest = static_cast<int>(std::clamp(node.number(tag::editorMaxLength), 0.0, 1e9));
   if (item.scroller != nullptr) {
     auto *const view = GTK_TEXT_VIEW(item.field);
     gtk_text_view_set_editable(view, writable ? TRUE : FALSE);
@@ -484,7 +499,10 @@ void GtkHostWindow::fill(Item &item, const Node &node) {
     GtkTextIter start, end;
     gtk_text_buffer_get_selection_bounds(buffer, &start, &end);
     const int first = gtk_text_iter_get_offset(&start), last = gtk_text_iter_get_offset(&end);
+    // The limit is for the user, not for the application.
+    const auto longest = std::exchange(item.longest, std::nullopt);
     gtk_text_buffer_set_text(buffer, value.data(), static_cast<int>(value.size()));
+    item.longest = longest;
     gtk_text_buffer_get_iter_at_offset(buffer, &start, first);
     gtk_text_buffer_get_iter_at_offset(buffer, &end, last);
     gtk_text_buffer_select_range(buffer, &start, &end);
@@ -497,7 +515,7 @@ void GtkHostWindow::fill(Item &item, const Node &node) {
   gtk_entry_set_input_purpose(entry, secret ? GTK_INPUT_PURPOSE_PASSWORD : GTK_INPUT_PURPOSE_FREE_FORM);
   gtk_entry_set_placeholder_text(entry, node.has(tag::editorPlaceholder) ? node.text(tag::editorPlaceholder).c_str()
                                                                          : nullptr);
-  gtk_entry_set_max_length(entry, std::min(item.longest, 65535));
+  gtk_entry_set_max_length(entry, std::min(item.longest.value_or(0), 65535));
   gtk_editable_set_editable(editable, writable ? TRUE : FALSE);
   gtk_editable_set_alignment(editable, align == "center" ? 0.5F : align == "right" ? 1.0F : 0.0F);
   if (keep)

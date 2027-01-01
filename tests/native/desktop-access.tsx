@@ -61,6 +61,7 @@ function App() {
       <TextArea
         label="Notes"
         value={notes}
+        maxLength={3}
         style={{ height: 80, width: 240 }}
         onValueChange={(next) => {
           console.log(`notes ${JSON.stringify(next)}`);

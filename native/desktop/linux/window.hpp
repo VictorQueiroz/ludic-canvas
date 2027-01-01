@@ -4,6 +4,7 @@
 #include "desktop/window.hpp"
 #include "widgets.hpp"
 
+#include <optional>
 #include <set>
 
 namespace lc::desktop {
@@ -35,7 +36,8 @@ private:
     GtkWidget *text = nullptr;
     /** An input method is at work in it. */
     bool composing = false;
-    int longest = 0;
+    /** The most characters that a user may write, if there is a limit. */
+    std::optional<int> longest;
   };
 
   Paint paint_;

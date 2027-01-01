@@ -139,9 +139,12 @@ def user(top):
     xdotool("key", "Return")
     xdotool("type", "b")
     heard('notes "a\\nb"')
+    # It is full now.
+    xdotool("type", "c")
     # A control that the canvas shows takes keys too.
     click("Wind")
     heard("wind false")
+    check([line for line in said if line.startswith("notes ")][-1] == 'notes "a\\nb"', "no more than three characters")
     xdotool("key", "space")
     heard("wind true", 2)
     # One notch.
