@@ -29,11 +29,13 @@ template <class Visit> void walk(std::span<const float> commands, const Visit &v
   }
 }
 
+Rect clipBox(Scene::Record r) {
+  return {.left = r[2], .top = r[3], .right = r[2] + r[4], .bottom = r[3] + r[5]};
+}
+
+/** The part of a surface that a clip command can leave visible. */
 Rect clipped(const Transform &place, const Rect &inherited, Scene::Record r) {
-  if (r[1] == 0)
-    return inherited;
-  return inherited.intersect(
-      place.bounds({.left = r[2], .top = r[3], .right = r[2] + r[4], .bottom = r[3] + r[5]}));
+  return r[1] == 0 ? inherited : inherited.intersect(place.bounds(clipBox(r)));
 }
 } // namespace
 
@@ -181,10 +183,12 @@ bool GlPainter::draw(const Scene &scene, double now) {
         return end;
       deepest = std::max(deepest, depth_);
     } else if (op == DrawOp::layerClose) {
-      close(level, levels[levels.size() - 2]);
+      endClip(levels);
+      close(levels.back(), levels[levels.size() - 2]);
       levels.pop_back();
     } else if (op == DrawOp::clip) {
-      level.current = clipped(level.place, level.inherited, record);
+      clip(levels, record);
+      deepest = std::max(deepest, depth_);
     } else if (const auto drawn = shape(level.place, record, scene.images())) {
       emit(*drawn, level.alpha, level.current);
     }
@@ -234,15 +238,43 @@ bool GlPainter::open(const Scene &scene, std::vector<Level> &levels, Scene::Reco
                         .box = box,
                         .radius = radius};
       level.alpha = 1;
-      flush();
-      begin(depth_ + 1);
-      scissor(level.pass->region);
-      gl_.Clear(gl::colorBufferBit);
-      counts_.passes++;
+      divert(*level.pass);
     }
   }
   levels.push_back(level);
   return true;
+}
+
+void GlPainter::divert(const Pass &pass) {
+  flush();
+  begin(depth_ + 1);
+  scissor(pass.region);
+  gl_.Clear(gl::colorBufferBit);
+  counts_.passes++;
+}
+
+void GlPainter::clip(std::vector<Level> &levels, Scene::Record record) {
+  endClip(levels);
+  auto &level = levels.back();
+  level.current = clipped(level.place, level.inherited, record);
+  // A scissor cuts along pixels, so a turned box needs a mask.
+  if (record[1] == 0 || level.place.upright() || level.current.empty())
+    return;
+  Level inner{.place = level.place, .inherited = level.current, .current = level.current, .turnedClip = true};
+  inner.pass = Pass{.region = level.current.pixels(),
+                    .alpha = level.alpha,
+                    .cut = true,
+                    .place = level.place,
+                    .box = clipBox(record)};
+  divert(*inner.pass);
+  levels.push_back(inner);
+}
+
+void GlPainter::endClip(std::vector<Level> &levels) {
+  if (!levels.back().turnedClip)
+    return;
+  close(levels.back(), levels[levels.size() - 2]);
+  levels.pop_back();
 }
 
 void GlPainter::close(const Level &level, const Level &parent) {
@@ -263,7 +295,8 @@ void GlPainter::close(const Level &level, const Level &parent) {
     shape.shape = {width, height, 0, 0};
   } else {
     const float scale = pass.place.scale();
-    const float halfWidth = pass.box.right / 2 * scale, halfHeight = pass.box.bottom / 2 * scale;
+    const float halfWidth = (pass.box.right - pass.box.left) / 2 * scale;
+    const float halfHeight = (pass.box.bottom - pass.box.top) / 2 * scale;
     shape.place = pass.place;
     shape.box = pass.box;
     shape.pad = 1;

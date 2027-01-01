@@ -228,6 +228,36 @@ void clips(Root &root) {
   expect(p.at(36, 56) == clear && p.at(64, 84) == clear);
 }
 
+/** A clip command turns with its layer, whether or not the layer clips too. */
+void turnedClips(Root &root) {
+  Writer frame;
+  // The layer's middle is at (50, 50). The clip is a diamond about 28 wide around it.
+  open(frame, 1, {.w = 100, .h = 100, .rotation = std::numbers::pi_v<float> / 4});
+  frame.write(DrawOp::clip, {1, 40, 40, 20, 20});
+  box(frame, 0, 0, 100, 100, {1, 0, 0, 1});
+  // A layer inside is cut as well. Its own clip, a strip, cuts further.
+  open(frame, 2, {.w = 100, .h = 100});
+  frame.write(DrawOp::clip, {1, 0, 48, 100, 4});
+  box(frame, 0, 0, 100, 100);
+  frame.close();
+  // The next command replaces the clip, and the last one ends it.
+  frame.write(DrawOp::clip, {1, 0, 0, 10, 10});
+  box(frame, 0, 0, 100, 100);
+  frame.write(DrawOp::clip);
+  box(frame, 90, 90, 10, 10);
+  frame.close();
+  const auto &p = root.show(frame);
+  expect(p.at(50, 40) == red && p.at(40, 50) == red && p.at(50, 50) == white);
+  // Inside the upright box around the diamond, but outside the diamond.
+  expect(p.at(39, 39) == clear && p.at(60, 39) == clear && p.at(39, 60) == clear && p.at(60, 60) == clear);
+  // Half a pixel past its upper corner, where the soft edge has ended.
+  expect(p.at(50, 35) == clear && p.at(50, 37) == red);
+  // The strip runs from the top left to the bottom right, and only inside the diamond.
+  expect(p.at(45, 45) == white && p.at(54, 54) == white && p.at(35, 35) == clear);
+  // The corners of the layer: its first is straight up, its last straight down and off the surface.
+  expect(p.at(50, 30) == clear);
+}
+
 /** Layers turn and scale about their anchor, and the surface may have more pixels than units. */
 void placement(Root &root) {
   Writer frame;
@@ -310,7 +340,7 @@ int main(int count, char **arguments) {
   if (!drawsAtAll())
     return 1;
   expect(live == 0);
-  for (const auto &test : {shapes, images, groups, clips, placement, manyShapes}) {
+  for (const auto &test : {shapes, images, groups, clips, turnedClips, placement, manyShapes}) {
     {
       Root root;
       test(root);
