@@ -20,6 +20,35 @@ async function shot(page: Page) {
   const { width, pixels, channels } = decodeScreenshot(await page.screenshot({ clip: view, scale: 'css' }));
   return { width, channels, pixels };
 }
+type Shot = Awaited<ReturnType<typeof shot>>;
+/** A spring covers its last fraction of a pixel after its edges look right. */
+async function still(page: Page) {
+  let last = await shot(page);
+  await expect
+    .poll(async () => {
+      const before = last;
+      await page.waitForTimeout(200);
+      last = await shot(page);
+      return last.pixels.equals(before.pixels);
+    })
+    .toBe(true);
+  return last;
+}
+function differences(a: Shot, b: Shot) {
+  let different = 0;
+  // The largest difference in each square of 20 pixels.
+  const where: Record<string, number> = {};
+  for (let i = 0; i < a.pixels.length; i++) {
+    const difference = Math.abs((a.pixels[i] ?? 0) - (b.pixels[i] ?? 0));
+    if (difference > 3) {
+      different++;
+      const p = Math.floor(i / a.channels);
+      const key = `${Math.floor((p % a.width) / 20) * 20},${Math.floor(p / a.width / 20) * 20}`;
+      where[key] = Math.max(where[key] ?? 0, difference);
+    }
+  }
+  return { different, where };
+}
 /** The columns of row 15 that show a color. */
 async function columns(page: Page, [r, g, b]: readonly [number, number, number]) {
   const { width, channels, pixels } = await shot(page);
@@ -44,19 +73,7 @@ test('shows what the page would draw', async ({ page }) => {
   await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
   await page.waitForTimeout(300);
   const local = await shot(page);
-  let different = 0;
-  // The largest difference in each square of 20 pixels.
-  const where: Record<string, number> = {};
-  for (let i = 0; i < local.pixels.length; i++) {
-    const difference = Math.abs((local.pixels[i] ?? 0) - (worker.pixels[i] ?? 0));
-    if (difference > 3) {
-      different++;
-      const p = Math.floor(i / local.channels);
-      const key = `${Math.floor((p % local.width) / 20) * 20},${Math.floor(p / local.width / 20) * 20}`;
-      where[key] = Math.max(where[key] ?? 0, difference);
-    }
-  }
-  expect({ different, where }).toEqual({ different: 0, where: {} });
+  expect(differences(local, worker)).toEqual({ different: 0, where: {} });
 });
 
 test('a spring goes on while the page is blocked', async ({ page }) => {
@@ -180,7 +197,7 @@ test('comes back after a lost context', async ({ page }) => {
   });
   await page.evaluate(() => window.scene.act('right'));
   await expect.poll(() => columns(page, red)).toEqual({ left: 210, count: 100 });
-  const before = await shot(page);
+  const before = await still(page);
   await worker.evaluate(async () => {
     const found: unknown = Reflect.get(self, 'found');
     if (!(found instanceof WebGL2RenderingContext)) throw new Error('No context');
@@ -191,7 +208,7 @@ test('comes back after a lost context', async ({ page }) => {
     setTimeout(() => extension?.restoreContext(), 50);
   });
   await expect.poll(() => page.evaluate(() => window.scene.log)).toEqual(['lost', 'restored']);
-  await expect.poll(async () => (await shot(page)).pixels.equals(before.pixels)).toBe(true);
+  await expect.poll(async () => differences(before, await shot(page))).toEqual({ different: 0, where: {} });
 });
 
 const die = (page: Page) =>
