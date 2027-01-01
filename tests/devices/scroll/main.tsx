@@ -1,0 +1,61 @@
+// A list that fills the page. The color of a row tells its number, so a picture of the screen tells how far
+// the list has scrolled. The fields are colored by the browser, and yellow shows where no tile is ready.
+import { createUI, ScrollArea, TextInput, View } from '../../../src/index.ts';
+import { present } from '../../../src/present.ts';
+import { rowColor, ROW_HEIGHT, ROWS } from './rows.ts';
+
+const scrollMode = new URLSearchParams(location.search).get('mode') === 'canvas' ? 'canvas' : 'native';
+const errors: string[] = [];
+const report = (more: object) =>
+  navigator.sendBeacon('/scroll-report', JSON.stringify({ errors, userAgent: navigator.userAgent, ...more }));
+const root = await createUI({
+  canvas: present(document.querySelector('canvas'), 'canvas'),
+  clearColor: '#ffff00',
+  scrollMode,
+  maxDpr: 3,
+  compositor: { software: true },
+  onError: (error) => errors.push(String(error)),
+});
+root.render(
+  <ScrollArea label="List" style={{ width: '100%', height: '100%', background: '#ffff00' }}>
+    {Array.from({ length: ROWS }, (_, index) => (
+      <View key={index} style={{ height: ROW_HEIGHT, justifyContent: 'center', background: rowColor(index) }}>
+        <TextInput
+          label={`Field ${index}`}
+          value=""
+          onValueChange={() => {}}
+          style={{ marginLeft: 80, width: 80, height: 40 }}
+        />
+      </View>
+    ))}
+  </ScrollArea>,
+);
+const scrolled = () => root.scrollDiagnostics?.()[0];
+/** The page does nothing for `ms`, and says so just before and just after. */
+function block(ms: number) {
+  report({ state: 'blocked' });
+  // Lets the message leave.
+  setTimeout(() => {
+    const end = performance.now() + ms;
+    while (performance.now() < end);
+    report({ state: 'free' });
+  }, 100);
+}
+setTimeout(() => {
+  report({
+    state: 'ready',
+    backend: root.rendererInfo?.backend,
+    presentation: scrolled()?.presentation,
+    tiles: scrolled()?.tiles,
+    scale: devicePixelRatio,
+    viewport: [innerWidth, innerHeight],
+  });
+  const obey = async () => {
+    for (;;) {
+      const order: unknown = await (await fetch('/scroll-order')).json();
+      if (typeof order === 'number' && order > 0) block(order);
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  };
+  obey().catch((error: unknown) => errors.push(String(error)));
+}, 2000);
