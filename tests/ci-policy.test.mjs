@@ -33,6 +33,7 @@ describe('CI applicability', () => {
       'cmake/toolchains/fontgen-wasi.cmake',
       'CMakeLists.txt',
       'native/engine/check.sh',
+      'native/engine/quiet.hpp',
       'tools/ci/check-wasm.sh',
       '.github/workflows/ci.yml',
       'assets/layout.wasm',

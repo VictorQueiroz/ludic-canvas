@@ -19,9 +19,13 @@ target_include_directories(lc_layout PRIVATE native/runtime)
 target_link_libraries(lc_layout PRIVATE lc_yoga)
 target_compile_options(lc_layout PRIVATE -flto)
 lc_strict_warnings(lc_layout)
-# wasm-ld optimizes the bitcode objects without `-flto` here. With it, the SDK's clang also links
-# its bitcode libc, which adds 20 KB and system imports that the hosts do not provide.
-target_link_options(lc_layout PRIVATE -Wl,--lto-O3 -Wl,--strip-all -Wl,--gc-sections)
+# Nothing may write to stdio: it brings in formatting code and WASI imports, a different set with each
+# SDK. Yoga's default logger and std::terminate are the only users. `--no-wasm-opt`: clang runs any
+# wasm-opt on PATH, which would make the bytes depend on the machine.
+set_source_files_properties("${yoga_SOURCE_DIR}/yoga/debug/Log.cpp" PROPERTIES
+  COMPILE_OPTIONS "-include;${CMAKE_SOURCE_DIR}/native/engine/quiet.hpp")
+target_link_options(lc_layout PRIVATE --no-wasm-opt -Wl,--lto-O3 -Wl,--strip-all -Wl,--gc-sections
+  -Wl,--wrap=_ZSt9terminatev)
 set(LC_ASSET_DIR "${CMAKE_SOURCE_DIR}/assets" CACHE PATH "Destination for packaged Wasm")
 add_custom_command(TARGET lc_layout POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:lc_layout>" "${LC_ASSET_DIR}/layout.wasm")

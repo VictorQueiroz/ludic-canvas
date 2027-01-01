@@ -10,6 +10,7 @@ const wasmInputs = [
   'native/layout/',
   'native/runtime/',
   'native/engine/check.sh',
+  'native/engine/quiet.hpp',
   'tools/fontgen/',
   'tools/toolchain/',
   'tools/ci/',
