@@ -342,7 +342,7 @@ void backdrops(Root &root) {
   commit.commands = plain.data;
   root.compositor.receive(std::move(commit));
   const auto &large = root.present(0);
-  expect(near(large.at(50, 50), mixed, 4) && sharp(large) && large.at(150, 50) == clear);
+  expect(near(large.at(100, 100), mixed, 4) && large.at(97, 20) == red && large.at(102, 20) == blue);
 }
 
 /** An inner glow is brightest at its center, and stays inside its shape. */
