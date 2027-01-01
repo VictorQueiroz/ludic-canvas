@@ -20,6 +20,7 @@ jobs:
       verify: ${{ steps.plan.outputs.verify }}
       wasm: ${{ steps.plan.outputs.wasm }}
       native-macos: ${{ steps.plan.outputs.native-macos }}
+      native-windows: ${{ steps.plan.outputs.native-windows }}
       browser-tests: ${{ steps.plan.outputs.browser-tests }}
       browser-webkit: ${{ steps.plan.outputs.browser-webkit }}
     steps:
@@ -122,6 +123,60 @@ jobs:
         if: always()
         with:
           name: ci-stats-native-macos
+          path: build/ci/
+          if-no-files-found: ignore
+          retention-days: 14
+  # Windows has no OpenGL ES, so applications bring ANGLE. This builds the one they get and draws with it.
+  native-windows:
+    needs: plan
+    if: needs.plan.outputs.native-windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      LUDIC_NATIVE_JOBS: 4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Cache ANGLE
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: .toolchain/native/angle
+          key: angle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/native/angle.*') }}
+      - name: Build ANGLE from its pinned sources
+        run: |
+          set -euo pipefail
+          mkdir -p build/native/ci
+          node tools/ci/gate.ts 'ANGLE for Windows' -- npm run native:angle 2>&1 | tee build/native/ci/angle.log
+      # The tests prefer this build over the copy that the verify job fetches.
+      - name: Draw with that ANGLE
+        env:
+          CXX: clang++
+        run: |
+          set -euo pipefail
+          test -f .toolchain/native/angle/libEGL.dll
+          node tools/ci/gate.ts 'C++23 compositor with the built ANGLE' -- npm run compositor:test 2>&1 | tee build/native/ci/compositor-test.log
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: native-windows-report
+          path: |
+            build/native/ci/
+            .toolchain/native/angle/angle-build.json
+          include-hidden-files: true
+          retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: ci-stats-native-windows
           path: build/ci/
           if-no-files-found: ignore
           retention-days: 14
@@ -379,7 +434,7 @@ jobs:
   # missing results, failures and cancellations must block the pull request.
   browser:
     if: ${{ always() }}
-    needs: [plan, verify, native-macos, browser-tests, browser-webkit]
+    needs: [plan, verify, native-macos, native-windows, browser-tests, browser-webkit]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
