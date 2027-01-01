@@ -17,4 +17,6 @@ NSWindow *makeWindow(NSString *title, LCView *surface, LCDelegate *delegate);
 void setCursor(const std::string &name);
 void announce(LCView *surface, NSString *text);
 void installMenu();
+/** Makes -[NSApplication run] return, also when nothing else happens. Only for the main thread. */
+void stopApplication();
 } // namespace lc
