@@ -111,7 +111,8 @@ test('acquire repeated hardware workloads and an optional diagnostic trace', asy
       },
     });
     try {
-      await run(0, true);
+      // A canvas keeps the kind of context it had first.
+      await run(0, true, paired ? 'webgl2' : 'webgl1');
     } finally {
       await finishTrace(client, join(directory, 'diagnostic.trace.json.gz'));
       await client.detach();

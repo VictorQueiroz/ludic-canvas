@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { array, number, object, string, unknown } from '../lib/json.ts';
+import { array, boolean, number, object, string, unknown } from '../lib/json.ts';
 import { compare, type Observation } from './contrast.ts';
 
 const isMetric = object({ samples: array(number) });
@@ -14,7 +14,13 @@ const isReport = object({
   suite: string,
   workloadVersion: string,
   environment: unknown,
-  configuration: unknown,
+  configuration: object({
+    sampleFrames: number,
+    warmupFrames: number,
+    lifecycleCycles: number,
+    profile: boolean,
+    order: string,
+  }),
   errors: array(unknown),
   results: array(object({ workload: string, dimensions: unknown, cpuFrameMs: isMetric, frameIntervalMs: isMetric })),
 });
@@ -40,24 +46,31 @@ const directory = process.argv[2];
 if (!directory) throw new Error('Name the directory of a paired acquisition');
 const rows = new Map<string, Observation[]>();
 let revision: string | undefined;
-for (let block = 0; block < blocks; block++)
+for (let block = 0; block < blocks; block++) {
+  let blockOrder: string | undefined;
   for (const drawing of ['webgl2', 'worker'] as const) {
     const report = read(directory, `block-${block + 1}-${drawing}.json`);
     revision ??= report.revision;
     if (report.path.backend !== backends[drawing] || report.revision !== revision || report.errors.length)
       throw new Error(`Block ${block + 1} did not measure what it names`);
+    const { order, profile, ...settings } = report.configuration;
+    // The order of workloads alternates between blocks. Both ways of a block have the same.
+    blockOrder ??= order;
+    if (order !== blockOrder) throw new Error(`Block ${block + 1} has two orders of workloads`);
+    if (settings.sampleFrames !== 120 || settings.warmupFrames !== 20 || settings.lifecycleCycles !== 5)
+      throw new Error(`Block ${block + 1} was not measured as docs/COMPARISONS.md asks`);
     for (const { workload, dimensions, cpuFrameMs, frameIntervalMs } of report.results) {
       const { environment, suite, workloadVersion } = report;
-      // The order of workloads alternates between blocks, so it is the same within one.
-      const configuration = JSON.stringify({ environment, suite, workloadVersion, dimensions });
+      const configuration = JSON.stringify({ environment, suite, workloadVersion, dimensions, settings });
       const cpuP95Ms = p95(cpuFrameMs.samples);
       const row = {
-        ...{ block, cell: cells[drawing], configuration, fallback: false, profile: false, primary: cpuP95Ms },
+        ...{ block, cell: cells[drawing], configuration, fallback: false, profile, primary: cpuP95Ms },
         guards: { cpuP95Ms, intervalP95Ms: p95(frameIntervalMs.samples) },
       };
       rows.set(workload, [...(rows.get(workload) ?? []), row]);
     }
   }
+}
 console.log(`Revision ${revision}`);
 for (const [workload, list] of rows) {
   const of = (cell: Observation['cell'], value: (row: Observation) => number) =>
