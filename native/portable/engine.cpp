@@ -62,7 +62,7 @@ void Engine::bind(const char *name, unsigned argc, jsi::HostFunctionType functio
 }
 Engine::Engine() {
   runtime_ = facebook::hermes::makeHermesRuntime(
-      ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build());
+      ::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).withES6BlockScoping(true).build());
   auto &rt = runtime();
   rt.global().setProperty(rt, "__ludicNative", jsi::Object(rt));
   bind("now", 0, [this](auto &, const auto &, const auto *, size_t) { return jsi::Value(now()); });

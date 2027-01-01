@@ -4,6 +4,7 @@
 #include "../check.hpp"
 #include "display-executor.hpp"
 #include "layer-surface.hpp"
+#include "window-root.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -251,6 +252,94 @@ void pictures(const std::string &egl, const std::string &gles) {
   }
   expect(compositor.drain().size() == 16);
 }
+/** Waits for the other threads, while this one handles no events. */
+bool soon(const std::function<bool()> &done) {
+  for (int wait = 0; wait < 400 && !done(); wait++)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  return done();
+}
+double shift(NSView *view) {
+  [CATransaction flush];
+  return view.layer.sublayerTransform.m42;
+}
+NSEvent *wheel(int down, CGEventFlags flags = 0) {
+  CGEventRef event = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, down);
+  CGEventSetFlags(event, flags);
+  NSEvent *result = [NSEvent eventWithCGEvent:event];
+  CFRelease(event);
+  return result;
+}
+
+/** A root scrolls by itself, and its text field and scrollbar move with the picture. */
+void scrolledField(const std::string &egl, const std::string &gles) {
+  // Twice as large in pixels as in points, as on most screens of a Mac.
+  constexpr double scale = 2;
+  NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+  view.wantsLayer = YES;
+  NSView *host = [[NSView alloc] initWithFrame:view.bounds];
+  host.wantsLayer = YES;
+  [view addSubview:host];
+  NSView *field = [[NSView alloc] initWithFrame:NSZeroRect];
+  [host addSubview:field];
+  WindowRoot root(view, {.egl = egl, .gles = gles, .clock = now});
+  root.scale(scale);
+  const auto picture = [&](std::uint64_t sequence) {
+    auto next = commit(sequence, layer());
+    next.size = {.width = 200, .height = 200, .pixelWidth = 200, .pixelHeight = 200};
+    next.scrolls = {{.layer = 1, .limit = 200}};
+    root.send(std::move(next));
+  };
+  double offset = 0;
+  const auto scrolledTo = [&](double wanted) {
+    return soon([&] {
+      for (const auto &result : root.drain()) {
+        expect(!std::holds_alternative<Failed>(result) && !std::holds_alternative<Refused>(result));
+        if (const auto *scrolled = std::get_if<Scrolled>(&result))
+          offset = scrolled->offset;
+      }
+      return offset == wanted;
+    });
+  };
+  // Nothing shows yet, so the field lies where its view was told.
+  const FieldView given{.host = host,
+                        .field = field,
+                        .viewport = view.bounds,
+                        .frame = NSMakeRect(14, 44, 60, 20),
+                        .origin = NSMakePoint(10, 40)};
+  root.hold(7, given);
+  expect(NSEqualRects(field.frame, given.frame));
+  root.place(1, {{.key = 7, .layer = 1, .x = 10, .y = 50}});
+  root.regions({{.layer = 1, .viewport = NSMakeRect(0, 0, 100, 100), .content = 200}});
+  expect(!root.wheel(NSMakePoint(5, 5), wheel(-10)));
+  picture(1);
+  // This thread does nothing, and still the field follows.
+  expect(soon([&] { return shift(host) == 10; }));
+  expect(root.wheel(NSMakePoint(5, 5), wheel(-30)));
+  expect(!root.wheel(NSMakePoint(105, 5), wheel(-30)) &&
+         !root.wheel(NSMakePoint(5, 5), wheel(-30, kCGEventFlagMaskControl)));
+  expect(scrolledTo(60) && soon([&] { return shift(host) == -20; }));
+  expect(NSEqualRects(field.frame, given.frame));
+  // Once it can, it gives the field the frame that shows.
+  [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+  expect(shift(host) == 0 && NSEqualRects(field.frame, NSMakeRect(14, 24, 60, 20)));
+  // An application that is late does not move it back.
+  root.hold(7, given);
+  expect(shift(host) == 0 && NSEqualRects(field.frame, NSMakeRect(14, 24, 60, 20)));
+  // A place waits for its picture.
+  root.place(2, {{.key = 7, .layer = 1, .x = 10, .y = 70}});
+  root.send(ScrollBy{.layer = 1, .distance = 2, .time = now()});
+  expect(scrolledTo(62) && soon([&] { return shift(host) == -1; }));
+  picture(2);
+  expect(soon([&] { return shift(host) == 19; }));
+  // The scrollbar shows after scrolling, and can then be held.
+  expect(!root.press(NSMakePoint(50, 50)) && !root.drag(NSMakePoint(95, 100)));
+  expect(root.press(NSMakePoint(95, 40)) && root.drag(NSMakePoint(95, 500)) && scrolledTo(200));
+  expect(root.drag(NSMakePoint(95, -500)) && scrolledTo(0));
+  expect(root.release() && !root.release());
+  root.letGo(7);
+  root.regions({});
+  expect(!root.wheel(NSMakePoint(5, 5), wheel(-30)));
+}
 } // namespace
 
 int main(int count, char **values) {
@@ -260,8 +349,11 @@ int main(int count, char **values) {
     blockedView(view);
     severalRoots(view);
     teardown(view);
-    if (arguments.size() > 1 && !arguments[1].empty())
-      pictures(arguments[1], arguments.size() > 2 ? arguments[2] : arguments[1]);
+    if (arguments.size() > 1 && !arguments[1].empty()) {
+      const auto &gles = arguments.size() > 2 ? arguments[2] : arguments[1];
+      pictures(arguments[1], gles);
+      scrolledField(arguments[1], gles);
+    }
   }
   if (lc::test::failures == 0)
     std::puts("Window contract passed.");

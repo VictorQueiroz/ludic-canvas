@@ -1,11 +1,12 @@
 // Generated from src/platform/native.ts by node tools/types/native-bridge.mjs. Do not edit.
 import type { PlatformMotion } from '../../src/runtime/types.ts';
 import type { DrawBridge } from '../../src/platform/native-commands.ts';
+import type { CompositorBridge } from '../../src/platform/native-compositor.ts';
 import type { NativeLayoutBinding } from '../../src/platform/native-layout.ts';
 import type { NativeTextProvider } from '../../src/platform/contracts.ts';
 import type { ImageBridge } from '../../src/platform/native-images.ts';
 
-interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
+interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge, CompositorBridge {
   shapeTextSpans?(
     surface: number,
     ...args: Parameters<NativeTextProvider['shape']>
