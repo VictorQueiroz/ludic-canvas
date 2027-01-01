@@ -217,7 +217,6 @@ void onMain(const std::function<void()> &work) {
     std::rethrow_exception(error);
 }
 
-/** A surface as the application's thread knows it. */
 /** The runs of a surface. Its compositor hears of each, before any picture that shows it. */
 class SurfaceText {
 public:
@@ -237,6 +236,7 @@ private:
   TextStore runs_;
 };
 
+/** A surface as the application's thread knows it. */
 struct Surface {
   LCCompositorView *view = nil;
   /** The view's own. The view goes away only after this has. */
@@ -724,19 +724,7 @@ int run(int argc, const char **argv) {
           [&](std::vector<std::string> all) {
             errors = std::move(all);
             dispatch_async(dispatch_get_main_queue(), ^{
-              [NSApp stop:nil];
-              // It looks only after the next event.
-              NSEvent *last = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
-                                                 location:NSZeroPoint
-                                            modifierFlags:0
-                                                timestamp:0
-                                             windowNumber:0
-                                                  context:nil
-                                                  subtype:0
-                                                    data1:0
-                                                    data2:0];
-              if (last != nil)
-                [NSApp postEvent:last atStart:YES];
+              stopApplication();
             });
           }});
   running = thread;

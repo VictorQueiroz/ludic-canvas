@@ -7,8 +7,9 @@
 // With Skia's build as well (npm run native:build), it compares the text of both renderers.
 //
 // It needs a logged-in macOS session and opens a small window for a few seconds.
-import { execFileSync, spawnSync } from 'node:child_process';
-import { doesNotMatch, match, strictEqual } from 'node:assert';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { doesNotMatch, match, ok, strictEqual } from 'node:assert';
 import { copyFile, cp, mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, parse, resolve } from 'node:path';
@@ -83,14 +84,30 @@ for (const name of builds) {
    * @param {string[]} args
    */
   const run = async (binary, ...args) => {
-    const result = spawnSync(join(directory, binary), args, { encoding: 'utf8', timeout: 120000 });
-    const said = `${result.stdout ?? ''}${result.stderr ?? ''}`;
     const fixture = args[0] ? parse(args[0]).name : binary;
+    const host = spawn(join(directory, binary), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const result = { stdout: '', stderr: '' };
+    host.stdout.setEncoding('utf8').on('data', (/** @type {string} */ text) => (result.stdout += text));
+    host.stderr.setEncoding('utf8').on('data', (/** @type {string} */ text) => (result.stderr += text));
+    let stuck = false;
+    const limit = setTimeout(
+      () => {
+        stuck = true;
+        // What every thread waits for, which the log of a stuck host does not tell.
+        const stacks = join(output, `${name}-${fixture}-stuck.log`);
+        spawnSync('sample', [String(host.pid), '1', '-file', stacks], { timeout: 30000 });
+        host.kill('SIGKILL');
+      },
+      name === 'app' ? 60000 : 120000,
+    );
+    await once(host, 'close');
+    clearTimeout(limit);
+    const said = result.stdout + result.stderr;
     await writeFile(join(output, `${name}-${fixture}.log`), said);
-    if (result.error) throw result.error;
-    strictEqual(result.signal, null, `${name}, ${fixture}: crashed\n${said}`);
+    ok(!stuck, `${name}, ${fixture}: it did not end. ${name}-${fixture}-stuck.log has its threads.\n${said}`);
+    strictEqual(host.signalCode, null, `${name}, ${fixture}: crashed\n${said}`);
     doesNotMatch(said, /Sanitizer|runtime error/);
-    return { ...result, said };
+    return { ...result, status: host.exitCode, said };
   };
   const script = await run('ludic-script-test');
   strictEqual(script.status, 0, script.said);

@@ -92,4 +92,21 @@ void installMenu() {
   [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
   [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
 }
+
+void stopApplication() {
+  [NSApp stop:nil];
+  // It looks only after the next event, and a timer or a closed window is none. Without a pointer over it, an
+  // application may never get another.
+  NSEvent *last = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                     location:NSZeroPoint
+                                modifierFlags:0
+                                    timestamp:0
+                                 windowNumber:0
+                                      context:nil
+                                      subtype:0
+                                        data1:0
+                                        data2:0];
+  if (last != nil)
+    [NSApp postEvent:last atStart:YES];
+}
 } // namespace lc
