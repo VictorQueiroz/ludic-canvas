@@ -42,6 +42,7 @@ private:
   LayerSurface(std::unique_ptr<Egl> egl, Show show) : egl_(std::move(egl)), show_(std::move(show)) {}
   [[nodiscard]] Buffer create() const;
   void release();
+  void drop(const Buffer &buffer) const;
   [[nodiscard]] bool finish() const;
 };
 } // namespace lc::compositor

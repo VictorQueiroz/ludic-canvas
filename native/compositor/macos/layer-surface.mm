@@ -37,11 +37,14 @@ LayerSurface::~LayerSurface() { release(); }
 
 void LayerSurface::release() {
   std::ignore = egl_->use(nullptr);
-  for (const auto &buffer : buffers_) {
-    egl_->destroy(buffer.surface);
-    CFRelease(buffer.pixels);
-  }
+  for (const auto &buffer : buffers_)
+    drop(buffer);
   buffers_.clear();
+}
+
+void LayerSurface::drop(const Buffer &buffer) const {
+  egl_->destroy(buffer.surface);
+  CFRelease(buffer.pixels);
 }
 
 LayerSurface::Buffer LayerSurface::create() const {
@@ -77,17 +80,26 @@ void LayerSurface::resize(int width, int height) {
     height_ = height;
   }
   // A buffer that the window server still reads must not change.
-  auto next = std::ranges::find_if(buffers_, [](const Buffer &buffer) { return IOSurfaceIsInUse(buffer.pixels) == 0; });
-  if (next == buffers_.end() && buffers_.size() < most) {
-    if (const auto buffer = create(); buffer.pixels != nullptr)
-      buffers_.push_back(buffer);
-    next = buffers_.empty() ? buffers_.end() : std::prev(buffers_.end());
-  } else if (next == buffers_.end()) {
-    next = buffers_.begin();
+  const auto free =
+      std::ranges::find_if(buffers_, [](const Buffer &buffer) { return IOSurfaceIsInUse(buffer.pixels) == 0; });
+  if (free != buffers_.end()) {
+    std::rotate(free, std::next(free), buffers_.end());
+  } else {
+    // Whoever reads the oldest one keeps it after this list has let it go.
+    if (buffers_.size() == most) {
+      drop(buffers_.front());
+      buffers_.erase(buffers_.begin());
+    }
+    const auto buffer = create();
+    if (buffer.pixels == nullptr) {
+      // Or the next picture would go to the one on screen.
+      std::ignore = egl_->use(nullptr);
+      usable_ = false;
+      return;
+    }
+    buffers_.push_back(buffer);
   }
-  usable_ = next != buffers_.end() && egl_->use(next->surface);
-  if (usable_)
-    std::rotate(next, std::next(next), buffers_.end());
+  usable_ = egl_->use(buffers_.back().surface);
 }
 
 bool LayerSurface::finish() const {
