@@ -541,6 +541,7 @@ export class HostNode {
   }
 
   constructor(type: HostType, props: AnyProps, ctx: RuntimeContext) {
+    validateSemantics(props);
     this.id = ctx.nextNodeId = (ctx.nextNodeId ?? 0) + 1;
     this.semanticKey = this.id;
     this.type = type;
@@ -743,6 +744,7 @@ export class HostNode {
   }
 
   update(next: AnyProps) {
+    validateSemantics(next);
     const prev = this.props;
     if (prev.progressRing && next.progressRing?.value === undefined) this.tweens.delete('progressRing');
     if (prev.progressBar && next.progressBar?.value === undefined) this.tweens.delete('progressBar');
@@ -1056,4 +1058,37 @@ function applyLayout(y: YogaLayout, n: number, prev: LayoutStyle, next: LayoutSt
     y.setLength(n, LengthProp.Gap, gutter, v ?? NaN, v === undefined ? Unit.Undefined : Unit.Point);
   }
   return dirty;
+}
+
+export function validateSemantics({
+  role,
+  level,
+  href,
+  onPress,
+  style,
+}: {
+  role?: string;
+  level?: number;
+  href?: string;
+  onPress?: unknown;
+  style?: { overflow?: string };
+}) {
+  if ((role === 'link' || role === 'heading') && style?.overflow === 'scroll')
+    throw new Error('Place links and headings inside a scroll region, not on the region itself');
+  if (role === 'heading') {
+    if (onPress !== undefined) throw new Error('A heading cannot have onPress');
+    if (typeof level !== 'number' || !Number.isInteger(level) || level < 1 || level > 6)
+      throw new Error('A heading requires a level from 1 to 6');
+  } else if (level !== undefined) throw new Error('Only a heading accepts level');
+  if (role === 'link') {
+    // Reject controls before checking schemes: URL parsers can strip embedded tabs and newlines.
+    if (
+      typeof href !== 'string' ||
+      !href.trim() ||
+      href !== href.trim() ||
+      Array.from(href).some((c) => c.charCodeAt(0) < 32) ||
+      (/^[^/?#]*:/.test(href) && !/^https?:/i.test(href))
+    )
+      throw new Error('A link requires a relative, HTTP or HTTPS href');
+  } else if (href !== undefined) throw new Error('Only a link accepts href');
 }

@@ -94,6 +94,7 @@ export type {
   RectBatchProps,
   CommonProps,
   Interactive,
+  PressEvent,
   UIPointerEvent,
   UIWheelEvent,
   WheelPhase,

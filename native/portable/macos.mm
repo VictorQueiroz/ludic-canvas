@@ -160,6 +160,8 @@ static NSString *wheelPhase(NSEventPhase phase) {
 static NSString *role(NSString *value) {
   return (@{
     @"text" : NSAccessibilityStaticTextRole,
+    @"link" : NSAccessibilityLinkRole,
+    @"heading" : @"AXHeading",
     @"button" : NSAccessibilityButtonRole,
     @"switch" : NSAccessibilityCheckBoxRole,
     @"checkbox" : NSAccessibilityCheckBoxRole,
@@ -176,6 +178,10 @@ static NSString *role(NSString *value) {
 }
 - (NSString *)accessibilityLabel {
   return self.nodeInfo[@"label"];
+}
+- (NSURL *)accessibilityURL {
+  NSString *href = self.nodeInfo[@"href"];
+  return href ? [NSURL URLWithString:href] : nil;
 }
 - (BOOL)isAccessibilityEnabled {
   return ![self.nodeInfo[@"disabled"] boolValue] && ![self.nodeInfo[@"hidden"] boolValue];
@@ -215,7 +221,7 @@ static NSString *role(NSString *value) {
       selector == @selector(accessibilityPerformDecrement))
     return [r isEqual:@"slider"];
   if (selector == @selector(accessibilityPerformPress))
-    return [@[ @"button", @"checkbox", @"switch", @"tab" ] containsObject:r];
+    return [@[ @"button", @"link", @"checkbox", @"switch", @"tab" ] containsObject:r];
   return [super isAccessibilitySelectorAllowed:selector];
 }
 - (BOOL)accessibilityPerformPress {

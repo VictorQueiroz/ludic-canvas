@@ -104,6 +104,7 @@
 <a href="#UIKeyEvent">UIKeyEvent</a>
 <a href="#NodeHandle">NodeHandle</a>
 <a href="#CommonProps">CommonProps</a>
+<a href="#PressEvent">PressEvent</a>
 <a href="#ViewProps">ViewProps</a>
 <a href="#ProgressBar">ProgressBar</a>
 <a href="#ProgressRing">ProgressRing</a>
@@ -1445,9 +1446,24 @@
 <span class="line"><span style="color:#FFA657">    children</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> ReactNode</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
 </section>
+<section id="PressEvent" class="api-entry">
+<h2>PressEvent<a class="anchor" href="#PressEvent" aria-label="Link to PressEvent">#</a></h2>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-PressEvent-caption" class="code-title">PressEvent</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-PressEvent" aria-label="Copy PressEvent code" hidden>Copy</button></span></figcaption><pre id="code-api-PressEvent" aria-labelledby="code-api-PressEvent-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#8B949E">/** A press. On a link, prevent the default to stay on the page. */</span></span>
+<span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> PressEvent</span><span style="color:#E6EDF3"> {</span></span>
+<span class="line"><span style="color:#D2A8FF">    preventDefault</span><span style="color:#E6EDF3">()</span><span style="color:#FF7B72">:</span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#E6EDF3">}</span></span></code></pre></figure>
+</section>
 <section id="ViewProps" class="api-entry">
 <h2>ViewProps<a class="anchor" href="#ViewProps" aria-label="Link to ViewProps">#</a></h2>
-<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-ViewProps-caption" class="code-title">ViewProps</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-ViewProps" aria-label="Copy ViewProps code" hidden>Copy</button></span></figcaption><pre id="code-api-ViewProps" aria-labelledby="code-api-ViewProps-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> ViewProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> CommonProps</span><span style="color:#E6EDF3"> {</span></span>
+<figure class="code-block" data-language="typescript"><figcaption><span id="code-api-ViewProps-caption" class="code-title">ViewProps</span><span class="code-actions"><span class="code-language">TypeScript</span><button type="button" data-copy-code aria-controls="code-api-ViewProps" aria-label="Copy ViewProps code" hidden>Copy</button></span></figcaption><pre id="code-api-ViewProps" aria-labelledby="code-api-ViewProps-caption" class="shiki github-dark-default" style="background-color:#0d1117;color:#e6edf3" tabindex="0"><code><span class="line"><span style="color:#FF7B72">export</span><span style="color:#FF7B72"> interface</span><span style="color:#FFA657"> ViewProps</span><span style="color:#FF7B72"> extends</span><span style="color:#79C0FF"> Omit</span><span style="color:#E6EDF3">&#x3C;</span><span style="color:#FFA657">CommonProps</span><span style="color:#E6EDF3">, </span><span style="color:#A5D6FF">'role'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'onPress'</span><span style="color:#E6EDF3">> {</span></span>
+<span class="line"><span style="color:#8B949E">    /** A `heading` needs a `level`. A `link` needs an `href`. */</span></span>
+<span class="line"><span style="color:#FFA657">    role</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> Interactive</span><span style="color:#E6EDF3">[</span><span style="color:#A5D6FF">'role'</span><span style="color:#E6EDF3">] </span><span style="color:#FF7B72">|</span><span style="color:#A5D6FF"> 'heading'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'link'</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** From 1 to 6. Only for a heading. */</span></span>
+<span class="line"><span style="color:#FFA657">    level</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> 1</span><span style="color:#FF7B72"> |</span><span style="color:#79C0FF"> 2</span><span style="color:#FF7B72"> |</span><span style="color:#79C0FF"> 3</span><span style="color:#FF7B72"> |</span><span style="color:#79C0FF"> 4</span><span style="color:#FF7B72"> |</span><span style="color:#79C0FF"> 5</span><span style="color:#FF7B72"> |</span><span style="color:#79C0FF"> 6</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** A relative, HTTP or HTTPS address. Only for a link. */</span></span>
+<span class="line"><span style="color:#FFA657">    href</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> string</span><span style="color:#E6EDF3">;</span></span>
+<span class="line"><span style="color:#8B949E">    /** Not for a heading. Links always pass the event; other roles pass none. */</span></span>
+<span class="line"><span style="color:#D2A8FF">    onPress</span><span style="color:#FF7B72">?:</span><span style="color:#E6EDF3"> (</span><span style="color:#FFA657">event</span><span style="color:#FF7B72">?:</span><span style="color:#FFA657"> PressEvent</span><span style="color:#E6EDF3">) </span><span style="color:#FF7B72">=></span><span style="color:#79C0FF"> void</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Keep this subtree in its own local display list on retained-layer hosts. Inline otherwise. */</span></span>
 <span class="line"><span style="color:#FFA657">    layer</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Opt into reuse for layout-only cells. Unsupported styles use normal painting. */</span></span>

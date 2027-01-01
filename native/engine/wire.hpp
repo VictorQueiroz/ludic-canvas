@@ -3,6 +3,7 @@
 #include <cstdint>
 namespace lc::wire {
 inline constexpr std::uint32_t version = 1;
+inline constexpr std::uint32_t semanticVersion = 2;
 namespace Kind {
 inline constexpr std::uint32_t Create = 1;
 inline constexpr std::uint32_t Insert = 2;
@@ -603,6 +604,8 @@ inline bool validSemanticValue(std::uint32_t tag, std::uint32_t value) {
     case 18: return value == Value::Clear || value == Value::Number;
     case 19: return value == Value::Clear || value == Value::String;
     case 20: return value == Value::Clear || value == Value::Boolean;
+    case 21: return value == Value::Clear || value == Value::String;
+    case 22: return value == Value::Clear || value == Value::Number;
     case 40: return value == Value::Clear || value == Value::Number;
     case 41: return value == Value::Clear || value == Value::Number;
     case 42: return value == Value::Clear || value == Value::Number;

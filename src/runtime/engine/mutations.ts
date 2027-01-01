@@ -62,8 +62,8 @@ export class Mutations {
       this.#view.setFloat64(start, value, true);
     }
   }
-  finish() {
-    Batch.write(this.#view, 0, version, this.#at, this.#count);
+  finish(protocol = version) {
+    Batch.write(this.#view, 0, protocol, this.#at, this.#count);
     return new Uint8Array(this.#view.buffer, 0, this.#at);
   }
   reset() {
