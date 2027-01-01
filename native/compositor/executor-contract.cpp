@@ -220,12 +220,26 @@ void scrolling(Root &root) {
   root.executor->post(ScrollTo{.layer = 1, .offset = 90, .time = now});
   root.show(now);
   root.forget();
-  root.commit(Writer{}.reuse(1), {}, {{.layer = 1, .limit = 40}});
+  const auto shrunk = root.commit(Writer{}.reuse(1), {}, {{.layer = 1, .limit = 40}});
+  expect(root.results() == std::vector<Result>{Accepted{shrunk}, Scrolled{1, Axis::y, 90, 0, now, true}});
   expect(near(-root.show(now).y, 90));
   expect(near(-root.show(now + 5000).y, 40));
   const auto results = root.results();
   const auto *rest = results.empty() ? nullptr : std::get_if<Scrolled>(&results.back());
   expect(rest != nullptr && !rest->moving && near(rest->offset, 40));
+  // A commit can be the first to see that a region came to rest. Without news, it says nothing.
+  root.executor->post(Fling{.layer = 1, .velocity = -50, .time = now + 5000});
+  root.forget();
+  root.clock = now + 20'000;
+  const std::vector<ScrollRegion> same{{.layer = 1, .limit = 40}};
+  const auto seen = root.commit(Writer{}.reuse(1), {}, same);
+  const auto news = root.results();
+  expect(news.size() == 2 && news.front() == Result{Accepted{seen}});
+  const auto *settled = news.empty() ? nullptr : std::get_if<Scrolled>(&news.back());
+  expect(settled != nullptr && !settled->moving && settled->time == now + 20'000);
+  const auto quiet = root.commit(Writer{}.reuse(1), {}, same);
+  expect(root.results() == std::vector<Result>{Accepted{quiet}});
+  now += 20'000;
   // A region that left the picture takes no input.
   root.commit(Writer{}.reuse(1));
   root.executor->post(ScrollBy{.layer = 1, .distance = 5, .time = now + 5000});

@@ -27,3 +27,8 @@ export function checkTextRun(id: number, scale: number) {
   if (!(Math.fround(scale) > 0) || !Number.isFinite(Math.fround(scale)))
     throw new Error('Invalid native text draw scale');
 }
+
+export function checkTextFragment(version: number, format: number, fragment: number) {
+  if (version !== 2 || format !== 2 || !Number.isInteger(fragment) || fragment < 1 || fragment > 0xffffff)
+    throw new Error('Invalid native text fragment or version');
+}

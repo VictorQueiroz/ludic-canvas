@@ -24,13 +24,17 @@ void Scroll::run(const motion::Spec &spec, double from, double velocity, double 
   turnAt_ = never;
 }
 
-void Scroll::resize(double limit, double now) {
+bool Scroll::resize(double limit, double now) {
+  const bool moved = moving_;
   advance(now);
+  const bool settled = moved && !moving_;
   if (limit == limit_)
-    return;
+    return settled;
   limit_ = limit;
-  if (moving_ || value_ > limit_)
-    fling(velocity_, now);
+  if (!moving_ && value_ <= limit_)
+    return settled;
+  fling(velocity_, now);
+  return true;
 }
 
 void Scroll::moveTo(double offset, double now) {

@@ -8,12 +8,16 @@
 
 namespace {
 using lc::commandStride;
+using lc::DrawOp;
 using lc::Refusal;
 using lc::test::expect;
 using lc::test::Writer;
 
 using Image = std::shared_ptr<int>;
-using Reader = lc::FrameReader<Image, std::shared_ptr<int>>;
+struct Run {
+  std::vector<int> fragments;
+};
+using Reader = lc::FrameReader<Image, std::shared_ptr<const Run>>;
 
 Refusal read(const Reader::Picture &previous, const Writer &frame, Reader::Picture &next,
              const Reader::Images &images = {}, std::span<const std::uint32_t> resources = {}) {
@@ -56,6 +60,28 @@ void framesOwnTheirImages() {
   expect(image.expired());
 }
 
+/** Text version 2 names one fragment of its run, in a new record or a retained one. */
+void textNamesAFragment() {
+  const Reader::Texts texts{{7, std::make_shared<const Run>(Run{{1, 2}})}};
+  const auto text = [](float format, float fragment) {
+    return Writer{}.open(1).write(DrawOp::textRun, {7, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, format, fragment}).close();
+  };
+  Reader::Picture shown, next;
+  const auto submit = [&](const Writer &frame, int version = 2) {
+    return Reader::read(shown, version, frame.data, {}, {}, texts, next);
+  };
+  expect(submit(text(0, 0)) == Refusal::none && submit(text(2, 1)) == Refusal::none);
+  for (const float fragment : {0.0F, -1.0F, 1.25F, 3.0F})
+    expect(submit(text(2, fragment)) == Refusal::textFragment);
+  expect(submit(text(3, 1)) == Refusal::textFragment && submit(text(0, 1)) == Refusal::textFragment);
+  const auto bare = Writer{}.write(DrawOp::textRun, {7, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1});
+  expect(submit(bare, 1) == Refusal::textFragment);
+  expect(submit(text(2, 2)) == Refusal::none);
+  shown = std::move(next);
+  expect(Reader::read(shown, 2, Writer{}.reuse(1).data, {}, {}, {}, next) == Refusal::none);
+  expect(next.commands[commandStride + 14] == 2 && next.text.at(7) == texts.at(7));
+}
+
 /** Motion needs only to know which layers exist, not the engine's scene. */
 void motionFollowsAnyOwner() {
   using namespace lc::engine::motion;
@@ -82,6 +108,7 @@ void motionFollowsAnyOwner() {
 int main() {
   refusedFrameLeavesThePrevious();
   framesOwnTheirImages();
+  textNamesAFragment();
   motionFollowsAnyOwner();
   if (lc::test::failures == 0)
     std::puts("Compositor contract passed.");

@@ -204,6 +204,8 @@ export interface TextStyle {
 
 /** Ranges are UTF-16 indexes in the source text. Omitted values come from the text's own style. */
 export interface ShapeSpan {
+  /** Native faces can use weight during shaping. */
+  weight?: number;
   start: number;
   end: number;
   font?: FontFamily;

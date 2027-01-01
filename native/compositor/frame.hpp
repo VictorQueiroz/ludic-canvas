@@ -47,6 +47,7 @@ enum class Refusal : std::uint8_t {
   unclosedLayer,
   unknownLayer,
   textCommand,
+  textFragment,
   unknownText,
   conflictingText,
   imageSlot,
@@ -88,6 +89,8 @@ constexpr const char *describe(Refusal refusal) {
     return "Unknown retained layer";
   case Refusal::textCommand:
     return "Invalid native text command";
+  case Refusal::textFragment:
+    return "Invalid native text fragment or version";
   case Refusal::unknownText:
     return "Unknown native text run in frame";
   case Refusal::conflictingText:
@@ -109,7 +112,8 @@ constexpr const char *describe(Refusal refusal) {
 }
 
 /** One complete picture. It owns everything it draws, so a released image or text run stays alive
- * until the last frame that shows it is gone. Image and Text are owning handles. */
+ * until the last frame that shows it is gone. Image and Text are owning handles, and a text run has a
+ * list of `fragments`. */
 template <class Image, class Text> struct Frame {
   /** The records between a layer's header and its closing record, which is the last one included. */
   struct Range {
@@ -237,6 +241,12 @@ private:
     const auto entry = table.find(static_cast<std::uint32_t>(record[1]));
     if (entry == table.end() || !entry->second)
       return Refusal::unknownText;
+    // Text version 2 draws one fragment of the run, counted from 1.
+    const float format = record[13], fragment = record[14];
+    if ((format != 0 || fragment != 0) &&
+        (next_.version != 2 || format != 2 || !identifier(fragment) ||
+         static_cast<std::size_t>(fragment) > entry->second->fragments.size()))
+      return Refusal::textFragment;
     const auto [slot, inserted] = next_.text.emplace(entry->first, entry->second);
     return inserted || slot->second == entry->second ? Refusal::none : Refusal::conflictingText;
   }

@@ -455,7 +455,7 @@ export interface TextSpan {
 export interface TextProps extends CommonProps {
   /**
    * Restyles ranges of the text within one line-breaking context. Spans can nest or overlap; a later
-   * one wins. Atlas text only.
+   * one wins. Native text requires a span-capable provider and renderer.
    */
   spans?: readonly TextSpan[];
   /** UTF-16 selection or collapsed caret on hosts with native text. */

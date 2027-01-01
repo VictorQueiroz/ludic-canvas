@@ -15,10 +15,14 @@ struct Texture {
 };
 using Image = std::shared_ptr<const Texture>;
 
+/** A text run of the platform. This compositor draws glyphs from atlases, so no run is ever known. */
+struct NoRun {
+  std::span<const float> fragments;
+};
+
 class Scene {
 public:
-  // This compositor draws glyphs from atlases, so no text run is ever known.
-  using Reader = FrameReader<Image, std::shared_ptr<const void>>;
+  using Reader = FrameReader<Image, std::shared_ptr<const NoRun>>;
   using Record = std::span<const float, commandStride>;
 
   Scene() = default;
@@ -65,7 +69,7 @@ private:
   std::map<Region, Scroll> scrolls_;
 
   [[nodiscard]] Record header(const Reader::Picture &picture, std::uint32_t layer) const;
-  void regions(const Commit &commit);
+  void regions(const Commit &commit, std::vector<Result> &results);
   void report(std::vector<Result> &results);
   template <class Change>
   void scroll(std::uint32_t layer, Axis axis, double time, std::vector<Result> &results, const Change &change);

@@ -260,6 +260,56 @@ int main() {
     // Draw a real shaped run on the macOS host, with both paints. An independent
     // sample below also exercises command ownership on other raster test builds.
 #ifdef __APPLE__
+    {
+      lc::TextRequest paragraph;
+      paragraph.size = 12;
+      paragraph.text = "A🙂e\u0301 abc def ghij";
+      paragraph.width = 58;
+      paragraph.selection = true;
+      paragraph.spans = {{{{"Helvetica"}, 18, 1, 0.1, 0}, 0, 2},
+                         {{{"Courier"}, 14, 1, 0, 0}, 2, 4},
+                         {{{"Helvetica"}, 16, 1, 0, 0}, 4, 18}};
+      const auto wrapped = lc::shapeText(paragraph);
+      const auto offsets = wrapped->carets();
+      check(offsets.size() == 19 && offsets[1] == offsets[2] && offsets[3] == offsets[4]);
+      check(wrapped->range(0, 18).size() >= 2);
+      check(wrapped->fragments.front().size == 18 && wrapped->fragments.back().line > 0);
+      check(std::ranges::any_of(wrapped->fragments, [](const auto &part) {
+        return part.span == 1 && part.size == 14;
+      }));
+      paragraph.selection = false;
+      paragraph.maxLines = 1;
+      paragraph.ellipsis = true;
+      const auto clipped = lc::shapeText(paragraph);
+      check(clipped->height == 18 && clipped->width <= paragraph.width && !clipped->fragments.empty());
+      paragraph.width = 300;
+      paragraph.text = "ABC";
+      const auto tracked = lc::shapeText(paragraph);
+      paragraph.spans.front().tracking = 0;
+      const auto plain = lc::shapeText(paragraph);
+      check(tracked->width > plain->width);
+      paragraph.padding.push_back({0, 2, 0, 4});
+      const auto padded = lc::shapeText(paragraph);
+      check(std::abs(padded->width - plain->width - 8) < 0.01);
+      // As in the atlas, padding stays beside drawn characters and a later span replaces earlier room.
+      const auto extra = [&](const char *text, std::vector<lc::TextPadding> pads) {
+        paragraph.text = text;
+        paragraph.padding.clear();
+        const auto bare = lc::shapeText(paragraph)->width;
+        paragraph.padding = std::move(pads);
+        return static_cast<double>(lc::shapeText(paragraph)->width - bare);
+      };
+      const auto near = [](double value, double expected) { return std::abs(value - expected) < 0.01; };
+      paragraph.rich = true;
+      check(near(extra("**A**", {{0, 5, 0, 4}}), 8));
+      paragraph.rich = false;
+      check(near(extra("A\u200B", {{0, 2, 0, 4}}), 8));
+      check(near(extra("\u200BA", {{0, 2, 0, 4}}), 8));
+      check(near(extra("AB\u200B", {{2, 3, 0, 4}}), 0));
+      check(near(extra("ABCD", {{0, 2, 0, 4}, {0, 2, 1, 2}}), 4));
+      check(near(extra("ABCD", {{0, 4, 0, 4}, {1, 2, 1, 3}}), 14));
+      check(near(extra("ABCD", {{1, 2, 0, 3}, {0, 4, 1, 4}}), 8));
+    }
     // A system-only cascade cannot satisfy both orders for the same text.
     // Inspect the glyph IDs and faces retained for Skia, not just the advances.
     auto checkCascade = [](const char *first, const char *second) {
@@ -550,19 +600,32 @@ int main() {
     std::vector<float> text;
     append(text, {8, static_cast<float>(textId), 2, 3, 1, 1, 0, 0, 1, 0, 1, 0, 1});
     list.submit(1, text, {}, images, store.runs());
-    canvas->clear(SK_ColorTRANSPARENT);
-    renderer.draw(canvas, list, 0);
-    bool red = false, green = false;
-    for (int y = 0; y < 32; y++)
-      for (int x = 0; x < 32; x++) {
-        const auto c = pixel(x, y);
-        red |= SkColorGetR(c) > 150 && SkColorGetA(c) > 100;
-        green |= SkColorGetG(c) > 150 && SkColorGetA(c) > 100;
-      }
-    check(red && green);
+    const auto checkColors = [&] {
+      canvas->clear(SK_ColorTRANSPARENT);
+      renderer.draw(canvas, list, 0);
+      bool red = false, green = false;
+      for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 32; x++) {
+          const auto c = pixel(x, y);
+          red |= SkColorGetR(c) > 150 && SkColorGetA(c) > 100;
+          green |= SkColorGetG(c) > 150 && SkColorGetA(c) > 100;
+        }
+      check(red && green);
+    };
+    checkColors();
+    request.text = "AB";
+    request.rich = false;
+    request.spans = {{{{"Helvetica"}, 12, 1, 0, 0}, 0, 1}, {{{"Courier"}, 14, 1, 0, 0}, 1, 2}};
+    const auto paragraphId = static_cast<float>(store.add(lc::shapeText(request)));
+    text.clear();
+    append(text, {8, paragraphId, 2, 3, 1, 1, 0, 0, 1, 1, 0, 0, 1, 2, 1});
+    append(text, {8, paragraphId, 2, 3, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 2});
+    list.submit(2, text, {}, images, store.runs());
+    store.clear();
+    checkColors();
 #endif
     struct Markers : lc::TextRun {
-      void paint(SkCanvas &target, const SkPaint &normal, const SkPaint &emphasis) const override {
+      void paint(SkCanvas &target, const SkPaint &normal, const SkPaint &emphasis, uint32_t) const override {
         target.drawRect(SkRect::MakeXYWH(0, 0, 2, 2), normal);
         target.drawRect(SkRect::MakeXYWH(3, 0, 2, 2), emphasis);
       }

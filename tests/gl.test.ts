@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createProgram, createTexture } from '../src/gfx/gl.ts';
+import { createFramebuffer, createProgram, createTexture, deleteFramebuffer } from '../src/gfx/gl.ts';
 import { acquireWebGL } from '../src/gfx/webgl.ts';
 import { fake } from './support/narrow.ts';
 import { glConstants } from './support/webgl-constants.ts';
@@ -46,6 +46,28 @@ function context() {
   return { gl: fake<WebGLRenderingContext>('WebGL', gl), mock: gl, state };
 }
 describe('shared-context allocations', () => {
+  it.each(['success', 'allocation', 'attachment'])('balances framebuffer resources on %s', (phase) => {
+    const { mock } = context();
+    const allocate = vi.fn(() => (phase === 'allocation' ? null : {}));
+    const release = vi.fn();
+    const gl = fake<WebGLRenderingContext>('WebGL', {
+      ...mock,
+      deleteFramebuffer: release,
+      bindFramebuffer() {},
+      framebufferTexture2D() {
+        if (phase === 'attachment') throw new Error('attachment failed');
+      },
+    });
+    // A lost context can return null despite the DOM declaration.
+    Object.assign(gl, { createFramebuffer: allocate });
+    const create = () => createFramebuffer(gl, 2, 2);
+    if (phase === 'success') deleteFramebuffer(gl, create());
+    else expect(create).toThrow(phase === 'allocation' ? 'Missing framebuffer' : 'attachment failed');
+    expect(mock.createTexture).toHaveBeenCalledOnce();
+    expect(mock.deleteTexture).toHaveBeenCalledExactlyOnceWith(mock.createTexture.mock.results[0]?.value);
+    expect(allocate).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledTimes(phase === 'allocation' ? 0 : 1);
+  });
   it('restores texture bindings and every pixel-store parameter after success and failure', () => {
     const { gl, mock, state } = context(),
       before = new Map(state);
