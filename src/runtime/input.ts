@@ -14,6 +14,7 @@ import {
   type HostWheelEvent,
 } from '../platform/pointer.ts';
 import { EditorManager } from './editing.ts';
+import { PickerManager } from './pickers.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
 import { keyboardRegion, scrollByKey } from '../platform/scroll-keys.ts';
 import { revealThroughScrollers } from './reveal.ts';
@@ -83,6 +84,7 @@ export class InputSystem extends PointerRouter {
   readonly #a11y: HTMLElement;
   readonly #events = new AbortController();
   readonly #editors: EditorManager;
+  readonly #pickers: PickerManager;
   readonly #lighting = new LightingPointers();
   override get pointerPosition() {
     return this.#lighting.position;
@@ -222,6 +224,14 @@ export class InputSystem extends PointerRouter {
         outline: () => this.outlineOf(node),
         covered: () => this.covered(node, (n) => this.#placement(n).abs),
       }),
+    );
+    this.#pickers = new PickerManager(
+      a11y,
+      (callback) => this.call(() => commit(callback)),
+      (node, focused) => {
+        if (focused) this.#setFocus(node);
+        else if (this.#focused === node) this.#setFocus(undefined);
+      },
     );
     const options = { signal: this.#events.signal };
     const listen = <K extends keyof HTMLElementEventMap>(
@@ -543,6 +553,7 @@ export class InputSystem extends PointerRouter {
     this.#events.abort();
     this.#selection.destroy();
     this.#editors.destroy();
+    this.#pickers.destroy();
     this.cancelPointer();
     this.resetHover();
     this.tooltips.destroy();
@@ -739,6 +750,7 @@ export class InputSystem extends PointerRouter {
   }
   #focusNode(node: HostNode | undefined) {
     if (node?.props.editor) this.#editors.focus(node);
+    else if (node?.props.picker) this.#pickers.focus(node);
     else this.#focusCanvas(node);
   }
   focus(id: string): boolean {
@@ -789,7 +801,8 @@ export class InputSystem extends PointerRouter {
   protected override press(node: HostNode) {
     const keys = this.#release;
     this.#release = undefined;
-    if (node.props.role !== 'link') super.press(node);
+    if (node.props.picker) this.#pickers.open(node);
+    else if (node.props.role !== 'link') super.press(node);
     else this.#follow(node, keys);
   }
   /** Opens a link the way the browser opens one, including what the held keys ask for. */
@@ -850,6 +863,10 @@ export class InputSystem extends PointerRouter {
         return;
       }
     }
+    if (focused?.props.picker && this.#pickers.takes(e)) {
+      e.stopPropagation();
+      return;
+    }
     let stopped = false;
     const target =
       focused ??
@@ -889,7 +906,7 @@ export class InputSystem extends PointerRouter {
       if (next || this.modal) {
         e.preventDefault();
         this.#focusNode(next);
-      } else if (e.shiftKey && focused?.props.editor) {
+      } else if (e.shiftKey && (focused?.props.editor || focused?.props.picker)) {
         // Leave from the canvas, or the browser would stop there on its way out.
         this.#focusCanvas(undefined);
       }
@@ -992,13 +1009,16 @@ export class InputSystem extends PointerRouter {
       }
     }
     const editors = new Set<HostNode>();
+    const pickers = new Map<HostNode, boolean>();
     for (const n of this.painter.hitList) {
+      if (n.props.picker && !n.unmounted) pickers.set(n, this.#eligible(n));
       if (!n.props.editor || n.unmounted || !(n.props.label ?? labelOf(n))) continue;
       editors.add(n);
       const visible = this.enabled && inside(n, modal);
       this.#editors.sync(n, visible && !n.props.disabled);
     }
     this.#editors.retain(editors);
+    this.#pickers.sync(pickers);
     if (this.#focused && !changedModal && !this.#eligible(this.#focused)) this.#setFocus(undefined);
     if (changedModal) {
       const target = restore.find((n) =>

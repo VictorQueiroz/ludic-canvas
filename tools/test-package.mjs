@@ -102,6 +102,7 @@ try {
     'ScrollArea',
     'TextInput',
     'TextArea',
+    'Select',
     'useUIRoot',
   ])
     if (typeof get(imported, name) !== 'function') throw new Error(`Packed control does not resolve: ${name}`);

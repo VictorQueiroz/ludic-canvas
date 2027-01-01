@@ -88,6 +88,8 @@ export type { ResourceLimits } from './resources.ts';
 export { useAnimatedValue, useKeyboardInset, useUIRoot } from './context.ts';
 export { TextInput, TextArea } from './text-input.tsx';
 export type { TextInputProps, TextAreaProps, TextInputHandle, NativeTextStyle } from './text-input.tsx';
+export { Select } from './select.tsx';
+export type { SelectProps, SelectOption } from './select.tsx';
 export { Button, Switch, Slider, Tab, Tabs, Dialog, ScrollArea } from './controls.tsx';
 export type {
   ButtonProps,
