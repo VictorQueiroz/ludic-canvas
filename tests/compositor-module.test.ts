@@ -128,6 +128,20 @@ it('reports a lost context once, and every later commit', async () => {
   compositor.close();
 });
 
+it('frees a texture that arrived after the context was lost', async () => {
+  const { gl, lost } = context();
+  const freed = vi.spyOn(gl, 'deleteTexture');
+  const compositor = await openCompositor(module, gl);
+  compositor.receive(commit(1));
+  lost.mockReturnValue(true);
+  compositor.receive({ type: 'present', time: 0 });
+  const source = gl.createTexture();
+  compositor.receive({ type: 'image', id: 1, width: 1, height: 1, source });
+  compositor.close();
+  expect(freed.mock.calls.filter(([texture]) => texture === source)).toHaveLength(1);
+  expect(compositor.live()).toBe(0);
+});
+
 const specs: [string, AnimationSpec<number>][] = [
   ['timing', { type: 'timing', duration: 300 }],
   ['a bezier curve', { type: 'timing', duration: 300, curve: { cubicBezier: [0.3, 0, 0.1, 1] } }],

@@ -46,7 +46,7 @@ export async function openCompositor(
   presented: () => void = () => {},
 ): Promise<Compositor> {
   const loaded: { memory?: WebAssembly.Memory } = {};
-  const { calls, live, adopt, abandon } = webgl(gl, () => {
+  const { calls, live, adopt, abandon, close } = webgl(gl, () => {
     if (!loaded.memory) throw new Error('compositor.wasm is not ready');
     return loaded.memory;
   });
@@ -95,7 +95,10 @@ export async function openCompositor(
       return count ? decode(new Float64Array(memory.buffer, exports.lc_results(), count)) : [];
     },
     due: () => exports.lc_due() !== 0,
-    close: () => exports.lc_close(),
+    close() {
+      exports.lc_close();
+      close();
+    },
     live,
   };
 }
