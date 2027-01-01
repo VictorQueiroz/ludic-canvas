@@ -615,6 +615,8 @@ export class PointerRouter {
     const initial =
       e.pointerType === 'touch' ? this.hit(x, y, (n) => n.props.style?.overflow === 'scroll', false) : undefined;
     interruptScrollPath(initial);
+    // The contact is for what it stopped, where it stopped.
+    if (initial?.ctx.hostedScrolls && !this.#readPresentation()) return;
     if (initial && canGlide(initial)) {
       this.#starting = e.pointerId;
       this.#drag = {

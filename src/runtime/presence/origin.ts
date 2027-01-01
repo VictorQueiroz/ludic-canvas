@@ -25,6 +25,8 @@ export interface PaintedLayer extends LayerSpace {
   omitIfEmpty: boolean;
   /** The host scrolls a region by moving this layer. */
   scrolls?: boolean;
+  /** Where input stopped the host's scroll. The host moves on until it gets the next frame. */
+  held?: Partial<LayerProperties>;
 }
 const sameBox = (a: Box | undefined, b: Box | undefined) =>
   a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
