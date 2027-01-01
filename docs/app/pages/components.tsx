@@ -1,4 +1,5 @@
 import { Code } from '../code.tsx';
+import { ControlsLab } from '../interactive/controls-lab.tsx';
 
 export function Components() {
   return (
@@ -16,50 +17,8 @@ export function Components() {
         </p>
       </section>
 
-      <div className="controls-toolbar" role="group" aria-label="Component preview options">
-        <label>
-          <input type="checkbox" id="controls-disabled" /> Disable controls
-        </label>
-        <label>
-          <input type="checkbox" id="controls-text" /> Larger text
-        </label>
-        <label>
-          <input type="checkbox" id="controls-motion" /> Reduce motion
-        </label>
-        <span>Try Tab, arrows, Home, End and Escape.</span>
-      </div>
-
-      <div className="controls-previews">
-        <section className="control-preview" id="lab-night" aria-label="Night shift component preview">
-          <div className="control-preview-heading">
-            <span className="eyebrow">01 / NIGHT SHIFT</span>
-            <h2>Technical. Luminous. Direct.</h2>
-          </div>
-          <div className="control-surface" data-island="">
-            <canvas id="controls-night" aria-label="Night shift controls" />
-            <p className="control-loading" role="status">
-              Preparing the controls...
-            </p>
-          </div>
-          <p className="control-frame-stats" id="stats-night">
-            Initializing renderer
-          </p>
-        </section>
-        <section className="control-preview" id="lab-field" aria-label="Field notes component preview">
-          <div className="control-preview-heading">
-            <span className="eyebrow">02 / FIELD NOTES</span>
-            <h2>Warm. Tactile. Deliberate.</h2>
-          </div>
-          <div className="control-surface" data-island="">
-            <canvas id="controls-field" aria-label="Field notes controls" />
-            <p className="control-loading" role="status">
-              Preparing the controls...
-            </p>
-          </div>
-          <p className="control-frame-stats" id="stats-field">
-            Initializing renderer
-          </p>
-        </section>
+      <div className="controls-lab">
+        <ControlsLab />
       </div>
 
       <section className="controls-guide" id="composition">

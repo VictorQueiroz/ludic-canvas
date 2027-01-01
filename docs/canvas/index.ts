@@ -1,6 +1,5 @@
 type Surface = Awaited<ReturnType<(typeof import('./surface.tsx'))['mountSurface']>>;
 
-const root = document.documentElement;
 let surface: Surface | undefined;
 let paused = false;
 let settle: () => void = () => {};
@@ -48,7 +47,7 @@ export async function startDocs() {
   } catch (error) {
     if (lifetime.signal.aborted) return;
     lifetime.abort();
-    root.classList.add('unpainted');
+    document.documentElement.classList.add('unpainted');
     settle();
     console.warn('The canvas documentation is unavailable; showing the page itself.', error);
   }

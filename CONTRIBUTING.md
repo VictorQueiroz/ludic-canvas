@@ -116,6 +116,10 @@ npm run dev
 npm run docs:build
 ```
 
+Most of a page stays as rendered. Its live parts, such as the demo, the game gallery
+and the performance lab, are components in `interactive/`. The page's script hydrates
+each with `hydrate()` and loads the demo itself once the page is shown.
+
 `npm run dev` shows an edited page at once. After an edit in `src/`, run `npm run
 build` to refresh the API reference. `npm run lint:docs` runs ESLint over the
 website: React's rules, accessible markup and common mistakes. `tests/docs.test.tsx`
