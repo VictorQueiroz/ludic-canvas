@@ -6,6 +6,8 @@ test('motion study has identical keyboard poses in worker, recovered and local p
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'Check worker delivery with the built Chromium site');
+  // Plays the whole keyboard journey three times. With software graphics that took 23 to 29 seconds in CI.
+  test.setTimeout(60_000);
   const poses = new Map<string, string>();
   for (const local of [false, true]) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
