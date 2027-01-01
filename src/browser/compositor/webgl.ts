@@ -18,6 +18,12 @@ class Names<Item> {
     this.#items.delete(name);
     return item;
   }
+  /** Removes and returns everything. */
+  drain() {
+    const items = [...this.#items.values()];
+    this.#items.clear();
+    return items;
+  }
 }
 
 export function webgl(gl: WebGL2RenderingContext, memory: () => WebAssembly.Memory) {
@@ -134,6 +140,10 @@ export function webgl(gl: WebGL2RenderingContext, memory: () => WebAssembly.Memo
     adopt: (texture: WebGLTexture) => textures.add(texture),
     /** Frees a named texture that the module did not take. */
     abandon: (name: number) => gl.deleteTexture(textures.take(name)),
+    /** Frees the textures that the module ignored because it had failed. Call it once the module has closed. */
+    close: () => {
+      for (const texture of textures.drain()) gl.deleteTexture(texture);
+    },
     /** Objects that exist, besides uniform locations, which a program frees. */
     live: () => shaders.size + programs.size + buffers.size + textures.size + framebuffers.size,
   };
