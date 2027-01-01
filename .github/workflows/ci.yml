@@ -56,11 +56,11 @@ jobs:
       - run: npm ci
       # The last two lines are for the tests: a display with a window manager, tools that act as a user and as
       # a screen reader, and a debugger for a host that hangs.
-      - name: Install GTK, ICU and what the tests use
+      - name: Install GTK and what the tests use
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            ninja-build libgtk-4-dev libicu-dev libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri \
+            ninja-build libgtk-4-dev libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri \
             xvfb openbox xdotool wmctrl dbus at-spi2-core python3-gi gir1.2-atspi-2.0 \
             gdb fonts-dejavu-core adwaita-icon-theme
       - name: Cache Hermes and Yoga

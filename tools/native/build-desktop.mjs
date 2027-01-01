@@ -4,8 +4,8 @@
 //   npm run native:build:desktop -- --entry app.tsx     another application
 //   npm run native:build:desktop -- --headless          only the host without windows, on any system
 //
-// It needs a C++23 compiler, CMake, Ninja, Python, and the development files of GTK 4.14 and ICU:
-// libgtk-4-dev and libicu-dev on Ubuntu 24.04. OpenGL ES comes from the system when the host starts.
+// It needs a C++23 compiler, CMake, Ninja, Python, and the development files of GTK 4.14:
+// libgtk-4-dev on Ubuntu 24.04. OpenGL ES comes from the system when the host starts.
 import { copyFile, cp, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';

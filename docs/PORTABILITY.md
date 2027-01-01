@@ -112,14 +112,14 @@ types, keeps the application busy meanwhile, and checks that errors leave nothin
 It draws with the same compositor, in a GTK 4 window.
 
 ```sh
-sudo apt-get install ninja-build libgtk-4-dev libicu-dev libgles2 libegl1    # Ubuntu 24.04
+sudo apt-get install ninja-build libgtk-4-dev libgles2 libegl1    # Ubuntu 24.04
 npm run native:build:desktop
 build/native/desktop/application/ludic-desktop
 ```
 
-The build needs a C++23 compiler, CMake, Ninja, GTK 4.14 or newer and ICU. `CC` and `CXX` choose the compiler;
+The build needs a C++23 compiler, CMake, Ninja and GTK 4.14 or newer. `CC` and `CXX` choose the compiler;
 CI uses Clang 18. `--entry` and `--assets` work as for macOS. OpenGL ES is the system's own, which is Mesa on
-most computers. An application needs GTK 4, ICU and OpenGL ES on the computer that it runs on.
+most computers. An application needs GTK 4 and OpenGL ES on the computer that it runs on.
 
 GTK is only in `native/desktop/linux`. The rest of `native/desktop` is plain C++ for the hosts that follow.
 
