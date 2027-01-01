@@ -5,10 +5,12 @@ import { present } from '../../src/present.ts';
 test.use({ reducedMotion: 'reduce' });
 
 async function expectPlayerVisible(player: Locator) {
-  const box = present(await player.boundingBox(), 'bounding box');
-  expect(box).not.toBeNull();
-  // WebKit can round a half-visible frame just below 0.5; permit one CSS pixel.
-  await expect(player).toBeInViewport({ ratio: Math.max(0, 0.5 - 1 / box.height) });
+  // Selecting a game replaces the frame after its name changes, and a frame being removed has no box.
+  await expect(async () => {
+    const box = present(await player.boundingBox(), 'bounding box');
+    // WebKit can round a half-visible frame just below 0.5; permit one CSS pixel.
+    await expect(player).toBeInViewport({ ratio: Math.max(0, 0.5 - 1 / box.height), timeout: 1000 });
+  }).toPass({ timeout: 5000 });
 }
 
 // A game loads its scene, fonts and shaders before its first control exists.
