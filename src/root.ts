@@ -2,14 +2,14 @@ import { present } from './present.ts';
 import { noTooltips } from './platform/tooltip.ts';
 import { measureText } from './runtime/text-metrics.ts';
 import type { PlatformMotion } from './runtime/types.ts';
-import { loadFontJson } from './gfx/font-loading.ts';
+import { checkContext, fontSources, loadFonts, uploadFonts, type LoadedFont } from './gfx/font-loading.ts';
 import { createElement, type ReactNode } from 'react';
 import { UIRootContext } from './context.ts';
 import { createAssetResolver, type AssetResolver, type ImageAssets } from './assets.ts';
 import { defaultAssets } from './defaults.ts';
-import { acquireWebGL, isWebGL2 } from './gfx/webgl.ts';
+import { acquireWebGL, glFeatures, isWebGL2 } from './gfx/webgl.ts';
 import { UiBatch } from './gfx/batch.ts';
-import { Font, FontBook, validateFontMetrics, type AtlasJson, type FontDiagnostic } from './gfx/font.ts';
+import { FontBook, type Font, type FontDiagnostic } from './gfx/font.ts';
 import { parseColor } from './gfx/gl.ts';
 import type { GpuBatch } from './gfx/webgpu/batch.ts';
 import { CurrentTextures, TextureStore, webGLTextures } from './gfx/textures.ts';
@@ -33,11 +33,12 @@ import type { CompositorSurface } from './browser/compositor/surface.ts';
 import { HostedScrolls } from './runtime/motion/hosted-scrolls.ts';
 import { HostedTransitions } from './runtime/motion/hosted-transitions.ts';
 import type { LayerAnimationEvent, RenderContext } from './platform/contracts.ts';
+import { SharedHost, type HostMember, type UIHost } from './browser/shared-host.ts';
 import { watchSurface } from './browser/surface-activity.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
 import type { ScrollMode } from './scroll.ts';
-import { defaultResourceLimits, fetchBytes, throwIfAborted, type ResourceLimits } from './resources.ts';
+import { positive, resourceLimits, throwIfAborted, type ResourceLimits } from './resources.ts';
 
 /** Presentation of browser text highlights and touch controls. */
 export type SelectionPlatform = 'ios' | 'android' | 'desktop';
@@ -63,6 +64,14 @@ export interface UIOptions {
   /** Set false to disable canvas text selection without disabling native editing. */
   textSelection?: boolean | TextSelectionOptions;
   canvas: HTMLCanvasElement;
+  /**
+   * Draw with the WebGL context, fonts, layout module and frame loop of a host from `createUIHost`, which other
+   * roots can use too. The canvas then shows copies. Set `renderer`, `fonts` and `layout` on the host; `context`
+   * and `compositor` cannot be combined with it. Off by default.
+   */
+  host?: UIHost;
+  /** What a host calls this root when it reports a slow frame. Default: "root 1", "root 2" and so on. */
+  name?: string;
   /** Default scroll presentation. auto uses supported browser-native surfaces, otherwise canvas. */
   scrollMode?: ScrollMode;
   /**
@@ -129,9 +138,6 @@ const ownerKey = Symbol.for('ludic-canvas.root');
 const parentKey = Symbol.for('ludic-canvas.parent-position');
 type OwnedCanvas = HTMLCanvasElement & { [ownerKey]?: object };
 type OwnedParent = HTMLElement & { [parentKey]?: { count: number; original: string } };
-function positive(value: number, name: string) {
-  if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a positive finite number`);
-}
 function positionParent(parent: OwnedParent): () => void {
   let state = parent[parentKey];
   if (state) state.count++;
@@ -148,6 +154,20 @@ function positionParent(parent: OwnedParent): () => void {
   };
 }
 
+function sharedHost(options: UIOptions): SharedHost | undefined {
+  const { host } = options;
+  if (!host) return;
+  if (!(host instanceof SharedHost)) throw new Error('host must come from createUIHost of the same ludic-canvas');
+  if (host.destroyed) throw new Error('This host has been destroyed');
+  if (options.context) throw new Error('A host has its own WebGL context, so its roots cannot use a supplied one');
+  if (options.compositor)
+    throw new Error('The compositor draws each root in a worker with its own context, so it cannot use a host');
+  if (options.renderer === 'webgpu') throw new Error('A host draws with WebGL, so its roots cannot use WebGPU');
+  for (const name of ['renderer', 'fonts', 'layout'] as const)
+    if (options[name] !== undefined) throw new Error(`The roots of a host share ${name}: set it in createUIHost`);
+  return host;
+}
+
 /** Create a React → Yoga WebAssembly → GPU interface on a browser canvas. */
 export async function createUI(options: UIOptions): Promise<UIRoot> {
   const canvas = options.canvas as OwnedCanvas;
@@ -162,21 +182,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   positive(options.textureBudgetBytes ?? 64 * 1024 * 1024, 'textureBudgetBytes');
   positive(options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET, 'nativeScrollBudgetBytes');
   if (!['auto', 'canvas', 'native'].includes(options.scrollMode ?? 'auto')) throw new Error('Unknown scrollMode');
-  const limits = { ...defaultResourceLimits, ...options.resourceLimits };
-  for (const [name, value] of Object.entries(limits)) {
-    positive(value, `resourceLimits.${name}`);
-    if (!Number.isSafeInteger(value)) throw new Error(`resourceLimits.${name} must be an integer`);
-  }
+  const limits = resourceLimits(options.resourceLimits);
+  const hosted = sharedHost(options);
   if (options.compositor && options.context)
     throw new Error('The compositor draws in a worker, so it cannot use a supplied WebGL context');
   if (options.compositor && options.scrollMode === 'native')
     throw new Error('The compositor requires canvas scroll presentation');
-  const sources = options.fonts ?? [
-    { name: 'default', atlas: defaultAssets.fontAtlas, metrics: defaultAssets.fontMetrics },
-  ];
-  if (!sources.length || sources.length > 4) throw new Error('Provide between one and four font atlases');
-  if (new Set(sources.map((font) => font.name)).size !== sources.length || sources.some((font) => !font.name))
-    throw new Error('Font names must be nonempty and unique');
+  const sources = fontSources(options.fonts);
   const owner = {};
   canvas[ownerKey] = owner;
   const lifetime = new AbortController();
@@ -210,7 +222,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       : undefined,
   );
   const uploader = new CurrentTextures();
-  const loaded: { name: string; metrics: AtlasJson; blob: Blob }[] = [];
+  let loaded: LoadedFont[] = [];
   let layout: YogaLayout | undefined,
     batch: RenderContext | undefined,
     compositor: CompositorSurface | undefined,
@@ -221,6 +233,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   let restoreCanvasParent = () => {};
   let gl: WebGLRenderingContext | undefined;
   let limit: number | undefined;
+  let member: HostMember | undefined;
+  /** Where a host's picture is copied to. */
+  let target: CanvasRenderingContext2D | undefined;
+  let leaveLoop: (() => void) | undefined;
   const negotiate = () => {
     if (managed && cap !== undefined) limit = backingLimit(cap, uploader.maxSize(), gl);
   };
@@ -241,6 +257,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     generation++;
     running = false;
     cancelAnimationFrame(raf);
+    leaveLoop?.();
     lifetime.abort();
     options.signal?.removeEventListener('abort', abort);
     try {
@@ -248,8 +265,9 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     } finally {
       if (!runtime) layout?.dispose();
       textures?.dispose();
-      for (const font of fonts.all()) uploader.release(font.texture.handle);
+      if (!hosted) for (const font of fonts.all()) uploader.release(font.texture.handle);
       batch?.dispose();
+      if (member) hosted?.remove(member);
       compositor?.close();
       ownedA11y?.remove();
       restoreParent();
@@ -263,32 +281,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   };
   const abort = () => cleanup();
   options.signal?.addEventListener('abort', abort, { once: true });
-  const uploadFonts = async () => {
-    const created: Font[] = [];
-    try {
-      for (const [index, source] of loaded.entries()) {
-        const bitmap = await createImageBitmap(source.blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-        try {
-          throwIfAborted(signal);
-          if (gl?.isContextLost()) throw new Error('WebGL context lost while loading fonts');
-          if (!gl && lost && !runtime) throw new Error('Graphics device lost while loading fonts');
-          const texture = uploader.upload(bitmap, { premultiply: false, maxSize: limits.maxTextureSize });
-          try {
-            created.push(new Font(source.name, index, source.metrics, texture));
-          } catch (error) {
-            uploader.release(texture.handle);
-            throw error;
-          }
-        } finally {
-          bitmap.close();
-        }
-      }
-      return created;
-    } catch (error) {
-      for (const font of created) uploader.release(font.texture.handle);
-      throw error;
-    }
-  };
+  const upload = () =>
+    uploadFonts(loaded, uploader, limits.maxTextureSize, () => {
+      checkContext(gl, signal);
+      if (!gl && lost && !runtime) throw new Error('Graphics device lost while loading fonts');
+    });
   try {
     const clear = options.clearColor === undefined ? undefined : parseColor(options.clearColor);
     const skipped: string[] = [];
@@ -296,7 +293,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     let gpuBatch: GpuBatch | undefined;
     const drawer = (fonts: Font[]): RenderContext => {
       if (compositor) return compositor.createRenderer();
-      const next = gpuBatch ?? new UiBatch(present(gl, 'WebGL context'), !options.context);
+      const next = gpuBatch ?? new UiBatch(present(gl, 'WebGL context'), !options.context, hosted?.drawing);
       next.setFonts(fonts);
       return next;
     };
@@ -311,7 +308,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       if (!runtime || destroyed) return;
       const attempt = ++generation;
       (async () => {
-        const replacement = await uploadFonts();
+        const replacement = await upload();
         if (destroyed || attempt !== generation) {
           for (const font of replacement) uploader.release(font.texture.handle);
           return;
@@ -335,6 +332,38 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       })().catch((error) => {
         if (!destroyed) report(error);
       });
+    };
+    const joinHost = (host: SharedHost) => {
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('A root of a host needs a canvas without another rendering context');
+      target = context;
+      gl = host.gl;
+      uploader.current = webGLTextures(gl);
+      features.push(...glFeatures(gl));
+      skipped.push(...host.skipped);
+      lost = host.lost;
+      member = {
+        name: options.name || host.nextName(),
+        lost: contextLost,
+        restored: () => {
+          // A root that is still being created looks at the host when it is ready.
+          if (!runtime || destroyed) return;
+          negotiate();
+          const next = drawer(host.fonts);
+          batch?.dispose();
+          batch = next;
+          for (const font of host.fonts) fonts.replace(font);
+          // What arrived in between was uploaded to nothing.
+          textures?.invalidate();
+          lost = false;
+          last = 0;
+          runtime.frames.request();
+          notify(options.onContextRestored);
+        },
+        failed: report,
+        destroy: cleanup,
+      };
+      host.add(member);
     };
     /** Chooses what draws on the page, and sets it up as far as it goes without fonts. */
     const preparePage = async () => {
@@ -382,11 +411,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         gl = acquireWebGL(canvas, options.renderer, options.context);
         if (options.renderer === 'auto' && !isWebGL2(gl))
           skipped.push(options.context ? 'webgl2:supplied-context' : 'webgl2:no-context');
-        if (isWebGL2(gl)) features.push('vertex-arrays', 'instancing');
-        else {
-          if (gl.getExtension('OES_vertex_array_object')) features.push('vertex-arrays');
-          if (gl.getExtension('ANGLE_instanced_arrays')) features.push('instancing');
-        }
+        features.push(...glFeatures(gl));
         uploader.current = webGLTextures(gl);
         canvas.addEventListener(
           'webglcontextlost',
@@ -463,24 +488,14 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       restoreCanvasParent = positionParent(parent);
       await openCompositor();
     }
-    if (!compositor) await preparePage();
-    layout = await YogaLayout.load(options.layout ?? defaultAssets.layout, { signal, maxBytes: limits.maxBytes });
-    for (const source of sources) {
-      const metrics = validateFontMetrics(
-        structuredClone(
-          typeof source.metrics === 'string'
-            ? await loadFontJson(source.metrics, { signal, maxBytes: limits.maxBytes })
-            : source.metrics,
-        ),
-      );
-      const fontBytes =
-        loaded.reduce((sum, source) => sum + source.metrics.atlas.width * source.metrics.atlas.height * 4, 0) +
-        metrics.atlas.width * metrics.atlas.height * 4;
-      if (fontBytes > limits.maxFontBytes) throw new Error('Font atlases exceed resourceLimits.maxFontBytes');
-      const bytes = await fetchBytes(source.atlas, { signal, maxBytes: limits.maxBytes, label: 'Font atlas' });
-      loaded.push({ name: source.name, metrics, blob: new Blob([bytes]) });
-    }
-    for (const font of await uploadFonts()) fonts.add(font);
+    if (hosted) joinHost(hosted);
+    else if (!compositor) await preparePage();
+    layout = await YogaLayout.load(hosted?.layout ?? options.layout ?? defaultAssets.layout, {
+      signal,
+      maxBytes: limits.maxBytes,
+    });
+    if (!hosted) loaded = await loadFonts(sources, signal, limits);
+    for (const font of hosted ? hosted.fonts : await upload()) fonts.add(font);
     throwIfAborted(signal);
     let a11y = options.accessibilityContainer;
     if (!a11y) {
@@ -501,8 +516,12 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       report,
       limits,
     );
-    negotiate();
-    batch = drawer(fonts.all());
+    if (hosted) lost = hosted.lost;
+    // A host without a context finishes this root when it has one again.
+    if (!hosted || !lost) {
+      negotiate();
+      batch = drawer(fonts.all());
+    }
     const drawing = gl;
     const nativeScrolling =
       drawing &&
@@ -586,6 +605,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     }
     runtime.input.onActivity = textures.onChange = frames.request;
     watchSurface(canvas, a11y, frames.request, signal);
+    // The browser can also lose the canvas that shows the copies, and gives it back empty.
+    if (hosted) canvas.addEventListener('contextrestored', frames.request, { signal });
     const ui = runtime,
       cache = textures;
     const settled = (event: LayerAnimationEvent) => ui.transitions?.event(event);
@@ -621,7 +642,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         const rect = canvas.getBoundingClientRect();
         keyboard.update(rect);
         const { width, height, dpr, layoutScale } = backing(rect);
-        if (managed) {
+        // Resizing a canvas clears it. Without a host's context, keep the last picture instead.
+        if (managed && !(hosted && (lost || context?.isContextLost()))) {
           // Shrink before growing to avoid a temporary square allocation when rotating a narrow canvas.
           if (canvas.height > height) canvas.height = height;
           if (canvas.width !== width) canvas.width = width;
@@ -655,6 +677,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           frames.suspend();
           return info;
         }
+        if (member) hosted?.resize(member, width, height);
         if (context) {
           context.bindFramebuffer(context.FRAMEBUFFER, null);
           if (options.context && isWebGL2(context)) {
@@ -686,6 +709,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         const renderer = present(batch, 'renderer');
         let profile;
         try {
+          if (member) hosted?.begin(member);
           compositor?.settle(settled);
           profile = ui.frame(
             renderer,
@@ -699,10 +723,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           // A layer that disappeared with this picture has stopped.
           compositor?.settle(settled);
           resting = !ui.moving && !compositor?.moving;
+          if (target && !destroyed) hosted?.present(target, width, height);
         } catch (error) {
           // Drawing the same thing again would fail again. Wait for a change.
           frames.suspend();
           throw error;
+        } finally {
+          hosted?.end();
         }
         frames.end(!resting);
         return {
@@ -727,15 +754,21 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             report(error);
             return;
           }
-          raf = requestAnimationFrame(tick);
+          if (!hosted) raf = requestAnimationFrame(tick);
         };
-        raf = requestAnimationFrame(tick);
+        if (hosted) {
+          // A host draws a root only when something changed, because each picture costs a copy.
+          frames.request();
+          leaveLoop = hosted.run(frames, tick);
+        } else raf = requestAnimationFrame(tick);
       },
       stop() {
         running = false;
         cancelAnimationFrame(raf);
         raf = 0;
         last = 0;
+        leaveLoop?.();
+        leaveLoop = undefined;
       },
       destroy: cleanup,
       get deviceScale() {

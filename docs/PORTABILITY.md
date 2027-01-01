@@ -5,6 +5,9 @@ and in a standalone macOS application using Hermes, native Yoga and Skia/Metal.
 The native entry point is experimental. Android, iOS, Windows and Linux host
 implementations are future work; this milestone does not claim support for them.
 
+[PLATFORM.md](PLATFORM.md) describes where this is going: shared C++23 services with
+thin adapters for each platform.
+
 ## Architecture
 
 ```mermaid

@@ -151,6 +151,28 @@ test('native editors join modal Tab order, nested focus return and background is
   await expect(first.getByRole('button', { name: 'Open editor', exact: true })).toBeFocused();
 });
 
+test('a dialog opened by clicking the focused control returns focus to it, as VoiceOver needs in Safari', async ({
+  page,
+}) => {
+  const first = page.locator('#first');
+  const trigger = first.getByRole('button', { name: 'Open editor', exact: true });
+  const editor = first.getByRole('textbox', { name: 'Dialog name', exact: true });
+  const box = present(await trigger.boundingBox(), 'button');
+  const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // VoiceOver focuses the control, then clicks the mouse there. The click reaches the canvas.
+  await trigger.focus();
+  await click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  // A click on a control without focus leaves the canvas as the place to return to, for games that read its keys.
+  await first.getByRole('textbox', { name: 'Player name', exact: true }).focus();
+  await click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(first.locator('canvas')).toBeFocused();
+});
+
 test('imperative focus reveals clipped fields and geometry follows transforms and text scale', async ({ page }) => {
   const first = page.locator('#first');
   const name = first.getByRole('textbox', { name: 'Player name', exact: true });
