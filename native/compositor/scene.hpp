@@ -5,6 +5,7 @@
 #include "scroll.hpp"
 
 #include <map>
+#include <set>
 #include <utility>
 
 namespace lc::compositor {
@@ -39,6 +40,8 @@ public:
   void input(const ReduceMotion &, std::vector<Result> &results);
   /** Forgets the picture, its motion and its images. */
   void clear();
+  /** The layers that pictures leave out. */
+  void omit(std::span<const std::uint32_t> layers) { omitted_ = {layers.begin(), layers.end()}; }
   /** Moves everything to a time. */
   void advance(double now, std::vector<Result> &results);
 
@@ -46,6 +49,10 @@ public:
   [[nodiscard]] std::span<const float> commands() const { return picture_.commands; }
   [[nodiscard]] const std::vector<Image> &images() const { return picture_.images; }
   [[nodiscard]] const Size &size() const { return size_; }
+  [[nodiscard]] bool contains(std::uint32_t layer) const { return picture_.layers.contains(layer); }
+  [[nodiscard]] bool omits(std::uint32_t layer) const { return omitted_.contains(layer); }
+  /** Where the records inside a layer of the current picture start. */
+  [[nodiscard]] std::size_t start(std::uint32_t layer) const { return picture_.layers.at(layer).start; }
   /** Where the records of a layer in the current picture end. */
   [[nodiscard]] std::size_t end(std::uint32_t layer) const { return picture_.layers.at(layer).end; }
   /** The value to draw for a layer, given its header. */
@@ -67,6 +74,7 @@ private:
   Size size_;
   engine::motion::BasicChannels<Scene> channels_{*this};
   std::map<Region, Scroll> scrolls_;
+  std::set<std::uint32_t> omitted_;
 
   [[nodiscard]] Record header(const Reader::Picture &picture, std::uint32_t layer) const;
   void regions(const Commit &commit, std::vector<Result> &results);

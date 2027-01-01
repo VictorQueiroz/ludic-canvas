@@ -20,9 +20,9 @@ constexpr float treated = 4096;
 
 DrawOp operation(float code) { return static_cast<DrawOp>(code); }
 
-/** Calls `visit(op, record, at)` for each record. It returns where to go on, or zero for the next one. */
-template <class Visit> void walk(std::span<const float> commands, const Visit &visit) {
-  for (std::size_t at = 0; at < commands.size();) {
+/** Calls `visit(op, record, at)` for each record from `at`. It returns where to go on, or zero for the next. */
+template <class Visit> void walk(std::span<const float> commands, const Visit &visit, std::size_t at = 0) {
+  while (at < commands.size()) {
     const auto record = commands.subspan(at).first<commandStride>();
     const std::size_t next = visit(operation(record[0]), record, at);
     at = next == 0 ? at + commandStride : next;
@@ -158,10 +158,39 @@ bool GlPainter::draw(const Scene &scene, double now) {
   const auto &size = scene.size();
   if (size.pixelWidth <= 0 || size.pixelHeight <= 0 || size.width <= 0 || size.height <= 0)
     return true;
-  if (size.pixelWidth != width_ || size.pixelHeight != height_) {
+  const Rect surface{.left = 0,
+                     .top = 0,
+                     .right = static_cast<float>(size.pixelWidth),
+                     .bottom = static_cast<float>(size.pixelHeight)};
+  start(size.pixelWidth, size.pixelHeight, surface, now);
+  const Transform whole{.a = surface.right / size.width, .d = surface.bottom / size.height};
+  return draw(scene, 0, scene.commands().size(), {.place = whole, .inherited = surface, .current = surface});
+}
+
+bool GlPainter::capture(const Scene &scene, const Capture &capture) {
+  const auto &size = scene.size();
+  if (size.pixelWidth <= 0 || size.pixelHeight <= 0 || size.width <= 0 || size.height <= 0)
+    return true;
+  const float across = static_cast<float>(size.pixelWidth) / size.width * capture.scale;
+  const float down = static_cast<float>(size.pixelHeight) / size.height * capture.scale;
+  const Rect shown{
+      .left = 0, .top = 0, .right = std::ceil(capture.width * across), .bottom = std::ceil(capture.height * down)};
+  if (shown.right > static_cast<float>(maximumSize_) || shown.bottom > static_cast<float>(maximumSize_))
+    return true;
+  // A part that fits needs no other size, which would cost the picture its surface.
+  start(std::max(size.pixelWidth, static_cast<int>(shown.right)),
+        std::max(size.pixelHeight, static_cast<int>(shown.bottom)), shown, capture.time);
+  const Transform place{.a = across, .d = down, .x = -capture.x * across, .y = -capture.y * down};
+  // The last record closes the layer.
+  return draw(scene, scene.start(capture.layer), scene.end(capture.layer) - commandStride,
+              {.place = place, .inherited = shown, .current = shown});
+}
+
+void GlPainter::start(int width, int height, const Rect &shown, double now) {
+  if (width != width_ || height != height_) {
     release(0);
-    width_ = size.pixelWidth;
-    height_ = size.pixelHeight;
+    width_ = width;
+    height_ = height;
   }
   surface_->resize(width_, height_);
   counts_ = {};
@@ -172,22 +201,22 @@ bool GlPainter::draw(const Scene &scene, double now) {
   gl_.Viewport(0, 0, width_, height_);
   gl_.Uniform2f(viewport_, static_cast<float>(width_), static_cast<float>(height_));
   gl_.Uniform1f(time_, static_cast<float>(now / 1000));
-  const Rect surface{
-      .left = 0, .top = 0, .right = static_cast<float>(width_), .bottom = static_cast<float>(height_)};
-  clip_ = surface;
+  clip_ = shown;
   begin(0);
-  scissor(surface);
+  scissor(shown);
   gl_.Clear(gl::colorBufferBit);
+}
 
-  const Transform whole{.a = surface.right / size.width, .d = surface.bottom / size.height};
-  std::vector<Level> levels{{.place = whole, .inherited = surface, .current = surface}};
+bool GlPainter::draw(const Scene &scene, std::size_t from, std::size_t to, const Level &root) {
+  std::vector<Level> levels{root};
   std::size_t deepest = 0;
-  walk(scene.commands(), [&](DrawOp op, Scene::Record record, std::size_t at) -> std::size_t {
+  const auto visit = [&](DrawOp op, Scene::Record record, std::size_t at) -> std::size_t {
     auto &level = levels.back();
     if (op == DrawOp::layerOpen) {
-      const auto end = scene.end(static_cast<std::uint32_t>(record[1]));
+      const auto layer = static_cast<std::uint32_t>(record[1]);
+      const auto end = scene.end(layer);
       const auto body = scene.commands().subspan(at + commandStride, end - at - commandStride);
-      if (!open(scene, levels, record, body))
+      if (scene.omits(layer) || !open(scene, levels, record, body))
         return end;
       deepest = std::max(deepest, depth_);
     } else if (op == DrawOp::layerClose) {
@@ -201,7 +230,9 @@ bool GlPainter::draw(const Scene &scene, double now) {
       emit(*drawn, level.alpha, level.current);
     }
     return 0;
-  });
+  };
+  walk(scene.commands().first(to), visit, from);
+  endClip(levels);
   flush();
   // A fade that has ended gives its memory back.
   release(deepest);

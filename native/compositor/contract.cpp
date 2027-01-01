@@ -143,6 +143,21 @@ void wireRefusesWhatItCannotRead() {
   expect(!with(13, 5) && !with(13, 15) && !with(17, 2) && !with(19, 6) && !with(6, 4e9));
 }
 
+void wireReadsSurfacesOfTheirOwn() {
+  using namespace lc::compositor;
+  const auto read = [](std::vector<double> fields) {
+    return decode({.fields = std::move(fields), .commands = {}, .pixels = {}});
+  };
+  const auto omitted = read({9, 2, 4, 7});
+  const auto *omit = omitted ? std::get_if<Omit>(&*omitted) : nullptr;
+  expect(omit != nullptr && omit->layers == std::vector<std::uint32_t>{4, 7});
+  const auto captured = read({10, 4, 1, 2, 30, 40, 1.5, 250});
+  const auto *capture = captured ? std::get_if<Capture>(&*captured) : nullptr;
+  expect(capture != nullptr && capture->layer == 4 && capture->x == 1 && capture->height == 40 &&
+         capture->scale == 1.5F && capture->time == 250);
+  expect(!read({9, 2, 4}) && !read({10, 4, 1, 2, 30, 40, 1.5}));
+}
+
 void wireWritesEveryResult() {
   using namespace lc::compositor;
   const std::vector<Result> results{
@@ -164,6 +179,7 @@ int main() {
   textNamesAFragment();
   motionFollowsAnyOwner();
   wireRefusesWhatItCannotRead();
+  wireReadsSurfacesOfTheirOwn();
   wireWritesEveryResult();
   if (lc::test::failures == 0)
     std::puts("Compositor contract passed.");
