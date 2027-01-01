@@ -1,0 +1,572 @@
+{
+  "date": "2027-01-01T00:06:38.552Z",
+  "revision": "315c58f86362fdd71ade3617879f11b7997b2b97",
+  "dirty": false,
+  "environment": {
+    "os": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "cpu": "Apple M3",
+    "ram": 8589934592,
+    "node": "v26.15.1"
+  },
+  "chrome": "159.0.8154.113",
+  "trials": [
+    {
+      "mode": "atlas",
+      "output": [
+        {
+          "intrinsic": 26.8,
+          "offsets": [0, 9.120000000000001, 18.54, 18.54, 26.8],
+          "width": 19,
+          "height": 48,
+          "clusters": [0, 1, 2],
+          "ranges": [
+            [0, 0, 9.120000000000001, 24],
+            [9.120000000000001, 0, 9.419999999999998, 24],
+            [0, 24, 8.260000000000002, 24]
+          ]
+        },
+        {
+          "intrinsic": 53.6,
+          "offsets": [0, 18.240000000000002, 37.08, 37.08, 53.6],
+          "width": 38,
+          "height": 96,
+          "clusters": [0, 1, 2],
+          "ranges": [
+            [0, 0, 18.240000000000002, 48],
+            [18.240000000000002, 0, 18.839999999999996, 48],
+            [0, 48, 16.520000000000003, 48]
+          ]
+        }
+      ],
+      "loadMs": 19.100000023841858,
+      "firstMs": 1.899999976158142,
+      "resources": [
+        {
+          "path": "/favicon.ico",
+          "bytes": 0
+        },
+        {
+          "path": "/src/gfx/font.ts",
+          "bytes": 92853
+        },
+        {
+          "path": "/src/present.ts",
+          "bytes": 1256
+        },
+        {
+          "path": "/src/gfx/atlas-wrap.ts",
+          "bytes": 16291
+        },
+        {
+          "path": "/assets/default-font.json",
+          "bytes": 48286
+        }
+      ],
+      "transferBytes": 158686,
+      "heapBefore": {
+        "usedSize": 1011324,
+        "totalSize": 1572864,
+        "embedderHeapUsedSize": 1507824,
+        "backingStorageSize": 6
+      },
+      "heapAfterCold": {
+        "usedSize": 1687020,
+        "totalSize": 3145728,
+        "embedderHeapUsedSize": 1507824,
+        "backingStorageSize": 157568
+      },
+      "heapAfterWarm": {
+        "usedSize": 3000768,
+        "totalSize": 7340032,
+        "embedderHeapUsedSize": 1507824,
+        "backingStorageSize": 157745
+      },
+      "iterations": 200,
+      "samples": [
+        {
+          "ms": 1.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.6000000238418579,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.699999988079071,
+          "total": 11400
+        },
+        {
+          "ms": 0.3999999761581421,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.40000003576278687,
+          "total": 11400
+        },
+        {
+          "ms": 0.3999999761581421,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.40000003576278687,
+          "total": 11400
+        },
+        {
+          "ms": 0.3999999761581421,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.6000000238418579,
+          "total": 11400
+        },
+        {
+          "ms": 0.3999999761581421,
+          "total": 11400
+        }
+      ]
+    },
+    {
+      "mode": "shaping",
+      "output": [
+        {
+          "intrinsic": 24.78,
+          "offsets": [0, 7.74, 17.16, 17.16, 24.78],
+          "width": 17.16,
+          "height": 48,
+          "clusters": [0, 1, 2],
+          "ranges": [
+            [0, 0, 7.74, 24],
+            [7.74, 0, 9.42, 24],
+            [0, 24, 7.62, 24]
+          ]
+        },
+        {
+          "intrinsic": 49.56,
+          "offsets": [0, 15.48, 34.32, 34.32, 49.56],
+          "width": 34.32,
+          "height": 96,
+          "clusters": [0, 1, 2],
+          "ranges": [
+            [0, 0, 15.48, 48],
+            [15.48, 0, 18.84, 48],
+            [0, 48, 15.24, 48]
+          ]
+        }
+      ],
+      "loadMs": 42.40000003576279,
+      "firstMs": 2.300000011920929,
+      "resources": [
+        {
+          "path": "/favicon.ico",
+          "bytes": 0
+        },
+        {
+          "path": "/src/shaping.ts",
+          "bytes": 14433
+        },
+        {
+          "path": "/src/present.ts",
+          "bytes": 1256
+        },
+        {
+          "path": "/cli/templates/shared/fonts/Interface.ttf",
+          "bytes": 109728
+        },
+        {
+          "path": "/node_modules/.vite/deps/harfbuzzjs.js",
+          "bytes": 343170
+        },
+        {
+          "path": "/node_modules/.vite/deps/rolldown-runtime-CO0Nlsmt.js",
+          "bytes": 6696
+        },
+        {
+          "path": "/node_modules/harfbuzzjs/dist/harfbuzz.wasm",
+          "bytes": 444694
+        }
+      ],
+      "transferBytes": 919977,
+      "heapBefore": {
+        "usedSize": 1011324,
+        "totalSize": 1572864,
+        "embedderHeapUsedSize": 1504976,
+        "backingStorageSize": 6
+      },
+      "heapAfterCold": {
+        "usedSize": 1640292,
+        "totalSize": 2883584,
+        "embedderHeapUsedSize": 1579416,
+        "backingStorageSize": 474530
+      },
+      "heapAfterWarm": {
+        "usedSize": 1685144,
+        "totalSize": 4980736,
+        "embedderHeapUsedSize": 1579416,
+        "backingStorageSize": 474850
+      },
+      "iterations": 200,
+      "samples": [
+        {
+          "ms": 3.100000023841858,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 2.299999952316284,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 2.200000047683716,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 2.199999988079071,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.899999976158142,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 2.199999988079071,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.800000011920929,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.800000011920929,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.699999988079071,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.699999988079071,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.5,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.5,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.5,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.600000023841858,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.399999976158142,
+          "total": 10295.999999999949
+        }
+      ]
+    },
+    {
+      "mode": "shaping",
+      "output": [
+        {
+          "intrinsic": 24.78,
+          "offsets": [0, 7.74, 17.16, 17.16, 24.78],
+          "width": 17.16,
+          "height": 48,
+          "clusters": [0, 1, 2],
+          "ranges": [
+            [0, 0, 7.74, 24],
+            [7.74, 0, 9.42, 24],
+            [0, 24, 7.62, 24]
+          ]
+        },
+        {
+          "intrinsic": 49.56,
+          "offsets": [0, 15.48, 34.32, 34.32, 49.56],
+          "width": 34.32,
+          "height": 96,
+          "clusters": [0, 1, 2],
+          "ranges": [
+            [0, 0, 15.48, 48],
+            [15.48, 0, 18.84, 48],
+            [0, 48, 15.24, 48]
+          ]
+        }
+      ],
+      "loadMs": 16,
+      "firstMs": 2.100000023841858,
+      "resources": [
+        {
+          "path": "/favicon.ico",
+          "bytes": 0
+        },
+        {
+          "path": "/src/shaping.ts",
+          "bytes": 14433
+        },
+        {
+          "path": "/src/present.ts",
+          "bytes": 1256
+        },
+        {
+          "path": "/cli/templates/shared/fonts/Interface.ttf",
+          "bytes": 109728
+        },
+        {
+          "path": "/node_modules/.vite/deps/harfbuzzjs.js",
+          "bytes": 343170
+        },
+        {
+          "path": "/node_modules/.vite/deps/rolldown-runtime-CO0Nlsmt.js",
+          "bytes": 6696
+        },
+        {
+          "path": "/node_modules/harfbuzzjs/dist/harfbuzz.wasm",
+          "bytes": 444694
+        }
+      ],
+      "transferBytes": 919977,
+      "heapBefore": {
+        "usedSize": 1011324,
+        "totalSize": 1572864,
+        "embedderHeapUsedSize": 1507824,
+        "backingStorageSize": 6
+      },
+      "heapAfterCold": {
+        "usedSize": 1640048,
+        "totalSize": 2883584,
+        "embedderHeapUsedSize": 1946208,
+        "backingStorageSize": 474530
+      },
+      "heapAfterWarm": {
+        "usedSize": 2301716,
+        "totalSize": 4980736,
+        "embedderHeapUsedSize": 1946208,
+        "backingStorageSize": 474850
+      },
+      "iterations": 200,
+      "samples": [
+        {
+          "ms": 3,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 2.5,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 2.099999964237213,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 2,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.9000000357627869,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 2,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.699999988079071,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.800000011920929,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.800000011920929,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.699999988079071,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.5999999642372131,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.4000000357627869,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.5999999642372131,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.600000023841858,
+          "total": 10295.999999999949
+        },
+        {
+          "ms": 1.399999976158142,
+          "total": 10295.999999999949
+        }
+      ]
+    },
+    {
+      "mode": "atlas",
+      "output": [
+        {
+          "intrinsic": 26.8,
+          "offsets": [0, 9.120000000000001, 18.54, 18.54, 26.8],
+          "width": 19,
+          "height": 48,
+          "clusters": [0, 1, 2],
+          "ranges": [
+            [0, 0, 9.120000000000001, 24],
+            [9.120000000000001, 0, 9.419999999999998, 24],
+            [0, 24, 8.260000000000002, 24]
+          ]
+        },
+        {
+          "intrinsic": 53.6,
+          "offsets": [0, 18.240000000000002, 37.08, 37.08, 53.6],
+          "width": 38,
+          "height": 96,
+          "clusters": [0, 1, 2],
+          "ranges": [
+            [0, 0, 18.240000000000002, 48],
+            [18.240000000000002, 0, 18.839999999999996, 48],
+            [0, 48, 16.520000000000003, 48]
+          ]
+        }
+      ],
+      "loadMs": 5.399999976158142,
+      "firstMs": 0.699999988079071,
+      "resources": [
+        {
+          "path": "/favicon.ico",
+          "bytes": 0
+        },
+        {
+          "path": "/src/gfx/font.ts",
+          "bytes": 92853
+        },
+        {
+          "path": "/src/present.ts",
+          "bytes": 1256
+        },
+        {
+          "path": "/src/gfx/atlas-wrap.ts",
+          "bytes": 16291
+        },
+        {
+          "path": "/assets/default-font.json",
+          "bytes": 48286
+        }
+      ],
+      "transferBytes": 158686,
+      "heapBefore": {
+        "usedSize": 1011324,
+        "totalSize": 1572864,
+        "embedderHeapUsedSize": 1504976,
+        "backingStorageSize": 6
+      },
+      "heapAfterCold": {
+        "usedSize": 1687020,
+        "totalSize": 3145728,
+        "embedderHeapUsedSize": 1504976,
+        "backingStorageSize": 157568
+      },
+      "heapAfterWarm": {
+        "usedSize": 2981396,
+        "totalSize": 7340032,
+        "embedderHeapUsedSize": 1504976,
+        "backingStorageSize": 157745
+      },
+      "iterations": 200,
+      "samples": [
+        {
+          "ms": 0.7999999523162842,
+          "total": 11400
+        },
+        {
+          "ms": 0.40000003576278687,
+          "total": 11400
+        },
+        {
+          "ms": 0.5999999642372131,
+          "total": 11400
+        },
+        {
+          "ms": 0.40000003576278687,
+          "total": 11400
+        },
+        {
+          "ms": 0.5999999642372131,
+          "total": 11400
+        },
+        {
+          "ms": 0.40000003576278687,
+          "total": 11400
+        },
+        {
+          "ms": 0.3999999761581421,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.40000003576278687,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.3999999761581421,
+          "total": 11400
+        },
+        {
+          "ms": 0.3999999761581421,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        },
+        {
+          "ms": 0.40000003576278687,
+          "total": 11400
+        },
+        {
+          "ms": 0.5,
+          "total": 11400
+        }
+      ]
+    }
+  ]
+}

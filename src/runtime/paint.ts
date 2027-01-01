@@ -972,6 +972,8 @@ export class Painter {
         node.props.onPress ||
         node.props.cursor !== undefined ||
         node.props.role === 'textbox' ||
+        node.props.role === 'link' ||
+        node.props.role === 'heading' ||
         node.props.focusable ||
         node.props.onPointerDown ||
         node.props.onPointerMove ||

@@ -18,6 +18,7 @@ jobs:
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       verify: ${{ steps.plan.outputs.verify }}
+      wasm: ${{ steps.plan.outputs.wasm }}
       native-macos: ${{ steps.plan.outputs.native-macos }}
       browser-tests: ${{ steps.plan.outputs.browser-tests }}
       browser-webkit: ${{ steps.plan.outputs.browser-webkit }}
@@ -159,6 +160,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CXX: clang++-18
         run: node tools/ci/gate.ts 'C++23 engine, warnings as errors' -- bash native/engine/check.sh
+      - name: Rebuild packaged layout and font compiler twice
+        if: runner.os == 'Linux' && needs.plan.outputs.wasm != 'false'
+        run: node tools/ci/gate.ts 'Reproducible layout.wasm and fontgen.wasm' -- bash tools/ci/check-wasm.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always() && runner.os == 'Linux' && hashFiles('build/wasm-reference/*.wasm') != ''
+        with:
+          name: wasm-reference
+          path: build/wasm-reference/
+          if-no-files-found: error
       # arm64 has fused multiply-add, which changes rounding unless the build forbids it.
       - name: Execute the native C++23 contract on arm64 macOS
         if: runner.os == 'macOS'
@@ -176,6 +186,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/compositor/angle.sh
+      # The system's copy of ANGLE cannot give each root a display of its own on macOS 26.
+      - name: Install WebKit, whose ANGLE the compositor's drawing tests use
+        if: runner.os == 'macOS'
+        run: npx playwright install webkit
       - name: Execute the C++23 compositor contract
         shell: bash
         env:

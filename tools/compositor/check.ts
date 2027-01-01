@@ -4,11 +4,13 @@
 //   npm run compositor:test                  an optimized build
 //   npm run compositor:test -- --sanitize    also with the address, undefined and thread sanitizers
 //
-// CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE of WebKit on macOS, the
-// one tools/compositor/angle.sh fetches on Windows, and Mesa on Linux. EGL names another library, and GLES
-// its second file if it has one.
+// CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE of Playwright's
+// WebKit on macOS, the one tools/compositor/angle.sh fetches on Windows, and Mesa on Linux. EGL names
+// another library, and GLES its second file if it has one.
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
+import { graphics } from './graphics.ts';
+
 import { graphics } from './graphics.ts';
 
 const root = resolve(import.meta.dirname, '../..');

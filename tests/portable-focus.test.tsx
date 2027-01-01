@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { useLayoutEffect, type ReactNode } from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
 import {
   View,
   VirtualList,
@@ -578,4 +578,38 @@ test('scroll-only hit and focus geometry agrees with a forced Yoga calculation',
   const incremental = await trace(false);
   expect(incremental).toEqual({ hits: ['row2'], focused: 'row2', y: 0 });
   expect(await trace(true)).toEqual(incremental);
+});
+
+test('View props stay an interface that applications can extend', () => {
+  interface Card extends ViewProps {
+    title: string;
+  }
+  expectTypeOf<Card>().toExtend<ViewProps>();
+  expectTypeOf<() => void>().toExtend<ViewProps['onPress']>();
+  expectTypeOf<{ role: 'heading'; level: 7 }>().not.toExtend<ViewProps>();
+});
+
+test('headings carry levels and only links enter the tab order', async () => {
+  const { show, host, focused } = await setup();
+  const press = vi.fn();
+  await show(
+    <View>
+      <View role="heading" level={2} label="Contents" style={{ height: 20 }} />
+      <View role="link" id="first" href="#first" label="First" style={{ height: 20 }} />
+      <View role="link" id="next" href="/next" label="Next" onPress={press} style={{ height: 20 }} />
+    </View>,
+  );
+  expect(host.semantics).toMatchObject([
+    { role: 'heading', level: 2, tabIndex: -1 },
+    { role: 'link', href: '#first' },
+    { role: 'link', href: '/next' },
+  ]);
+  host.dispatch({ type: 'keydown', key: 'Tab' });
+  expect(focused()).toBe('first');
+  host.dispatch({ type: 'keydown', key: 'Tab' });
+  expect(focused()).toBe('next');
+  host.dispatch({ type: 'keydown', key: ' ' });
+  expect(press).not.toHaveBeenCalled();
+  host.dispatch({ type: 'keydown', key: 'Enter' });
+  expect(press).toHaveBeenCalledTimes(1);
 });

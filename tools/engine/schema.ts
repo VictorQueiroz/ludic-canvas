@@ -1,5 +1,6 @@
 // Append record kinds; never renumber. All fixed fields are little-endian u32.
 export const version = 1;
+export const semanticVersion = 2;
 export const layouts = {
   Lifecycle: ['phase', 'handle', 'id', 'positionLow', 'positionHigh', 'velocityLow', 'velocityHigh'],
   Channel: [
@@ -149,6 +150,8 @@ export const semantics = [
   ['', 16, 'Number', 'valueMin valueMax valueNow'],
   ['', 19, 'String', 'valueText'],
   ['', 20, 'Boolean', 'modal'],
+  ['', 21, 'String', 'href'],
+  ['', 22, 'Number', 'level'],
   ['clip', 40, 'Number', 'x y w h'],
   ['editor', 60, 'String', 'value'],
   ['editor', 61, 'Boolean', 'multiline'],

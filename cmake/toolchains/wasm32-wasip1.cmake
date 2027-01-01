@@ -7,10 +7,18 @@
 
 get_filename_component(_lc_root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 set(_lc_generated "${_lc_root}/.toolchain/toolchain.cmake")
-if(NOT EXISTS "${_lc_generated}")
+if(DEFINED ENV{LC_WASI_SDK})
+  # Use the complete SDK verified by native/engine/check.sh, not host LLVM.
+  set(LC_LLVM_ROOT "$ENV{LC_WASI_SDK}")
+  set(LC_WASM_LD "${LC_LLVM_ROOT}/bin/wasm-ld")
+  set(LC_WASI_SYSROOT "${LC_LLVM_ROOT}/share/wasi-sysroot")
+  execute_process(COMMAND "${LC_LLVM_ROOT}/bin/clang" -print-resource-dir
+    OUTPUT_VARIABLE LC_CLANG_RESOURCE_DIR OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+elseif(EXISTS "${_lc_generated}")
+  include("${_lc_generated}")
+else()
   message(FATAL_ERROR "Missing ${_lc_generated}. Run `npm run toolchain` first.")
 endif()
-include("${_lc_generated}")
 
 set(CMAKE_SYSTEM_NAME WASI)
 set(CMAKE_SYSTEM_VERSION 1)

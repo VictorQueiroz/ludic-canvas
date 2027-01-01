@@ -86,8 +86,9 @@ bool Offscreen::start() {
   }
   // ANGLE where the library is ANGLE, otherwise Mesa without a window system. With ANGLE, every surface
   // needs a display of its own. Two threads that draw through one read wrong pixels with Direct3D. With
-  // Metal they also wait for each other's commands forever. Older copies for Windows do not know
-  // the key, so the device context tells the displays apart there.
+  // Metal they also wait for each other's commands forever. Older copies do not
+  // know the key. On Windows the device context tells the displays apart instead. On macOS there is no
+  // other way, so the context does not open.
   device_ = openDevice();
   const std::array<std::intptr_t, 3> key{angleDisplayKey, reinterpret_cast<std::intptr_t>(this), none};
   for (const unsigned platform : {angle, surfaceless}) {

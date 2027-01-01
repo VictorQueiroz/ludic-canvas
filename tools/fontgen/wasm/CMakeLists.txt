@@ -73,5 +73,6 @@ target_link_libraries(lc_fontgen PRIVATE msdf-atlas-gen Freetype::Freetype)
 lc_strict_warnings(lc_fontgen)
 target_link_options(lc_fontgen PRIVATE -mexception-handling -lsetjmp -Wl,--strip-all -Wl,--gc-sections -Wl,--max-memory=1073741824)
 get_filename_component(LC_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+set(LC_ASSET_DIR "${LC_ROOT}/assets" CACHE PATH "Destination for packaged Wasm")
 add_custom_command(TARGET lc_fontgen POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:lc_fontgen>" "${LC_ROOT}/assets/fontgen.wasm")
+  COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:lc_fontgen>" "${LC_ASSET_DIR}/fontgen.wasm")

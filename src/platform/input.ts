@@ -17,6 +17,7 @@ const groups = new Set([
   'listbox',
   'list',
   'listitem',
+  'heading',
   'menu',
   'menubar',
   'tree',
@@ -32,7 +33,7 @@ interface Request {
   remaining: number;
   fallback?: number;
 }
-const control = (n: HostNode) => Boolean(n.props.onPress || n.props.focusable);
+const control = (n: HostNode) => Boolean(n.props.role === 'link' || n.props.onPress || n.props.focusable);
 function labelOf(n: HostNode): string {
   return (
     n.props.label ??
@@ -112,7 +113,7 @@ export class PlatformInput extends PointerRouter implements InputDriver {
         const node = e.key === undefined ? undefined : this.#nodes.get(e.key);
         if (this.#canFocus(node)) {
           this.#host.focus(node.semanticKey);
-          this.#commit(() => node.props.onPress?.());
+          this.#commit(() => this.press(node));
         }
         break;
       }
@@ -260,7 +261,8 @@ export class PlatformInput extends PointerRouter implements InputDriver {
   }
   activateFocused() {
     if (!this.#eligible(this.#focused) || !this.#focused.props.onPress) return false;
-    this.#commit(() => this.#focused?.props.onPress?.());
+    const focused = this.#focused;
+    this.#commit(() => this.press(focused));
     return true;
   }
   navigate(direction: 'up' | 'down' | 'left' | 'right') {
@@ -373,13 +375,14 @@ export class PlatformInput extends PointerRouter implements InputDriver {
     if (focused && focused === this.#focused && scrollByKey(focused, this.modal, e)) return;
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     if (focused && (e.key === 'Enter' || e.key === ' ')) {
+      if (focused.props.role === 'link' && e.key === ' ') return;
       if (this.activateFocused()) e.preventDefault();
       return;
     }
     for (const n of [...this.painter.hitList].reverse())
       if (this.#eligible(n) && n.props.hotkey?.toLowerCase() === e.key.toLowerCase()) {
         e.preventDefault();
-        this.#commit(() => n.props.onPress?.());
+        this.#commit(() => this.press(n));
         return;
       }
   }
@@ -427,7 +430,9 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       opacity: n.paintedOpacity,
       disabled: !this.enabled || Boolean(p.disabled),
       hidden: hidden || !this.#present(n),
-      tabIndex: p.tabIndex ?? 0,
+      href: p.href,
+      level: p.level,
+      tabIndex: p.role === 'heading' ? -1 : (p.tabIndex ?? 0),
       positionInSet: p.positionInSet,
       setSize: p.setSize,
       checked: p.checked,
@@ -526,10 +531,10 @@ export class PlatformInput extends PointerRouter implements InputDriver {
       if (n.unmounted || n.props.role === 'presentation' || !(group(n) || control(n) || n.type === 'text')) continue;
       if (n.type === 'text') {
         let owner = n.parent;
-        while (owner && !control(owner)) owner = owner.parent;
+        while (owner && !control(owner) && owner.props.role !== 'heading') owner = owner.parent;
         if (owner) continue;
       }
-      const label = labelOf(n);
+      const label = labelOf(n) || n.props.href || '';
       if (!label && !group(n)) continue;
       this.#nodes.set(n.semanticKey, n);
       if (painted && n.props.autoFocus && !this.#autoFocused.has(n) && this.#canFocus(n)) {

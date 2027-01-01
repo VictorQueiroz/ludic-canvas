@@ -3,9 +3,16 @@ import { LightingPointers } from './lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 // Per-root pointer capture, keyboard routing, modal focus and DOM semantics.
 import { attribute } from './attributes.ts';
-import { HostNode } from './nodes.ts';
+import { HostNode, type Box } from './nodes.ts';
+import { intersect } from '../platform/layer-geometry.ts';
 import type { Painter } from './paint.ts';
-import { PointerRouter, inside, type HostPointerEvent, type HostWheelEvent } from '../platform/pointer.ts';
+import {
+  PointerRouter,
+  inside,
+  pointerTarget,
+  type HostPointerEvent,
+  type HostWheelEvent,
+} from '../platform/pointer.ts';
 import { EditorManager, type EditorElement } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
 import { keyboardRegion, scrollByKey } from '../platform/scroll-keys.ts';
@@ -13,9 +20,51 @@ import { revealThroughScrollers } from './reveal.ts';
 import { labelOf } from './semantics.ts';
 import { TextSelectionManager } from '../browser/text-selection.ts';
 
-type ControlElement = HTMLButtonElement | EditorElement | HTMLDivElement;
+type ControlElement = HTMLAnchorElement | HTMLButtonElement | EditorElement | HTMLDivElement;
 function disabled(element: ControlElement) {
   return 'disabled' in element ? element.disabled : !element.hasAttribute('tabindex');
+}
+
+// An anchor must win DOM hit testing only where its canvas surface wins.
+// Subtract whatever takes a press in front of it, including partial overlaps, without splitting the tab stop.
+function linkClip(node: HostNode, hits: readonly HostNode[], modal?: HostNode) {
+  const a = node.abs;
+  let parts = [node.clip ? intersect(a, node.clip) : a];
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const front = hits[i];
+    if (front === node) break;
+    if (!front || front.unmounted || !inside(front, modal)) continue;
+    if (!pointerTarget(front) && !front.props.block && !front.props.disabled) continue;
+    const box = front.clip ? intersect(front.abs, front.clip) : front.abs;
+    const overlap = intersect(a, box);
+    if (overlap.w <= 0 || overlap.h <= 0) continue;
+    parts = parts.flatMap((part): Box[] => {
+      const { x, y, w, h } = intersect(part, overlap);
+      if (w <= 0 || h <= 0) return [part];
+      return [
+        { ...part, h: y - part.y },
+        { ...part, y: y + h, h: part.y + part.h - y - h },
+        { x: part.x, y, w: x - part.x, h },
+        { x: x + w, y, w: part.x + part.w - x - w, h },
+      ].filter((r) => r.w > 0 && r.h > 0);
+    });
+  }
+  const path = parts
+    .filter((r) => r.w > 0 && r.h > 0)
+    .map((r) => `M${r.x - a.x} ${r.y - a.y}h${r.w}v${r.h}h-${r.w}Z`)
+    .join('');
+  return `touch-action:none;clip-path:${path ? `path("${path}")` : 'inset(100%)'};`;
+}
+
+function modified(e: MouseEvent) {
+  return e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
+}
+
+function syncLink(anchor: HTMLAnchorElement, node: HostNode, enabled: boolean) {
+  if (!enabled && anchor === document.activeElement) anchor.blur();
+  attribute(anchor, 'href', enabled ? node.props.href : undefined);
+  attribute(anchor, 'tabindex', enabled ? String(node.props.tabIndex ?? 0) : undefined);
+  attribute(anchor, 'aria-disabled', enabled ? undefined : 'true');
 }
 
 function syncRegionFocus(group: HTMLDivElement, node: HostNode, enabled: boolean) {
@@ -24,10 +73,10 @@ function syncRegionFocus(group: HTMLDivElement, node: HostNode, enabled: boolean
 }
 
 type Direction = 'up' | 'down' | 'left' | 'right';
-const pressable = (n: HostNode) => Boolean(n.props.onPress || n.props.focusable);
+const pressable = (n: HostNode) => Boolean(n.props.role === 'link' || n.props.onPress || n.props.focusable);
 const semanticGroup = (n: HostNode) =>
   n.props.style?.overflow === 'scroll' ||
-  ['tablist', 'dialog', 'region', 'listbox', 'list', 'listitem'].includes(n.props.role ?? '');
+  ['heading', 'tablist', 'dialog', 'region', 'listbox', 'list', 'listitem'].includes(n.props.role ?? '');
 
 export class InputSystem extends PointerRouter {
   readonly #canvas: HTMLCanvasElement;
@@ -49,6 +98,7 @@ export class InputSystem extends PointerRouter {
     return this.#selection.controls;
   }
   #nativePressed?: { node: HostNode; event: HostPointerEvent };
+  #linkContact?: { node: HostNode; accepted: boolean };
   #announced = '';
   #pendingModalFocus = false;
   readonly #modalFocus = new Map<HostNode, HTMLElement>();
@@ -67,15 +117,23 @@ export class InputSystem extends PointerRouter {
     nativeScrolling?: NativeScrollManager,
     selection?: boolean | TextSelectionOptions,
   ) {
+    let capture: HTMLElement = canvas;
+    let pendingAnchor: HTMLAnchorElement | undefined;
     super(painter, {
       size: () => canvas.getBoundingClientRect(),
       focusSurface: () => canvas.focus({ preventScroll: true }),
       setCursor: (cursor) => {
         canvas.style.cursor = cursor;
       },
-      capturePointer: (id) => canvas.setPointerCapture(id),
-      hasPointerCapture: (id) => canvas.hasPointerCapture(id),
-      releasePointer: (id) => canvas.releasePointerCapture(id),
+      capturePointer: (id) => {
+        capture = pendingAnchor ?? canvas;
+        capture.setPointerCapture(id);
+      },
+      hasPointerCapture: (id) => capture.hasPointerCapture(id),
+      releasePointer: (id) => {
+        capture.releasePointerCapture(id);
+        capture = canvas;
+      },
     });
     this.#canvas = canvas;
     this.#a11y = a11y;
@@ -202,6 +260,36 @@ export class InputSystem extends PointerRouter {
       this.#selection.cancelPointer(e.pointerId);
       this.pointerCancel(this.#pointerEvent(e));
     });
+    // Capture on the anchor, not the canvas: the browser must target the
+    // trusted click there. The router still decides whether a drag cancelled it.
+    const canvasLink = (e: PointerEvent) =>
+      e.target instanceof HTMLAnchorElement && !this.#native?.containsTarget(e.target);
+    listen(a11y, 'pointerdown', (e) => {
+      if (!canvasLink(e) || !e.isPrimary || e.button !== 0 || modified(e)) return;
+      if (!(e.target instanceof HTMLAnchorElement)) return;
+      const node = this.#controlNodes.get(e.target);
+      if (!node) return;
+      pendingAnchor = e.target;
+      this.#linkContact = { node, accepted: false };
+      try {
+        this.pointerDown(sample(e));
+      } finally {
+        pendingAnchor = undefined;
+      }
+    });
+    listen(a11y, 'pointermove', (e) => {
+      if (canvasLink(e)) this.pointerMove(sample(e));
+    });
+    listen(a11y, 'pointerup', (e) => {
+      if (canvasLink(e)) this.pointerUp(sample(e));
+    });
+    for (const type of ['pointercancel', 'lostpointercapture'] as const)
+      listen(a11y, type, (e) => {
+        if (canvasLink(e)) {
+          this.#lighting.release(canvas, e);
+          this.pointerCancel(this.#pointerEvent(e));
+        }
+      });
     const nativePointer = (event: PointerEvent, handler: 'onPointerDown' | 'onPointerUp' | 'onPointerCancel') => {
       if (handler !== 'onPointerDown') {
         const pressed = this.#nativePressed;
@@ -218,7 +306,7 @@ export class InputSystem extends PointerRouter {
       }
       if (!this.enabled || !this.#native?.containsTarget(event.target) || !event.isPrimary || event.button !== 0)
         return;
-      const target = event.target instanceof HTMLElement ? event.target.closest('button') : null;
+      const target = event.target instanceof HTMLElement ? event.target.closest('button,a') : null;
       const node = target instanceof HTMLElement ? this.#controlNodes.get(target) : undefined;
       if (!node || node.unmounted || node.props.disabled || !inside(node, this.modal)) return;
       this.#cancelNativePointer();
@@ -256,6 +344,10 @@ export class InputSystem extends PointerRouter {
       else if (overlay(event)) this.overlayTooltip(...this.#local(event), true);
       if (!this.enabled) return;
       if (!this.#native?.containsTarget(event.target)) return;
+      if (event.target instanceof HTMLAnchorElement) {
+        if (!modified(event)) nativePointer(event, 'onPointerDown');
+        return;
+      }
       if (event.target instanceof Element && event.target.closest('input,textarea')) return;
       // Default control labels opt out in the selection policy. An explicit opt-in
       // takes capture on the canvas before a mirrored button can start its press.
@@ -355,6 +447,7 @@ export class InputSystem extends PointerRouter {
     for (const [node, button] of this.#controls) {
       const active = enabled && !node.props.disabled && inside(node, this.modal);
       if ('disabled' in button) button.disabled = !active;
+      else if (button instanceof HTMLAnchorElement) syncLink(button, node, active);
       else syncRegionFocus(button, node, active);
     }
   }
@@ -505,10 +598,19 @@ export class InputSystem extends PointerRouter {
     best?.focus({ preventScroll: true });
     return Boolean(best);
   }
+  protected override press(node: HostNode) {
+    if (node.props.role !== 'link') return super.press(node);
+    if (this.#linkContact?.node === node) this.#linkContact.accepted = true;
+  }
   activateFocused(): boolean {
     const n = this.#focused();
-    if (!this.enabled || !n?.props.onPress || n.props.disabled || !inside(n, this.modal)) return false;
-    this.call(n.props.onPress);
+    if (!this.enabled || !n || n.props.disabled || !inside(n, this.modal)) return false;
+    if (n.props.role === 'link') {
+      this.#controls.get(n)?.click();
+      return true;
+    }
+    if (!n.props.onPress) return false;
+    this.press(n);
     return true;
   }
   #key(e: KeyboardEvent) {
@@ -606,7 +708,8 @@ export class InputSystem extends PointerRouter {
         n.props.hotkey?.toLowerCase() === e.key.toLowerCase()
       ) {
         e.preventDefault();
-        this.call(n.props.onPress);
+        if (n.props.role === 'link') this.#controls.get(n)?.click();
+        else this.press(n);
         return;
       }
     }
@@ -631,7 +734,7 @@ export class InputSystem extends PointerRouter {
       // Clicks from a nested control belong to that control alone.
       element.addEventListener('click', (event) => {
         if (event.target !== element || this.#controls.get(n) !== element || !keyboardRegion(n)) return;
-        if (this.enabled && !n.unmounted && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
+        if (this.enabled && !n.unmounted && !n.props.disabled && inside(n, this.modal)) this.press(n);
       });
     }
     element.addEventListener('focus', () => {
@@ -716,6 +819,7 @@ export class InputSystem extends PointerRouter {
       }
       if (!native) group.style.cssText = 'position:static;pointer-events:none';
       attribute(group, 'role', n.props.role ?? 'region');
+      attribute(group, 'aria-level', n.props.level?.toString());
       attribute(group, 'aria-label', n.props.label ?? labelOf(n));
       attribute(group, 'aria-hidden', String(Boolean(modal && !inside(n, modal) && !inside(modal, n))));
       attribute(group, 'aria-modal', n.props.role === 'dialog' ? String(n === modal) : undefined);
@@ -776,7 +880,7 @@ export class InputSystem extends PointerRouter {
       }
       if (semanticGroup(n)) continue;
       if (!pressable(n) || n.unmounted) continue;
-      const label = n.props.label ?? labelOf(n);
+      const label = (n.props.label ?? labelOf(n)) || n.props.href;
       if (!label) continue;
       live.add(n);
       if (n.props.editor) {
@@ -788,14 +892,38 @@ export class InputSystem extends PointerRouter {
         continue;
       }
       const previousControl = this.#controls.get(n);
-      let button = previousControl instanceof HTMLButtonElement ? previousControl : undefined;
+      const link = n.props.role === 'link';
+      let button = link
+        ? previousControl instanceof HTMLAnchorElement
+          ? previousControl
+          : undefined
+        : previousControl instanceof HTMLButtonElement
+          ? previousControl
+          : undefined;
       if (!button) {
         previousControl?.remove();
-        button = document.createElement('button');
-        button.type = 'button';
+        button = link ? document.createElement('a') : document.createElement('button');
+        if (button instanceof HTMLButtonElement) button.type = 'button';
+        else button.draggable = false;
         button.addEventListener('click', (event) => {
-          if (event.detail && event.currentTarget === this.#selectedTarget) return;
-          if (this.enabled && !n.unmounted && !n.props.disabled && inside(n, this.modal)) this.call(n.props.onPress);
+          if (!(event instanceof MouseEvent)) return;
+          if (
+            !this.enabled ||
+            n.unmounted ||
+            n.props.disabled ||
+            !inside(n, this.modal) ||
+            this.#controls.get(n) !== event.currentTarget ||
+            (event.detail && event.currentTarget === this.#selectedTarget)
+          )
+            return event.preventDefault();
+          if (!link) return this.press(n);
+          if (modified(event) || event.button !== 0) return;
+          if (event.detail && !this.#native?.owns(n) && this.#linkContact?.node === n) {
+            const { accepted } = this.#linkContact;
+            this.#linkContact = undefined;
+            if (!accepted) return event.preventDefault();
+          }
+          this.call(() => n.props.onPress?.(event));
         });
         this.#trackFocus(n, button);
         this.#controls.set(n, button);
@@ -811,7 +939,7 @@ export class InputSystem extends PointerRouter {
       }
       attribute(button, 'aria-label', label);
       attribute(button, 'role', n.props.role ?? 'button');
-      attribute(button, 'tabindex', String(n.props.tabIndex ?? 0));
+      if (!link) attribute(button, 'tabindex', String(n.props.tabIndex ?? 0));
       for (const [key, value] of Object.entries({
         checked: n.props.checked,
         expanded: n.props.expanded,
@@ -827,12 +955,13 @@ export class InputSystem extends PointerRouter {
         attribute(button, `aria-${key}`, value === undefined ? undefined : String(value));
       }
       const disabled = !this.enabled || Boolean(n.props.disabled) || !inside(n, modal);
-      if (button.disabled !== disabled) button.disabled = disabled;
+      if (button instanceof HTMLAnchorElement) syncLink(button, n, !disabled);
+      else if (button.disabled !== disabled) button.disabled = disabled;
       attribute(button, 'aria-hidden', String(!inside(n, modal)));
       const a = n.abs;
       const nativePosition = this.#native?.placement(n);
       // Page button rules must not resize or transform the Yoga-owned hit/focus box.
-      const style = `position:absolute;box-sizing:border-box;min-width:0;min-height:0;max-width:none;max-height:none;inset:auto;transform:none;translate:none;rotate:none;scale:none;zoom:1;animation:none;transition:none;opacity:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;pointer-events:${nativePosition ? 'auto' : 'none'};${nativePosition ? 'touch-action:pan-y pinch-zoom;' : ''}margin:0;padding:0;border:0;left:${nativePosition?.x ?? a.x}px;top:${nativePosition?.y ?? a.y}px;width:${Math.max(0, a.w)}px;height:${Math.max(0, a.h)}px`;
+      const style = `position:absolute;box-sizing:border-box;min-width:0;min-height:0;max-width:none;max-height:none;inset:auto;transform:none;translate:none;rotate:none;scale:none;zoom:1;animation:none;transition:none;opacity:0;user-select:none;-webkit-user-select:none;${link ? 'cursor:pointer;' : '-webkit-touch-callout:none;'}pointer-events:${link ? (disabled ? 'none' : 'auto') : nativePosition ? 'auto' : 'none'};${link && !nativePosition ? linkClip(n, this.painter.hitList, modal) : ''}${nativePosition ? 'touch-action:pan-y pinch-zoom;' : ''}margin:0;padding:0;border:0;left:${nativePosition?.x ?? a.x}px;top:${nativePosition?.y ?? a.y}px;width:${Math.max(0, a.w)}px;height:${Math.max(0, a.h)}px`;
       if (button.dataset.box !== style) {
         button.dataset.box = style;
         button.style.cssText = style;
@@ -844,6 +973,7 @@ export class InputSystem extends PointerRouter {
       if (!live.has(node)) {
         if (button instanceof HTMLDivElement) syncRegionFocus(button, node, false);
         else if (!node.props.editor || node.unmounted) button.remove();
+        if (this.#linkContact?.node === node) this.#linkContact = undefined;
         this.#controls.delete(node);
       }
     for (const [node, group] of this.#groups)

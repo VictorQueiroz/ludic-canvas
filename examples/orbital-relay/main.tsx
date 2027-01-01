@@ -70,6 +70,12 @@ export async function mountGame() {
       height = bounds.height;
       ui.render(<Hud game={game} width={width} height={height} />);
     };
+    // The briefing is not a dialog, so hand its focus to the game when the flight starts.
+    const launched = game.subscribe(() => {
+      if (game.getSnapshot().status === 'ready') return;
+      launched();
+      canvas.focus({ preventScroll: true });
+    });
     const observer = new ResizeObserver(resize);
     observer.observe(stage);
     resize();
@@ -113,6 +119,7 @@ export async function mountGame() {
     // Independent roots, world state and observers all leave with this scene.
     dispose = () => {
       cancelAnimationFrame(request);
+      launched();
       observer.disconnect();
       intersection.disconnect();
       events.abort();

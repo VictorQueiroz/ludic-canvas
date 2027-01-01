@@ -13,7 +13,7 @@ import {
 import { present } from '../../../src/present.ts';
 
 const canvas = present(document.querySelector('canvas'), 'canvas');
-const stage = present(document.querySelector('#stage'), '#stage');
+const stage = present(document.querySelector<HTMLElement>('#stage'), '#stage');
 const errors: string[] = [];
 const calls: {
   name: string;
@@ -84,6 +84,42 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
     }
     committed = name + (behavior ? ':' + behavior : '');
   }, [name, behavior]);
+  if (name === 'links-scroll')
+    return (
+      <ScrollArea label="Pages" scrollMode="canvas" scrollHandle={outer} style={{ width: 160, height: 80 }}>
+        <View role="link" href="#page" label="Page" style={{ height: 120, flexShrink: 0 }} />
+        <View style={{ height: 200, flexShrink: 0 }} />
+        <View block style={{ position: 'absolute', top: 0, left: 0, width: 30, height: 30 }} />
+      </ScrollArea>
+    );
+  if (name === 'links' || name === 'links-modal')
+    return (
+      <View>
+        <View role="heading" level={2}>
+          <Text>Contents</Text>
+        </View>
+        <View
+          role="link"
+          href="#cancelled"
+          style={{ width: 160, height: 40 }}
+          onPress={(event) => {
+            event?.preventDefault();
+            stage.dataset.presses = String(Number(stage.dataset.presses ?? 0) + 1);
+          }}
+        >
+          <Text>Read</Text>
+        </View>
+        <View>
+          <View role="link" label="Next" href="#next" style={{ width: 160, height: 40 }} />
+          <View cursor="default" style={{ position: 'absolute', top: 0, left: 0, width: 160, height: 40 }} />
+        </View>
+        {name === 'links-modal' && (
+          <View modal role="dialog" label="Cover">
+            <View label="Close" focusable style={{ width: 60, height: 30 }} />
+          </View>
+        )}
+      </View>
+    );
   if (name === 'Start' || name === 'Stop')
     return (
       <View focusable style={box}>
@@ -138,6 +174,14 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
         </View>
         <View block style={{ ...box, left: 100, top: 80, width: 40, height: 40, scale: 2, translateX: 20 }} />
         <View block style={{ ...box, left: 210, top: 80, opacity: 0 }} />
+      </View>
+    );
+  if (name === 'scaled-grip')
+    return (
+      <View layer style={{ width: 140, height: 100, scale: 2, anchorX: 0, anchorY: 0 }}>
+        <ScrollArea label="Scaled" scrollHandle={inner} style={{ width: 140, height: 100 }}>
+          <View style={{ height: 400, flexShrink: 0 }} />
+        </ScrollArea>
       </View>
     );
   if (name === 'scroll' || name === 'prevent' || name === 'stop' || name === 'editor')

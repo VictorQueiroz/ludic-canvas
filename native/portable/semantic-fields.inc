@@ -20,6 +20,8 @@ case 17: return {@"", @"valueMax"};
 case 18: return {@"", @"valueNow"};
 case 19: return {@"", @"valueText"};
 case 20: return {@"", @"modal"};
+case 21: return {@"", @"href"};
+case 22: return {@"", @"level"};
 case 40: return {@"clip", @"x"};
 case 41: return {@"clip", @"y"};
 case 42: return {@"clip", @"w"};

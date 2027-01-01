@@ -10,7 +10,7 @@ template <class Apply> void readSemanticDelta(std::span<const std::uint8_t> byte
     if (!valid)
       throw std::runtime_error("Invalid semantic delta");
   };
-  require(bytes.size() >= Batch::size && Batch::version(bytes.data()) == version &&
+  require(bytes.size() >= Batch::size && Batch::version(bytes.data()) == semanticVersion &&
           Batch::bytes(bytes.data()) == bytes.size());
   const auto count = Batch::count(bytes.data());
   bytes = bytes.subspan(Batch::size);

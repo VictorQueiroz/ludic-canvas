@@ -455,6 +455,10 @@ depend on them.
   of 20 rounds read wrong pixels. With a display for each root, every run passed:
   8 on macOS (40 rounds each) and 6 on Windows (20 each). A native host in phase 2
   must keep this rule. On Windows that takes a device context for each root.
+- **A macOS host must bring its own ANGLE too.** The copy inside macOS 27.2 gives
+  each root a display. On GitHub's machines with macOS 15 and 26, the system's copy
+  lacks that option (`EGL_ANGLE_platform_angle_display_key`) and opens no keyed
+  display. The copy in Playwright's WebKit has it on all three, so the tests use it.
 - **Fading was wrong.** The prototype faded every shape by itself, so overlapping
   shapes showed through each other. A layer now fades as a group. That costs one
   extra pass and one surface-sized texture for each level of nested fading.
