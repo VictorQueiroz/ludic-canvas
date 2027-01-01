@@ -261,6 +261,10 @@ planner, aggregate dependencies and policy tests together.
 - Use the retained Playwright trace and narrowly scoped diagnostics before
   choosing a fix. A world-context-loss state, an unresolved WASM promise and a
   missing control after resize require different investigations.
+- WebKit traces have no film strip. Recording it makes the GPU process keep memory
+  after each test, until a page loses its WebGL context. Actions, page snapshots,
+  console, network and the failure screenshot are still there. Do not pass
+  `--trace on` to a long WebKit run on macOS, because it turns the film strip back on.
 - Record passes after retry as such. Document changes to ports, timing or test
   conditions and retain unresolved causes; a successful alternative environment
   does not establish a fix in the original one.
