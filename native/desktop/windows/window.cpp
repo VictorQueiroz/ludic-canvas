@@ -568,8 +568,8 @@ void Win32Window::fill(Field &field, const Node &node) {
     field.size = size;
   }
   const double alpha = node.number(tag::editorForeground3, 1);
-  const auto channel = [&](std::uint32_t tag) {
-    const double value = node.has(tag::editorForeground3) ? node.number(tag) : 1;
+  const auto channel = [&](std::uint32_t part) {
+    const double value = node.has(tag::editorForeground3) ? node.number(part) : 1;
     return static_cast<BYTE>(alpha > 0 ? std::lround(std::clamp(value / alpha, 0.0, 1.0) * 255) : 0L);
   };
   field.color =
