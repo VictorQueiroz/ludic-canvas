@@ -36,6 +36,22 @@ than a context-loss state. The test now waits for the compact
 site picker and removal of the desktop tabs before pressing Collection. This
 changes the test's readiness contract, not SDK rendering or startup deadlines.
 
+## Manual motion presentation comparison
+
+With Chrome installed, run `node tests/benchmarks/presentation/measure.ts presentation.json`
+from the repository root. Allow about two minutes for three rotated passes.
+The production page compares local playback, both canvas owners and worker
+failures with and without isolation. Fallback causes come from the harness,
+not the public API. Handoff runs from creation to worker receipt of the scene.
+
+Submission is the last instrumented draw. Presentation is the first matching
+Chrome screencast picture, not physical display or GPU completion (unavailable).
+Depth counts submissions still unseen at each draw, including misses. The DOM
+control estimates recorder loss but also includes coalesced updates. Probes
+add work, and clock samples cannot bound screencast timestamp error.
+Headless Chrome can miss a worker's canvas on a still page, so every mode also
+changes one page pixel per frame. The page is therefore never idle here.
+
 ## Consumer integration, 2026-10-29
 
 [Source 7195d99](https://github.com/VictorQueiroz/ludic-canvas/commit/7195d99c7a7317835c0d38dba6efa93807fff3fe)
