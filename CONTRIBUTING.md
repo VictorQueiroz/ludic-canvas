@@ -259,6 +259,16 @@ When changing CI, also run `bash tools/ci/workflows.sh` and verify the exact che
 results on the pull request. Changes to the group inventory must update the
 planner, aggregate dependencies and policy tests together.
 
+### Device checks
+
+The `Devices` workflow drives installed browsers with the system's own input, which
+Playwright cannot do. It runs on pull requests that change input or rendering, every
+Tuesday and on request. It is not required for a merge, because the system software on the
+runners changes without notice. Look at a failure before merging all the same.
+[DEVICE_QUALIFICATION.md](docs/DEVICE_QUALIFICATION.md#automated-device-checks) says what
+each job covers and what it does not. The macOS scripts change system settings, so run
+them only on a hosted runner.
+
 ### Browser readiness and failure triage
 
 - Wait for semantic evidence that the target layout or modal has committed.
