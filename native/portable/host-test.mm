@@ -1,9 +1,7 @@
-#include "macos.hpp"
+#include "view.hpp"
 #include <iostream>
 #include "semantic-delta.hpp"
 #include <array>
-
-NSArray *applySemanticDelta(NSArray *, std::span<const uint8_t>);
 
 // Observe the native event boundary without adding inspection APIs to the host.
 @interface LCRecordingView : LCView
