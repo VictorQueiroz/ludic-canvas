@@ -37,6 +37,21 @@ const otherDriver: Tolerance = { channel: 20, share: 0.02 };
 const acrossPrograms = process.platform === 'darwin' ? sameDriver : otherDriver;
 const angle = process.platform === 'darwin' ? 'metal' : 'swiftshader';
 
+/** Checks that a renderer drew every scene, except those it is known not to draw, which are null. */
+function complete<Picture extends Uint8Array | null>(
+  renderer: string,
+  pictures: Picture[],
+  draws: (scene: (typeof scenes)[number]) => boolean = () => true,
+): Picture[] {
+  if (pictures.length !== scenes.length)
+    throw new Error(`${renderer} drew ${pictures.length} pictures of ${scenes.length}`);
+  for (const [index, scene] of scenes.entries()) {
+    const expected = draws(scene) ? size * size * 4 : undefined;
+    if (pictures[index]?.length !== expected) throw new Error(`${renderer} drew a wrong picture of "${scene.name}"`);
+  }
+  return pictures;
+}
+
 function native(): Uint8Array[] {
   const recording = join(out, 'recording.bin');
   const pictures = join(out, 'native.bin');
@@ -46,8 +61,9 @@ function native(): Uint8Array[] {
   run(program, [recording, pictures, egl, gles]);
   const bytes = readFileSync(pictures);
   const length = size * size * 4;
-  if (bytes.length !== length * scenes.length) throw new Error('The native compositor drew another number of pictures');
-  return scenes.map((_, index) => bytes.subarray(index * length, (index + 1) * length));
+  const count = Math.ceil(bytes.length / length);
+  const drawn = Array.from({ length: count }, (_, index) => bytes.subarray(index * length, (index + 1) * length));
+  return complete('The native compositor', drawn);
 }
 
 function wasm(): Buffer | undefined {
@@ -102,7 +118,15 @@ async function web(module: Buffer | undefined) {
     const compositor =
       module && (await page.evaluate((code) => window.comparison.compositor(code), module.toString('base64')));
     console.log(`${name} ${browser.version()}: ${await page.evaluate(() => window.comparison.renderer())}`);
-    return { today: today.map((text) => (text === null ? null : decode(text))), compositor: compositor?.map(decode) };
+    return {
+      today: complete(
+        'The renderer the package ships',
+        today.map((text) => (text === null ? null : decode(text))),
+        // It has no motion of its own.
+        ({ motion }) => !motion,
+      ),
+      compositor: compositor && complete('The WebAssembly compositor', compositor.map(decode)),
+    };
   } finally {
     await browser.close();
   }
@@ -143,6 +167,7 @@ function png(pixels: Uint8Array): Buffer {
 
 let failed = 0;
 const report: Record<string, unknown>[] = [];
+/** Leaves out a pair without a picture: `complete` has checked that none should be there. */
 function compare(
   pair: string,
   left: Uint8Array | null | undefined,
