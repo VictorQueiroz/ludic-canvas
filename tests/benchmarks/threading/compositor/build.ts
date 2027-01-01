@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { UiBatch } from '../../../../src/gfx/batch.ts';
+import { shaders } from '../../../../tools/compositor/shaders.ts';
 
 const here = import.meta.dirname;
 const root = resolve(here, '../../../..');
@@ -17,30 +17,6 @@ const sources = [
   ...['sample.cpp', 'curves.cpp', 'spring.cpp'].map((name) => join(engine, 'motion', name)),
 ];
 const run = (command: string, args: string[]) => execFileSync(command, args, { stdio: 'inherit' });
-
-/** The shipped renderer's shaders, as it hands them to WebGL. */
-function shaders() {
-  const found: string[] = [];
-  const calls: Record<string, unknown> = {
-    shaderSource: (_shader: unknown, source: string) => found.push(source),
-    getShaderPrecisionFormat: () => ({ precision: 23 }),
-    getExtension: () => null,
-    getActiveUniform: () => null,
-    getActiveAttrib: () => null,
-    // Linked, with no attributes or uniforms to look up.
-    getProgramParameter: (_program: unknown, name: unknown) => (name === 'linked' ? 1 : 0),
-    getShaderParameter: () => 1,
-  };
-  const constants: Record<string, unknown> = { LINK_STATUS: 'linked' };
-  const recorder = new Proxy(
-    {},
-    { get: (_target, name) => calls[String(name)] ?? constants[String(name)] ?? (() => ({})) },
-  );
-  Reflect.construct(UiBatch, [recorder]);
-  const [vertex, fragment] = found;
-  if (!vertex || !fragment) throw new Error('The batch did not compile two shaders');
-  return { vertex, fragment };
-}
 
 export function buildWasm() {
   // A module built elsewhere, for machines without the WebAssembly toolchain.

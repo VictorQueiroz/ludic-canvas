@@ -16,7 +16,7 @@ add_library(compositor_motion STATIC ../engine/motion/curves.cpp ../engine/motio
 target_include_directories(compositor_motion PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../engine")
 target_compile_options(compositor_motion PUBLIC -ffp-contract=off)
 
-add_library(compositor_core STATIC compositor.cpp scene.cpp scroll.cpp)
+add_library(compositor_core STATIC compositor.cpp painter.cpp scene.cpp scroll.cpp)
 target_link_libraries(compositor_core PUBLIC compositor_motion)
 # WebAssembly has no exceptions, so the compiler refuses them everywhere.
 target_compile_options(compositor_core PUBLIC -fno-exceptions)
@@ -28,12 +28,25 @@ add_executable(compositor-contract contract.cpp)
 target_link_libraries(compositor-contract PRIVATE compositor_core)
 add_executable(executor-contract executor-contract.cpp)
 target_link_libraries(executor-contract PRIVATE compositor_thread)
+add_library(compositor_offscreen STATIC offscreen.cpp)
+target_link_libraries(compositor_offscreen PUBLIC compositor_core ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Windows>:user32>)
+add_executable(gl-contract gl-contract.cpp)
+target_link_libraries(gl-contract PRIVATE compositor_offscreen compositor_thread)
 # The macOS host's own contract for the shared frame reader.
 add_executable(display-list-contract ../portable/layer-test.cpp)
-lc_strict_warnings(compositor_motion compositor_core compositor_thread executor-contract
+lc_strict_warnings(compositor_offscreen gl-contract compositor_motion compositor_core compositor_thread executor-contract
   compositor-contract display-list-contract)
 
 enable_testing()
 add_test(NAME compositor-contract COMMAND compositor-contract)
 add_test(NAME executor-contract COMMAND executor-contract)
 add_test(NAME display-list-contract COMMAND display-list-contract)
+# ANGLE or Mesa. Without them, the tests that draw are left out.
+set(LC_EGL "" CACHE STRING "An EGL library")
+set(LC_GLES "${LC_EGL}" CACHE STRING "Its OpenGL ES library, if that is another file")
+if(LC_EGL)
+  add_test(NAME gl-contract COMMAND gl-contract "${LC_EGL}" "${LC_GLES}")
+  # A driver that waits for itself must not hold up the build. What a driver leaks is not ours; the
+  # contract counts the painter's own objects.
+  set_tests_properties(gl-contract PROPERTIES TIMEOUT 60 ENVIRONMENT ASAN_OPTIONS=detect_leaks=0)
+endif()

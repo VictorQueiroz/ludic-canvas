@@ -136,6 +136,8 @@ input thread sent scroll events straight to the compositor.
   timing result for Windows.
 - **Not every copy of ANGLE works.** The one inside Firefox accepted every call on
   Windows and returned an empty picture. The result above uses Electron's.
+  Chrome, Edge and newer versions of Electron no longer ship ANGLE as separate
+  libraries there, so a native host for Windows must bring its own copy.
 - **Against today's renderer,** 195 of 11.2 million values differ, leaving out a
   scrollbar that the prototype does not draw.
 - The thread, address and undefined-behavior sanitizers found nothing on
@@ -428,7 +430,7 @@ The maintainer approved all six recommendations.
 
 ## What phase 1 found
 
-Moving the prototype into [native/compositor](../native/compositor) showed five
+Moving the prototype into [native/compositor](../native/compositor) showed
 places where it was wrong or the design was silent. The measurements above do not
 depend on them.
 
@@ -447,6 +449,24 @@ depend on them.
   can change a scroll just as input can.
 - **Reduced motion did not reach scrolling.** It now stops coasting, as the
   browser renderer does.
+- **Two roots cannot share one ANGLE display.** Each root draws on its own
+  thread. Through a shared EGL display on macOS, two threads waited for each other
+  forever in 14 of 19 runs on a busy computer, or read wrong pixels. On Windows 8
+  of 20 rounds read wrong pixels. With a display for each root, every run passed:
+  8 on macOS (40 rounds each) and 6 on Windows (20 each). A native host in phase 2
+  must keep this rule. On Windows that takes a device context for each root.
+- **A macOS host must bring its own ANGLE too.** The copy inside macOS 27.2 gives
+  each root a display. On GitHub's machines with macOS 15 and 26, the system's copy
+  lacks that option (`EGL_ANGLE_platform_angle_display_key`) and opens no keyed
+  display. The copy in Playwright's WebKit has it on all three, so the tests use it.
+- **Fading was wrong.** The prototype faded every shape by itself, so overlapping
+  shapes showed through each other. A layer now fades as a group. That costs one
+  extra pass and one surface-sized texture for each level of nested fading.
+- **Some content moves without motion.** Pulsing glows and marching dashes depend on
+  the clock alone. A scene that shows one keeps asking for pictures, so it never
+  rests.
+- **OpenGL functions were global.** Two roots may use different libraries, so each
+  painter has its own table.
 
 ## Repeat the measurements
 

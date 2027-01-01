@@ -4,14 +4,20 @@
 //   npm run compositor:test                  an optimized build
 //   npm run compositor:test -- --sanitize    also with the address, undefined and thread sanitizers
 //
-// CXX selects the compiler, which must be Clang.
+// CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE of Playwright's
+// WebKit on macOS, the one tools/compositor/angle.sh fetches on Windows, and Mesa on Linux. EGL names
+// another library, and GLES its second file if it has one.
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
+
+import { graphics } from './graphics.ts';
 
 const root = resolve(import.meta.dirname, '../..');
 const compiler = process.env.CXX ?? 'clang++';
 const sanitize = (names: string) =>
   `-fsanitize=${names} -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-optimize-sibling-calls`;
+
+const { egl, gles } = graphics();
 
 const builds = [{ name: 'release', type: 'Release', flags: '' }];
 if (process.argv.includes('--sanitize'))
@@ -22,6 +28,7 @@ if (process.argv.includes('--sanitize'))
 
 const run = (command: string, args: string[]) => execFileSync(command, args, { cwd: root, stdio: 'inherit' });
 run(compiler, ['--version']);
+run(process.execPath, ['tools/compositor/shaders.ts', '--check']);
 for (const { name, type, flags } of builds) {
   const build = join('build/compositor', name);
   run('cmake', [
@@ -31,6 +38,8 @@ for (const { name, type, flags } of builds) {
     `-DCMAKE_BUILD_TYPE=${type}`,
     `-DCMAKE_CXX_COMPILER=${compiler}`,
     `-DCMAKE_CXX_FLAGS=${flags}`,
+    // The thread sanitizer cannot see the locks inside a driver, so the tests that draw run without it.
+    ...(name === 'thread' ? [] : [`-DLC_EGL=${egl}`, `-DLC_GLES=${gles}`]),
   ]);
   run('cmake', ['--build', build, '--clean-first', '--parallel', '4']);
   // CTest otherwise succeeds when a build registers no tests.
