@@ -85,6 +85,19 @@ it('draws, reports and frees through the packaged module', async () => {
   expect(compositor.live()).toBe(0);
 });
 
+it('frees a texture whose message it could not read', async () => {
+  const { gl } = context();
+  const freed = vi.spyOn(gl, 'deleteTexture');
+  const compositor = await openCompositor(module, gl);
+  const before = compositor.live();
+  const source = gl.createTexture();
+  expect(() => compositor.receive({ type: 'image', id: 1, width: -1, height: 1, source })).toThrow('could not read');
+  expect(freed).toHaveBeenCalledExactlyOnceWith(source);
+  expect(compositor.live()).toBe(before);
+  compositor.close();
+  expect(compositor.live()).toBe(0);
+});
+
 it('refuses a commit on an unknown base and keeps the last picture', async () => {
   const compositor = await openCompositor(module, context().gl);
   compositor.receive(commit(1));

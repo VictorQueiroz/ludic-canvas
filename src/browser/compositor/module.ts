@@ -46,7 +46,7 @@ export async function openCompositor(
   presented: () => void = () => {},
 ): Promise<Compositor> {
   const loaded: { memory?: WebAssembly.Memory } = {};
-  const { calls, live, adopt } = webgl(gl, () => {
+  const { calls, live, adopt, abandon } = webgl(gl, () => {
     if (!loaded.memory) throw new Error('compositor.wasm is not ready');
     return loaded.memory;
   });
@@ -72,7 +72,8 @@ export async function openCompositor(
   }
   return {
     receive(message) {
-      const { fields, commands, pixels } = encode(message, adopt);
+      let adopted = 0;
+      const { fields, commands, pixels } = encode(message, (texture) => (adopted = adopt(texture)));
       // Each pointer is used before the next call, which may grow the memory and detach its buffer.
       const at = exports.lc_fields(fields.length);
       new Float64Array(memory.buffer, at, fields.length).set(fields);
@@ -84,7 +85,10 @@ export async function openCompositor(
         const pixelsAt = exports.lc_pixels(pixels.length);
         new Uint8Array(memory.buffer, pixelsAt, pixels.length).set(pixels);
       }
-      if (!exports.lc_receive()) throw new Error(`The compositor could not read a message: ${message.type}`);
+      if (exports.lc_receive()) return;
+      // The module never saw this texture, so it will not free it.
+      abandon(adopted);
+      throw new Error(`The compositor could not read a message: ${message.type}`);
     },
     results() {
       const count = exports.lc_drain();
