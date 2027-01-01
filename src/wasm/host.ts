@@ -73,18 +73,24 @@ export function hostImports(name: string, mem: ModuleMemory, extraEnv: Record<st
   };
 }
 
-export async function instantiate(
+/** Fetches and compiles a module, which can then be instantiated any number of times. */
+export async function compile(
   source: string | ArrayBuffer | Uint8Array,
+  options: { signal?: AbortSignal; maxBytes?: number } = {},
+): Promise<WebAssembly.Module> {
+  const bytes = typeof source === 'string' ? await fetchBytes(source, { ...options, label: 'Layout module' }) : source;
+  throwIfAborted(options.signal);
+  return WebAssembly.compile(bytes as BufferSource);
+}
+
+export async function instantiate(
+  source: string | ArrayBuffer | Uint8Array | WebAssembly.Module,
   imports: (mem: ModuleMemory) => WebAssembly.Imports,
   options: { signal?: AbortSignal; maxBytes?: number } = {},
 ): Promise<{ instance: WebAssembly.Instance; memory: WebAssembly.Memory }> {
   const mem: ModuleMemory = { memory: undefined };
-  let bytes = source;
-  if (typeof source === 'string') {
-    bytes = await fetchBytes(source, { ...options, label: 'Layout module' });
-  }
-  throwIfAborted(options.signal);
-  const { instance } = await WebAssembly.instantiate(bytes as BufferSource, imports(mem));
+  const module = source instanceof WebAssembly.Module ? source : await compile(source, options);
+  const instance = await WebAssembly.instantiate(module, imports(mem));
   throwIfAborted(options.signal);
   const { exports } = instance;
   if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error('The module does not export its memory');

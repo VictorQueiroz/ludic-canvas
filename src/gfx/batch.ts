@@ -7,7 +7,7 @@
 // All coordinates are device pixels, origin top-left.
 
 import { eachRect, rectsOneByOne } from '../platform/commands.ts';
-import { rectFloats, rectInstances, roundRectDistance } from './rect-instances.ts';
+import { rectFloats, rectInstances, rectProgram, roundRectDistance } from './rect-instances.ts';
 import type { RectRun, RenderContext } from '../platform/contracts.ts';
 import type { Treatments } from '../runtime/treatments.ts';
 import { vertexArrays, isWebGL2 } from './webgl.ts';
@@ -206,9 +206,65 @@ void main() {
   }
 }`;
 
+/** What batches on one context can share: compiled shaders, quad indices and the memory vertices are staged in. */
+export class BatchResources {
+  readonly gl: GL;
+  readonly program: Program;
+  readonly indices: WebGLBuffer;
+  readonly arrays: ReturnType<typeof vertexArrays>;
+  readonly data = new Float32Array(MAX_QUADS * 4 * FLOATS);
+  #rects: Program | null | undefined;
+  #disposed = false;
+
+  constructor(gl: GL) {
+    this.gl = gl;
+    this.program = createProgram(gl, VERTEX, FRAGMENT(fragmentPrecision(gl)));
+    const buffer = gl.createBuffer();
+    if (!buffer) {
+      gl.deleteProgram(this.program.handle);
+      throw new Error('Unable to allocate WebGL batch resources');
+    }
+    this.indices = buffer;
+    const indices = new Uint16Array(MAX_QUADS * 6);
+    for (let i = 0, v = 0; i < indices.length; i += 6, v += 4) {
+      indices.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i);
+    }
+    const arrays = (this.arrays = vertexArrays(gl));
+    const previous = arrays?.current() ?? null;
+    arrays?.bind(null);
+    const previousBuffer = gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING) as WebGLBuffer | null;
+    try {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    } finally {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, previousBuffer);
+      arrays?.bind(previous);
+    }
+  }
+
+  /** Compiled when a batch first draws a dense run. Null where the driver rejects it. */
+  get rects() {
+    if (this.#rects === undefined) this.#rects = rectProgram(this.gl);
+    return this.#rects;
+  }
+
+  dispose() {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.gl.deleteBuffer(this.indices);
+    this.gl.deleteProgram(this.program.handle);
+    if (this.#rects) this.gl.deleteProgram(this.#rects.handle);
+  }
+}
+
 export class UiBatch {
   readonly shaderClock = true;
   readonly #gl: GL;
+  readonly #resources: BatchResources;
+  readonly #shared: boolean;
   readonly #program: Program;
   readonly #vbo: WebGLBuffer;
   readonly #ibo: WebGLBuffer;
@@ -219,8 +275,8 @@ export class UiBatch {
   readonly #vao: WebGLVertexArrayObjectOES | null;
   #previousVao: WebGLVertexArrayObjectOES | null = null;
   #disposed = false;
-  readonly #data = new Float32Array(MAX_QUADS * 4 * FLOATS);
-  readonly #words = new Uint32Array(this.#data.buffer);
+  readonly #data: Float32Array<ArrayBuffer>;
+  readonly #words: Uint32Array<ArrayBuffer>;
   readonly #retained = new Map<string, RetainedScope>();
   #scope!: RetainedScope;
   #oldest?: RetainedScope;
@@ -241,41 +297,32 @@ export class UiBatch {
   #snapshot?: Texture;
   readonly backdrop?: RenderContext['backdrop'];
 
-  constructor(gl: GL, owned = false) {
+  /** Shared resources outlive this batch. Without them it makes its own. */
+  constructor(gl: GL, owned = false, shared?: BatchResources) {
     if (owned) this.backdrop = this.#captureBackdrop;
     this.#gl = gl;
-    this.#program = createProgram(gl, VERTEX, FRAGMENT(fragmentPrecision(gl)));
-    this.#arrays = vertexArrays(gl);
+    this.#shared = !!shared;
+    const resources = (this.#resources = shared ?? new BatchResources(gl));
+    this.#program = resources.program;
+    this.#ibo = resources.indices;
+    this.#data = resources.data;
+    this.#words = new Uint32Array(resources.data.buffer);
+    this.#arrays = resources.arrays;
     this.#instancing = this.#arrays ? null : gl.getExtension('ANGLE_instanced_arrays');
     this.#vao = this.#arrays?.create() ?? null;
-    const vbo = gl.createBuffer(),
-      ibo = gl.createBuffer();
-    if (!vbo || !ibo || (this.#arrays && !this.#vao)) {
+    const vbo = gl.createBuffer();
+    if (!vbo || (this.#arrays && !this.#vao)) {
       if (vbo) gl.deleteBuffer(vbo);
-      if (ibo) gl.deleteBuffer(ibo);
       if (this.#vao) this.#arrays?.release(this.#vao);
-      gl.deleteProgram(this.#program.handle);
+      if (!shared) resources.dispose();
       throw new Error('Unable to allocate WebGL batch resources');
     }
     this.#vbo = vbo;
-    this.#ibo = ibo;
-    const indices = new Uint16Array(MAX_QUADS * 6);
-    for (let i = 0, v = 0; i < indices.length; i += 6, v += 4) {
-      indices.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i);
-    }
-    const previous = this.#arrays?.current() ?? null;
-    const previousBuffer = gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING) as WebGLBuffer | null;
-    try {
-      this.#arrays?.bind(this.#vao);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#ibo);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    } catch (error) {
-      this.dispose();
-      throw error;
-    } finally {
-      if (this.#arrays) this.#arrays.bind(previous);
-      else gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, previousBuffer);
-    }
+    if (!this.#arrays) return;
+    const previous = this.#arrays.current();
+    this.#arrays.bind(this.#vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#ibo);
+    this.#arrays.bind(previous);
   }
 
   dispose() {
@@ -294,8 +341,7 @@ export class UiBatch {
     this.#retainedBytes = 0;
     if (this.#snapshot) this.#gl.deleteTexture(this.#snapshot.handle);
     this.#gl.deleteBuffer(this.#vbo);
-    this.#gl.deleteBuffer(this.#ibo);
-    this.#gl.deleteProgram(this.#program.handle);
+    if (!this.#shared) this.#resources.dispose();
     if (this.#vao) this.#arrays?.release(this.#vao);
   }
 
@@ -441,7 +487,7 @@ export class UiBatch {
     // runs in the mixed batch rather than splitting it for a few rectangles.
     // Never install divisors in a shared VAO: require both WebGL 1 extensions.
     if (run.count < 128 || !this.#arrays) return rectsOneByOne(this, run);
-    if (this.#instances === undefined) this.#instances = rectInstances(this.#gl, this.#arrays);
+    if (this.#instances === undefined) this.#instances = rectInstances(this.#gl, this.#arrays, this.#resources.rects);
     const instances = this.#instances;
     if (!instances) return rectsOneByOne(this, run);
     this.flush();

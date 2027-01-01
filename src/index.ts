@@ -5,6 +5,7 @@ export type { TextMetrics, TextMeasureStyle } from './runtime/text-metrics.ts';
 export { withAnimation } from './runtime/reconciler.ts';
 export type { Transition, TransitionSpec, AnimatableProperty } from './runtime/motion/transition-spec.ts';
 export { createUI } from './root.ts';
+export { createUIHost, type UIHost, type UIHostOptions, type SlowFrame } from './browser/shared-host.ts';
 export type {
   UIRoot,
   UIOptions,

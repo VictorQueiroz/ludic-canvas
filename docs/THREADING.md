@@ -319,8 +319,8 @@ handled the same way, without a new worker. The prototype does not test recovery
 
 A slow or failing application cannot stop another one's motion, but workers do
 share the graphics card. Sharing one context between roots stays useful for pages
-with many roots, where browsers drop contexts beyond 16. It moves later, as
-[#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309).
+with many roots, where browsers drop contexts beyond 16. That is a separate
+option, described in [Several roots on one context](#several-roots-on-one-context).
 
 ### How are workers and WebAssembly packaged under strict security policies?
 
@@ -387,7 +387,7 @@ through phase 4.
 | 3     | Text fields and native scrolling with the compositor              | Part of the same option          | [#318](https://github.com/VictorQueiroz/ludic-canvas/issues/318)                                                                   |
 | 4     | Native hosts: macOS first, then Linux and Windows                 | Experimental, as today           | [#319](https://github.com/VictorQueiroz/ludic-canvas/issues/319)                                                                   |
 | 5     | Make it the default on the web, with today's renderer as fallback | Needs evidence from real devices | [#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275), [#137](https://github.com/VictorQueiroz/ludic-canvas/issues/137) |
-| Later | Several roots share one context                                   | Opt-in                           | [#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309)                                                                   |
+| Apart | Several roots share one context                                   | Opt-in                           | [#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309)                                                                   |
 
 Phases 2 and 4 need phase 1. Phase 3 needs phase 2. Shared memory is an optional
 step inside phase 2.
@@ -532,7 +532,37 @@ submitted pictures:
 These are headless browsers on one Mac. Phones and real displays belong to
 [#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275).
 
+## Several roots on one context
+
+[#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309) is built as
+`createUIHost()`, and off by default. It runs on the main thread, and cannot be
+combined with the compositor. The roots of a host share one WebGL context, the
+shaders, font textures, the compiled layout module and the frame loop. Each picture
+is copied to the root's own canvas.
+
+- **Layout code is shared, layout memory is not.** Each root has its own instance
+  of the module, because the pixel grid is a setting of the whole instance.
+- **The shared surface is as large as the largest root in each direction.** Very
+  different shapes, such as a wide and a tall root, need more memory than either.
+- **Unchanged roots are not drawn or copied.**
+- **A slow root still delays the others.** `onSlowFrame` names it.
+
+Browser tests show 20 roots on one context, in Chromium, WebKit and Firefox.
+**The speed of the packaged version is not measured yet.** The prototype started 20
+roots in 27 to 71 ms, against 312 to 456 ms with separate contexts, where four
+canvases were blank. In WebKit its copies cost 1.3 to 2.3 ms per root and frame,
+which made frames slower than with separate contexts. It copied through image
+bitmaps; the packaged version draws one canvas on the other. Whether that removes the
+cost is open, so do not expect faster frames from a host.
+
 ## Repeat the measurements
+
+Several roots with and without a host:
+
+```sh
+node tests/benchmarks/shared-host/measure.ts chrome results.json
+node tests/benchmarks/shared-host/measure.ts webkit results.json
+```
 
 The packaged renderer, about a minute for each browser:
 
