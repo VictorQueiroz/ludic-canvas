@@ -315,6 +315,8 @@ export type ClientPoint = { clientX: number; clientY: number };
 
 /** Host interaction implementation, isolated from layout and painting. */
 export interface InputDriver {
+  /** Whether text fields lie over the canvas. */
+  readonly editing?: boolean;
   readonly pointerPosition?: readonly [number, number] | undefined;
   onPointer: (nx: number, ny: number) => void;
   onActivity: () => void;

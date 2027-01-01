@@ -208,6 +208,25 @@ test('input, focus and text stay with their root', async ({ page }) => {
   await expect.poll(() => log(page)).toEqual(['press R1']);
 });
 
+test('a text field follows a canvas that moves while its root is idle', async ({ page }) => {
+  await page.evaluate(async () => window.hosting.many(2, await window.hosting.host()));
+  const offset = () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector('canvas[aria-label="R1"]')?.getBoundingClientRect();
+      const field = document.querySelector('input[aria-label="Field R1"]')?.getBoundingClientRect();
+      return (field?.x ?? NaN) - (canvas?.x ?? NaN);
+    });
+  await expect.poll(offset).toBe(0);
+  // The pointer would wake the root if the canvas left it.
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLElement>('canvas[aria-label="R1"]');
+    if (canvas) canvas.style.cssText += 'position:relative;left:30px';
+  });
+  await page.waitForTimeout(100);
+  await expect.poll(offset).toBe(0);
+});
+
 test('a browser-scrolled region works next to other roots', async ({ page }) => {
   await page.evaluate(async () => {
     const host = await window.hosting.host();

@@ -7,9 +7,9 @@ import { webGLTextures } from '../gfx/textures.ts';
 import { acquireWebGL, isWebGL2 } from '../gfx/webgl.ts';
 import type { FontSource } from '../platform/root-types.ts';
 import { positive, resourceLimits, throwIfAborted, type ResourceLimits } from '../resources.ts';
-import type { FrameRequests } from '../runtime/frame-requests.ts';
 import { defaultAssets } from '../defaults.ts';
 import { compile } from '../wasm/host.ts';
+import { FrameLoop } from './frame-loop.ts';
 
 /** A frame that took longer than `slowFrameMs`. The other roots of the host waited for it. */
 export interface SlowFrame {
@@ -54,15 +54,12 @@ export interface HostMember {
   failed(error: unknown): void;
   destroy(): void;
 }
-interface Loop {
-  frames: FrameRequests;
-  tick: (now: number) => void;
-}
 
 export class SharedHost implements UIHost {
   readonly gl: GL;
   readonly layout: WebAssembly.Module;
   readonly skipped: readonly string[];
+  readonly loop = new FrameLoop();
   fonts: Font[] = [];
   lost = false;
   #drawing: BatchResources | undefined;
@@ -71,14 +68,12 @@ export class SharedHost implements UIHost {
   #started = 0;
   /** In the order they were created, with the device pixels each one needs. */
   readonly #members = new Map<HostMember, { width: number; height: number }>();
-  readonly #loops = new Set<Loop>();
   readonly #loaded: readonly LoadedFont[];
   readonly #options: UIHostOptions;
   readonly #limits: Readonly<ResourceLimits>;
   readonly #lifetime = new AbortController();
   #generation = 0;
   #names = 0;
-  #raf = 0;
 
   private constructor(
     gl: GL,
@@ -164,29 +159,6 @@ export class SharedHost implements UIHost {
     this.#members.delete(member);
   }
 
-  /** Calls `tick` in the host's own animation frame whenever `frames` needs one. Returns how to leave. */
-  run(frames: FrameRequests, tick: (now: number) => void) {
-    const loop = { frames, tick };
-    this.#loops.add(loop);
-    const unsubscribe = frames.subscribe(this.#wake);
-    return () => {
-      unsubscribe();
-      this.#loops.delete(loop);
-      if (!this.#loops.size) {
-        cancelAnimationFrame(this.#raf);
-        this.#raf = 0;
-      }
-    };
-  }
-  readonly #wake = () => {
-    if (!this.#raf && !this.destroyed) this.#raf = requestAnimationFrame(this.#tick);
-  };
-  readonly #tick = (now: number) => {
-    this.#raf = 0;
-    // A root can stop or destroy another one while it draws.
-    for (const loop of [...this.#loops]) if (this.#loops.has(loop) && loop.frames.needed()) loop.tick(now);
-  };
-
   /** Makes the surface large enough for every root. Each one draws in its lower left corner. */
   resize(member: HostMember, width: number, height: number) {
     if (this.#current)
@@ -271,7 +243,6 @@ export class SharedHost implements UIHost {
   readonly destroy = () => {
     if (this.destroyed) return;
     this.#lifetime.abort();
-    cancelAnimationFrame(this.#raf);
     for (const member of [...this.#members.keys()])
       try {
         member.destroy();
@@ -279,7 +250,6 @@ export class SharedHost implements UIHost {
         member.failed(error);
       }
     this.#members.clear();
-    this.#loops.clear();
     for (const font of this.fonts) webGLTextures(this.gl).release(font.texture.handle);
     this.#drawing?.dispose();
     // Nothing else can use this context. Browsers allow few, and collect them late.

@@ -2,7 +2,10 @@
 export interface FrameRequests {
   /** Whether the next frame would differ from the last one, or none has been drawn. */
   needed(): boolean;
-  /** Ask for a frame after a change the root cannot see, such as new values in a rectangle buffer. */
+  /**
+   * Ask for a frame after a change the root cannot see, such as new values in a rectangle buffer. In an
+   * application that calls `frame()` itself, moving the canvas without resizing it is another.
+   */
   request(): void;
   /**
    * Call `listener` whenever a frame becomes needed: now, if one already is; after a change; and at the end of
