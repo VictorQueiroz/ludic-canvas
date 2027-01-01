@@ -2,16 +2,15 @@
 
 #include <future>
 #include <iostream>
+#include <memory>
 
 namespace lc::desktop {
 namespace {
 /** Nothing above the work could handle an exception: the caller is the platform's loop. */
 std::function<void()> guarded(std::function<void()> work) {
-  // The analyzer does not follow std::function, which owns what it holds.
-  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-  return [work = std::move(work)] {
+  return [work = std::make_shared<const std::function<void()>>(std::move(work))] {
     try {
-      work();
+      (*work)();
     } catch (const std::exception &error) {
       std::cerr << error.what() << '\n';
     }
