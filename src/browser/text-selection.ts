@@ -4,6 +4,7 @@ import type { LightingPointers } from '../runtime/lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
 import type { TextSelectionLayout } from '../gfx/font.ts';
 import { HostNode } from '../runtime/nodes.ts';
+import type { Placement } from '../runtime/input.ts';
 import { horizontal, viewportOf } from '../runtime/scroll-axis.ts';
 import type { NativeScrollManager } from './native-scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -73,6 +74,7 @@ export class TextSelectionManager {
   #settle?: ReturnType<typeof setTimeout>;
   #followSelection = false;
 
+  readonly #placement: (node: HostNode) => Placement;
   constructor(
     canvas: HTMLCanvasElement,
     container: HTMLElement,
@@ -83,7 +85,9 @@ export class TextSelectionManager {
     lighting: LightingPointers,
     config?: boolean | TextSelectionOptions,
     native?: NativeScrollManager,
+    placement: (node: HostNode) => Placement = (node) => node,
   ) {
+    this.#placement = placement;
     this.#allowed = this.#enabled = config !== false;
     this.#style = typeof config === 'object' ? { ...config } : {};
     this.canvas = canvas;
@@ -242,7 +246,7 @@ export class TextSelectionManager {
       if (!visible.has(node) || node.unmounted) return;
       if (node.type === 'text' && inside(node, modal) && this.#policy(node) !== 'none') {
         const layout = node.shape(node.box.w).selection;
-        if (layout.text) runs.push({ node, layout, scale: node.abs.w / node.box.w || 1 });
+        if (layout.text) runs.push({ node, layout, scale: this.#placement(node).abs.w / node.box.w || 1 });
       }
       for (const child of node.children) if (child instanceof HostNode) visit(child);
     };
@@ -284,7 +288,7 @@ export class TextSelectionManager {
       const origin = this.#runs.find((run) => run.node === drag.seed[0].node)?.node;
       for (let node = origin?.parent; node; node = node.parent) {
         if (node.props.style?.overflow !== 'scroll') continue;
-        const box = node.abs,
+        const box = this.#placement(node).abs,
           across = horizontal(node),
           length = viewportOf(node, box),
           edge = Math.min(24, length / 4),
@@ -311,16 +315,15 @@ export class TextSelectionManager {
       const run = candidate && this.#hits.get(candidate);
       if (!run || run.node.unmounted) continue;
       const { node, layout, scale } = run;
-      const clip = node.clip;
+      const { abs, clip } = this.#placement(node);
       if (!nearest && clip && (x < clip.x || x > clip.x + clip.w || y < clip.y || y > clip.y + clip.h)) continue;
       const overflow = node.props.style?.overflow;
       if (!nearest && (overflow === 'hidden' || overflow === 'scroll')) {
-        const box = node.abs;
-        if (x < box.x || y < box.y || x >= box.x + box.w || y >= box.y + box.h) continue;
+        if (x < abs.x || y < abs.y || x >= abs.x + abs.w || y >= abs.y + abs.h) continue;
       }
       for (const line of layout.lines) {
-        const left = node.abs.x + line.x * scale,
-          top = node.abs.y + line.y * scale;
+        const left = abs.x + line.x * scale,
+          top = abs.y + line.y * scale;
         const right = left + line.width * scale,
           bottom = top + line.height * scale;
         if (!nearest && (x < left || x > right || y < top || y > bottom)) continue;
@@ -340,7 +343,7 @@ export class TextSelectionManager {
       run: { node, layout, scale },
       line,
     } = winner;
-    return { node, ...hitLine(layout, line, x, node.abs.x, scale, this.#graphemes) };
+    return { node, ...hitLine(layout, line, x, this.#placement(node).abs.x, scale, this.#graphemes) };
   }
   #compare(a: Position, b: Position) {
     return a.node === b.node
@@ -817,9 +820,9 @@ export class TextSelectionManager {
         cells.find((c) => c.end >= position.offset) ??
         cells.at(-1);
       const line = present(run.layout.lines[cell?.line ?? 0], 'selected line');
-      const x = run.node.abs.x + (cell ? (position.offset <= cell.start ? cell.x0 : cell.x1) : line.x) * run.scale;
-      const y = run.node.abs.y + (line.y + line.height) * run.scale;
-      const clip = run.node.clip;
+      const { abs, clip } = this.#placement(run.node);
+      const x = abs.x + (cell ? (position.offset <= cell.start ? cell.x0 : cell.x1) : line.x) * run.scale;
+      const y = abs.y + (line.y + line.height) * run.scale;
       // Native scroll can advance between application frames. Parent each endpoint
       // with its own tiles, but settle and position the menu in surface coordinates.
       const endpoint = present(this.#handles[i], 'selection handle');

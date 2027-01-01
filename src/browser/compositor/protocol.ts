@@ -15,6 +15,7 @@ export type ToWorker =
       trace: boolean;
     }
   | { type: 'start'; canvas: OffscreenCanvas }
+  /** `premultiply` applies alpha to pixels that may not have it applied yet. */
   | { type: 'bitmap'; id: number; bitmap: ImageBitmap; premultiply: boolean }
   | Commit
   | ReleaseImage

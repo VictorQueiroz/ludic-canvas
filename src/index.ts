@@ -8,6 +8,7 @@ export { createUI } from './root.ts';
 export type {
   UIRoot,
   UIOptions,
+  CompositorOptions,
   TextSelectionOptions,
   SelectionPlatform,
   UITheme,

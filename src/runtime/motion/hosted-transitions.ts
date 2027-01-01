@@ -2,6 +2,7 @@ import type { LayerAnimation, LayerAnimationEvent, LayerProperty, RenderContext 
 import type { AnimationSpec, MotionValue } from '../../motion/spec.ts';
 import type { HostNode } from '../nodes.ts';
 import type { PaintFrame } from '../paint.ts';
+import { transformChannels } from '../presence/motion.ts';
 import { nonnegativeScale } from './scale.ts';
 import { retarget, settledTween, type Tween } from './channel.ts';
 import {
@@ -30,6 +31,9 @@ const properties = (key: AnimatableProperty): LayerProperty[] => {
       return [key];
   }
 };
+/** What a layer's header holds. Everything else is drawn inside the layer. */
+const placement = new Set<string>(transformChannels);
+const places = (style: object | undefined) => !!style && transformChannels.some((key) => key in style);
 const value = (v: number[], unit: number): MotionValue =>
   v.length === 4 ? [v[0] ?? NaN, v[1] ?? NaN, v[2] ?? NaN, v[3] ?? NaN] : (v[0] ?? NaN) * unit;
 
@@ -124,11 +128,14 @@ export class HostedTransitions {
     const { style, transition, enter, disabled, hoverStyle, pressStyle } = node.props;
     const held = this.#held.get(node.id);
     if (!held && !transition && !node.transactions?.size) return false;
+    // The painter keeps sampling the content of a layer that the host only moves.
+    const content = !!this.#frame.batch.patch;
     // A channel already sampled locally must finish there. Its current
     // presentation may be different from the last committed target.
     const local = () => {
-      for (const tween of node.tweens.values())
-        if (tween.spec || tween.from.some((value, i) => value !== tween.to[i])) return true;
+      for (const [key, tween] of node.tweens)
+        if (!content && !placement.has(key)) continue;
+        else if (tween.spec || tween.from.some((value, i) => value !== tween.to[i])) return true;
       return false;
     };
     const eligible =
@@ -139,14 +146,18 @@ export class HostedTransitions {
       !insideExit(node) &&
       !node.props.move &&
       !enter &&
-      !node.props.progressRing &&
-      !node.props.progressBar &&
-      !style?.glow &&
-      !style?.backdropBlur &&
-      !Array.isArray(style?.background) &&
-      !(style && 'innerGlow' in style) &&
-      !hoverStyle &&
-      !pressStyle &&
+      (content
+        ? !node.props.progressRing &&
+          !node.props.progressBar &&
+          !style?.glow &&
+          !style?.backdropBlur &&
+          !Array.isArray(style?.background) &&
+          !(style && 'innerGlow' in style) &&
+          !hoverStyle &&
+          !pressStyle &&
+          !style?.corners &&
+          !style?.edges
+        : !places(hoverStyle) && !places(pressStyle)) &&
       !node.ctx.timelines?.holds(node) &&
       node.id <= 0xffffff &&
       parentOpacity === 1 &&
@@ -156,8 +167,6 @@ export class HostedTransitions {
       !local() &&
       !customEndpoint(transition) &&
       !(node.transactions?.size && [...node.transactions.values()].some(customEndpoint)) &&
-      !style?.corners &&
-      !style?.edges &&
       !style?.breathe &&
       !(style?.scale !== undefined && (style.scaleX !== undefined || style.scaleY !== undefined)) &&
       !this.#repeatsInDeviceUnits(node) &&
@@ -206,7 +215,9 @@ export class HostedTransitions {
     for (const property of properties(key))
       if (this.#held.get(node.id)?.channels.has(property)) this.#stage(node, { layer: node.id, property, target: 0 });
   }
+  /** False leaves a change to the painter, when the host only moves layers and this is inside one. */
   channel(node: HostNode, key: AnimatableProperty, target: number[], transition: Transition) {
+    if (!this.#frame.batch.patch && !placement.has(key)) return false;
     const before = node.tweens.get(key)?.to;
     const pending = node.transactions?.get(key);
     if (pending !== undefined) this.#commit.push(() => node.transactions?.delete(key));
@@ -215,7 +226,7 @@ export class HostedTransitions {
     const held = this.#held.get(node.id);
     const same = before?.every((v, i) => v === target[i]);
     if (same) {
-      if (!held || (scale && !reducedMotion)) return;
+      if (!held || (scale && !reducedMotion)) return true;
       // An unchanged target belongs to the running policy, even when it
       // came from a one-shot transaction no longer present on the node.
       for (const property of properties(key)) {
@@ -223,13 +234,13 @@ export class HostedTransitions {
         if (previous?.key === key && !(scale && previous.spec?.reducedMotion === 'keep'))
           this.#stage(node, { layer: node.id, property, target: previous.target });
       }
-      return;
+      return true;
     }
     const policy =
       pending === undefined ? transitionFor(transition, key) : (transitionFor(node.props.transition, key) ?? pending);
     const defaults = motionDefaults(motion);
     this.#commit.push(() => node.tweens.set(key, settledTween(target, now)));
-    if (!before) return;
+    if (!before) return true;
     let spec: AnimationSpec | undefined;
     if (scale && (!reducedMotion || (typeof policy === 'object' && policy.reducedMotion === 'keep')))
       spec = resolveSpec(policy, { defaults, scale, reducedMotion });
@@ -260,6 +271,7 @@ export class HostedTransitions {
         spec ? { key, tween: retarget(origin, target, spec, now, defaults) } : undefined,
       );
     }
+    return true;
   }
 
   submit(batch: RenderContext) {

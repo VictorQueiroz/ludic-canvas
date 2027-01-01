@@ -29,6 +29,9 @@ import { selectionStyle } from './browser/selection-style.ts';
 import { backingLimit, managedBacking } from './browser/backing.ts';
 import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
+import type { CompositorSurface } from './browser/compositor/surface.ts';
+import { HostedTransitions } from './runtime/motion/hosted-transitions.ts';
+import type { LayerAnimationEvent, RenderContext } from './platform/contracts.ts';
 import { watchSurface } from './browser/surface-activity.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
@@ -45,6 +48,13 @@ export interface TextSelectionOptions {
   handleColor?: string;
   /** Override the detected platform palette and touch controls, not browser hit testing. */
   platform?: SelectionPlatform;
+}
+
+export interface CompositorOptions {
+  /** Draw in a worker even without a graphics card. That can delay what is typed, so it is off by default. */
+  software?: boolean;
+  /** WebAssembly URL. Defaults to the bundled compositor. */
+  module?: string;
 }
 
 /** Browser root configuration. Game state and image content stay application-owned. */
@@ -66,6 +76,12 @@ export interface UIOptions {
   nativeScrollBudgetBytes?: number;
   /** WebGL 1 by default. 'auto' tries WebGL 2 before WebGL 1, preferring WebGPU first with explicit canvas scrolling and no shared context. */
   renderer?: 'auto' | 'webgl1' | 'webgl2' | 'webgpu';
+  /**
+   * Experimental. Draw in a worker, where layers that animate their `opacity`, `translateX`, `translateY`, `scale`,
+   * `rotate` or anchor keep moving while the page is busy. Off by default. Where a browser cannot do that, `renderer`
+   * draws instead, and `rendererInfo.skipped` says why. It uses canvas scrolling, and cannot use `context`.
+   */
+  compositor?: boolean | CompositorOptions;
   /** Existing WebGL 1 or WebGL 2 context. Draw UI last and restore engine state before its next pass. */
   context?: WebGLRenderingContext | WebGL2RenderingContext;
   /** WebAssembly URL or bytes. Defaults to the bundled Yoga reactor. */
@@ -150,6 +166,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     positive(value, `resourceLimits.${name}`);
     if (!Number.isSafeInteger(value)) throw new Error(`resourceLimits.${name} must be an integer`);
   }
+  if (options.compositor && options.context)
+    throw new Error('The compositor draws in a worker, so it cannot use a supplied WebGL context');
+  if (options.compositor && options.scrollMode === 'native')
+    throw new Error('The compositor requires canvas scroll presentation');
   const sources = options.fonts ?? [
     { name: 'default', atlas: defaultAssets.fontAtlas, metrics: defaultAssets.fontMetrics },
   ];
@@ -190,12 +210,14 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   );
   const loaded: { name: string; metrics: AtlasJson; blob: Blob }[] = [];
   let layout: YogaLayout | undefined,
-    batch: UiBatch | GpuBatch | undefined,
+    batch: RenderContext | undefined,
+    compositor: CompositorSurface | undefined,
     uploader: TextureUploader | undefined,
     textures: TextureStore | undefined,
     runtime: UiRuntime | undefined;
   let ownedA11y: HTMLElement | undefined;
   let restoreParent = () => {};
+  let restoreCanvasParent = () => {};
   let gl: WebGLRenderingContext | undefined;
   let limit: number | undefined;
   const negotiate = () => {
@@ -227,8 +249,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       textures?.dispose();
       for (const font of fonts.all()) uploader?.release(font.texture.handle);
       batch?.dispose();
+      compositor?.close();
       ownedA11y?.remove();
       restoreParent();
+      restoreCanvasParent();
       if (originalTabIndex === null) canvas.removeAttribute('tabindex');
       else canvas.setAttribute('tabindex', originalTabIndex);
       canvas.style.touchAction = originalTouchAction;
@@ -247,7 +271,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         try {
           throwIfAborted(signal);
           if (gl?.isContextLost()) throw new Error('WebGL context lost while loading fonts');
-          if (!gl && lost) throw new Error('WebGPU device lost while loading fonts');
+          if (!gl && lost && !runtime) throw new Error('Graphics device lost while loading fonts');
           const texture = target.upload(bitmap, { premultiply: false, maxSize: limits.maxTextureSize });
           try {
             created.push(new Font(source.name, index, source.metrics, texture));
@@ -269,9 +293,89 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     const clear = options.clearColor === undefined ? undefined : parseColor(options.clearColor);
     const skipped: string[] = [];
     const features: string[] = [];
+    const drawOnPage = (fonts: Font[]) => {
+      const next = new UiBatch(present(gl, 'WebGL context'), !options.context);
+      next.setFonts(fonts);
+      return next;
+    };
+    let gpuBatch: GpuBatch | undefined;
+    const contextLost = () => {
+      lost = true;
+      generation++;
+      runtime?.input.setEnabled(false);
+      textures?.invalidate();
+      notify(options.onContextLost);
+    };
+    const contextRestored = (createBatch: (fonts: Font[]) => RenderContext) => {
+      if (!runtime || destroyed) return;
+      const attempt = ++generation;
+      (async () => {
+        const replacement = await uploadFonts();
+        if (destroyed || attempt !== generation) {
+          for (const font of replacement) uploader?.release(font.texture.handle);
+          return;
+        }
+        let next: RenderContext;
+        try {
+          negotiate();
+          next = createBatch(replacement);
+        } catch (error) {
+          for (const font of replacement) uploader?.release(font.texture.handle);
+          throw error;
+        }
+        batch?.dispose();
+        for (const font of fonts.all()) uploader?.release(font.texture.handle);
+        for (const font of replacement) fonts.replace(font);
+        batch = next;
+        lost = false;
+        last = 0;
+        runtime.frames.request();
+        notify(options.onContextRestored);
+      })().catch((error) => {
+        if (!destroyed) report(error);
+      });
+    };
+    if (options.compositor) {
+      const { software = false, module = defaultAssets.compositor } =
+        typeof options.compositor === 'object' ? options.compositor : {};
+      const parent = canvas.parentElement;
+      if (!parent) throw new Error('Attach the canvas before it is given a compositor');
+      const [{ CompositorSurface }, { CompositorUnsupported }] = await Promise.all([
+        import('./browser/compositor/surface.ts'),
+        import('./browser/compositor/link.ts'),
+      ]);
+      throwIfAborted(signal);
+      try {
+        compositor = await CompositorSurface.open(
+          canvas,
+          { module, software, signal, background: clear },
+          {
+            lost: contextLost,
+            restored: () => {
+              // What arrived in between was uploaded to nothing.
+              textures?.invalidate();
+              contextRestored(() => present(compositor, 'compositor').createRenderer());
+            },
+            failed: (error) => {
+              contextLost();
+              report(error);
+            },
+          },
+        );
+        restoreCanvasParent = positionParent(parent);
+        uploader = compositor.uploader;
+      } catch (error) {
+        if (!(error instanceof CompositorUnsupported)) throw error;
+        skipped.push(`compositor:${error.reason}`);
+      }
+    }
     const preferGPU =
-      options.renderer === 'auto' && options.scrollMode === 'canvas' && !options.context && !!navigator.gpu;
-    if (options.renderer === 'auto' && !preferGPU)
+      !compositor &&
+      options.renderer === 'auto' &&
+      options.scrollMode === 'canvas' &&
+      !options.context &&
+      !!navigator.gpu;
+    if (!compositor && options.renderer === 'auto' && !preferGPU)
       skipped.push(
         options.context
           ? 'webgpu:supplied-context'
@@ -279,7 +383,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             ? 'webgpu:scroll-mode'
             : 'webgpu:no-api',
       );
-    if (options.renderer === 'webgpu' || preferGPU) {
+    if (!compositor && (options.renderer === 'webgpu' || preferGPU)) {
       if (options.context) throw new Error('WebGPU cannot share a WebGL context');
       if (options.scrollMode === 'native') throw new Error('WebGPU requires canvas scroll presentation');
       const { createWebGPU } = await import('./gfx/webgpu/device.ts');
@@ -303,7 +407,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         if (gpu.half) features.push('shader-f16');
         uploader = gpu.uploader;
         if (clear) gpu.batch.clearColor = clear;
-        batch = gpu.batch;
+        batch = gpuBatch = gpu.batch;
       }
     }
     if (!uploader) {
@@ -321,48 +425,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         'webglcontextlost',
         (event) => {
           event.preventDefault();
-          lost = true;
-          generation++;
-          runtime?.input.setEnabled(false);
-          textures?.invalidate();
-          notify(options.onContextLost);
+          contextLost();
         },
         { signal },
       );
-      canvas.addEventListener(
-        'webglcontextrestored',
-        () => {
-          if (!runtime || destroyed) return;
-          const attempt = ++generation;
-          (async () => {
-            const replacement = await uploadFonts();
-            if (destroyed || attempt !== generation) {
-              for (const font of replacement) uploader?.release(font.texture.handle);
-              return;
-            }
-            let next: UiBatch;
-            try {
-              negotiate();
-              next = new UiBatch(present(gl, 'WebGL context'), !options.context);
-              next.setFonts(replacement);
-            } catch (error) {
-              for (const font of replacement) uploader?.release(font.texture.handle);
-              throw error;
-            }
-            batch?.dispose();
-            for (const font of fonts.all()) uploader?.release(font.texture.handle);
-            for (const font of replacement) fonts.replace(font);
-            batch = next;
-            lost = false;
-            last = 0;
-            runtime.frames.request();
-            notify(options.onContextRestored);
-          })().catch((error) => {
-            if (!destroyed) report(error);
-          });
-        },
-        { signal },
-      );
+      canvas.addEventListener('webglcontextrestored', () => contextRestored(drawOnPage), { signal });
     }
     layout = await YogaLayout.load(options.layout ?? defaultAssets.layout, { signal, maxBytes: limits.maxBytes });
     for (const source of sources) {
@@ -402,8 +469,9 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       limits,
     );
     negotiate();
-    if (gl) batch = new UiBatch(gl, !options.context);
-    present(batch, 'renderer').setFonts(fonts.all());
+    if (compositor) batch = compositor.createRenderer();
+    else if (gl) batch = drawOnPage(fonts.all());
+    else gpuBatch?.setFonts(fonts.all());
     const drawing = gl;
     const nativeScrolling =
       drawing &&
@@ -438,7 +506,15 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       onError: report,
       ...(options.observer ? { observer: options.observer } : {}),
       input: (painter, commit) => {
-        const input = new InputSystem(canvas, a11y, painter, commit, nativeScrolling, textSelection);
+        const input = new InputSystem(
+          canvas,
+          a11y,
+          painter,
+          commit,
+          nativeScrolling,
+          textSelection,
+          compositor && (() => compositor?.presentedTransforms(painter.visible)),
+        );
         selection = input.selection;
         if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
         input.keyboardTop = keyboard.top;
@@ -456,6 +532,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         microtask: (callback) => queueMicrotask(callback),
       },
     });
+    if (compositor) {
+      runtime.ctx.hostPlacesLayers = true;
+      runtime.transitions = new HostedTransitions();
+    }
     const { frames } = runtime;
     Object.assign(runtime.theme, options.theme);
     if (textSelection) runtime.selectionColor = textSelection.color;
@@ -477,6 +557,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     const ui = runtime,
       cache = textures,
       context = gl;
+    const settled = (event: LayerAnimationEvent) => ui.transitions?.event(event);
     const ensureAlive = () => {
       if (destroyed) throw new Error('UI has been destroyed');
     };
@@ -490,7 +571,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             layoutScale: undefined,
           };
     const root: UIRoot = {
-      rendererInfo: { backend: !gl ? 'webgpu' : isWebGL2(gl) ? 'webgl2' : 'webgl1', features, skipped },
+      rendererInfo: {
+        backend: compositor ? 'compositor' : !gl ? 'webgpu' : isWebGL2(gl) ? 'webgl2' : 'webgl1',
+        features,
+        skipped,
+      },
       tooltips: ui.input.tooltips ?? noTooltips,
       selection,
       keyboard: { inset: keyboard.get, subscribe: keyboard.subscribe },
@@ -522,6 +607,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           ownedA11y.style.width = `${rect.width}px`;
           ownedA11y.style.height = `${rect.height}px`;
         }
+        compositor?.place();
         const info = {
           width,
           height,
@@ -568,6 +654,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         const renderer = present(batch, 'renderer');
         let profile;
         try {
+          compositor?.settle(settled);
           profile = ui.frame(
             renderer,
             cache,
@@ -577,7 +664,9 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             dt,
             options.profile,
           );
-          resting = !ui.moving;
+          // A layer that disappeared with this picture has stopped.
+          compositor?.settle(settled);
+          resting = !ui.moving && !compositor?.moving;
         } catch (error) {
           // Drawing the same thing again would fail again. Wait for a change.
           frames.suspend();

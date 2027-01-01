@@ -4,7 +4,7 @@ import type { TextSelectionOptions } from '../root.ts';
 // Per-root pointer capture, keyboard routing, modal focus and DOM semantics.
 import { attribute } from './attributes.ts';
 import { HostNode, type Box } from './nodes.ts';
-import { intersect } from '../platform/layer-geometry.ts';
+import { intersect, projectLayers, type PresentedTransforms } from '../platform/layer-geometry.ts';
 import type { Painter } from './paint.ts';
 import {
   PointerRouter,
@@ -20,6 +20,8 @@ import { revealThroughScrollers } from './reveal.ts';
 import { labelOf } from './semantics.ts';
 import { TextSelectionManager } from '../browser/text-selection.ts';
 
+/** Where a node shows. The node itself says so unless its layer moves without the painter. */
+export type Placement = Pick<HostNode, 'abs' | 'clip'>;
 type ControlElement = HTMLAnchorElement | HTMLButtonElement | EditorElement | HTMLDivElement;
 function disabled(element: ControlElement) {
   return 'disabled' in element ? element.disabled : !element.hasAttribute('tabindex');
@@ -27,15 +29,21 @@ function disabled(element: ControlElement) {
 
 // An anchor must win DOM hit testing only where its canvas surface wins.
 // Subtract whatever takes a press in front of it, including partial overlaps, without splitting the tab stop.
-function linkClip(node: HostNode, hits: readonly HostNode[], modal?: HostNode) {
-  const a = node.abs;
-  let parts = [node.clip ? intersect(a, node.clip) : a];
+function linkClip(
+  node: HostNode,
+  hits: readonly HostNode[],
+  placement: (node: HostNode) => Placement,
+  modal?: HostNode,
+) {
+  const { abs: a, clip } = placement(node);
+  let parts = [clip ? intersect(a, clip) : a];
   for (let i = hits.length - 1; i >= 0; i--) {
     const front = hits[i];
     if (front === node) break;
     if (!front || front.unmounted || !inside(front, modal)) continue;
     if (!pointerTarget(front) && !front.props.block && !front.props.disabled) continue;
-    const box = front.clip ? intersect(front.abs, front.clip) : front.abs;
+    const shown = placement(front);
+    const box = shown.clip ? intersect(shown.abs, shown.clip) : shown.abs;
     const overlap = intersect(a, box);
     if (overlap.w <= 0 || overlap.h <= 0) continue;
     parts = parts.flatMap((part): Box[] => {
@@ -99,6 +107,9 @@ export class InputSystem extends PointerRouter {
   }
   #nativePressed?: { node: HostNode; event: HostPointerEvent };
   #linkContact?: { node: HostNode; accepted: boolean };
+  /** Nodes whose layers are not where the painter put them. */
+  #projected: ReadonlyMap<HostNode, Placement> | undefined;
+  readonly #placement = (node: HostNode): Placement => this.#projected?.get(node) ?? node;
   #announced = '';
   #pendingModalFocus = false;
   readonly #modalFocus = new Map<HostNode, HTMLElement>();
@@ -116,10 +127,12 @@ export class InputSystem extends PointerRouter {
     commit: (callback: () => void) => void,
     nativeScrolling?: NativeScrollManager,
     selection?: boolean | TextSelectionOptions,
+    presentedTransforms?: () => PresentedTransforms | undefined,
   ) {
     let capture: HTMLElement = canvas;
     let pendingAnchor: HTMLAnchorElement | undefined;
     super(painter, {
+      ...(presentedTransforms ? { presentedTransforms } : {}),
       size: () => canvas.getBoundingClientRect(),
       focusSurface: () => canvas.focus({ preventScroll: true }),
       setCursor: (cursor) => {
@@ -166,9 +179,10 @@ export class InputSystem extends PointerRouter {
           )
             return false;
           if (front.type === 'text') {
-            const scale = front.abs.w / front.box.w || 1;
-            const localX = (x - front.abs.x) / scale;
-            const localY = (y - front.abs.y) / scale;
+            const { abs } = this.#placement(front);
+            const scale = abs.w / front.box.w || 1;
+            const localX = (x - abs.x) / scale;
+            const localY = (y - abs.y) / scale;
             if (
               front
                 .shape(front.box.w)
@@ -191,6 +205,7 @@ export class InputSystem extends PointerRouter {
       this.#lighting,
       selection,
       nativeScrolling,
+      this.#placement,
     );
     this.#editors = new EditorManager(
       a11y,
@@ -460,6 +475,8 @@ export class InputSystem extends PointerRouter {
     )
       this.#cancelNativePointer();
     if (this.#events.signal.aborted) return;
+    const moved = this.surface.presentedTransforms?.();
+    this.#projected = moved && projectLayers(this.painter.visible, moved);
     this.#syncMirror();
     if (this.#events.signal.aborted) return;
     // Hit-test the new frame against its own modal scope, even when the mouse has not moved.
@@ -579,14 +596,16 @@ export class InputSystem extends PointerRouter {
       first[1].focus({ preventScroll: true });
       return true;
     }
-    const cx = current.abs.x + current.abs.w / 2,
-      cy = current.abs.y + current.abs.h / 2;
+    const from = this.#placement(current).abs;
+    const cx = from.x + from.w / 2,
+      cy = from.y + from.h / 2;
     let best: ControlElement | undefined,
       score = Infinity;
     for (const [n, button] of candidates) {
       if (n === current) continue;
-      const dx = n.abs.x + n.abs.w / 2 - cx,
-        dy = n.abs.y + n.abs.h / 2 - cy;
+      const { abs } = this.#placement(n);
+      const dx = abs.x + abs.w / 2 - cx,
+        dy = abs.y + abs.h / 2 - cy;
       const forward = direction === 'right' ? dx : direction === 'left' ? -dx : direction === 'down' ? dy : -dy;
       const cross = direction === 'right' || direction === 'left' ? Math.abs(dy) : Math.abs(dx);
       const distance = forward + cross * 2 + (cross * cross) / Math.max(1, forward);
@@ -958,10 +977,10 @@ export class InputSystem extends PointerRouter {
       if (button instanceof HTMLAnchorElement) syncLink(button, n, !disabled);
       else if (button.disabled !== disabled) button.disabled = disabled;
       attribute(button, 'aria-hidden', String(!inside(n, modal)));
-      const a = n.abs;
+      const { abs: a } = this.#placement(n);
       const nativePosition = this.#native?.placement(n);
       // Page button rules must not resize or transform the Yoga-owned hit/focus box.
-      const style = `position:absolute;box-sizing:border-box;min-width:0;min-height:0;max-width:none;max-height:none;inset:auto;transform:none;translate:none;rotate:none;scale:none;zoom:1;animation:none;transition:none;opacity:0;user-select:none;-webkit-user-select:none;${link ? 'cursor:pointer;' : '-webkit-touch-callout:none;'}pointer-events:${link ? (disabled ? 'none' : 'auto') : nativePosition ? 'auto' : 'none'};${link && !nativePosition ? linkClip(n, this.painter.hitList, modal) : ''}${nativePosition ? 'touch-action:pan-y pinch-zoom;' : ''}margin:0;padding:0;border:0;left:${nativePosition?.x ?? a.x}px;top:${nativePosition?.y ?? a.y}px;width:${Math.max(0, a.w)}px;height:${Math.max(0, a.h)}px`;
+      const style = `position:absolute;box-sizing:border-box;min-width:0;min-height:0;max-width:none;max-height:none;inset:auto;transform:none;translate:none;rotate:none;scale:none;zoom:1;animation:none;transition:none;opacity:0;user-select:none;-webkit-user-select:none;${link ? 'cursor:pointer;' : '-webkit-touch-callout:none;'}pointer-events:${link ? (disabled ? 'none' : 'auto') : nativePosition ? 'auto' : 'none'};${link && !nativePosition ? linkClip(n, this.painter.hitList, this.#placement, modal) : ''}${nativePosition ? 'touch-action:pan-y pinch-zoom;' : ''}margin:0;padding:0;border:0;left:${nativePosition?.x ?? a.x}px;top:${nativePosition?.y ?? a.y}px;width:${Math.max(0, a.w)}px;height:${Math.max(0, a.h)}px`;
       if (button.dataset.box !== style) {
         button.dataset.box = style;
         button.style.cssText = style;

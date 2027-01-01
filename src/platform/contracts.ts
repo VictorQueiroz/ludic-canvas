@@ -241,7 +241,8 @@ export interface RenderContext {
   bind?(binding: AnimatedValueBinding): void;
   /** Immediate commands on the host's animation clock, independent of frame submission. */
   animatedValues?(commands: AnimatedValueCommand[]): void;
-  /** Stage a layer change with this frame, before binding and timeline overrides. */
+  /** Stage a layer change with this frame, before binding and timeline overrides. Without `patch`, only the
+   * placement and the opacity of layers can change. */
   animate?(change: LayerAnimation): void;
   /** Tag the next color with the opposite endpoint of a node-owned interaction. */
   blend?(tag: StateBlendTag): void;
