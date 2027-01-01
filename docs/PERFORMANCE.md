@@ -124,6 +124,24 @@ The machine had no GPU, so these times rank costs and do not predict a real devi
 frame is the software compositor, which remains even when the page draws nothing. The canvas is still
 redrawn for every scrolled frame: with a CPU slowed four times, script alone took about 20 ms.
 
+## Drawing on the page or in the worker
+
+The lab can also run with the [compositor](THREADING.md) drawing in its worker. It refuses to run if the worker
+is not available, so a fallback is never measured by mistake. On a quiet machine with the display on:
+
+```sh
+LUDIC_BENCHMARK_LABEL='verified hardware / OS model' LUDIC_BENCHMARK_SUITE=hud-v1 \
+LUDIC_BENCHMARK_PAIRED=1 LUDIC_BENCHMARK_RUNS=5 npm run test:performance
+node tools/qualification/paired-drawing.ts build/benchmarks/DIRECTORY 60
+```
+
+Each block holds one run of WebGL 2 on the page and one of the worker, and the order alternates. React, layout
+and painting stay on the page in both. So this compares the page's work per frame, not the smoothness of motion
+while the page is busy.
+
+[Two attempts on an Apple M3](public/performance/paired-hud-m3-chrome-2027-01-01/README.md) were inconclusive. Frames
+came later than the rules allow for a 60 Hz display, for both ways, so neither was shown to be faster.
+
 ## Opt-in frame profiles
 
 Pass `profile: true` to `createUI` to obtain `frame.profile` on drawn frames. It
