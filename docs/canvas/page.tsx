@@ -264,7 +264,7 @@ function CodeNode({ store, block, seen }: { store: DocsStore; block: CodeBlock; 
   const place = usePlaced(store, element, 'code');
   const shift = useAnimatedValue(-element.scrollLeft);
   useSet(store, element, type, box);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scrolled = () => {
       shift.snapTo(-element.scrollLeft);
     };
@@ -427,7 +427,8 @@ function Surface({ store, page, settled }: { store: DocsStore; page: Page; settl
   const [length, setLength] = useState(0);
   const pageShift = useAnimatedValue(0);
   const asideShift = useAnimatedValue(0);
-  useEffect(
+  // Unsubscribe in the removal commit: animated values do not survive until passive cleanup.
+  useLayoutEffect(
     () =>
       store.onScroll((scroll) => {
         pageShift.snapTo(-scroll.page);

@@ -31,11 +31,22 @@ export async function startDocs() {
     return;
   }
   const lifetime = new AbortController();
+  window.addEventListener(
+    'pagehide',
+    (event) => {
+      if (event.persisted) return;
+      lifetime.abort();
+      surface = undefined;
+    },
+    { signal: lifetime.signal },
+  );
   try {
     const { mountSurface } = await import('./surface.tsx');
+    if (lifetime.signal.aborted) return;
     surface = await mountSurface(lifetime.signal, settle);
     if (paused) surface.pause();
   } catch (error) {
+    if (lifetime.signal.aborted) return;
     lifetime.abort();
     root.classList.add('unpainted');
     settle();

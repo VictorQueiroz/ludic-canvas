@@ -198,6 +198,9 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
   // A world-space guide line; all labels and controls are in the UI overlay.
   const routeGeometry = new THREE.BufferGeometry();
   routeGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(33 * 3), 3));
+  // computeLineDistances replaces the attribute (and its GPU buffer) on every call.
+  const distances = new THREE.BufferAttribute(new Float32Array(33), 1);
+  routeGeometry.setAttribute('lineDistance', distances);
   const route = new THREE.Line(
     routeGeometry,
     new THREE.LineDashedMaterial({ color: '#f5e3b3', dashSize: 0.5, gapSize: 0.3, transparent: true, opacity: 0.7 }),
@@ -292,14 +295,22 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
       route.visible = Boolean(state.destination);
       if (state.destination) {
         const position = routeGeometry.getAttribute('position');
+        let distance = 0;
         for (let i = 0; i < 33; i++) {
           const t = i / 32,
             x = state.x + (state.destination.x - state.x) * t,
             z = state.z + (state.destination.z - state.z) * t;
           position.setXYZ(i, x, terrainHeight(x, z) + 0.14, z);
+          if (i > 0)
+            distance += Math.hypot(
+              position.getX(i) - position.getX(i - 1),
+              position.getY(i) - position.getY(i - 1),
+              position.getZ(i) - position.getZ(i - 1),
+            );
+          distances.setX(i, distance);
         }
         position.needsUpdate = true;
-        route.computeLineDistances();
+        distances.needsUpdate = true;
       }
       // Paused behind a dialog, the last image is still right. The browser keeps showing it.
       const view = JSON.stringify([
@@ -345,6 +356,7 @@ export function createSurveyWorld(canvas: HTMLCanvasElement) {
       if (disposed) return;
       disposed = true;
       events.abort();
+      rocks.dispose();
       const geometries = new Set<THREE.BufferGeometry>(),
         materials = new Set<THREE.Material>();
       scene.traverse((object) => {
