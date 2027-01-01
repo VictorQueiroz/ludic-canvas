@@ -27,9 +27,9 @@ export function Performance() {
         </p>
         <p>
           Run several times, alternate the workload order, and compare matching configurations. Enable stage profiles to
-          investigate layout, scroll/window commits, paint/submission and accessibility work; use a separate unprofiled
-          run for your timing budget. The <a href="/guide/#virtualization">collection guide</a> explains selection,
-          focus and the fixed-height contract.
+          investigate layout, scroll/window commits, paint/submission and input work; use a separate unprofiled run for
+          your timing budget. The <a href="/guide/#virtualization">collection guide</a> explains selection, focus and
+          the fixed-height contract.
         </p>
         <h2>Original HUD baseline</h2>
         <p>
@@ -41,7 +41,7 @@ export function Performance() {
         </p>
         <p>
           <strong>CPU frame time</strong> is elapsed time around <code>ui.frame()</code>, including layout, painting,
-          accessibility synchronization and WebGL submission. <strong>Frame intervals</strong> are requestAnimationFrame
+          text field synchronization and WebGL submission. <strong>Frame intervals</strong> are requestAnimationFrame
           timestamp differences. <strong>Render-to-commit</strong> records scheduling latency through a React layout
           effect. These are distinct measurements; none measures GPU execution or confirms presentation. Raw samples use
           milliseconds and summaries use nearest-rank percentiles.
@@ -53,8 +53,8 @@ export function Performance() {
         </p>
         <p>
           The initial setup duration uses the browser's existing cache state. No cold-cache claim is made. The harness
-          does not measure heap or GPU memory; removing every accessibility mirror is only a teardown check. A hidden
-          tab or lost context stops the run. Set budgets for your device and workload before running; absent budgets are
+          does not measure heap or GPU memory; removing every input surface is only a teardown check. A hidden tab or
+          lost context stops the run. Set budgets for your device and workload before running; absent budgets are
           reported as <code>not-set</code>.
         </p>
         <p>

@@ -82,6 +82,30 @@ test('fixed workloads export raw measurements and tear down every scene', async 
   });
 });
 
+test('a run can measure drawing in the worker, and says so', async ({ page, browserName }) => {
+  await page.goto('http://127.0.0.1:6174/performance/');
+  await page.waitForFunction(() => !!window.ludicPerformance);
+  const report = await page.evaluate(
+    (execution) =>
+      window.ludicPerformance
+        .run({
+          ...{ suite: 'hud-v1' as const, drawing: 'worker' as const, execution },
+          ...{ sampleFrames: 4, warmupFrames: 1, lifecycleCycles: 1 },
+        })
+        .catch((error: Error) => error.message),
+    execution,
+  );
+  // Linux's WebKit build offers a worker no WebGL. The lab must then refuse, not measure the page instead.
+  if (typeof report === 'string') {
+    expect(browserName).toBe('webkit');
+    expect(report).toContain('Requested worker, but');
+    return;
+  }
+  expect(report.path).toMatchObject({ thread: 'main', backend: 'compositor', transport: 'transferred-buffers' });
+  expect(report.errors).toEqual([]);
+  await expect(page.locator('[data-ludic-canvas]')).toHaveCount(0);
+});
+
 test('stopping a run disposes the root and leaves no completed report', async ({ page }) => {
   await page.goto('http://127.0.0.1:6174/performance/');
   await page.locator('#performance-start').click();

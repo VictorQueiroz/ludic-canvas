@@ -15,7 +15,7 @@ the package. Publication and deployed revision are verified separately in
   and focus treatment. The native input/textarea draws text, placeholder, caret
   and selection both while focused and unfocused.
 - Each root owns its editor manager, focus registry, accessible descriptions
-  and listeners. Native editors replace the field's button mirror; they do not
+  and listeners. Native editors stand in for the painted field; they do not
   create a second focus stop. Destroying a field/root removes its native elements,
   aborts field listeners and releases imperative handles.
 - Browser fonts are configured through `textStyle.fontFamily` and application CSS

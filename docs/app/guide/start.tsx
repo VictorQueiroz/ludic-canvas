@@ -70,7 +70,7 @@ npm install ludic-canvas@^${version} react@19.3.1 react-dom@19.3.1`}</Code>
       <p>
         <code>createUI()</code> starts drawing automatically. Leave <code>destroy()</code> for scene teardown; calling
         it immediately after <code>render()</code> removes the interface. Each canvas needs a nonzero CSS size and a
-        positioned parent for its accessibility mirror.
+        positioned parent for its text fields.
       </p>
 
       <a className="next-step" href="#primitives">

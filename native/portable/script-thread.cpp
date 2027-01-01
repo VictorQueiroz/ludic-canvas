@@ -32,6 +32,7 @@ void ScriptThread::stop() {
 
 void ScriptThread::interrupt() {
   const std::scoped_lock lock(mutex_);
+  interrupted_ = true;
   if (engine_ != nullptr)
     engine_->interrupt();
 }
@@ -81,6 +82,9 @@ void ScriptThread::run() {
     {
       const std::scoped_lock lock(mutex_);
       engine_ = &engine;
+      // Nobody asks again if it was too early.
+      if (interrupted_)
+        engine.interrupt();
     }
     const auto attempt = [&](const Task &task) {
       try {

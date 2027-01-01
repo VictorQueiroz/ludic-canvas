@@ -31,8 +31,8 @@ const [notes, setNotes] = useState('');
         Fields share this root's Tab order, controller focus, modal trapping/restoration and focus-driven scroll reveal.
         Editing keys stay with the browser; Tab and non-composing Escape participate in UI focus/dialog behavior. Global
         game capture listeners must respect UI focus. Native fields have one labelled accessible element;{' '}
-        <code>error</code> attaches an error description and <code>aria-invalid</code>. Static canvas text retains its
-        existing accessibility limits.
+        <code>error</code> attaches an error description and <code>aria-invalid</code>. Screen readers cannot see the
+        rest of the canvas.
       </p>
 
       <p>

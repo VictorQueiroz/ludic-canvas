@@ -291,7 +291,7 @@ assistive technology and long sessions. Record acquired results in
 
 The reference collection budget is device/workload-specific. Keep unprofiled
 acceptance runs separate from traced diagnostics. UI frame-call time does not
-measure asynchronous GPU execution or complete-game performance; teardown mirror
+measure asynchronous GPU execution or complete-game performance; teardown surface
 counts do not establish memory reclamation. Retain passed, failed, partial and
 not-run states separately.
 
