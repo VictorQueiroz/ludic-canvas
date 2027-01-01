@@ -79,6 +79,8 @@ struct AddImage {
   std::uint32_t id = 0;
   int width = 0, height = 0;
   std::vector<std::uint8_t> pixels;
+  /** A texture of the painter's context that already holds the pixels. The painter takes it over. */
+  std::uint32_t texture = 0;
 };
 /** No later commit names this image in full. Pictures that already show it keep it. */
 struct ReleaseImage {

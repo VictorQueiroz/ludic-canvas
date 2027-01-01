@@ -130,6 +130,8 @@ export function webgl(gl: WebGL2RenderingContext, memory: () => WebAssembly.Memo
   };
   return {
     calls,
+    /** Names a texture that JavaScript made. The module then owns it. */
+    adopt: (texture: WebGLTexture) => textures.add(texture),
     /** Objects that exist, besides uniform locations, which a program frees. */
     live: () => shaders.size + programs.size + buffers.size + textures.size + framebuffers.size,
   };

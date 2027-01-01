@@ -19,6 +19,7 @@ for (const file of [
   'dist/index.js',
   'dist/index.d.ts',
   'assets/layout.wasm',
+  'assets/compositor.wasm',
   'assets/fontgen.wasm',
   'assets/fontgen-provenance.json',
   'cli/index.mjs',

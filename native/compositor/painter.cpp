@@ -127,11 +127,19 @@ unsigned GlPainter::texture(int width, int height, const void *pixels) {
 }
 
 Image GlPainter::upload(const AddImage &image) {
-  if (image.width <= 0 || image.height <= 0 || image.width > maximumSize_ || image.height > maximumSize_ ||
-      image.pixels.size() != static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4)
+  const bool fits =
+      image.width > 0 && image.height > 0 && image.width <= maximumSize_ && image.height <= maximumSize_;
+  const bool filled =
+      image.pixels.size() == static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4;
+  if (!fits || (image.texture == 0 && !filled)) {
+    if (image.texture != 0)
+      gl_.DeleteTextures(1, &image.texture);
     return {};
-  const auto *uploaded = new Texture{
-      .name = texture(image.width, image.height, image.pixels.data()), .width = image.width, .height = image.height};
+  }
+  const auto *uploaded =
+      new Texture{.name = image.texture != 0 ? image.texture : texture(image.width, image.height, image.pixels.data()),
+                  .width = image.width,
+                  .height = image.height};
   // The compositor lets go of every image before this painter.
   return {uploaded, [this](const Texture *last) {
             gl_.DeleteTextures(1, &last->name);

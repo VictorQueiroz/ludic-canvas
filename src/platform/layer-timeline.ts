@@ -5,22 +5,11 @@ import { Timelines, resolveTimeline, type TimelineCommand } from '../motion/time
 import type { Color, Transform } from '../motion/spec.ts';
 import { kindOf, toVector } from '../motion/values.ts';
 import { patchCodes, type DrawFrame } from './commands.ts';
-import { DRAW_COMMAND_STRIDE as stride, DrawOp, patchCode } from './draw-ops.ts';
+import { DRAW_COMMAND_STRIDE as stride, DrawOp, layerFields as properties, patchCode } from './draw-ops.ts';
 import { checkId } from './layer-cache.ts';
 import { RetainedLayerDecoder } from './layer-decoder.ts';
 import { copyTimelineCommand } from './timeline-command.ts';
 
-const properties = {
-  anchorX: 6,
-  anchorY: 7,
-  opacity: 8,
-  translateX: 9,
-  translateY: 10,
-  scaleX: 11,
-  scaleY: 12,
-  rotation: 13,
-  cornerRadius: 14,
-} as const;
 const keys = Object.keys(properties) as (keyof typeof properties)[];
 
 // Validate before touching either the clock or layer history. A bad description

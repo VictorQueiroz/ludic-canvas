@@ -15,6 +15,19 @@ export const DrawOp = {
   LayerReuse: 10,
   LayerClose: 11,
 } as const;
+/** Where a layer's header holds what motion can change. */
+export const layerFields = {
+  anchorX: 6,
+  anchorY: 7,
+  opacity: 8,
+  translateX: 9,
+  translateY: 10,
+  scaleX: 11,
+  scaleY: 12,
+  rotation: 13,
+  cornerRadius: 14,
+} as const;
+export type LayerField = keyof typeof layerFields;
 export const textured = (op: number) => op === DrawOp.Image || op === DrawOp.Glyph;
 
 export function patchCode(commands: Float32Array, at: number) {

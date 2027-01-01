@@ -1,10 +1,13 @@
 // Draws a recording without a window and writes every picture, one after the other, as RGBA rows from the top.
 //
 //   capture <recording> <output> <EGL library> [OpenGL ES library]
+//
+// A recording is a list of messages. Each is three 32-bit counts, then that many 64-bit fields, 32-bit commands
+// and bytes of pixels. tests/compositor/recording.ts writes it.
 #include "offscreen.hpp"
-#include "recording.hpp"
+#include "wire.hpp"
 
-#include <bit>
+#include <algorithm>
 #include <cstdio>
 #include <span>
 
@@ -15,16 +18,37 @@ struct Close {
 };
 using File = std::unique_ptr<std::FILE, Close>;
 
-std::vector<float> read(const char *path) {
-  const File file(std::fopen(path, "rb"));
-  std::vector<float> words;
-  std::array<std::byte, sizeof(float)> word{};
-  while (file && std::fread(word.data(), word.size(), 1, file.get()) == 1)
-    words.push_back(std::bit_cast<float>(word));
-  return words;
+template <class Item> bool read(std::FILE *file, std::vector<Item> &items, std::size_t count) {
+  // A wrong count would otherwise ask for more memory than there is.
+  constexpr std::size_t most = 1U << 24U;
+  if (count > most)
+    return false;
+  items.resize(count);
+  return std::fread(items.data(), sizeof(Item), count, file) == count;
 }
 
-bool draw(const std::vector<float> &recording, std::FILE *output, const std::string &egl, const std::string &gles) {
+/** False if the recording is malformed, a commit is refused or the context fails. */
+bool play(std::FILE *recording, Compositor &compositor) {
+  std::array<std::uint32_t, 3> counts{};
+  std::size_t messages = 0;
+  for (; std::fread(counts.data(), sizeof(counts), 1, recording) == 1; messages++) {
+    Packet packet;
+    if (!read(recording, packet.fields, counts[0]) || !read(recording, packet.commands, counts[1]) ||
+        !read(recording, packet.pixels, counts[2]))
+      return false;
+    auto message = decode(std::move(packet));
+    if (!message)
+      return false;
+    compositor.receive(std::move(*message));
+    if (std::ranges::any_of(compositor.drain(), [](const Result &result) {
+          return std::holds_alternative<Refused>(result) || std::holds_alternative<Failed>(result);
+        }))
+      return false;
+  }
+  return messages > 0;
+}
+
+bool draw(std::FILE *recording, std::FILE *output, const std::string &egl, const std::string &gles) {
   bool written = true;
   auto surface = Offscreen::open(egl, gles, [&](int, int, const std::vector<std::uint8_t> &pixels) {
     written = written && std::fwrite(pixels.data(), 1, pixels.size(), output) == pixels.size();
@@ -44,9 +68,9 @@ int main(int count, char **arguments) {
     std::fputs("Usage: capture <recording> <output> <EGL library> [OpenGL ES library]\n", stderr);
     return 2;
   }
-  const auto recording = read(given[1]);
+  const File recording(std::fopen(given[1], "rb"));
   const File output(std::fopen(given[2], "wb"));
-  if (!recording.empty() && output && draw(recording, output.get(), given[3], given.back()))
+  if (recording && output && draw(recording.get(), output.get(), given[3], given.back()))
     return 0;
   std::fputs("The recording could not be drawn.\n", stderr);
   return 1;

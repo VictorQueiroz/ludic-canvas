@@ -186,6 +186,32 @@ void images(Root &root) {
 }
 
 /** Overlapping shapes fade as one, at any depth. */
+/** A browser uploads a decoded image itself and hands over the texture. */
+void adoptsATexture(Root &root) {
+  const auto filled = [] {
+    unsigned name = 0;
+    make<&gl::Functions::GenTextures>(1, &name);
+    real.ActiveTexture(gl::texture0);
+    real.BindTexture(gl::texture2d, name);
+    constexpr std::array<std::uint8_t, 4> pixel{255, 0, 0, 255};
+    real.TexImage2D(gl::texture2d, 0, static_cast<int>(gl::rgba), 1, 1, 0, gl::rgba, gl::unsignedByte, pixel.data());
+    real.TexParameteri(gl::texture2d, gl::minFilter, gl::linear);
+    return name;
+  };
+  root.show({});
+  const int before = live;
+  root.compositor.receive(AddImage{.id = 1, .width = 1, .height = 1, .pixels = {}, .texture = filled()});
+  Writer frame;
+  frame.write(DrawOp::image, {10, 10, 20, 20, 1, 1, 1, 1, 0, 0, 1, 1, 0});
+  expect(root.show(frame, {1}).at(20, 20) == red && live == before + 1);
+  // It lives as long as the picture that shows it, and one that cannot be used is freed at once.
+  root.compositor.receive(ReleaseImage{1});
+  root.compositor.receive(AddImage{.id = 2, .width = 0, .height = 1, .pixels = {}, .texture = filled()});
+  expect(live == before + 1);
+  root.show({});
+  expect(live == before);
+}
+
 void groups(Root &root) {
   Writer frame;
   open(frame, 1, {.opacity = 0.5F});
@@ -340,7 +366,7 @@ int main(int count, char **arguments) {
   if (!drawsAtAll())
     return 1;
   expect(live == 0);
-  for (const auto &test : {shapes, images, groups, clips, turnedClips, placement, manyShapes}) {
+  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, manyShapes}) {
     {
       Root root;
       test(root);
