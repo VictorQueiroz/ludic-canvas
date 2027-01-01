@@ -9,25 +9,25 @@
 
 namespace lc::engine::motion {
 struct Channel {
-  std::uint32_t node, generation, property;
+  std::uint32_t node = 0, generation = 0, property = 0;
   auto operator<=>(const Channel &) const = default;
 };
 struct Pose {
-  double value, velocity;
+  double value = 0, velocity = 0;
 };
 struct Event {
   enum Phase {
     started = wire::Phase::started,
     interrupted = wire::Phase::interrupted,
     completed = wire::Phase::completed
-  } phase;
-  std::uint32_t handle, id;
-  Pose pose;
+  } phase = started;
+  std::uint32_t handle = 0, id = 0;
+  Pose pose{};
 };
 struct Change {
-  Channel channel;
-  std::uint32_t handle, id;
-  double from, target;
+  Channel channel{};
+  std::uint32_t handle = 0, id = 0;
+  double from = 0, target = 0;
   std::optional<Spec> spec = std::nullopt;
   std::optional<double> velocity = std::nullopt;
   bool instantWhenReduced{};
@@ -41,7 +41,7 @@ template <class Nodes> class BasicChannels {
   struct State {
     Change change;
     Pose pose{};
-    double start{};
+    double start = 0;
   };
   void end(State &, Event::Phase);
   void advance(State &, double);
