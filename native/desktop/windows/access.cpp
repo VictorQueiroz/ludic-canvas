@@ -77,19 +77,19 @@ public:
     return left;
   }
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID wanted, void **result) override {
-    if (wanted == __uuidof(IUnknown) || wanted == __uuidof(IRawElementProviderSimple))
+    if (wanted == IID_IUnknown || wanted == IID_IRawElementProviderSimple)
       *result = static_cast<IRawElementProviderSimple *>(this);
-    else if (wanted == __uuidof(IRawElementProviderFragment))
+    else if (wanted == IID_IRawElementProviderFragment)
       *result = static_cast<IRawElementProviderFragment *>(this);
-    else if (wanted == __uuidof(IRawElementProviderFragmentRoot) && key_ == 0)
+    else if (wanted == IID_IRawElementProviderFragmentRoot && key_ == 0)
       *result = static_cast<IRawElementProviderFragmentRoot *>(this);
-    else if (wanted == __uuidof(IInvokeProvider))
+    else if (wanted == IID_IInvokeProvider)
       *result = static_cast<IInvokeProvider *>(this);
-    else if (wanted == __uuidof(IToggleProvider))
+    else if (wanted == IID_IToggleProvider)
       *result = static_cast<IToggleProvider *>(this);
-    else if (wanted == __uuidof(IRangeValueProvider))
+    else if (wanted == IID_IRangeValueProvider)
       *result = static_cast<IRangeValueProvider *>(this);
-    else if (wanted == __uuidof(ISelectionItemProvider))
+    else if (wanted == IID_ISelectionItemProvider)
       *result = static_cast<ISelectionItemProvider *>(this);
     else {
       *result = nullptr;
@@ -430,9 +430,11 @@ void AccessTree::focused(std::uint32_t key) {
 }
 
 void AccessTree::name(HWND control, const std::string &label) {
-  Microsoft::WRL::ComPtr<IAccPropServices> service;
-  if (FAILED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&service))))
+  void *made = nullptr;
+  if (FAILED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_IAccPropServices, &made)))
     return;
+  Microsoft::WRL::ComPtr<IAccPropServices> service;
+  service.Attach(static_cast<IAccPropServices *>(made));
   service->SetHwndPropStr(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME,
                           wide(label).c_str());
 }

@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <format>
 #include <set>
 #include <stdexcept>
 #include <system_error>
@@ -43,7 +42,7 @@ std::string keyName(WPARAM key, LPARAM details) {
   if (const auto found = names.find(key); found != names.end())
     return found->second;
   if (key >= VK_F1 && key <= VK_F12)
-    return std::format("F{}", key - VK_F1 + 1);
+    return "F" + std::to_string(key - VK_F1 + 1);
   std::array<BYTE, 256> state{};
   if (GetKeyboardState(state.data()) == FALSE)
     return {};
@@ -138,7 +137,7 @@ Win32Window::Win32Window(const Options &options) : Window(options), cursor_(Load
                             CW_USEDEFAULT, 1, 1, nullptr, nullptr, program, this);
   if (window_ == nullptr)
     fail("Cannot open a window");
-  tree_ = std::make_unique<AccessTree>(*this);
+  tree_ = std::make_unique<AccessTree>(static_cast<AccessHost &>(*this));
   const auto dpi = GetDpiForWindow(window_);
   const double scale = accessScale();
   RECT box{0, 0, pixels(options.width, scale), pixels(options.height, scale)};

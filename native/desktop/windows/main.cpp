@@ -64,9 +64,11 @@ public:
 
   Bitmap decode(const std::string &bytes) override {
     const Com com(COINIT_MULTITHREADED);
-    ComPtr<IWICImagingFactory> factory;
-    check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)),
+    void *made = nullptr;
+    check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory, &made),
           "Cannot decode images");
+    ComPtr<IWICImagingFactory> factory;
+    factory.Attach(static_cast<IWICImagingFactory *>(made));
     ComPtr<IStream> stream;
     stream.Attach(
         SHCreateMemStream(reinterpret_cast<const BYTE *>(bytes.data()), static_cast<UINT>(bytes.size())));
