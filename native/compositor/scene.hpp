@@ -5,6 +5,7 @@
 #include "scroll.hpp"
 
 #include <map>
+#include <ranges>
 #include <utility>
 
 namespace lc::compositor {
@@ -46,6 +47,10 @@ public:
   [[nodiscard]] std::span<const float> commands() const { return picture_.commands; }
   [[nodiscard]] const std::vector<Image> &images() const { return picture_.images; }
   [[nodiscard]] const Size &size() const { return size_; }
+  /** The sequence of the picture, or zero. */
+  [[nodiscard]] std::uint64_t shown() const { return shown_; }
+  /** Every layer that scrolls. */
+  [[nodiscard]] auto scrolled() const { return scrolls_ | std::views::keys | std::views::keys; }
   /** Where the records of a layer in the current picture end. */
   [[nodiscard]] std::size_t end(std::uint32_t layer) const { return picture_.layers.at(layer).end; }
   /** The value to draw for a layer, given its header. */
