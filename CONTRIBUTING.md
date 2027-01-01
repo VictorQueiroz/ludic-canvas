@@ -262,7 +262,7 @@ planner, aggregate dependencies and policy tests together.
 ### Device checks
 
 The `Devices` workflow drives installed browsers with the system's own input, which
-Playwright cannot do. It runs on pull requests that change input or rendering, every
+Playwright cannot do. It runs on pull requests that change `src`, the native host or the checks, every
 Tuesday and on request. It is not required for a merge, because the system software on the
 runners changes without notice. Look at a failure before merging all the same.
 [DEVICE_QUALIFICATION.md](docs/DEVICE_QUALIFICATION.md#automated-device-checks) says what

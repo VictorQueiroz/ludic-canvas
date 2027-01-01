@@ -4,9 +4,7 @@ name: Devices
 on:
   pull_request:
     paths:
-      - src/browser/**
-      - src/platform/**
-      - src/runtime/**
+      - src/**
       - native/portable/**
       - tests/devices/**
       - .github/workflows/devices.yml
