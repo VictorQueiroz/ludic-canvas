@@ -643,7 +643,12 @@ std::uint32_t GtkHostWindow::keyOf(GtkWidget *widget) const {
 
 std::optional<compositor::Point> GtkHostWindow::place(GdkEvent *event) const {
   double x = 0, y = 0;
-  if (gdk_event_get_position(event, &x, &y) == FALSE)
+  // Only the pointer knows where a wheel turned: GTK's scroll events have no position.
+  const bool known = gdk_event_get_event_type(event) == GDK_SCROLL
+                         ? gdk_surface_get_device_position(gdk_event_get_surface(event), gdk_event_get_device(event), &x,
+                                                           &y, nullptr) != FALSE
+                         : gdk_event_get_position(event, &x, &y) != FALSE;
+  if (!known)
     return {};
   // From the system's window, which can have shadows around it, to the widget.
   double left = 0, top = 0;
