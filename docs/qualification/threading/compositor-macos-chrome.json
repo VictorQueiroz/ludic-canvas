@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-31T22:44:15.771Z",
+  "recordedAt": "2026-12-31T23:59:01.993Z",
   "environment": {
     "browser": "chrome 159.0.8154.113",
     "headless": true,
@@ -13,152 +13,152 @@
       "variant": "page",
       "frames": 121,
       "gap": {
-        "p50": 16.65,
-        "p95": 17.87,
-        "max": 18.77,
-        "n": 360
-      },
-      "longestGapPerRun": [18.74, 18.77, 18.37],
-      "drawMs": {
-        "p50": 1.67,
-        "p95": 2.5,
-        "max": 7.55,
-        "n": 363
-      },
-      "startup": 43.68
-    },
-    {
-      "condition": "quiet",
-      "variant": "compositor",
-      "frames": 120,
-      "gap": {
-        "p50": 16.72,
-        "p95": 18.32,
-        "max": 18.99,
-        "n": 358
-      },
-      "longestGapPerRun": [18.99, 18.97, 18.56],
-      "drawMs": {
-        "p50": 0.83,
-        "p95": 1.69,
-        "max": 1.91,
-        "n": 361
-      },
-      "startup": 51.1
-    },
-    {
-      "condition": "quiet",
-      "variant": "compositor, shared memory",
-      "frames": 121,
-      "gap": {
-        "p50": 16.71,
-        "p95": 17.98,
-        "max": 19.36,
-        "n": 359
-      },
-      "longestGapPerRun": [18.53, 18.42, 19.36],
-      "drawMs": {
-        "p50": 0.85,
-        "p95": 1.69,
-        "max": 1.94,
-        "n": 362
-      },
-      "startup": 51.05
-    },
-    {
-      "condition": "page blocked 40 of every 100 ms",
-      "variant": "page",
-      "frames": 109,
-      "gap": {
-        "p50": 16.66,
-        "p95": 49.46,
-        "max": 55.88,
-        "n": 324
-      },
-      "longestGapPerRun": [55.88, 53.67, 54.29],
-      "drawMs": {
-        "p50": 0.93,
-        "p95": 1.93,
-        "max": 7.57,
-        "n": 327
-      },
-      "startup": 42.02
-    },
-    {
-      "condition": "page blocked 40 of every 100 ms",
-      "variant": "compositor",
-      "frames": 121,
-      "gap": {
-        "p50": 16.68,
-        "p95": 17.82,
-        "max": 18.54,
-        "n": 359
-      },
-      "longestGapPerRun": [18.28, 18.54, 18.51],
-      "drawMs": {
-        "p50": 0.25,
-        "p95": 0.36,
-        "max": 0.9,
-        "n": 362
-      },
-      "startup": 50.27
-    },
-    {
-      "condition": "page blocked 40 of every 100 ms",
-      "variant": "compositor, shared memory",
-      "frames": 121,
-      "gap": {
-        "p50": 16.68,
-        "p95": 17.91,
-        "max": 18.7,
-        "n": 360
-      },
-      "longestGapPerRun": [18.04, 18.66, 18.7],
-      "drawMs": {
-        "p50": 0.25,
-        "p95": 0.36,
-        "max": 0.91,
-        "n": 363
-      },
-      "startup": 50.38
-    },
-    {
-      "condition": "page blocked once for 1000 ms",
-      "variant": "page",
-      "frames": 63,
-      "gap": {
-        "p50": 16.66,
-        "p95": 17.99,
-        "max": 1009.76,
-        "n": 186
-      },
-      "longestGapPerRun": [1007.95, 1004.7, 1009.76],
-      "drawMs": {
-        "p50": 1.62,
-        "p95": 2.86,
-        "max": 7.31,
-        "n": 189
-      },
-      "startup": 41.95
-    },
-    {
-      "condition": "page blocked once for 1000 ms",
-      "variant": "compositor",
-      "frames": 120,
-      "gap": {
         "p50": 16.67,
         "p95": 18.16,
-        "max": 18.7,
-        "n": 358
+        "max": 18.86,
+        "n": 359
       },
-      "longestGapPerRun": [18.6, 18.7, 18.52],
+      "longestGapPerRun": [18.66, 18.41, 18.86],
       "drawMs": {
-        "p50": 0.26,
-        "p95": 1.3,
-        "max": 1.62,
-        "n": 361
+        "p50": 1.38,
+        "p95": 2.06,
+        "max": 4.38,
+        "n": 362
       },
-      "startup": 49.88
+      "startup": 45.74
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor",
+      "frames": 121,
+      "gap": {
+        "p50": 16.67,
+        "p95": 18.11,
+        "max": 18.79,
+        "n": 360
+      },
+      "longestGapPerRun": [18.25, 18.67, 18.79],
+      "drawMs": {
+        "p50": 0.34,
+        "p95": 1.47,
+        "max": 2.13,
+        "n": 363
+      },
+      "startup": 59.26
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor, shared memory",
+      "frames": 121,
+      "gap": {
+        "p50": 16.69,
+        "p95": 18.21,
+        "max": 18.63,
+        "n": 359
+      },
+      "longestGapPerRun": [18.6, 18.63, 18.46],
+      "drawMs": {
+        "p50": 0.3,
+        "p95": 1.28,
+        "max": 1.72,
+        "n": 362
+      },
+      "startup": 54.65
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "page",
+      "frames": 106,
+      "gap": {
+        "p50": 16.61,
+        "p95": 53.02,
+        "max": 57.84,
+        "n": 317
+      },
+      "longestGapPerRun": [56.57, 56.52, 57.84],
+      "drawMs": {
+        "p50": 1,
+        "p95": 1.98,
+        "max": 7.03,
+        "n": 320
+      },
+      "startup": 49.72
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor",
+      "frames": 121,
+      "gap": {
+        "p50": 16.67,
+        "p95": 18.13,
+        "max": 18.71,
+        "n": 359
+      },
+      "longestGapPerRun": [18.6, 18.71, 18.56],
+      "drawMs": {
+        "p50": 0.25,
+        "p95": 0.35,
+        "max": 0.8,
+        "n": 362
+      },
+      "startup": 53.87
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor, shared memory",
+      "frames": 121,
+      "gap": {
+        "p50": 16.67,
+        "p95": 18.3,
+        "max": 18.64,
+        "n": 360
+      },
+      "longestGapPerRun": [18.63, 18.58, 18.64],
+      "drawMs": {
+        "p50": 0.25,
+        "p95": 0.53,
+        "max": 0.73,
+        "n": 363
+      },
+      "startup": 52.38
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "page",
+      "frames": 62,
+      "gap": {
+        "p50": 16.65,
+        "p95": 18.04,
+        "max": 1014.03,
+        "n": 184
+      },
+      "longestGapPerRun": [1014.03, 1004.03, 1004.83],
+      "drawMs": {
+        "p50": 1.53,
+        "p95": 2.44,
+        "max": 7.33,
+        "n": 187
+      },
+      "startup": 45.51
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "compositor",
+      "frames": 121,
+      "gap": {
+        "p50": 16.67,
+        "p95": 18.42,
+        "max": 19.05,
+        "n": 360
+      },
+      "longestGapPerRun": [18.55, 18.58, 19.05],
+      "drawMs": {
+        "p50": 0.28,
+        "p95": 0.7,
+        "max": 1.25,
+        "n": 363
+      },
+      "startup": 55.96
     },
     {
       "condition": "page blocked once for 1000 ms",
@@ -166,32 +166,32 @@
       "frames": 121,
       "gap": {
         "p50": 16.67,
-        "p95": 17.93,
-        "max": 18.72,
+        "p95": 17.94,
+        "max": 18.66,
         "n": 359
       },
-      "longestGapPerRun": [18.42, 18.72, 18.55],
+      "longestGapPerRun": [17.8, 18.66, 17.57],
       "drawMs": {
         "p50": 0.27,
-        "p95": 1.36,
-        "max": 1.51,
+        "p95": 0.74,
+        "max": 1.35,
         "n": 362
       },
-      "startup": 51.65
+      "startup": 54.55
     }
   ],
   "commits": {
     "ms": {
-      "p50": 1.55,
-      "p95": 10.35,
-      "max": 11.49,
-      "n": 311
+      "p50": 0.54,
+      "p95": 7.1,
+      "max": 10.75,
+      "n": 312
     },
     "bytes": {
       "p50": 4704,
       "p95": 4704,
       "max": 4704,
-      "n": 311
+      "n": 312
     }
   },
   "undrawnCommands": 0,
@@ -788,14 +788,14 @@
       "composed": "movinXYZ123g日本",
       "keyToElement": {
         "p50": 0.06,
-        "p95": 0.57,
-        "max": 0.57,
+        "p95": 0.93,
+        "max": 0.93,
         "n": 9
       },
       "keyToCanvas": {
-        "p50": 12.19,
-        "p95": 26.19,
-        "max": 26.19,
+        "p50": 9.4,
+        "p95": 26.79,
+        "max": 26.79,
         "n": 9
       }
     },
@@ -806,15 +806,15 @@
       "afterBlockedTyping": "movinXYZ123g",
       "composed": "movinXYZ123g日本",
       "keyToElement": {
-        "p50": 0.06,
-        "p95": 0.13,
-        "max": 0.13,
+        "p50": 0.07,
+        "p95": 0.09,
+        "max": 0.09,
         "n": 9
       },
       "keyToCanvas": {
-        "p50": 15.23,
-        "p95": 42.62,
-        "max": 42.62,
+        "p50": 17.95,
+        "p95": 37.35,
+        "max": 37.35,
         "n": 9
       }
     }
@@ -906,41 +906,7 @@
       "largest": 99,
       "of": 11200000,
       "box": [0, 0.5, 133, 482.5]
-    },
-    "nativeAgainstBrowser": [
-      {
-        "channels": 0,
-        "largest": 0,
-        "of": 11200000
-      },
-      {
-        "channels": 0,
-        "largest": 0,
-        "of": 11200000
-      },
-      {
-        "channels": 0,
-        "largest": 0,
-        "of": 11200000
-      },
-      {
-        "channels": 0,
-        "largest": 0,
-        "of": 11200000
-      }
-    ]
-  },
-  "nativeHost": {
-    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Version 27.2.1 (Build 26B131))",
-    "frames": 180,
-    "gapP50": 16.66,
-    "gapP95": 22.31,
-    "gapMax": 24,
-    "drawP50": 0.192,
-    "drawP95": 0.621,
-    "inputs": 134,
-    "inputToDrawnP50": 11.86,
-    "inputToDrawnP95": 20.84
+    }
   },
   "sizes": {
     "wasm": {
@@ -948,8 +914,8 @@
       "gzip": 37230
     },
     "worker.js": {
-      "bytes": 5044,
-      "gzip": 2214
+      "bytes": 5109,
+      "gzip": 2288
     }
   }
 }

@@ -28,9 +28,10 @@ export type ToCompositor =
       /** What wakes the compositor: the browser's animation frames, or a timer that aims for 60 a second. */
       pace: Pace;
     }
-  | { type: 'commit'; commands: Float32Array; springs: Spring[]; regions: Region[]; at: number }
+  | { type: 'commit'; id: number; commands: Float32Array; springs: Spring[]; regions: Region[]; at: number }
   | { type: 'follow'; buffer: SharedArrayBuffer }
-  | { type: 'motion'; springs: Spring[]; regions: Region[]; at: number }
+  /** Starts once commit `id` has arrived through shared memory. */
+  | { type: 'motion'; id: number; springs: Spring[]; regions: Region[]; at: number }
   | { type: 'watch'; watch: Watch[] }
   | { type: 'fling'; layer: number; velocity: number; at: number }
   | { type: 'scroll'; layer: number; delta: number; at: number }
@@ -45,6 +46,8 @@ export interface Watch {
 }
 export interface Report {
   type: 'report';
+  /** The last commit this frame draws. */
+  commit: number;
   /** The time the frame's motion was sampled at, and when its commands were submitted. Epoch milliseconds. */
   sampled: number;
   submitted: number;

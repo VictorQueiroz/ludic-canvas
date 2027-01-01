@@ -1,7 +1,7 @@
 // Owns the canvas, the retained layers and the clock. Nothing here waits for the page.
-import { followFrames } from '../shared-frames.ts';
+import { readQueue } from '../shared-frames.ts';
 import { instantiate } from './webgl.ts';
-import type { FromCompositor, Pace, Spring, ToCompositor, Watch } from './protocol.ts';
+import type { FromCompositor, Pace, Region, Spring, ToCompositor, Watch } from './protocol.ts';
 
 const now = () => performance.timeOrigin + performance.now();
 const send = (message: FromCompositor, transfer: Transferable[] = []) => self.postMessage(message, { transfer });
@@ -9,6 +9,9 @@ let surface: { gl: WebGL2RenderingContext; width: number; height: number; lead: 
 let compositor: Awaited<ReturnType<typeof instantiate>> | undefined;
 let watch: Watch[] = [];
 let scheduled = false;
+let consumed = 0;
+/** Motion whose commit is still on its way. */
+let early: Extract<ToCompositor, { type: 'motion' }>[] = [];
 const refresh = 1000 / 60;
 
 function schedule() {
@@ -35,6 +38,7 @@ function tick(time: number) {
   const values = watch.map(({ layer, property }) => exports.presented(layer, property));
   send({
     type: 'report',
+    commit: consumed,
     sampled,
     submitted: now(),
     ms,
@@ -49,6 +53,11 @@ function move(springs: Spring[], at: number) {
   for (const { layer, property, from, target, response, damping } of springs)
     if (response === undefined) compositor?.exports.assign(layer, property, target);
     else compositor?.exports.animate(layer, property, from, target, response, damping, at);
+}
+
+function start({ springs, regions, at }: { springs: Spring[]; regions: Region[]; at: number }) {
+  for (const { layer, limit } of regions) compositor?.exports.scrollable(layer, limit);
+  move(springs, at);
 }
 
 async function receive(data: ToCompositor) {
@@ -68,20 +77,25 @@ async function receive(data: ToCompositor) {
     }
     case 'commit':
       compositor?.commit(data.commands);
-      for (const { layer, limit } of data.regions) compositor?.exports.scrollable(layer, limit);
-      move(data.springs, data.at);
+      consumed = data.id;
+      start(data);
       schedule();
       break;
     case 'follow':
-      await followFrames(data.buffer, ({ commands }) => {
+      await readQueue(data.buffer, ({ id, commands }) => {
         compositor?.commit(commands);
+        consumed = id;
+        for (const motion of early) if (motion.id === id) start(motion);
+        early = early.filter((motion) => motion.id > id);
         schedule();
       });
       break;
     case 'motion':
-      for (const { layer, limit } of data.regions) compositor?.exports.scrollable(layer, limit);
-      move(data.springs, data.at);
-      schedule();
+      if (data.id > consumed) early.push(data);
+      else {
+        start(data);
+        schedule();
+      }
       break;
     case 'watch':
       ({ watch } = data);

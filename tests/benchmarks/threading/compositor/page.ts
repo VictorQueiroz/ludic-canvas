@@ -14,7 +14,7 @@ import type { DrawFrame, SemanticNode } from '../../../../src/core.ts';
 import { defaultAssets } from '../../../../src/defaults.ts';
 import { layerTransform, type LayerTransform } from '../../../../src/platform/layer-geometry.ts';
 import { YogaLayout } from '../../../../src/wasm/layout.ts';
-import { createPublisher, createSharedFrames } from '../shared-frames.ts';
+import { createFrameQueue, createQueueWriter } from '../shared-frames.ts';
 import { clock, createDrawing, height, loadFont, scale, width } from '../shared.ts';
 import { flingPath, rest, springPath, type Path } from './motion.ts';
 import type { FromCompositor, Pace, Region, Report, Spring, ToCompositor } from './protocol.ts';
@@ -131,7 +131,7 @@ export async function openPrototype({
   const host = createHeadlessHost({ width, height, scale });
   const reports: Report[] = [];
   const pageFrames: { at: number; ms: number; position: number }[] = [];
-  const commits: { at: number; ms: number; bytes: number }[] = [];
+  const commits: { id: number; at: number; ms: number; bytes: number }[] = [];
   /** When each edit's key was pressed and when its field had the new value. */
   const edits: { pressed: number; edited: number }[] = [];
 
@@ -204,7 +204,7 @@ export async function openPrototype({
   let post = (_message: ToCompositor, _transfer?: Transferable[]) => {};
   let captured: ((pixels: Uint8Array) => void) | undefined;
   let adopted: (() => void) | undefined;
-  let publish: ReturnType<typeof createPublisher> | undefined;
+  let publish: ReturnType<typeof createQueueWriter> | undefined;
   if (hosted) {
     const remote = (worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
     post = (message, transfer = []) => remote.postMessage(message, transfer);
@@ -242,15 +242,21 @@ export async function openPrototype({
     );
     await ready;
     if (transport === 'shared') {
-      const buffer = createSharedFrames();
-      publish = createPublisher(buffer);
+      const buffer = createFrameQueue();
+      publish = createQueueWriter(buffer);
       post({ type: 'follow', buffer });
     }
   }
 
   let lastSprings: Spring[] = [];
   let springsAt = 0;
-  let shared = 0;
+  let commitId = 0;
+  /** Commits the shared queue had no room for, oldest first. */
+  const waiting: { id: number; commands: Float32Array }[] = [];
+  function flush() {
+    for (let next; (next = waiting[0]) && publish?.(next.id, next.commands);) waiting.shift();
+    if (waiting.length) setTimeout(flush, 4);
+  }
   let full = new Float32Array(0);
   commit = ({ commands, animations = [] }) => {
     // The first frame has no earlier one to refer to, so it stands alone.
@@ -289,15 +295,19 @@ export async function openPrototype({
     });
     if (springs.length) [lastSprings, springsAt] = [springs, at];
     // Borrowed until the next frame, so the compositor gets a copy.
+    const id = ++commitId;
     if (publish) {
-      publish(++shared, commands);
-      if (springs.length || regions.length) post({ type: 'motion', springs, regions, at });
+      if (waiting.length || !publish(id, commands)) {
+        waiting.push({ id, commands: commands.slice() });
+        if (waiting.length === 1) flush();
+      }
+      if (springs.length || regions.length) post({ type: 'motion', id, springs, regions, at });
     } else {
       const copy = commands.slice();
-      post({ type: 'commit', commands: copy, springs, regions, at }, [copy.buffer]);
+      post({ type: 'commit', id, commands: copy, springs, regions, at }, [copy.buffer]);
     }
     if (springs.some(({ layer }) => layer === ids.field)) followField(at);
-    commits.push({ at, ms: performance.now() - begin, bytes: commands.byteLength });
+    commits.push({ id, at, ms: performance.now() - begin, bytes: commands.byteLength });
   };
   const deviceless = (path: Path): Path => ({
     ...path,

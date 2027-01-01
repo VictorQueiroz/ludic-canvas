@@ -378,7 +378,7 @@ async function editing(mode: Options['mode']) {
           return frame ? [frame.at - pressed] : [];
         }
         const commit = commits.find(({ at }) => at > edited);
-        const report = commit && reports.find(({ submitted }) => submitted > commit.at);
+        const report = commit && reports.find((frame) => frame.commit >= commit.id);
         return report ? [report.submitted - pressed] : [];
       }),
     ),

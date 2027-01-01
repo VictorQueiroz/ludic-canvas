@@ -49,3 +49,49 @@ export async function followFrames(
     if (commands) draw({ id: header[ids + drawing] ?? 0, commands });
   }
 }
+
+// Frames that refer to earlier ones cannot be dropped, so they wait their turn in a ring instead.
+// One side only ever advances `written`, the other only `read`.
+const written = 0;
+const read = 1;
+const room = 4;
+const queueHeader = 4 * (2 + 2 * room);
+const queueViews = (buffer: SharedArrayBuffer) => ({
+  header: new Int32Array(buffer, 0, queueHeader / 4),
+  slots: Array.from(
+    { length: room },
+    (_, slot) => new Float32Array(buffer, queueHeader + slot * 4 * capacity, capacity),
+  ),
+});
+export const createFrameQueue = () => new SharedArrayBuffer(queueHeader + room * 4 * capacity);
+
+/** Returns whether the frame fitted. If not, the caller keeps it and tries again. */
+export function createQueueWriter(buffer: SharedArrayBuffer) {
+  const { header, slots } = queueViews(buffer);
+  return (id: number, commands: Float32Array) => {
+    const next = Atomics.load(header, written);
+    if (next - Atomics.load(header, read) === room) return false;
+    slots[next % room]?.set(commands);
+    header[2 + (next % room)] = id;
+    header[2 + room + (next % room)] = commands.length;
+    Atomics.store(header, written, next + 1);
+    Atomics.notify(header, written);
+    return true;
+  };
+}
+
+/** Calls `take` with every frame, in order. The commands are the reader's own until `take` returns. */
+export async function readQueue(
+  buffer: SharedArrayBuffer,
+  take: (frame: { id: number; commands: Float32Array }) => void,
+) {
+  const waitAsync = Reflect.get(Atomics, 'waitAsync') as WaitAsync;
+  const { header, slots } = queueViews(buffer);
+  for (let next = 0; ; next++) {
+    while (Atomics.load(header, written) === next) await waitAsync(header, written, next).value;
+    const slot = next % room;
+    const commands = slots[slot]?.subarray(0, header[2 + room + slot]);
+    if (commands) take({ id: header[2 + slot] ?? 0, commands });
+    Atomics.store(header, read, next + 1);
+  }
+}

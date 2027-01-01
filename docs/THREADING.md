@@ -15,8 +15,8 @@ its own clock, and draws.
 The prototype supports this:
 
 1. **Motion survives a blocked main thread.** During a block of one second,
-   today's renderer stopped for 1010 ms in Chrome. The compositor's longest gap
-   was 19 ms. In WebKit it was 41 ms, or 24 ms with a timer of its own.
+   today's renderer stopped for 1014 ms in Chrome. The compositor's longest gap
+   was 19 ms. In WebKit it was 40 ms, or 24 ms with a timer of its own.
 2. **The same code draws everywhere.** The native build on macOS matched
    Chrome's pixels exactly at four moments of a moving scene.
 3. **Shared memory is not needed.** Transferred buffers were as smooth in every
@@ -49,13 +49,14 @@ Text fields, accessibility, input         springs and scrolling, own clock
 | Compositor core      | C++23 as WebAssembly in a dedicated worker | The same C++23 on a `std::thread`                      |
 | Graphics             | WebGL 2 on an `OffscreenCanvas`            | OpenGL ES 3: ANGLE on macOS and Windows, Mesa on Linux |
 | Shaders              | The ones the package ships today           | The same source                                        |
-| Transport            | Transferred buffers, or shared memory      | A mailbox in memory                                    |
+| Transport            | Transferred buffers, or shared memory      | An ordered queue in memory                             |
 | Clock                | The worker's animation frames, or a timer  | The display, with a timer as fallback                  |
 | Without a compositor | Today's renderer on the page's thread      | The same core, called inline                           |
 
 **What crosses.** The layer format already exists: version 2 of the
 [retained layer protocol](PORTABILITY.md#retained-layer-protocol), with motion.
-An unchanged layer is a reference, so a commit during motion was 4.7 KB here,
+Each commit builds on the one before, so either transport delivers every commit, in
+order. An unchanged layer is a reference, so a commit during motion was 4.7 KB here,
 against 931 KB for the first frame.
 
 **Motion is exact, not streamed.** Springs and decay are closed formulas. Given
@@ -87,22 +88,25 @@ Time between submitted frames over two seconds, in milliseconds. 60 Hz is 16.7.
 
 | Browser | Main thread                | Renderer           | 95th percentile | Longest |
 | ------- | -------------------------- | ------------------ | --------------: | ------: |
-| Chrome  | Free                       | Today              |            17.9 |      19 |
-|         |                            | Compositor         |            18.3 |      19 |
-|         | Blocked 40 of every 100 ms | Today              |            49.5 |      56 |
-|         |                            | Compositor         |            17.8 |      19 |
-|         | Blocked once for 1000 ms   | Today              |            18.0 |    1010 |
-|         |                            | Compositor         |            18.2 |      19 |
-|         |                            | With shared memory |            17.9 |      19 |
-| WebKit  | Free                       | Today              |            18.0 |      28 |
-|         |                            | Compositor         |            21.7 |      22 |
-|         | Blocked 40 of every 100 ms | Today              |            52.5 |      58 |
-|         |                            | Compositor         |            21.8 |      22 |
+| Chrome  | Free                       | Today              |            18.2 |      19 |
+|         |                            | Compositor         |            18.1 |      19 |
+|         | Blocked 40 of every 100 ms | Today              |            53.0 |      58 |
+|         |                            | Compositor         |            18.1 |      19 |
 |         | Blocked once for 1000 ms   | Today              |            18.0 |    1014 |
-|         |                            | Compositor         |            21.8 |      41 |
+|         |                            | Compositor         |            18.4 |      19 |
+|         |                            | With shared memory |            17.9 |      19 |
+| WebKit  | Free                       | Today              |            18.1 |      27 |
+|         |                            | Compositor         |            21.6 |      84 |
+|         | Blocked 40 of every 100 ms | Today              |            52.7 |      58 |
+|         |                            | Compositor         |            21.7 |      27 |
+|         | Blocked once for 1000 ms   | Today              |            17.8 |    1018 |
+|         |                            | Compositor         |            21.7 |      40 |
 |         |                            | With shared memory |            21.8 |      22 |
-|         |                            | With a timer       |            21.9 |      24 |
+|         |                            | With a timer       |            22.0 |      24 |
 
+- **One WebKit run with a free page had an 84 ms gap** in the compositor. The
+  other two stayed at 22 ms. The cause is unknown. Other checks were running on
+  the same Mac.
 - **WebKit gives workers about 51 animation frames a second,** not 60. A timer
   brought it to 60 submissions. Whether each one reaches the screen needs a real
   display.
@@ -183,9 +187,9 @@ In both browsers, the compositor gave the same results as today's renderer:
 
 | Key press to…                          | Today, median / worst | Compositor, median / worst |
 | -------------------------------------- | --------------------: | -------------------------: |
-| The character in the field             |          0.1 / 0.6 ms |               0.1 / 0.1 ms |
-| Canvas text that depends on it, Chrome |            12 / 26 ms |                 15 / 43 ms |
-| The same, WebKit                       |            11 / 14 ms |                 15 / 33 ms |
+| The character in the field             |          0.1 / 0.9 ms |               0.1 / 0.1 ms |
+| Canvas text that depends on it, Chrome |             9 / 27 ms |                 18 / 37 ms |
+| The same, WebKit                       |            11 / 21 ms |                 15 / 38 ms |
 
 Each has nine key presses, so read them as an indication. While content moves,
 the page refreshes accessibility positions ten times a second. During a block
@@ -217,8 +221,8 @@ finger during a block is **not measured here**.
   The prototype does not draw images, lines, glows or backdrop effects yet, so
   the real module will be larger. Today's renderer must stay as the fallback, so
   this is added, not exchanged.
-- **Startup:** 50 ms against 42 ms today in Chrome, and 57 ms against 45 ms in
-  WebKit.
+- **Startup:** 59 ms against 46 ms today in Chrome, and 60 ms against 54 ms in
+  WebKit, with a free page. Across all conditions it added 4 to 18 ms.
 - **Memory:** not measured in total.
 
 ### On machines without a graphics card
@@ -234,8 +238,11 @@ real hardware, but the comparison still holds. Chromium 156, 95th percentile:
 |         | Blocked once for 1000 ms | 1159 ms |     174 ms |
 
 - A field and its pixels moved together stayed within 1.1 pixels on both.
-- Input suffers when drawing is this slow. On Linux, a key took up to 257 ms to
-  reach the canvas through the compositor, against 15 ms today. Phase 2 must
+- Input suffers when drawing is this slow. On Linux, a key took at least 257 ms at
+  worst to reach the canvas through the compositor, against 15 ms today. The Linux
+  and Windows runs could count a frame drawn just before the edit arrived, so their
+  figures for this are lower limits. The Mac figures above were measured again
+  after that was fixed. Phase 2 must
   decide whether to prefer today's renderer when there is no graphics card.
 - **Firefox on Windows** needed about 1.3 seconds for each frame, with either
   renderer. Typing, accessibility and pixels matched, but motion says nothing.
@@ -258,7 +265,7 @@ overlap.
 
 ### Is it faster?
 
-Smoother, not faster. It removes stalls from motion. It adds 8 to 13 ms to
+Smoother, not faster. It removes stalls from motion. It adds 4 to 18 ms to
 startup and up to a frame between an edit and the canvas. Page work is the same.
 
 An earlier experiment measured the alternatives. A worker that only replays
