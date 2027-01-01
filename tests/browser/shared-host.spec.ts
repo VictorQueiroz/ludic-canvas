@@ -24,6 +24,11 @@ async function corners(page: Page, names: readonly string[], inset = 4) {
 const palette = ['ff0000', '00ff00', '0000ff', 'ffff00', 'ff00ff'];
 const log = (page: Page) => page.evaluate(() => window.hosting.log);
 const press = (page: Page, name: string) => page.getByRole('button', { name: `Press ${name}`, exact: true });
+/** Through the canvas: the accessible button itself lets pointers pass. */
+async function click(page: Page, name: string) {
+  const box = present((await press(page, name).boundingBox()) ?? undefined, name);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
 
 test('20 roots stay visible on one context, and share shaders, fonts and layout code', async ({ page }) => {
   await page.evaluate(async () => window.hosting.many(20, await window.hosting.host()));
@@ -92,8 +97,8 @@ test('a root that throws stops alone and keeps its last picture', async ({ page 
   // Throws while the root draws, after it has cleared the shared surface.
   await page.evaluate(() => window.hosting.during('R1', 'fail'));
   await expect.poll(() => log(page)).toEqual(['R1: R1 cannot draw']);
-  await press(page, 'R2').click();
-  await press(page, 'R0').click();
+  await click(page, 'R2');
+  await click(page, 'R0');
   await expect.poll(() => log(page)).toEqual(['R1: R1 cannot draw', 'press R2', 'press R0']);
   expect(await corners(page, ['R0', 'R1', 'R2'])).toEqual(palette.slice(0, 3));
 });
@@ -103,7 +108,7 @@ test('a component that throws takes down only its own root', async ({ page }) =>
   await expect.poll(() => corners(page, ['R0', 'R1'])).toEqual(palette.slice(0, 2));
   await page.evaluate(() => window.hosting.act('R0', 'fail'));
   await expect.poll(() => log(page)).toEqual(['R0: R0 failed']);
-  await press(page, 'R1').click();
+  await click(page, 'R1');
   await expect.poll(() => log(page)).toEqual(['R0: R0 failed', 'press R1']);
   expect((await corners(page, ['R1']))[0]).toBe('00ff00');
 });
@@ -116,7 +121,7 @@ test('destroying a root leaves the shared resources to the others', async ({ pag
     window.hosting.act('R1', 'grow');
   });
   await expect(press(page, 'R0')).toHaveCount(0);
-  await press(page, 'R1').click();
+  await click(page, 'R1');
   await expect.poll(() => log(page)).toEqual(['press R1']);
   // A later root uses what is already there.
   await page.evaluate(() => window.hosting.open('Late', 0, { color: '#00ffff' }));
@@ -143,7 +148,7 @@ test('destroying the host stops its roots, frees its context and refuses new roo
   ]);
   expect(await page.evaluate(() => window.hosting.refuse({}))).toBe('This host has been destroyed');
   await expect(async () => page.evaluate(() => window.hosting.frame('R1'))).rejects.toThrow('UI has been destroyed');
-  await press(page, 'Other').click();
+  await click(page, 'Other');
   await expect.poll(() => log(page)).toEqual(['press Other']);
 });
 
@@ -173,7 +178,7 @@ test('a lost context pauses every root on its last picture, and all draw again a
       return [...pixels.subarray((10 * width + 30) * channels, (10 * width + 30) * channels + 3)];
     })
     .toEqual([255, 255, 255]);
-  await press(page, 'R2').click();
+  await click(page, 'R2');
   await expect.poll(async () => (await log(page)).at(-1)).toBe('press R2');
   expect(await page.evaluate(() => window.hosting.counts)).toMatchObject({ contexts: 1, programs: 2, fonts: 2 });
 });
@@ -189,7 +194,7 @@ test('input, focus and text stay with their root', async ({ page }) => {
   await expect(field('R1')).toBeFocused();
   await expect(field('R0')).toHaveValue('one');
   await expect(field('R1')).toHaveValue('two');
-  await press(page, 'R1').click();
+  await click(page, 'R1');
   await expect.poll(() => log(page)).toEqual(['press R1']);
 });
 
@@ -223,10 +228,9 @@ test('a slow root is reported by name', async ({ page }) => {
 });
 
 test('one root cannot draw inside the frame of another', async ({ page }) => {
-  await page.evaluate(async () => {
-    await window.hosting.many(2, await window.hosting.host());
-    window.hosting.during('R0', { frame: 'R1' });
-  });
+  await page.evaluate(async () => window.hosting.many(2, await window.hosting.host()));
+  await expect.poll(() => corners(page, ['R0', 'R1'])).toEqual(palette.slice(0, 2));
+  await page.evaluate(() => window.hosting.during('R0', { frame: 'R1' }));
   await expect.poll(() => log(page)).toContain('Error: "R1" cannot draw while "R0" of the same host is drawing');
   await expect.poll(async () => (await corners(page, ['R1']))[0]).toBe('00ff00');
 });
