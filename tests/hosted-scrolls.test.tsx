@@ -225,6 +225,16 @@ it('moves a region in one direction when it turns and scrolls before the next fr
   for (const { layer } of across) expect(layers).not.toContain(layer);
 });
 
+it('scrolls a region on the page while the application chooses its rows', async () => {
+  // Only the application knows which rows belong to a later offset.
+  const { fling, frame, played, node } = await fixture({ scrollContent: { height: 2400, origin: 0 } });
+  const start = fling();
+  const before = frame(start);
+  expect(frame(start + 100)).toBeGreaterThan(before + 20);
+  expect(played).toEqual([]);
+  expect(node.scrollRenderRange).toBeUndefined();
+});
+
 it('copies the rows of a moving region, and places them where they show', async () => {
   const { fling, frame, node } = await fixture();
   const start = fling();
