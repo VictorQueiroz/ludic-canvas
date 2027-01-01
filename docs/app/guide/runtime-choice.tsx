@@ -98,6 +98,14 @@ export function RuntimeChoice() {
         {recovery}
       </Code>
 
+      <p>
+        Do not copy a canvas that a worker is animating into another one, with <code>drawImage</code> or{' '}
+        <code>createImageBitmap</code>. Firefox can then freeze the page (
+        <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=2102952">Mozilla bug 2102952</a>). This also applies to
+        session recorders that read every canvas. Copy it after the motion ends, or draw on the page's thread while you
+        need copies. Ludic Canvas never reads its own worker canvas.
+      </p>
+
       <h3>Engine mirror</h3>
       <p>
         The mirror repeats committed changes in <code>engine.wasm</code> (about 82 KB compressed). It is not a
