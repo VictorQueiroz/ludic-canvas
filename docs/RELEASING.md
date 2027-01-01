@@ -129,7 +129,7 @@ workflow. Routine releases do not need to repeat npm login or bootstrap.
 
 Browser sign-in and two-factor authentication must be completed by the account
 owner. No long-lived npm token is needed in GitHub secrets. The npm CLI must be
-11.15.0+ for the trust command; the publish job pins npm 11.21.1 and Node 24.
+11.15.0+ for the trust command; the publish job pins npm 11.21.1 and uses the Node version in `.nvmrc`.
 
 The equivalent trusted-publisher settings are:
 
