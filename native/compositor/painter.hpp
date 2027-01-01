@@ -68,6 +68,8 @@ private:
     Rect inherited, current;
     float alpha = 1;
     std::optional<Pass> pass = std::nullopt;
+    /** Holds what follows a clip command in a turned layer. The next one, or the layer's end, closes it. */
+    bool turnedClip = false;
   };
   struct Target {
     unsigned framebuffer = 0, texture = 0;
@@ -112,6 +114,11 @@ private:
   /** False if nothing of the layer can show. */
   bool open(const Scene &scene, std::vector<Level> &levels, Scene::Record header, std::span<const float> body);
   void close(const Level &level, const Level &parent);
+  /** Sends what follows to a texture of its own, cleared where the pass will show. */
+  void divert(const Pass &pass);
+  void clip(std::vector<Level> &levels, Scene::Record record);
+  /** Ends the turned clip that is open, if any. */
+  void endClip(std::vector<Level> &levels);
 
   void begin(std::size_t depth);
   void emit(const Shape &shape, float alpha, const Rect &region);
