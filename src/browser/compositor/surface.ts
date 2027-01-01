@@ -180,14 +180,34 @@ export class CompositorSurface {
       },
     );
   }
-  /** Keeps the canvas over the application's. */
-  place({ width, height }: { width: number; height: number }) {
-    const { zIndex, opacity, visibility, borderRadius } = getComputedStyle(this.#anchor);
-    Object.assign(this.#canvas.style, {
-      ...{ zIndex, opacity, visibility, borderRadius },
-      ...{ left: `${this.#anchor.offsetLeft}px`, top: `${this.#anchor.offsetTop}px` },
-      ...{ width: `${width}px`, height: `${height}px` },
+  /** Keeps the canvas over the application's, whose content area it covers exactly. */
+  place() {
+    const anchor = this.#anchor;
+    const shown = anchor.getBoundingClientRect();
+    const { style } = this.#canvas;
+    style.display = shown.width > 0 && shown.height > 0 ? 'block' : 'none';
+    if (style.display === 'none') return;
+    const css = getComputedStyle(anchor);
+    const inset = (side: 'Left' | 'Right' | 'Top' | 'Bottom') =>
+      parseFloat(css[`border${side}Width`]) + parseFloat(css[`padding${side}`]);
+    const left = inset('Left');
+    const top = inset('Top');
+    const around = css.boxSizing === 'border-box';
+    const width = parseFloat(css.width) - (around ? left + inset('Right') : 0);
+    const height = parseFloat(css.height) - (around ? top + inset('Bottom') : 0);
+    const [x = 0, y = 0] = css.transformOrigin.split(' ').map(parseFloat);
+    const { zIndex, opacity, visibility, borderRadius, transform, translate, rotate, scale } = css;
+    Object.assign(style, { zIndex, opacity, visibility, borderRadius, transform, translate, rotate, scale });
+    Object.assign(style, {
+      ...{ width: `${width}px`, height: `${height}px`, transformOrigin: `${x - left}px ${y - top}px` },
+      ...{ left: `${anchor.offsetLeft + left}px`, top: `${anchor.offsetTop + top}px` },
     });
+    if ([transform, translate, rotate, scale].some((value) => value && value !== 'none')) return;
+    // An offset is a whole number, but the canvas may not be at one.
+    const placed = this.#canvas.getBoundingClientRect();
+    const zoom = placed.width / width || 1;
+    style.left = `${anchor.offsetLeft + left + (shown.left - placed.left) / zoom + left}px`;
+    style.top = `${anchor.offsetTop + top + (shown.top - placed.top) / zoom + top}px`;
   }
   /** Whether layers move, or came to rest since the last `settle`. */
   get moving() {

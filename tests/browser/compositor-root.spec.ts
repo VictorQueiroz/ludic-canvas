@@ -238,17 +238,18 @@ test('a worker that fails is replaced, and the page takes over after the second'
 });
 
 test.describe('under a strict content security policy', () => {
-  /** Everything from its own origin, and no blob anywhere. */
+  /** Scripts and workers from their own origin only, never from a blob. */
   async function restrict(page: Page, workers = "'self'") {
     const policy = [
       "default-src 'none'",
       "script-src 'self' 'wasm-unsafe-eval'",
       `worker-src ${workers}`,
-      "connect-src 'self'",
+      // The pictures of this page are data. The package itself needs its own origin only.
+      "connect-src 'self' data:",
       "img-src 'self' data: blob:",
       "style-src 'unsafe-inline'",
     ].join('; ');
-    await page.route('**/*', async (route) => {
+    await page.route('http://**', async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
     });
@@ -273,6 +274,36 @@ test.describe('under a strict content security policy', () => {
     await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
   });
 });
+
+for (const style of [
+  'transform: translate(40px, 20px)',
+  'translate: -50% -50%; margin: 130px 0 0 200px',
+  'transform: rotate(10deg) scale(0.8); transform-origin: 20px 30px',
+  'margin: 7.4px 0 0 13.6px',
+  'border: 6px solid white; padding: 4px 9px',
+  'box-sizing: border-box; border: 5px solid white; border-left-width: 15px',
+])
+  test(`covers a canvas with ${style}`, async ({ page }) => {
+    await open(page);
+    await page.evaluate((style) => {
+      const canvas = document.querySelector('canvas');
+      if (canvas) canvas.style.cssText += style;
+    }, style);
+    // Borders and padding are only used without a transform, so plain boxes are enough.
+    const distance = () =>
+      page.evaluate(() => {
+        const [anchor, worker] = [...document.querySelectorAll('canvas')].map((canvas) => {
+          const css = getComputedStyle(canvas);
+          const inset = (side: string) =>
+            parseFloat(css.getPropertyValue(`border-${side}-width`)) +
+            parseFloat(css.getPropertyValue(`padding-${side}`));
+          const { left, top, right, bottom } = canvas.getBoundingClientRect();
+          return [left + inset('left'), top + inset('top'), right - inset('right'), bottom - inset('bottom')];
+        });
+        return Math.max(...(anchor ?? []).map((at, i) => Math.abs(at - (worker?.[i] ?? NaN))));
+      });
+    await expect.poll(distance).toBeLessThan(0.1);
+  });
 
 test('leaves the page as it was', async ({ page }) => {
   await open(page);
