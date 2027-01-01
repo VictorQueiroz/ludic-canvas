@@ -71,6 +71,27 @@ Unchanged batches still reuse their buffers. The upload and pixel contracts
 are tested in `tests/render-cache.test.ts` and `tests/browser/webgl.spec.ts`;
 the historical workloads above do not measure this path.
 
+## Scrolling the painted guide
+
+On 2027-01-01 `/guide/` was profiled at `38ab9b2`, the revision then in production, on Linux with
+Chromium's SwiftShader. A synthesized 2,400 px/s wheel gesture scrolled a 1440 × 900 page at a device
+scale of 2. Linux `perf`, a Chromium trace and its process CPU times agreed that fragment shading was
+the largest cost: script took 4 ms of an 83 ms frame, and limiting drawing to one pixel removed 55 of 77 ms.
+
+Each scrolled frame shaded 1.6 to 1.9 times the viewport. One viewport of that was the page color painted
+over a clear to the same color. Large code borders added up to 0.32, nearly all of it in their empty middle.
+Without both, a frame shades 0.43 to 0.58 of the viewport.
+
+| Median of three alternating runs | Before  | After   |
+| -------------------------------- | ------- | ------- |
+| Frames per second                | 13.6    | 21.2    |
+| Median frame interval            | 83.3 ms | 50.0 ms |
+| GPU process CPU per frame        | 81.4 ms | 48.1 ms |
+
+The machine had no GPU, so these times rank costs and do not predict a real device. About 22 ms of each
+frame is the software compositor, which remains even when the page draws nothing. The canvas is still
+redrawn for every scrolled frame: with a CPU slowed four times, script alone took about 20 ms.
+
 ## Opt-in frame profiles
 
 Pass `profile: true` to `createUI` to obtain `frame.profile` on drawn frames. It

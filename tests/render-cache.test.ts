@@ -201,6 +201,33 @@ describe('retained UI vertices', () => {
     expect(buffers.size).toBe(0);
   });
 
+  it('leaves the empty middle of a large border out', () => {
+    const { gl, draws } = graphics();
+    const batch = new UiBatch(gl);
+    /** Pixels covered by the quads of one border. */
+    const covered = (width: number, height: number, radius: number) => {
+      draws.length = 0;
+      batch.begin(2000, 2000, 0);
+      batch.ring(10, 10, width, height, [1, 1, 1, 1], radius, 1);
+      batch.end();
+      const vertices = nth(draws, 0);
+      let area = 0;
+      for (let quad = 0; quad < batch.submittedQuads; quad++) {
+        const at = (vertex: number, axis: number) => nth(vertices, (quad * 4 + vertex) * 18 + axis);
+        area += (at(3, 0) - at(0, 0)) * (at(3, 1) - at(0, 1));
+      }
+      return area;
+    };
+    const frame = (width: number, height: number, edge: number) =>
+      (width + 2) * (height + 2) - (width - 2 * edge) * (height - 2 * edge);
+    expect(covered(1000, 600, 0)).toBe(frame(1000, 600, 2));
+    expect(covered(1000, 600, 20)).toBe(frame(1000, 600, 20));
+    // A small control keeps its single quad.
+    expect(covered(80, 30, 4)).toBe(82 * 32);
+    expect(batch.submittedQuads).toBe(1);
+    batch.dispose();
+  });
+
   it('streams many small overflow batches without repeatedly scanning protected entries', () => {
     const { gl, mock } = graphics();
     let visited = 0,

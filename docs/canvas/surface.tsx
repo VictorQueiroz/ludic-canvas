@@ -1,5 +1,6 @@
 import { createUI, type UIRoot } from 'ludic-canvas';
 import { fonts } from './fonts.ts';
+import { palette } from './look.ts';
 import { asideWidth, DocsPage, type Settled } from './page.tsx';
 import { forget, forgetAll, read } from './source.ts';
 import { DocsStore } from './store.ts';
@@ -162,7 +163,7 @@ export async function mountSurface(signal: AbortSignal, onShown: () => void) {
     canvas,
     accessibilityContainer: overlay,
     autoStart: false,
-    clearColor: '#101213',
+    clearColor: palette.page,
     fonts,
     textSelection: false,
     signal,

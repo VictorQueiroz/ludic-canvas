@@ -3,7 +3,8 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { DocsPage } from '../docs/canvas/page.tsx';
 import { DocsStore } from '../docs/canvas/store.ts';
 import { AnimatedValue } from '../src/runtime/motion/animated-value.ts';
-import { createMotionHarness } from './support/motion-harness.ts';
+import { DrawOp } from '../src/core.ts';
+import { commands, createMotionHarness } from './support/motion-harness.ts';
 
 vi.mock('ludic-canvas', () => import('../src/core.ts'));
 
@@ -27,6 +28,16 @@ test('scroll during surface removal is retained for the next page', async () => 
   expect(snap).not.toHaveBeenCalled();
   await ui.render(page);
   expect(snap).toHaveBeenCalledWith(-30);
+});
+
+test('scrolling does not paint the page color over a canvas already cleared to it', async () => {
+  const ui = createMotionHarness({ width: 320, height: 200 });
+  onTestFinished(ui.destroy);
+  const store = new DocsStore();
+  store.page = { width: 320, height: 200, header: undefined, aside: undefined, main: undefined, footer: undefined };
+  await ui.render(<DocsPage store={store} settled={() => {}} />);
+  store.scrollTo({ page: 30 });
+  expect(commands(ui.at(100), DrawOp.Rect)).toEqual([]);
 });
 
 test('the documentation lifetime ends on final page exit, not on entry to the back-forward cache', async () => {

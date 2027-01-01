@@ -31,6 +31,9 @@ const enum_ = {
 } as const;
 const FLOATS = 18; // pos2 uv2 color4 params4 shape4 local2
 const MAX_QUADS = 8192;
+/** A border leaves its middle out once that saves more pixels than three extra quads cost. */
+const HOLLOW_PIXELS = 4096;
+const ringParams = [enum_.ring, 0, 0, 0] as const;
 // Root-owned CPU snapshots and GPU buffers are each bounded by this budget.
 const RETAINED_BYTES = 4 * 1024 * 1024;
 
@@ -517,20 +520,36 @@ export class UiBatch {
 
   ring(x: number, y: number, w: number, h: number, color: Rgba, radius: number, width: number) {
     if (color[3] <= 0 || width <= 0) return;
-    this.#quad(
-      x,
-      y,
-      w,
-      h,
-      color,
-      [enum_.ring, 0, 0, 0],
-      [w / 2, h / 2, Math.min(radius, w / 2, h / 2), width],
-      0,
-      0,
-      1,
-      1,
-      1,
-    );
+    const r = Math.min(radius, w / 2, h / 2);
+    const shape: readonly [number, number, number, number] = [w / 2, h / 2, r, width];
+    // Nothing is drawn further in than the stroke and its antialiasing, or the corners. The seams lie on whole
+    // pixels: a rasterizer moves others to its own grid, which would shift the distances between them.
+    const edge = Math.max(r, width + 1);
+    const left = Math.ceil(x + edge),
+      top = Math.ceil(y + edge),
+      right = Math.floor(x + w - edge),
+      bottom = Math.floor(y + h - edge);
+    if (right <= left || bottom <= top || (right - left) * (bottom - top) < HOLLOW_PIXELS) {
+      this.#quad(x, y, w, h, color, ringParams, shape, 0, 0, 1, 1, 1);
+      return;
+    }
+    // Shading the empty middle of a large border costs as much as filling it. Cover only the frame:
+    // two full-width bands and the two sides between them, which share edges and never overlap.
+    const cx = x + w / 2,
+      cy = y + h / 2;
+    const band = (x0: number, y0: number, x1: number, y1: number) => {
+      this.#ensure();
+      let o = this.#quads * 4 * FLOATS;
+      o = this.#vertex(o, x0, y0, 0, 0, color, ringParams, shape, x0 - cx, y0 - cy);
+      o = this.#vertex(o, x1, y0, 1, 0, color, ringParams, shape, x1 - cx, y0 - cy);
+      o = this.#vertex(o, x0, y1, 0, 1, color, ringParams, shape, x0 - cx, y1 - cy);
+      this.#vertex(o, x1, y1, 1, 1, color, ringParams, shape, x1 - cx, y1 - cy);
+      this.#quads++;
+    };
+    band(x - 1, y - 1, x + w + 1, top);
+    band(x - 1, top, left, bottom);
+    band(right, top, x + w + 1, bottom);
+    band(x - 1, bottom, x + w + 1, y + h + 1);
   }
 
   gradient(x: number, y: number, w: number, h: number, top: Rgba, bottom: Rgba, radius = 0) {
