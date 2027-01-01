@@ -165,6 +165,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tools/ci/gate.ts 'C++23 engine, warnings as errors' -- bash native/engine/check.sh
+      - name: Install Mesa for the compositor's drawing tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
       - name: Execute the C++23 compositor contract
         shell: bash
         env:

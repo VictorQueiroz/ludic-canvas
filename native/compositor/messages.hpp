@@ -1,5 +1,6 @@
 // Everything that crosses between an application's thread and its compositor. Each message owns its data,
-// so it can wait in a queue. Times are milliseconds on a clock both sides read.
+// so it can wait in a queue. Times are milliseconds on a clock both sides read. It should start near zero:
+// pulses and dashes reach the shader as 32-bit seconds.
 #pragma once
 
 #include "frame.hpp"

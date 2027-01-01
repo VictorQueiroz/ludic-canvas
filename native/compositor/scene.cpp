@@ -20,6 +20,16 @@ std::uint32_t handle(const Animation &animation) {
 motion::Channel channel(std::uint32_t layer, Property property) {
   return {layer, 1, static_cast<std::uint32_t>(property)};
 }
+/** A glow that pulses, or a line whose dashes march. */
+bool clocked(std::span<const float> commands) {
+  for (std::size_t at = 0; at < commands.size(); at += commandStride) {
+    const auto op = static_cast<DrawOp>(commands[at]);
+    if ((op == DrawOp::glow && commands[at + 10] != 0) ||
+        (op == DrawOp::line && commands[at + 10] > 0 && commands[at + 11] != 0))
+      return true;
+  }
+  return false;
+}
 Scrolled describe(std::uint32_t layer, Axis axis, const Scroll &scroll, double time) {
   return {layer, axis, scroll.offset(), scroll.velocity(), time, scroll.moving()};
 }
@@ -73,6 +83,7 @@ Refusal Scene::apply(const Commit &commit, const Reader::Images &images, std::ve
       channels_.forget(change.channel);
   shown_ = commit.sequence;
   size_ = commit.size;
+  clocked_ = clocked(picture_.commands);
   regions(commit);
   results.emplace_back(Accepted{commit.sequence});
   report(results);
@@ -149,6 +160,7 @@ void Scene::advance(double now, std::vector<Result> &results) {
 
 void Scene::clear() {
   picture_ = {};
+  clocked_ = false;
   scrolls_.clear();
   channels_.sample(0);
   channels_.drain();
@@ -163,7 +175,7 @@ void Scene::report(std::vector<Result> &results) {
 }
 
 bool Scene::moving() const {
-  return channels_.moving() ||
+  return clocked_ || channels_.moving() ||
          std::ranges::any_of(scrolls_, [](const auto &entry) { return entry.second.moving(); });
 }
 

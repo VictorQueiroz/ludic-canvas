@@ -1,0 +1,326 @@
+// Draws with a real OpenGL ES library and checks the pixels.
+//
+//   gl-contract <EGL library> [OpenGL ES library]
+#include "check.hpp"
+#include "executor.hpp"
+#include "offscreen.hpp"
+
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+#include <numbers>
+#include <span>
+
+namespace {
+using namespace lc::compositor;
+using lc::DrawOp;
+using lc::test::expect;
+using lc::test::Writer;
+using lc::engine::motion::Spec;
+using lc::engine::motion::SpringSpec;
+
+std::string eglLibrary, glesLibrary;
+
+/** Every name the painter makes, it must delete. */
+std::atomic<int> live = 0;
+gl::Functions real;
+std::once_flag loaded;
+template <auto Member> void make(int count, unsigned *names) {
+  live += count;
+  (real.*Member)(count, names);
+}
+template <auto Member> void drop(int count, const unsigned *names) {
+  live -= count;
+  (real.*Member)(count, names);
+}
+
+struct Picture {
+  int width = 0;
+  std::vector<std::uint8_t> pixels;
+  [[nodiscard]] std::array<int, 4> at(int x, int y) const {
+    std::array<int, 4> color{};
+    std::ranges::copy(std::span(pixels).subspan(static_cast<std::size_t>((y * width) + x) * 4, 4), color.begin());
+    return color;
+  }
+};
+
+std::unique_ptr<Painter> openPainter(Picture &picture) {
+  auto surface = Offscreen::open(eglLibrary, glesLibrary,
+                                 [&picture](int width, int, std::vector<std::uint8_t> &&pixels) {
+                                   picture.width = width;
+                                   picture.pixels = std::move(pixels);
+                                 });
+  if (!surface)
+    return {};
+  bool complete = true;
+  std::call_once(loaded, [&] { complete = gl::load(real, [&](const char *name) { return surface->find(name); }); });
+  if (!complete)
+    return {};
+  gl::Functions functions = real;
+  functions.GenTextures = make<&gl::Functions::GenTextures>;
+  functions.GenBuffers = make<&gl::Functions::GenBuffers>;
+  functions.GenFramebuffers = make<&gl::Functions::GenFramebuffers>;
+  functions.DeleteTextures = drop<&gl::Functions::DeleteTextures>;
+  functions.DeleteBuffers = drop<&gl::Functions::DeleteBuffers>;
+  functions.DeleteFramebuffers = drop<&gl::Functions::DeleteFramebuffers>;
+  return GlPainter::create(std::move(surface), functions);
+}
+
+using Color = std::array<int, 4>;
+constexpr Color clear{0, 0, 0, 0}, white{255, 255, 255, 255}, red{255, 0, 0, 255}, blue{0, 0, 255, 255};
+bool near(const Color &a, const Color &b, int by = 1) {
+  return std::ranges::equal(a, b, [by](int x, int y) { return std::abs(x - y) <= by; });
+}
+
+struct Root {
+  Picture picture;
+  Compositor compositor{openPainter(picture)};
+  std::uint64_t sequence = 0;
+
+  /** Draws a frame that stands alone on a 100 by 100 surface. */
+  const Picture &show(const Writer &frame, std::vector<std::uint32_t> images = {}, double time = 0) {
+    Commit commit;
+    commit.sequence = ++sequence;
+    commit.size = {.width = 100, .height = 100, .pixelWidth = 100, .pixelHeight = 100};
+    commit.commands = frame.data;
+    commit.images = std::move(images);
+    compositor.receive(std::move(commit));
+    return present(time);
+  }
+  const Picture &present(double time) {
+    compositor.receive(Present{time});
+    for (const auto &result : compositor.drain())
+      expect(!std::holds_alternative<Refused>(result) && !std::holds_alternative<Failed>(result));
+    return picture;
+  }
+  /** One color, in a 2 by 2 image. */
+  void image(std::uint32_t id, std::array<std::uint8_t, 4> color) {
+    AddImage image{.id = id, .width = 2, .height = 2, .pixels = {}};
+    for (int pixel = 0; pixel < 4; pixel++)
+      image.pixels.insert(image.pixels.end(), color.begin(), color.end());
+    compositor.receive(std::move(image));
+  }
+};
+
+/** A layer's header, with what these tests change. */
+struct Layer {
+  float x = 0, y = 0, w = 100, h = 100;
+  float opacity = 1, scaleX = 1, scaleY = 1, rotation = 0, radius = 0;
+  bool clip = false;
+};
+Writer &open(Writer &frame, float id, const Layer &l) {
+  return frame.write(DrawOp::layerOpen, {id, l.x, l.y, l.w, l.h, 0.5F, 0.5F, l.opacity, 0, 0, l.scaleX, l.scaleY,
+                                         l.rotation, l.radius, l.clip ? 1.0F : 0.0F});
+}
+Writer &box(Writer &frame, float x, float y, float w, float h, std::array<float, 4> c = {1, 1, 1, 1}) {
+  return frame.write(DrawOp::rect, {x, y, w, h, c[0], c[1], c[2], c[3]});
+}
+
+/** Before anything else. Some copies of ANGLE accept every call and return an empty picture. */
+bool drawsAtAll() {
+  Root root;
+  Writer frame;
+  const auto &picture = root.show(box(frame, 10, 10, 30, 30, {1, 0, 0, 1}));
+  if (picture.pixels.empty() || picture.at(20, 20) != red || picture.at(60, 60) != clear) {
+    std::fputs("This graphics library does not draw.\n", stderr);
+    return false;
+  }
+  return true;
+}
+
+void shapes(Root &root) {
+  Writer frame;
+  // A square's corner is full, a rounded one's is not. The top of the picture comes first.
+  box(frame, 10, 10, 20, 20);
+  frame.write(DrawOp::rect, {40, 10, 20, 20, 1, 1, 1, 1, 10});
+  frame.write(DrawOp::ring, {70, 10, 20, 20, 1, 0, 0, 1, 0, 3});
+  frame.write(DrawOp::gradient, {10, 40, 20, 20, 1, 0, 0, 1, 0, 0, 1, 1, 0});
+  frame.write(DrawOp::line, {45, 50, 60, 50, 1, 1, 1, 1, 6});
+  frame.write(DrawOp::glow, {80, 50, 10, 10, 1, 1, 1, 1, 3, 0, 0, 1});
+  // A quarter of a circle from three o'clock to six, and a box with one scooped corner.
+  frame.write(DrawOp::ring, {10, 70, 20, 20, 0, 0, 1, 1, 10, 4, 0, 0, 90});
+  frame.write(DrawOp::rect, {40, 70, 20, 20, 1, 1, 1, 1, 0, 0, 4097, 8, 0, 0, 0});
+  const auto &p = root.show(frame);
+  expect(p.at(10, 10) == white && p.at(29, 29) == white && p.at(30, 20) == clear && p.at(20, 30) == clear);
+  expect(p.at(50, 20) == white && p.at(40, 10) == clear && near(p.at(50, 10), white, 5));
+  expect(p.at(71, 20) == red && p.at(80, 20) == clear);
+  expect(p.at(20, 40)[0] > 240 && p.at(20, 59)[2] > 240 && std::abs(p.at(20, 50)[0] - 128) < 10);
+  expect(p.at(52, 50) == white && p.at(43, 50) == white && p.at(52, 56) == clear && p.at(42, 47)[3] < 128);
+  expect(p.at(80, 50)[3] > 220 && p.at(85, 50)[3] < 140 && p.at(91, 50) == clear);
+  expect(p.at(26, 86) == blue && p.at(14, 74) == clear && p.at(20, 80) == clear);
+  expect(p.at(41, 71) == clear && p.at(58, 71) == white && p.at(50, 80) == white);
+  // A dash moves with time.
+  Writer dashes;
+  dashes.write(DrawOp::line, {10, 50, 90, 50, 1, 1, 1, 1, 6, 20, 10});
+  const auto before = root.show(dashes);
+  expect(before.at(15, 50) == white && before.at(25, 50) == clear);
+  expect(root.compositor.due());
+  const auto &after = root.present(1000);
+  expect(after.at(25, 50) == white);
+}
+
+void images(Root &root) {
+  Writer frame;
+  std::vector<std::uint32_t> ids;
+  // Six atlases in one picture, and images between them. A distance above one half is inside the glyph.
+  for (std::uint32_t index = 0; index < 6; index++) {
+    const auto x = static_cast<float>(index) * 16;
+    root.image(index + 1, {255, 255, 255, 255});
+    root.image(index + 11, {static_cast<std::uint8_t>(40 * index), 0, 0, 255});
+    ids.insert(ids.end(), {index + 1, index + 11});
+    const auto slot = static_cast<float>(index) * 2;
+    frame.write(DrawOp::glyph, {x, 0, 10, 10, 1, 1, 1, 1, 0, 0, 1, 1, slot, 4});
+    frame.write(DrawOp::image, {x, 20, 10, 10, 1, 1, 1, 1, 0, 0, 1, 1, slot + 1});
+  }
+  const auto &p = root.show(frame, ids);
+  for (int index = 0; index < 6; index++) {
+    expect(p.at((index * 16) + 5, 5) == white);
+    expect(p.at((index * 16) + 5, 25) == Color{40 * index, 0, 0, 255});
+  }
+  // A picture keeps its image after the release, and a new image under the same id is another one.
+  for (std::uint32_t id = 1; id <= 16; id++)
+    root.compositor.receive(ReleaseImage{id});
+  root.image(12, {0, 255, 0, 255});
+  expect(root.present(1).at(21, 25) == Color{40, 0, 0, 255});
+}
+
+/** Overlapping shapes fade as one, at any depth. */
+void groups(Root &root) {
+  Writer frame;
+  open(frame, 1, {.opacity = 0.5F});
+  box(frame, 10, 10, 30, 30);
+  box(frame, 20, 20, 30, 30);
+  open(frame, 2, {.opacity = 0.5F});
+  box(frame, 60, 10, 20, 20, {1, 0, 0, 1});
+  box(frame, 70, 10, 20, 20, {0, 0, 1, 1});
+  frame.close().close();
+  // Drawn after the groups, so on the surface itself.
+  box(frame, 0, 90, 100, 10);
+  const Color half{128, 128, 128, 128};
+  const auto &p = root.show(frame);
+  expect(near(p.at(15, 15), half) && near(p.at(30, 30), half) && near(p.at(45, 45), half));
+  expect(near(p.at(65, 15), {64, 0, 0, 64}) && near(p.at(75, 15), {0, 0, 64, 64}));
+  expect(p.at(50, 95) == white && p.at(95, 50) == clear);
+}
+
+void clips(Root &root) {
+  Writer frame;
+  // Rounded, with its content scrolled past it.
+  open(frame, 1, {.x = 10, .y = 10, .w = 30, .h = 30, .radius = 15, .clip = true});
+  box(frame, -50, -50, 200, 200);
+  frame.close();
+  // Square, with a clip command inside that ends.
+  open(frame, 2, {.x = 60, .y = 10, .w = 30, .h = 30, .clip = true});
+  frame.write(DrawOp::clip, {1, 0, 0, 10, 10});
+  box(frame, -50, -50, 200, 200, {1, 0, 0, 1});
+  frame.write(DrawOp::clip);
+  box(frame, 20, 20, 200, 200);
+  frame.close();
+  // A square turned by an eighth: a diamond about 42 wide.
+  open(frame, 3, {.x = 35, .y = 55, .w = 30, .h = 30, .rotation = std::numbers::pi_v<float> / 4, .clip = true});
+  box(frame, -50, -50, 200, 200);
+  frame.close();
+  const auto &p = root.show(frame);
+  expect(p.at(25, 25) == white && p.at(11, 11) == clear && p.at(25, 11) == white && p.at(25, 9) == clear);
+  expect(p.at(65, 15) == red && p.at(75, 15) == clear && p.at(85, 35) == white && p.at(91, 35) == clear);
+  expect(p.at(50, 70) == white && p.at(50, 51) == white && p.at(31, 70) == white);
+  expect(p.at(36, 56) == clear && p.at(64, 84) == clear);
+}
+
+/** Layers turn and scale about their anchor, and the surface may have more pixels than units. */
+void placement(Root &root) {
+  Writer frame;
+  open(frame, 1, {.x = 10, .y = 20, .w = 40, .h = 20, .scaleX = 0.5F, .rotation = std::numbers::pi_v<float> / 2});
+  box(frame, 0, 0, 40, 10);
+  frame.close();
+  // The box turns about (30, 30). Its upper half becomes the right one.
+  const auto turned = root.show(frame);
+  expect(turned.at(35, 25) == white && turned.at(35, 35) == white && turned.at(25, 30) == clear);
+  expect(turned.at(35, 18) == clear && turned.at(35, 42) == clear);
+  Commit commit;
+  commit.sequence = ++root.sequence;
+  commit.size = {.width = 50, .height = 50, .pixelWidth = 100, .pixelHeight = 100};
+  Writer dense;
+  commit.commands = box(dense, 10, 10, 10, 10).data;
+  root.compositor.receive(std::move(commit));
+  const auto &p = root.present(0);
+  expect(p.at(20, 20) == white && p.at(39, 39) == white && p.at(19, 20) == clear && p.at(40, 39) == clear);
+}
+
+/** More quads than one batch holds. */
+void manyShapes(Root &root) {
+  Writer frame;
+  for (int index = 0; index < 20'000; index++)
+    box(frame, static_cast<float>(index % 100), static_cast<float>(index / 100 % 100), 1, 1);
+  const auto &p = root.show(frame);
+  expect(std::ranges::all_of(p.pixels, [](std::uint8_t channel) { return channel == 255; }));
+}
+
+/** Two roots, each with its context and every picture on a thread of its own. */
+void threaded() {
+  std::array<Picture, 2> pictures;
+  {
+    ThreadExecutor first([&] { return openPainter(pictures[0]); });
+    ThreadExecutor second([&] { return openPainter(pictures[1]); });
+    Writer frame;
+    open(frame, 1, {.w = 20, .h = 20, .opacity = 0.5F});
+    box(frame, 0, 0, 20, 20);
+    box(frame, 0, 0, 20, 20);
+    frame.close();
+    float target = 60;
+    for (auto *executor : {&first, &second}) {
+      Commit commit;
+      commit.sequence = 1;
+      commit.size = {.width = 100, .height = 100, .pixelWidth = 100, .pixelHeight = 100};
+      commit.commands = frame.data;
+      commit.animations = {{.layer = 1,
+                            .property = Property::translateX,
+                            .target = target,
+                            .spec = Spec{SpringSpec{.response = 300, .dampingFraction = 1}},
+                            .from = 0}};
+      executor->post(std::move(commit));
+      executor->post(Present{60});
+      target = 30;
+    }
+    const Color half{128, 128, 128, 128};
+    for (const bool other : {false, true}) {
+      const auto &picture = pictures.at(other ? 1 : 0);
+      auto &executor = other ? second : first;
+      executor.finish();
+      expect(picture.at(2, 10) != half && near(picture.at(25, 10), half));
+      executor.post(Present{5000});
+      executor.finish();
+    }
+    expect(pictures[0].at(50, 10) == clear && near(pictures[0].at(70, 10), half));
+    expect(pictures[1].at(70, 10) == clear && near(pictures[1].at(40, 10), half));
+  }
+  expect(live == 0);
+}
+} // namespace
+
+int main(int count, char **arguments) {
+  const std::span given(arguments, static_cast<std::size_t>(count));
+  if (given.size() < 2) {
+    std::fputs("Usage: gl-contract <EGL library> [OpenGL ES library]\n", stderr);
+    return 2;
+  }
+  eglLibrary = given[1];
+  glesLibrary = given.back();
+  if (!drawsAtAll())
+    return 1;
+  expect(live == 0);
+  for (const auto &test : {shapes, images, groups, clips, placement, manyShapes}) {
+    {
+      Root root;
+      test(root);
+    }
+    expect(live == 0);
+  }
+  // Whether two threads disturb each other depends on timing.
+  for (int turn = 0; turn < 20; turn++)
+    threaded();
+  if (const auto surface = Offscreen::open(eglLibrary, glesLibrary, {}); surface && lc::test::failures == 0)
+    std::printf("OpenGL ES contract passed with %s.\n", surface->renderer().c_str());
+  return lc::test::failures == 0 ? 0 : 1;
+}

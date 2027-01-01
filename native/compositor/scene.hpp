@@ -42,6 +42,8 @@ public:
   [[nodiscard]] std::span<const float> commands() const { return picture_.commands; }
   [[nodiscard]] const std::vector<Image> &images() const { return picture_.images; }
   [[nodiscard]] const Size &size() const { return size_; }
+  /** Where the records of a layer in the current picture end. */
+  [[nodiscard]] std::size_t end(std::uint32_t layer) const { return picture_.layers.at(layer).end; }
   /** The value to draw for a layer, given its header. */
   [[nodiscard]] float value(Record header, Property property) const;
   /** As above, for a layer of the current picture. */
@@ -56,6 +58,8 @@ private:
   Reader::Picture picture_;
   std::uint64_t shown_ = 0;
   bool reduced_ = false;
+  /** Something in the picture follows the clock by itself. */
+  bool clocked_ = false;
   Size size_;
   engine::motion::BasicChannels<Scene> channels_{*this};
   std::map<Region, Scroll> scrolls_;

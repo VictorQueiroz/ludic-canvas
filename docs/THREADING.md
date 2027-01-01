@@ -428,7 +428,7 @@ The maintainer approved all six recommendations.
 
 ## What phase 1 found
 
-Moving the prototype into [native/compositor](../native/compositor) showed five
+Moving the prototype into [native/compositor](../native/compositor) showed
 places where it was wrong or the design was silent. The measurements above do not
 depend on them.
 
@@ -446,6 +446,19 @@ depend on them.
   past its new end now springs back.
 - **Reduced motion did not reach scrolling.** It now stops coasting, as the
   browser renderer does.
+- **Two roots cannot share one ANGLE display on macOS.** Each root draws on its own
+  thread. Through a shared EGL display, two threads waited for each other forever
+  in 14 of 19 runs on a busy computer, or read wrong pixels. Every root now has a
+  display of its own, and 8 of 8 runs passed (40 rounds each). A native host in
+  phase 2 must keep this rule.
+- **Fading was wrong.** The prototype faded every shape by itself, so overlapping
+  shapes showed through each other. A layer now fades as a group. That costs one
+  extra pass and one surface-sized texture for each level of nested fading.
+- **Some content moves without motion.** Pulsing glows and marching dashes depend on
+  the clock alone. A scene that shows one keeps asking for pictures, so it never
+  rests.
+- **OpenGL functions were global.** Two roots may use different libraries, so each
+  painter has its own table.
 
 ## Repeat the measurements
 
