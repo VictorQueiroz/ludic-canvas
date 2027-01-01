@@ -46,3 +46,18 @@ layouts, then warm batches of repeated pairs (atlas cache enabled).
 Browser and Vite processes stay warm. Resource Timing transfer sizes
 include development modules. CDP heap samples are not process memory,
 GPU memory or evidence of reclamation.
+
+Chrome 159 on an Apple M3, two fresh pages per path
+([raw results](../../docs/qualification/shaping-macos-chrome.json)):
+
+|                             |        Atlas |      Shaping |
+| --------------------------- | -----------: | -----------: |
+| Development transfer        |       159 KB |       920 KB |
+| Load, first and second page |    19 / 5 ms |   42 / 16 ms |
+| First pair of layouts       | 1.9 / 0.7 ms | 2.3 / 2.1 ms |
+| Warm pair of layouts        |   2.0–2.5 µs |         9 µs |
+| Script heap growth          |       660 KB |       614 KB |
+| Array buffers after load    |       158 KB |       475 KB |
+
+The atlas caches its layouts here. Loading depends on which page came first, so
+compare the order of magnitude only. Nothing here favors a new default.
