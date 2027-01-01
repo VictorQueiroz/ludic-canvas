@@ -29,9 +29,9 @@ function tick(now: number) {
 }
 requestAnimationFrame(tick);`}</Code>
       <p>
-        A page or editor that is still most of the time can leave an unchanged root alone. With{' '}
-        <code>autoStart: false</code>, <code>ui.frames</code> reports when the next frame would differ from the last
-        one: after a React commit, input, a resize, a loaded image or font, and while something moves.
+        The automatic loop leaves an unchanged root alone, unless it shares its context. To do the same in a loop of
+        your own, <code>ui.frames</code> reports when the next frame would differ from the last one: after a React
+        commit, input, a resize, a loaded image or font, and while something moves.
       </p>
       <Code title="Draw on demand">{`let queued = 0;
 const stop = ui.frames?.subscribe(() => {
