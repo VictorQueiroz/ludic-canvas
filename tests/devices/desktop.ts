@@ -23,8 +23,8 @@ const page = await servePage();
 const report = createReport(values.output);
 const { check, environment } = report;
 const screenshot = (name: string) => sh('screencapture', '-x', join(values.output, `${name}.png`));
-const activate = () =>
-  sh('osascript', '-e', `tell application "System Events" to set frontmost of process "${browser}" to true`);
+const activate = (name: string = browser) =>
+  sh('osascript', '-e', `tell application "System Events" to set frontmost of process "${name}" to true`);
 
 async function open() {
   environment.macOS = await sh('sw_vers', '-productVersion');
@@ -82,6 +82,13 @@ async function startJapanese() {
   await page.until(({ focus }) => focus === 'Control');
   for (let attempt = 1; attempt <= 8; attempt++) {
     await sh(values.keys, 'select', japanese).catch((error: unknown) => console.error(error));
+    if (attempt > 1) {
+      // An application can miss a selection made by another one until it comes to the front again.
+      await activate('Finder');
+      await wait(500);
+      await activate();
+      await page.until(({ frontmost }) => frontmost);
+    }
     await wait(500 * attempt);
     await page.clear();
     await press('45');
