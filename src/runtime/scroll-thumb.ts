@@ -38,6 +38,12 @@ export function needsThumbPaint(thumb: ScrollThumb | undefined, now: number) {
   return thumb?.visible && thumb.rested !== undefined && now - thumb.rested >= restDuration;
 }
 
+/** How long the thumb still rests before it fades. Zero while it fades, and nothing once it is gone or while held. */
+export function restLeft(thumb: ScrollThumb, now: number) {
+  if (!thumb.visible || thumb.rested === undefined) return undefined;
+  return Math.max(0, restDuration - (now - thumb.rested));
+}
+
 export function showThumb(node: HostNode, now: number, defaults: MotionDefaults, scale: number) {
   // Elastic motion displaces content even at a clamped logical offset.
   // Use it for visibility, while geometry stays on the track.

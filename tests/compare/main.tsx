@@ -27,6 +27,21 @@ async function start(name: Scene) {
   }
   const canvas = document.createElement('canvas');
   stage.append(canvas);
+  if (surface === 'blank') {
+    // What the browser takes to show a canvas of this size, whatever is drawn on it.
+    const gl = canvas.getContext('webgl2', { antialias: false });
+    if (!gl) throw new Error('No WebGL 2');
+    canvas.style.cssText = 'display:block;width:100%;height:100%';
+    const draw = (now: number) => {
+      const { width, height } = canvas.getBoundingClientRect();
+      if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+      gl.clearColor((now / 1000) % 1, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+    return { renderer: 'blank', render() {}, clear() {} };
+  }
   const root = await createUI({
     canvas,
     renderer: surface as 'webgl1' | 'webgl2' | 'webgpu',

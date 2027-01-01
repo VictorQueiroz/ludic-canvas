@@ -178,11 +178,15 @@ export class UiRuntime {
     return true;
   }
 
-  /** Whether what the last frame drew keeps changing without another update. */
+  /** How long until a scroll thumb fades: zero while one does, and infinite when none will. */
+  fadesIn(now: number) {
+    return this.#painter.fadesIn(now);
+  }
+
+  /** Whether what the last frame drew keeps changing without another update. Scroll thumbs are in `fadesIn()`. */
   get moving(): boolean {
     return (
       this.#painter.moving ||
-      this.#painter.fading ||
       this.#values.animating ||
       !!this.ctx.timelines?.busy() ||
       !!this.ctx.touchGlide ||

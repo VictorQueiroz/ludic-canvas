@@ -87,23 +87,31 @@ frame, and the list mounting every ten frames.
   nothing about a graphics card.
 - `interval` is the time between frames. It does not confirm that they were presented.
 
-On 2027-01-01, with Chromium's SwiftShader in a four-processor Linux container, three runs of 100 frames
-at 1280 × 720 gave these medians in milliseconds per frame. "Mirrored" is the same measurement while each
-control still had an invisible DOM button:
+`--surfaces dom,blank,webgl2` adds a canvas of the same size that only clears itself in every frame. That is what the
+browser takes to show a changing canvas, whatever is drawn on it.
 
-| Scene  | `main`, DOM | `main`, WebGL 1 | `main`, mirrored | `all`, DOM | `all`, WebGL 1 | `all`, mirrored |
-| ------ | ----------: | --------------: | ---------------: | ---------: | -------------: | --------------: |
-| idle   |         0.2 |             0.3 |              0.2 |        0.5 |            0.6 |             0.6 |
-| update |         3.2 |             5.4 |              7.1 |       37.2 |           34.2 |            41.3 |
-| scroll |         0.3 |             1.6 |             15.8 |       17.9 |           28.8 |            45.5 |
-| resize |         1.6 |            10.8 |                – |       43.7 |           41.7 |               – |
-| mount  |         1.9 |             2.8 |                – |        6.9 |           20.5 |               – |
+On 2027-01-01, with Chromium's SwiftShader in a four-processor Linux container, five runs of 100 frames
+at 1280 × 720 gave these medians in milliseconds per frame:
 
-Idle, updates and resizing now cost no more processor time in total than the DOM, or within 0.1 ms of it. Scrolling
-and mounting still cost more, nearly all of it in the `gpu` process, which here is the processor drawing pixels; a
-graphics card may rank them differently and has not been measured. On the main thread the canvas is behind in
-every scene, and furthest behind when resizing. WebGL 2 was within 1.4 ms of WebGL 1 everywhere. Runs on this shared machine
-varied by up to a third between acquisitions.
+| Scene  | `main`, DOM | `main`, WebGL 2 | `all`, DOM | `all`, WebGL 2 | `all`, blank canvas |
+| ------ | ----------: | --------------: | ---------: | -------------: | ------------------: |
+| idle   |         0.2 |             0.3 |        0.7 |            0.6 |                21.9 |
+| update |         3.6 |             5.9 |       41.8 |           38.1 |                21.2 |
+| scroll |         0.4 |             2.1 |       19.1 |           31.4 |                20.9 |
+| resize |         1.7 |            12.5 |       44.8 |           44.8 |                35.6 |
+| mount  |         2.0 |             2.5 |        7.6 |           10.1 |                21.1 |
+
+WebGL 1 was within 1 ms everywhere. Idle, updates and resizing cost no more processor time in total than the DOM.
+
+- Scrolling costs more, but 21 of its 31 ms are the browser showing a canvas at all. A
+  graphics card does that work elsewhere, and has not been measured.
+- Mounting used to cost about 23 ms, because a new scroll thumb kept the surface drawing for the half second
+  before it fades. It now rests for that time.
+- Resizing holds up the main thread because setting `canvas.width` waits until the last picture has been drawn,
+  which here the processor does. Without that one draw call the wait fell from 18 to 4 ms.
+
+On the main thread the canvas is behind in every scene. Runs on this shared machine varied by up to a third
+between acquisitions.
 Programmatic scrolling of the DOM measures the page's work, not the browser's own
 threaded scrolling, which a busy page does not hold up.
 

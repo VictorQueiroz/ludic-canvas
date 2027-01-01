@@ -7,12 +7,16 @@ const count = async (page: Page) => Number.parseInt(await page.locator('output')
 async function settled(page: Page) {
   let last = -1;
   await expect
-    .poll(async () => {
-      const [drawn = '', state] = (await page.locator('output').innerText()).split(' ');
-      const still = state === 'idle' && Number(drawn) === last;
-      last = Number(drawn);
-      return still;
-    })
+    .poll(
+      async () => {
+        const [drawn = '', state] = (await page.locator('output').innerText()).split(' ');
+        const still = state === 'idle' && Number(drawn) === last;
+        last = Number(drawn);
+        return still;
+      },
+      // Longer than a scroll thumb rests before it asks for the frames in which it fades.
+      { intervals: [650] },
+    )
     .toBe(true);
   const before = await shot(page);
   // A synthetic click brings no pointer, focus or other input to the canvas.
@@ -48,6 +52,26 @@ for (const [name, query] of [
         await expect.poll(async () => (await shot(page)).equals(before)).toBe(false);
         await settled(page);
       });
+
+    test('a scroll thumb that rests before it fades needs no frames', async ({ page }) => {
+      test.skip(query.includes('native'), 'The browser draws that thumb');
+      const before = await count(page);
+      // Count in the page, so that a slow test runner cannot miss the rest.
+      const drawn = page.evaluate(async () => {
+        const read = () => Number.parseInt(document.querySelector('output')?.textContent ?? '');
+        const first = read();
+        while (read() === first) await new Promise(requestAnimationFrame);
+        const start = performance.now();
+        const shown = read();
+        while (performance.now() - start < 350) await new Promise(requestAnimationFrame);
+        return read() - shown;
+      });
+      await act(page, 'scroll');
+      expect(await drawn).toBeLessThan(4);
+      const resting = await shot(page);
+      expect((await settled(page)).equals(resting)).toBe(false);
+      expect(await count(page)).toBeGreaterThan(before + 5);
+    });
 
     test('a text field follows a canvas that moves', async ({ page }) => {
       test.skip(!query.includes('automatic'), 'The application asks for this frame itself');

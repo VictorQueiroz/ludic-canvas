@@ -251,13 +251,16 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     liveImages = 0,
     running = false,
     last = 0,
-    resting = false;
+    resting = false,
+    // Asks for a frame when a resting scroll thumb starts to fade.
+    fade: ReturnType<typeof setTimeout> | undefined;
   const originalTabIndex = canvas.getAttribute('tabindex');
   const originalTouchAction = canvas.style.touchAction,
     originalCursor = canvas.style.cursor;
   const cleanup = () => {
     if (destroyed) return;
     destroyed = true;
+    clearTimeout(fade);
     generation++;
     running = false;
     leaveLoop?.();
@@ -766,7 +769,10 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           const placedEarly = compositor?.moving;
           // A layer that disappeared with this picture has stopped.
           compositor?.settle(settled);
-          resting = !ui.moving && !placedEarly && !compositor?.moving;
+          const fadesIn = ui.fadesIn(now);
+          resting = !ui.moving && !placedEarly && !compositor?.moving && fadesIn > 0;
+          clearTimeout(fade);
+          if (resting && fadesIn < Infinity) fade = setTimeout(frames.request, fadesIn);
           if (target && !destroyed) hosted?.present(target, width, height);
         } catch (error) {
           // Drawing the same thing again would fail again. Wait for a change.
