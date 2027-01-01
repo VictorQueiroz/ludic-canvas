@@ -321,3 +321,13 @@ read-only `pictures` map. Check dimensions, byte counts and resource identity
 in submitted frames. Releasing removes that source; destroying clears the map.
 Use the Yoga tests for flex layout and measurement, and browser or host tests
 for actual font rendering and compositing. These helpers are not package exports.
+
+## Checking pointer routing against a second model
+
+`tests/pointer-model.test.tsx` builds random scenes of nested, rotated, clipped, disabled and modal boxes.
+It replays hover, wheel and captured pointers through the runtime, and compares each event with the prediction
+of `tests/support/pointer-model.ts`. The model walks the scene itself and imports nothing from `src/`; keep it
+that way, because shared code would repeat a fault instead of finding it. A failure names its seed.
+
+If a change to routing is intended, change the model to state the new rule, not to copy the new code. The scenes
+use a mouse and no scroll regions. Scrolling, touch and physical devices need their own tests.
