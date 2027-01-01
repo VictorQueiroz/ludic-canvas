@@ -156,13 +156,25 @@ void GlPainter::release(std::size_t keep) {
 
 bool GlPainter::draw(const Scene &scene, double now) {
   const auto &size = scene.size();
+  return draw(scene, now, size.pixelWidth, size.pixelHeight);
+}
+
+bool GlPainter::sketch(const Scene &scene, double now) {
+  const auto &size = scene.size();
+  if (size.pixelWidth > maximumSize_ || size.pixelHeight > maximumSize_)
+    return true;
+  return draw(scene, now, std::max(width_, size.pixelWidth), std::max(height_, size.pixelHeight));
+}
+
+bool GlPainter::draw(const Scene &scene, double now, int width, int height) {
+  const auto &size = scene.size();
   if (size.pixelWidth <= 0 || size.pixelHeight <= 0 || size.width <= 0 || size.height <= 0)
     return true;
   const Rect surface{.left = 0,
                      .top = 0,
                      .right = static_cast<float>(size.pixelWidth),
                      .bottom = static_cast<float>(size.pixelHeight)};
-  start(size.pixelWidth, size.pixelHeight, surface, now);
+  start(width, height, surface, now);
   const Transform whole{.a = surface.right / size.width, .d = surface.bottom / size.height};
   return draw(scene, 0, scene.commands().size(), {.place = whole, .inherited = surface, .current = surface});
 }

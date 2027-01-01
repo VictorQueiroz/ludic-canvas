@@ -339,6 +339,40 @@ void apart(Root &root) {
   expect(root.picture.pixels == last);
 }
 
+/** A picture can be drawn once, and the retained one is not disturbed. */
+void once(Root &root) {
+  Writer frame;
+  box(frame, 0, 0, 100, 100, {0, 0, 1, 1});
+  root.show(frame);
+  const auto tile = [&](int width, int height, float scale) {
+    Writer content;
+    box(content, 0, 0, 20, 20, {1, 0, 0, 1});
+    Sketch sketch;
+    sketch.picture.sequence = 1;
+    sketch.picture.size = {.width = static_cast<float>(width) / scale,
+                           .height = static_cast<float>(height) / scale,
+                           .pixelWidth = width,
+                           .pixelHeight = height};
+    sketch.picture.commands = std::move(content.data);
+    return sketch;
+  };
+  root.compositor.receive(tile(50, 50, 2));
+  expect(root.compositor.due());
+  // A tile that fits keeps the surface's size, and a larger one grows it until the picture returns.
+  expect(root.picture.width == 100 && root.picture.at(38, 38) == red && root.picture.at(45, 45) == clear);
+  root.compositor.receive(tile(50, 150, 1));
+  expect(root.picture.width == 100 && root.picture.pixels.size() == std::size_t{100} * 150 * 4);
+  expect(root.picture.at(18, 18) == red && root.picture.at(30, 120) == clear);
+  const auto &shown = root.present(0);
+  expect(shown.pixels.size() == std::size_t{100} * 100 * 4 && shown.at(10, 10) == blue && shown.at(90, 90) == blue);
+  auto wrong = tile(50, 50, 1);
+  wrong.picture.commands.pop_back();
+  root.compositor.receive(std::move(wrong));
+  const auto results = root.compositor.drain();
+  const auto *refused = results.empty() ? nullptr : std::get_if<Refused>(&results.back());
+  expect(refused != nullptr && refused->sequence == 0);
+}
+
 /** More quads than one batch holds. */
 void manyShapes(Root &root) {
   Writer frame;
@@ -401,7 +435,7 @@ int main(int count, char **arguments) {
   if (!drawsAtAll())
     return 1;
   expect(live == 0);
-  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, apart, manyShapes}) {
+  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, apart, once, manyShapes}) {
     {
       Root root;
       test(root);
