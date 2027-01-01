@@ -126,6 +126,7 @@ export function mountStudy() {
       },
       onError: dispose,
     });
+    if (signal.aborted) return; // Local setup can call onError before the factory returns.
     root.hidden = false;
     size();
     sync();

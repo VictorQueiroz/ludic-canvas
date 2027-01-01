@@ -1,6 +1,13 @@
+import { motionReport } from './graphics-report.ts';
 import { decodeScreenshot } from './rendered-pixels.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { present } from '../../src/present.ts';
+
+async function reportMotion(page: Page, worker: boolean) {
+  const threaded = await page.evaluate(() => window.player.threaded);
+  await motionReport(page, worker, threaded);
+  return threaded;
+}
 
 declare global {
   interface Window {
@@ -58,7 +65,7 @@ for (const threaded of [false, true]) {
         new OffscreenCanvas(1, 1).getContext('2d'),
       ),
     );
-    expect(await page.evaluate(() => window.player.threaded)).toBe(supported);
+    expect(await reportMotion(page, threaded)).toBe(supported);
     if (supported)
       console.log(
         'worker timings',
@@ -108,7 +115,7 @@ for (const owned of [true, false]) {
     await expect(page.locator('canvas')).toHaveCSS('width', '100px');
     await expect(page.locator('canvas')).toHaveCSS('height', '50px');
     await expect.poll(() => pixel(page, 60)).toEqual([128, 0, 128, 255]);
-    expect(await page.evaluate(() => window.player.threaded)).toBe(false);
+    expect(await reportMotion(page, true)).toBe(false);
     await expect(page.locator('canvas')).toHaveCount(1);
     await page.evaluate(() => window.player.destroy());
     await expect(page.locator('canvas')).toHaveCount(owned ? 0 : 1);
@@ -133,6 +140,7 @@ test('isolated worker reaches the requested pose without shared memory', async (
   );
   await page.goto('/tests/browser/motion/');
   await expect.poll(() => pixel(page, 60)).toEqual([128, 0, 128, 255]);
+  await reportMotion(page, true);
   expect(await page.evaluate(() => [crossOriginIsolated, window.player.threaded])).toEqual([true, true]);
   await page.evaluate(() => window.player.destroy());
 });
@@ -184,6 +192,7 @@ for (const owned of [true, false]) {
           replacement === document.querySelector('canvas'),
         ];
       });
+      expect(await reportMotion(page, true)).toBe(false);
       expect(state).toEqual([true, true, 60, 240, true]);
       await expect.poll(() => pixel(page, 60)).toEqual([128, 0, 128, 255]);
       await page.evaluate(() => window.player.destroy());
@@ -216,6 +225,7 @@ test('owned surfaces replay identical local and worker poses across lifetimes', 
     ] as const) {
       await page.evaluate((t) => window.player.seek(t), time);
       await expect.poll(() => pixel(page, x)).toEqual(color);
+      if (time === 400) await reportMotion(page, cycle > 0);
       expect(await page.evaluate(() => window.player.threaded)).toBe(cycle > 0);
       const screenshot = await canvas.screenshot();
       await test.info().attach(`cycle-${cycle}-pose-${time}`, { body: screenshot, contentType: 'image/png' });
