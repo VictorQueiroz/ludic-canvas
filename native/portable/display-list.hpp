@@ -14,7 +14,7 @@ namespace lc {
 // Image is an owning handle (sk_sp<SkImage> in the host).
 template <class Image> class DisplayList {
   using Reader = FrameReader<Image, RunPtr>;
-  typename Reader::Picture current_;
+  Reader::Picture current_;
 
 public:
   [[nodiscard]] int version() const { return current_.version; }
