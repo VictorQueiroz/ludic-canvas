@@ -32,6 +32,8 @@ export interface ScrollRun {
   across: boolean;
   content: number;
   thumb: number;
+  /** Paint again only after the region has changed, not in every frame. */
+  rests?: boolean;
   layer?: PaintedLayer;
   /** Where the frame being painted puts it. */
   placed?: Placement | undefined;

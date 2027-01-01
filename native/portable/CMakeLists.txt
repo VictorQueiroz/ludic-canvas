@@ -46,4 +46,12 @@ target_include_directories(ludic-native SYSTEM PRIVATE "${SKIA_SOURCE}")
 target_compile_definitions(ludic-native PRIVATE SK_GANESH SK_METAL)
 target_link_libraries(ludic-native PRIVATE ludic_view "${SKIA_SOURCE}/out/ludic/libskia.a" "${SKIA_SOURCE}/out/ludic/libskcms.a" "-framework Metal" "-framework CoreText")
 set_target_properties(ludic-native PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER "dev.ludiccanvas.portable-proof" MACOSX_BUNDLE_BUNDLE_NAME "Ludic Native" MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist")
-lc_strict_warnings(ludic_engine ludic_view ludic-contract ludic-native ludic-host-test ludic-layer-test ludic-renderer-test)
+# The same views over the compositor's pictures instead of Skia's.
+add_subdirectory(../compositor compositor EXCLUDE_FROM_ALL)
+add_executable(ludic-compositor MACOSX_BUNDLE EXCLUDE_FROM_ALL compositor.mm)
+target_include_directories(ludic-compositor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_link_libraries(ludic-compositor PRIVATE ludic_view compositor_window compositor_wire)
+# The compositor's libraries refuse exceptions. Hermes reports errors with them.
+set_source_files_properties(compositor.mm PROPERTIES COMPILE_OPTIONS "-fexceptions")
+set_target_properties(ludic-compositor PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER "dev.ludiccanvas.portable-compositor" MACOSX_BUNDLE_BUNDLE_NAME "Ludic Compositor" MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist")
+lc_strict_warnings(ludic-compositor ludic_engine ludic_view ludic-contract ludic-native ludic-host-test ludic-layer-test ludic-renderer-test)

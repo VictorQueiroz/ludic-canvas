@@ -50,6 +50,8 @@ export interface PortableUIOptions {
   /** Postpone periodic maintenance, never a changed frame. */
   deferQuietPaint?: () => boolean;
   presentation?: import('../runtime/presentation.ts').ScrollPresentation;
+  /** @internal The renderer's layers move on a thread of their own, and these regions scroll there. */
+  hostedScrolls?: import('../runtime/motion/hosted-scrolls.ts').HostedScrolls;
   onError?: (error: unknown) => void;
 }
 
@@ -148,11 +150,11 @@ export function createPortableUI(options: PortableUIOptions): PortableUIRoot {
     renderer.openLayer &&
     renderer.closeLayer &&
     renderer.animate &&
-    renderer.patch &&
     host.presentedTransforms &&
-    !options.presentation
+    (options.hostedScrolls || (renderer.patch && !options.presentation))
   )
     runtime.transitions = new HostedTransitions();
+  if (options.hostedScrolls) runtime.ctx.hostedScrolls = options.hostedScrolls;
   const timelines =
     renderer.timeline && renderer.openLayer && renderer.closeLayer && host.presentedTransforms
       ? runtime.ctx.timelines

@@ -109,6 +109,7 @@
     "native:build": "node tools/native/build.mjs",
     "native:test": "node tools/native/test.mjs",
     "native:test:host": "node tools/native/test-host.mjs",
+    "native:test:compositor": "node tools/native/test-compositor.mjs",
     "precommit": "lint-staged"
   },
   "peerDependencies": {

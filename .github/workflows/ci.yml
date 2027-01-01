@@ -101,6 +101,14 @@ jobs:
         run: |
           set -euo pipefail
           node tools/ci/gate.ts 'AppKit controls and recovery' -- npm run native:test:host 2>&1 | tee build/native/ci/host-test.log
+      - name: Install WebKit, whose ANGLE the compositor's host uses
+        run: npx playwright install webkit
+      - name: Build and check the host that draws with the compositor
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run native:build -- --renderer compositor 2>&1 | tee build/native/ci/compositor-build.log
+          node tools/ci/gate.ts 'Compositor host' -- npm run native:test:compositor 2>&1 | tee build/native/ci/compositor-test.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
@@ -109,6 +117,7 @@ jobs:
             build/native/ci/
             build/native/contracts/result.json
             build/native/host-contracts/
+            build/native/compositor-contracts/*.log
             build/native/app/ludic-native.app/Contents/Resources/native-build.json
           retention-days: 14
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

@@ -3,6 +3,7 @@ import { nativeSemantics } from './native-semantics.ts';
 import { NativeScrollPresentation } from './native-scroll.ts';
 import { Font, FontBook, validateFontMetrics } from '../gfx/font.ts';
 import { nativeCommands, type DrawBridge } from './native-commands.ts';
+import { compositorBridge, NativeCompositor, type CompositorBridge } from './native-compositor.ts';
 import { hostEvent, type PlatformHost, type RawPlatformEvent } from './host.ts';
 import { NativeYogaLayout, type NativeLayoutBinding } from './native-layout.ts';
 import type { LayerAnimationEvent, NativeTextProvider } from './contracts.ts';
@@ -20,7 +21,7 @@ type NativeEvent =
   | ({ type: 'animation' } & LayerAnimationEvent)
   | ({ type: 'animatedValue' } & AnimatedValueEvent);
 
-interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
+interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge, CompositorBridge {
   shapeTextSpans?(
     surface: number,
     ...args: Parameters<NativeTextProvider['shape']>
@@ -94,6 +95,9 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
     disposed = false;
   let root: PortableUIRoot | undefined;
   let updateMotion: (() => void) | undefined;
+  const threaded = compositorBridge(bridge);
+  const compositor = threaded && new NativeCompositor(threaded, surface, () => performance.now());
+  const settled = (event: LayerAnimationEvent) => root?.animationEvent?.(event);
   const syncSemantics = nativeSemantics((packet) => bridge.semantics(surface, packet));
   // Optional capabilities are negotiated once per surface.
   const presentedValues = bridge.presentedValues?.bind(bridge),
@@ -109,9 +113,14 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       cancelFrame: (id) => cancelAnimationFrame(id),
       microtask: (callback) => queueMicrotask(callback),
     },
-    size: () => bridge.size(surface),
+    size() {
+      // Every frame starts here.
+      compositor?.settle(settled);
+      return bridge.size(surface);
+    },
     ...(presentedValues ? { presentedValues: () => presentedValues(surface) } : {}),
     ...(presentedTransforms ? { presentedTransforms: () => presentedTransforms(surface) } : {}),
+    ...(compositor ? { presentedTransforms: () => compositor.presentedTransforms() } : {}),
     subscribe(callback) {
       bridge.listen(surface, (raw) => {
         if (raw.type === 'animatedValue') {
@@ -136,6 +145,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
         }
         // A rejected controlled edit must restore the previous value even when the model did not change.
         if (raw.type === 'edit' || raw.type === 'focus' || raw.type === 'blur') syncSemantics.invalidate();
+        compositor?.settle(settled);
         const event = hostEvent(raw);
         callback(event);
         return event.defaultPrevented;
@@ -152,7 +162,10 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
         updateMotion = undefined;
       };
     },
-    syncSemantics,
+    syncSemantics(nodes) {
+      compositor?.placeFields(nodes);
+      syncSemantics(nodes);
+    },
     ...(textCaret && {
       syncTextCaret: (caret) =>
         caret ? textCaret(surface, caret.x, caret.y, caret.width, caret.height) : textCaret(surface),
@@ -177,7 +190,14 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       bridge.destroySurface(surface);
     },
   };
-  const provider = nativeImages(surface, bridge, options);
+  const images: ImageBridge = compositor
+    ? {
+        loadImage: (...args) => bridge.loadImage(...args),
+        // A picture on its way can still show it.
+        releaseImage: (_surface, handle) => compositor.release(handle),
+      }
+    : bridge;
+  const provider = nativeImages(surface, images, options);
   const fonts = new FontBook();
   const nativeText: NativeTextProvider | undefined = options.nativeText
     ? {
@@ -207,20 +227,23 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
       fonts.add(new Font(source.name, index, metrics, texture));
     }
     const layout = new NativeYogaLayout(bridge);
-    const renderer = nativeCommands(bridge, surface);
+    const renderer = compositor?.renderer ?? nativeCommands(bridge, surface);
     const presentation =
-      scrollRegions && scrollOffset && setScrollOffset
+      compositor?.presentation ??
+      (scrollRegions && scrollOffset && setScrollOffset
         ? new NativeScrollPresentation(
             (geometry) => scrollRegions(surface, geometry),
             (id) => scrollOffset(surface, id),
             (id, offset, contentHeight) => setScrollOffset(surface, id, offset, contentHeight),
           )
-        : undefined;
+        : undefined);
     root = createPortableUI({
       ...options,
-      retainFrame: bridge.retainsFrame === true,
+      // A compositor keeps its last picture.
+      retainFrame: bridge.retainsFrame === true || !!compositor,
       deferQuietPaint: () => bridge.deferQuietPaint?.() ?? false,
       ...(presentation ? { presentation } : {}),
+      ...(compositor ? { hostedScrolls: compositor.scrolls } : {}),
       host,
       layout,
       renderer,

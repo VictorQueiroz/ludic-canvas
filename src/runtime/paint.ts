@@ -1396,7 +1396,7 @@ export class Painter {
       this.#layer = parent;
       batch.closeLayer?.();
     }
-    this.#markChanging();
+    if (!run.rests) this.#markChanging();
   }
 
   /** TextBatch: its rectangles, then its texts, each on whole device pixels as layout would put a node. */

@@ -7,9 +7,9 @@ import type {
   Rgba,
   TextureResource,
 } from '../../platform/contracts.ts';
-import { DRAW_COMMAND_STRIDE, DrawOp } from '../../platform/draw-ops.ts';
 import { LayerAnimations } from '../../platform/layer-animations.ts';
 import { layerTransform, type LayerTransform, type PresentedTransforms } from '../../platform/layer-geometry.ts';
+import { layersIn, sameNumbers } from '../../platform/layers-in.ts';
 import { present } from '../../present.ts';
 import type { HostNode } from '../../runtime/nodes.ts';
 import { connectCompositor, type Link, type LinkOptions } from './link.ts';
@@ -35,35 +35,6 @@ const moved = [
   ...(['scaleX', 'scaleY', 'rotation'] as const),
 ];
 
-const equal = (a: ArrayLike<number>, b: ArrayLike<number>) => {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-};
-/** Every layer of a picture, including those inside a layer that it only names again. */
-function layersIn(commands: Float32Array, before: Picture['inside'] = new Map()): Map<number, number[]> {
-  const inside = new Map<number, number[]>();
-  const repeat = (id: number) => {
-    const children = [...(before.get(id) ?? [])];
-    inside.set(id, children);
-    children.forEach(repeat);
-  };
-  const open: number[] = [];
-  for (let at = 0; at < commands.length; at += DRAW_COMMAND_STRIDE) {
-    const op = commands[at];
-    if (op === DrawOp.LayerClose) open.pop();
-    if (op !== DrawOp.LayerOpen && op !== DrawOp.LayerReuse) continue;
-    const id = commands[at + 1] ?? 0;
-    const parent = open.at(-1);
-    if (parent !== undefined) inside.get(parent)?.push(id);
-    if (op === DrawOp.LayerReuse) repeat(id);
-    else {
-      inside.set(id, []);
-      open.push(id);
-    }
-  }
-  return inside;
-}
 /** The pixels as they are now, because the source can change before the worker reads them. */
 function copyPixels(source: LiveImageSource) {
   const copy = new OffscreenCanvas(source.width, source.height);
@@ -291,8 +262,8 @@ export class CompositorSurface {
       before.height === height &&
       before.physicalWidth === physicalWidth &&
       before.physicalHeight === physicalHeight &&
-      equal(before.images, images) &&
-      equal(before.commands, commands);
+      sameNumbers(before.images, images) &&
+      sameNumbers(before.commands, commands);
     if (!still) {
       const inside = layersIn(commands, before?.inside);
       const time = performance.now();

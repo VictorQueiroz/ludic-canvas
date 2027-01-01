@@ -65,7 +65,35 @@ before throwing. It checks error reporting, exit status and native ownership
 counters. Interactive editing, accessibility and Metal rendering still require
 the separate host smoke checks below.
 
-`examples/portable/App.tsx` is used unchanged by both hosts. The browser entry
+### The host with a compositor thread
+
+A second macOS host draws with [`native/compositor`](../native/compositor/README.md) instead of
+Skia, on a thread of its own. It is an option; the host above stays the default.
+
+```sh
+npx playwright install webkit
+npm run native:build -- --renderer compositor
+npm run native:test:compositor
+open build/native/app/ludic-compositor.app
+```
+
+Applications use the same `createNativeUI`. The window scrolls regions by itself, and its text
+fields and scrollbars move in the same transaction as the picture. The differences today:
+
+- Text comes from font atlases. `nativeText` needs the Skia host.
+- `backdropBlur` and `innerGlow` are not drawn, and a warning says so once.
+- A region stops at its ends, without a rubber band. Trackpad momentum still works, because
+  macOS sends it as scrolling.
+- Nested regions, sideways regions, and regions with `onWheel` or `scrollContent` scroll
+  through the application, as before.
+- Content up to 6000 points is painted whole. Of longer content, two screens in each
+  direction are ready. Beyond them a region is empty until the application has painted.
+- OpenGL ES comes from the ANGLE that Playwright's WebKit has. `EGL` and `GLES` name another.
+
+`native:test:compositor` needs a logged-in session. It scrolls a region, drags its scrollbar,
+checks where the text field shows, and checks that errors leave nothing behind.
+
+`examples/portable/App.tsx` is used unchanged by every host. The browser entry
 is available at `/examples/portable/` with `npm run test:browser:serve`.
 The native entry is intentionally small:
 
