@@ -120,7 +120,7 @@ export class NativeScrollManager implements ScrollPresentation {
     /** Let text fields scroll between the tiles wherever native scrolling is required. */
     editors?: boolean;
     edge?: () => boolean;
-    mode: () => ScrollMode;
+    mode: ScrollMode;
     budget: number;
     ownedContext: boolean;
   };
@@ -450,7 +450,7 @@ export class NativeScrollManager implements ScrollPresentation {
     this.#viewport.w = size.cssWidth ?? size.width / size.dpr;
     this.#viewport.h = size.cssHeight ?? size.height / size.dpr;
     this.#seen.clear();
-    const defaultMode = this.options.mode();
+    const defaultMode = this.options.mode;
     for (const node of nodes)
       if (node.props.style?.overflow === 'scroll' && !node.unmounted && !node.hidden)
         this.#seen.set(node, {

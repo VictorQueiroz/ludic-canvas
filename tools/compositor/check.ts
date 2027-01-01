@@ -38,6 +38,8 @@ for (const { name, type, flags } of builds) {
     `-DCMAKE_BUILD_TYPE=${type}`,
     `-DCMAKE_CXX_COMPILER=${compiler}`,
     `-DCMAKE_CXX_FLAGS=${flags}`,
+    // Code of both languages shares containers, which the address sanitizer needs to see from both sides.
+    ...(process.platform === 'darwin' ? [`-DCMAKE_OBJCXX_FLAGS=${flags}`] : []),
     // The thread sanitizer cannot see the locks inside a driver, so the tests that draw run without it.
     ...(name === 'thread' ? [] : [`-DLC_EGL=${egl}`, `-DLC_GLES=${gles}`]),
   ]);

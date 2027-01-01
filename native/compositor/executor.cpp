@@ -4,6 +4,15 @@
 #include <iterator>
 
 namespace lc::compositor {
+void receiveAll(Compositor &compositor, std::vector<Message> &messages) {
+  const auto last = std::ranges::find_if(messages.rbegin(), messages.rend(), [](const Message &message) {
+    return std::holds_alternative<Present>(message);
+  });
+  for (auto at = messages.begin(); at != messages.end(); ++at)
+    if (!std::holds_alternative<Present>(*at) || std::next(at) == last.base())
+      compositor.receive(std::move(*at));
+}
+
 ThreadExecutor::ThreadExecutor(OpenPainter open, ThreadOptions options)
     : thread_([this, open = std::move(open), options = std::move(options)] { run(open, options); }) {}
 
@@ -65,13 +74,7 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
         return;
       std::swap(batch, waiting_);
     }
-    // Only the last picture of a batch can be seen. Everything else in it still applies, in order.
-    const auto last = std::ranges::find_if(batch.rbegin(), batch.rend(), [](const Message &message) {
-      return std::holds_alternative<Present>(message);
-    });
-    for (auto at = batch.begin(); at != batch.end(); ++at)
-      if (!std::holds_alternative<Present>(*at) || std::next(at) == last.base())
-        compositor.receive(std::move(*at));
+    receiveAll(compositor, batch);
     if (const auto now = Clock::now(); paced && compositor.due() && now >= next) {
       compositor.receive(Present{options.clock()});
       // A late picture starts a new rhythm instead of a burst.

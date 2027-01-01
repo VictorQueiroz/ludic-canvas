@@ -16,7 +16,9 @@ The package ships it as `assets/compositor.wasm`, and
 | [gl.hpp](gl.hpp)                               | The OpenGL ES functions it uses, in a table for each painter                                                 |
 | [geometry.hpp](geometry.hpp)                   | Rectangles and transforms                                                                                    |
 | [shaders.hpp](shaders.hpp)                     | The web renderer's shaders, generated from `src/gfx/batch.ts` by `node tools/compositor/shaders.ts`          |
-| [offscreen.hpp](offscreen.hpp)                 | An OpenGL ES context without a window, from ANGLE or Mesa                                                    |
+| [egl.hpp](egl.hpp)                             | An OpenGL ES context from ANGLE or Mesa                                                                      |
+| [offscreen.hpp](offscreen.hpp)                 | Draws without a window, and reads the pixels back                                                            |
+| [macos](macos)                                 | A thread that follows the display, and pictures for Core Animation. Not used by a host yet                   |
 | [contract.cpp](contract.cpp)                   | Tests of frames and motion                                                                                   |
 | [executor-contract.cpp](executor-contract.cpp) | The same tests on both executors, with a painter that only records                                           |
 | [gl-contract.cpp](gl-contract.cpp)             | Draws with the real graphics library and checks the pixels                                                   |

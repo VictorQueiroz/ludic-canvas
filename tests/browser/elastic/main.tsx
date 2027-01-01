@@ -10,6 +10,8 @@ const scroll = createScrollHandle();
 let presses = 0;
 const root = await createUI({
   canvas,
+  // '?default' leaves the choice to the library.
+  ...(location.search.includes('default') ? {} : { scrollMode: 'auto' as const }),
   autoStart: true,
   elasticScroll: true,
   nativeElasticScroll: edge,

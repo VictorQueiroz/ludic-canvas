@@ -107,6 +107,10 @@ export class InputSystem extends PointerRouter {
   get selection() {
     return this.#selection.controls;
   }
+  /** Whether text fields lie over the canvas. */
+  get editing() {
+    return this.#editors.size > 0;
+  }
   #nativePressed?: { node: HostNode; event: HostPointerEvent };
   #linkContact?: { node: HostNode; accepted: boolean };
   /** Nodes whose layers are not where the painter put them. */

@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.28)
+project(LudicWindowProof LANGUAGES CXX OBJCXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_OBJCXX_STANDARD 23)
+set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 26.0)
+add_subdirectory(../../../../native/compositor compositor)
+add_executable(fields fields.mm)
+target_link_libraries(fields PRIVATE compositor_window "-framework ScreenCaptureKit" "-framework CoreMedia"
+  "-framework CoreVideo")
+lc_strict_warnings(fields)

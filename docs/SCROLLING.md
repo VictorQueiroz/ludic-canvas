@@ -100,9 +100,9 @@ vertical only.
 
 ## Canvas touch momentum
 
-Set `touchMomentum` on a `ScrollArea`, `VirtualList`, or `View` with
-`overflow: 'scroll'` to coast after a touch drag. It defaults to off and
-does not select a presentation mode. Browser-native and host-driven scrolling
+A `ScrollArea`, `VirtualList`, or `View` with `overflow: 'scroll'` coasts after a
+touch drag. Set `touchMomentum={false}` to stop where the finger lifts. Other
+hosts do not coast unless it is set. It does not select a presentation mode. Browser-native and host-driven scrolling
 keep their own momentum. Mouse, pen, wheel and thumb drags do not launch a coast.
 
 The last 90 ms of accepted movement determine release velocity. A pause longer
@@ -115,7 +115,7 @@ interrupts it. Hiding the region or an ancestor stops the coast permanently.
 No timer or application animation loop beyond normal frames is needed.
 
 Offsets stay bounded. At an edge, only unused travel continues into the
-nearest enclosing scroll region, and only when it also opts in, uses canvas
+nearest enclosing scroll region, and only when it also coasts, uses canvas
 scrolling and shares the same layer. Travel stops at modal boundaries.
 
 ## Browser-native presentation
@@ -123,8 +123,8 @@ scrolling and shares the same layer. Travel stops at modal boundaries.
 WebGPU roots use canvas scrolling. Their diagnostics report visible regions
 with no native tiles and identify the WebGL requirement for native scrolling.
 
-Browser roots default to `scrollMode: 'auto'`. Supported ScrollAreas and
-VirtualLists use actual DOM overflow containers containing bounded canvas tiles.
+Browser roots scroll on the canvas by default. With `scrollMode: 'auto'`, supported
+ScrollAreas and VirtualLists use actual DOM overflow containers containing bounded canvas tiles.
 By default the browser owns touch dragging, momentum and elastic overscroll. Tiles are
 painted from the same mounted HostNode tree and shared WebGL context/fonts;
 there is no second React root, additional WebGL context or independent frame loop.
@@ -179,9 +179,8 @@ times the pixel delta; wheels report notches of 120), and a mouse wheel still
 clamps and passes the wheel on at an end. `createUI({ elasticScroll })` forces it
 on or off (default: on macOS and iOS). Ctrl + wheel, a trackpad pinch, is left to the browser's zoom and never scrolls a region.
 
-Set `scrollMode="canvas"` on a ScrollArea/VirtualList, or `scrollMode: 'canvas'`
-on createUI, to preserve canvas presentation. A region can override its root's
-default. `scrollMode="native"` requires a supported surface when it overflows;
+Set `scrollMode="auto"` on a ScrollArea/VirtualList, or `scrollMode: 'auto'`
+on createUI, to choose it. A region can override its root's choice, in either direction. `scrollMode="native"` requires a supported surface when it overflows;
 unsupported arrangements report an error. `snapshot.mode` reports the actual
 presentation after the latest layout and defaults to canvas while disconnected.
 

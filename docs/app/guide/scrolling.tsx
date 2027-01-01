@@ -4,18 +4,18 @@ export function Scrolling() {
   return (
     <>
       <p>
-        Browser roots use native scrolling for supported <code>ScrollArea</code> and <code>VirtualList</code> surfaces.
-        By default the browser owns dragging, momentum and overscroll, moving prepared canvas tiles. React owns
-        composition and state, Yoga owns geometry, and the application still supplies frames.
+        <code>ScrollArea</code> and <code>VirtualList</code> scroll on the canvas and coast after a touch drag. With{' '}
+        <code>scrollMode: 'auto'</code> the browser scrolls prepared canvas tiles instead where it can, and owns
+        dragging, momentum and overscroll. React owns composition and state, and Yoga owns geometry, either way.
       </p>
-      <Code title="Scroll presentation">{`// Automatic native presentation with a safe canvas fallback:
+      <Code title="Scroll presentation">{`// Scrolls on the canvas:
 const ui = await createUI({ canvas });
 ui.render(<ScrollArea label="Inventory" scrollHandle={scroll}
   style={{ flex: 1 }}>{items}</ScrollArea>);
 
-// Preserve the single-canvas/custom-input path for a region or root:
-<ScrollArea scrollMode="canvas" label="Custom gesture area">{items}</ScrollArea>
-const gameUI = await createUI({ canvas, context: gameContext, scrollMode: 'canvas' });
+// Let the browser scroll where it can, for a region or a whole root:
+<ScrollArea scrollMode="auto" label="Archive">{items}</ScrollArea>
+const pageUI = await createUI({ canvas, scrollMode: 'auto' });
 
 // Require native support; unsupported arrangements report an error:
 <VirtualList scrollMode="native" {...listProps} />
@@ -39,13 +39,12 @@ const mode = scroll.getSnapshot().mode; // 'native' or 'canvas' after layout`}</
       </p>
 
       <p>
-        The default <code>auto</code> mode supports unscaled, topmost scrolling panels fully inside a root-owned WebGL
-        canvas, with labeled pressable children. Shared engine contexts, nested scrollers, interior clipping, native
-        editors, custom pointer/wheel handlers, blocking descendants, hover-only targets without native controls,
-        overlapping foreground content, unlabeled controls and browser extent/resource limits retain canvas
-        presentation. Use <code>native</code> only when your layout guarantees those conditions. Portable hosts use
-        canvas presentation. With the <code>compositor</code> option the default is <code>canvas</code>, and native
-        regions can contain text fields.
+        The <code>auto</code> mode supports unscaled, topmost scrolling panels fully inside a root-owned WebGL canvas,
+        with labeled pressable children. Shared engine contexts, nested scrollers, interior clipping, native editors,
+        custom pointer/wheel handlers, blocking descendants, hover-only targets without native controls, overlapping
+        foreground content, unlabeled controls and browser extent/resource limits retain canvas presentation. Use{' '}
+        <code>native</code> only when your layout guarantees those conditions. Portable hosts use canvas presentation.
+        With the <code>compositor</code> option native regions can contain text fields.
       </p>
 
       <p>

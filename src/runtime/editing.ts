@@ -31,6 +31,9 @@ const hiddenDescription =
 export class EditorManager {
   readonly #coarse = window.matchMedia('(pointer: coarse)');
   readonly #entries = new Map<HostNode, Entry>();
+  get size() {
+    return this.#entries.size;
+  }
   readonly #local: (event: PointerEvent) => [number, number];
   readonly #lighting: LightingPointers;
   readonly #hosted: boolean;
