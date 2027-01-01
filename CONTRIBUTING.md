@@ -69,7 +69,8 @@ Yoga owns their boxes and WebGL draws their decoration. See
 composition, focus or layering.
 
 The experimental portable core and macOS host are described in
-[PORTABILITY.md](docs/PORTABILITY.md). `npm run typecheck` checks both the normal
+[PORTABILITY.md](docs/PORTABILITY.md), and the C++23 services and adapters they move
+towards in [PLATFORM.md](docs/PLATFORM.md). `npm run typecheck` checks both the normal
 project and portable entry points without DOM libs. Native changes also require
 `npm run native:build` and `npm run native:test` on macOS, plus host interaction
 evidence. Preserve the separation between native contract tests and actual
@@ -187,9 +188,19 @@ run with one worker per isolated browser job.
 ### Required CI checks
 
 The [PR workflow](.github/workflows/check.yml) starts for every pull request,
-merge group and manual run. Its two stable required checks are `browser` and
-`checks / browser`. These names are retained for repository ruleset compatibility;
-their result covers all applicable package, browser and native checks.
+merge group and manual run. The repository ruleset blocks a merge into `main` until
+each of these checks has passed:
+
+| Check                                                                     | Covers                                          |
+| ------------------------------------------------------------------------- | ----------------------------------------------- |
+| `browser`, `checks / browser`                                             | All applicable package, browser and native jobs |
+| `analyze (javascript-typescript)`, `analyze (c-cpp)`, `analyze (actions)` | The CodeQL analysis ran                         |
+| `CodeQL`                                                                  | The analysis found no new security problem      |
+| `announce`, `report`                                                      | The pull request's CI report                    |
+
+Keep these names. A check that is renamed or removed blocks every pull request until
+the ruleset changes too, so change both together. A new job in the CI workflow needs no
+change to the ruleset, because `checks / browser` covers it.
 
 The reusable workflow plans the work, runs the selected groups, and evaluates
 their results in an unconditional final job. The PR wrapper verifies both the
@@ -223,8 +234,8 @@ each check, WebAssembly and download sizes, retries and failures. It is updated 
 place when a run starts and finishes, and a newer commit cancels the run before it.
 Jobs record their numbers under `build/ci/`: `tools/ci/gate.ts` wraps a command
 without changing its result, and `tools/ci/report.ts` renders the files. Give a new
-gate a name through `gate.ts` and it appears in the report. The comment is not a
-required check. Pull requests from forks get the same report as the run's summary.
+gate a name through `gate.ts` and it appears in the report. If only the comment failed,
+run that job again. Pull requests from forks get the same report as the run's summary.
 
 These gates also run on Linux and block merging:
 

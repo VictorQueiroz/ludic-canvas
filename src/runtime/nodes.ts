@@ -66,6 +66,8 @@ export interface RuntimeContext {
   exits?: Set<HostNode>;
   pendingBranches?: Set<HostNode>;
   nativeScrollSupported?: boolean;
+  /** Whether regions coast after a touch drag unless they say otherwise. */
+  touchMomentum?: boolean;
   hostPlacesLayers?: boolean;
   hostedScrolls?: import('./motion/hosted-scrolls.ts').HostedScrolls | undefined;
   scrollPlaced?: (node: HostNode) => boolean;

@@ -53,7 +53,7 @@ jobs:
           printf 'CI workflow: %s; aggregate passed: %s\n' "$RESULT" "$PASSED" >> "$GITHUB_STEP_SUMMARY"
           test "$RESULT" = success && test "$PASSED" = true
 
-  # Not a required check: a failed comment never blocks a change that passed.
+  # A required check, like every other. If only the comment failed, run this job again.
   report:
     if: ${{ always() && github.event_name == 'pull_request' }}
     needs: [announce, checks]

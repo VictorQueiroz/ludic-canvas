@@ -28,6 +28,7 @@ const params = new URLSearchParams(location.search);
 if (params.get('kind') === 'viewport-resize') canvas.style.height = '600px';
 const root = await createUI({
   canvas,
+  scrollMode: 'auto',
   autoStart: false,
   maxDpr: 2,
   profile: true,
@@ -515,7 +516,7 @@ const nativeScrolling = {
     surface.style.cssText = 'display:block;width:240px;height:160px';
     document.body.append(surface);
     const handle = createScrollHandle();
-    const ui = await createUI({ canvas: surface, autoStart: false, maxDpr: 1 });
+    const ui = await createUI({ canvas: surface, scrollMode: 'auto', autoStart: false, maxDpr: 1 });
     let ready = () => {};
     const committed = new Promise<void>((resolve) => {
       ready = resolve;

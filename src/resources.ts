@@ -17,6 +17,20 @@ export const defaultResourceLimits: Readonly<ResourceLimits> = Object.freeze({
   maxFontBytes: 64 * 1024 * 1024,
 });
 
+export function positive(value: number, name: string) {
+  if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a positive finite number`);
+}
+
+/** The defaults with valid overrides. */
+export function resourceLimits(overrides?: Partial<ResourceLimits>): Readonly<ResourceLimits> {
+  const limits = { ...defaultResourceLimits, ...overrides };
+  for (const [name, value] of Object.entries(limits)) {
+    positive(value, `resourceLimits.${name}`);
+    if (!Number.isSafeInteger(value)) throw new Error(`resourceLimits.${name} must be an integer`);
+  }
+  return limits;
+}
+
 export function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
 }
