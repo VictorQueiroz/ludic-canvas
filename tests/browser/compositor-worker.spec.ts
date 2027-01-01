@@ -49,6 +49,8 @@ test('motion continues while the page is blocked, and takes a new target', async
   const times = await page.evaluate(async (spring) => {
     const { worker } = window;
     worker.commit();
+    // Firefox shows nothing on a canvas it was just given until the page is free once.
+    while (!worker.frames.length) await new Promise((resolve) => setTimeout(resolve, 10));
     const move = (target: number, id: number) =>
       worker.commit({
         x: target,
