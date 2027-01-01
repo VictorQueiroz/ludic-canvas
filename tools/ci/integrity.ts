@@ -2,7 +2,7 @@
 // Checks that committed files no build step regenerates are still what they claim to be:
 //
 //   evidence   acquired performance records match their checksums, and existing ones are unchanged
-//   generated  font atlases and the font compiler match their manifests; generated pages are committed
+//   generated  font atlases and the font compiler match their manifests; no build step leaves a changed file
 //   image      the browser jobs' container matches the installed Playwright
 //
 // BASE names the pull request's base commit; without it only the current files are checked.
@@ -71,13 +71,13 @@ function generated(): string {
   const provenance = expectShape(parseJson(readFileSync(file, 'utf8')), isProvenance, file);
   matches('assets/fontgen.wasm', provenance.sha256, file);
   matches('tools/fontgen/wasm/main.cpp', provenance.sourceSha256, `${file}; rebuild with npm run fontgen:wasm`);
-  // CI has just built the site, which rewrites every generated page.
+  // CI has just built the package and the site, neither of which may touch a committed file.
   for (const path of [
     ...git('diff', '--name-only', '-z', '--', '.'),
     ...git('ls-files', '--others', '--exclude-standard', '-z'),
   ])
-    problems.push(`${path} is stale; run npm run docs:build and commit it`);
-  return `${atlases} font atlases, the font compiler and every generated page are current`;
+    problems.push(`${path} changes when the project is built; commit it or ignore it`);
+  return `${atlases} font atlases, the font compiler and every committed file are current`;
 }
 
 function image(): string {

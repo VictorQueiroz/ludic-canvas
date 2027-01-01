@@ -126,7 +126,7 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
       userAgent: navigator.userAgent,
       language: navigator.language,
       hardwareConcurrency: navigator.hardwareConcurrency,
-      devicePixelRatio: devicePixelRatio,
+      devicePixelRatio,
       gpu: String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
       viewport: { width: innerWidth, height: innerHeight },
     };

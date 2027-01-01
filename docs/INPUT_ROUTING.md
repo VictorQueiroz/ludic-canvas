@@ -1,8 +1,8 @@
 # Wheel and world input
 
 The 0.8 implementation adds `onWheel`/`UIWheelEvent` and
-`UIRoot.isPointerOverUI({ clientX, clientY })`. The maintained guide is generated
-from [tools/docs-input.mjs](../tools/docs-input.mjs); the
+`UIRoot.isPointerOverUI({ clientX, clientY })`. The maintained guide is
+[docs/app/guide/world-input.tsx](app/guide/world-input.tsx); the
 [map-and-sidebar source](../examples/input-routing) demonstrates UI-tree and
 external-camera ownership using public exports. Application camera behavior and
 frame loops remain outside the library.

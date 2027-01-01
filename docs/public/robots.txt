@@ -1,3 +1,0 @@
-User-agent: *
-Allow: /
-Sitemap: https://libraries.ludic-canvas.victorqueiroz.dev/sitemap.xml

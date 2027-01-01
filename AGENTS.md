@@ -20,8 +20,8 @@ dated starting point; refresh its mutable state before relying on it.
   focus, scrolling and subscriptions root-local; avoid a global active root.
 - Generate font atlases offline with the packaged CLI. Preserve the documented
   font/resource limits until a separately tested design changes them.
-- Edit guide sources in `tools/docs*.mjs` and public TypeScript declarations in
-  `src/`; regenerate the tracked HTML. Read `docs/public/performance/` as acquired
+- Edit the website's React pages in `docs/app/` and public TypeScript declarations
+  in `src/`. The HTML is rendered during the build and never committed. Read `docs/public/performance/` as acquired
   evidence: preserve original bytes and checksums, including historical results.
 
 ## Changes and evidence

@@ -66,6 +66,14 @@ export class DocsStore {
     groups?.delete(group);
     if (groups?.size === 0) this.#styles.delete(element);
   }
+  /** Lays an element under a painted box of this kind, out of the page's own layout. */
+  place(element: HTMLElement, kind: string) {
+    element.dataset.box = kind;
+  }
+  release(element: HTMLElement) {
+    delete element.dataset.box;
+    this.unstyle(element, 'box');
+  }
   show() {
     this.#shown = true;
     for (const [element, groups] of this.#styles) for (const css of groups.values()) set(element, css);

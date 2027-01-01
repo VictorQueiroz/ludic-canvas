@@ -118,7 +118,7 @@ export async function createNativeScrollExperiment(scope: HTMLElement & { [owner
     source: typeof __LUDIC_REVISION__ === 'undefined' ? 'unrecorded' : __LUDIC_REVISION__,
     packageVersion: version,
     userAgent: navigator.userAgent,
-    devicePixelRatio: devicePixelRatio,
+    devicePixelRatio,
     rasterDpr: dpr,
     viewportWidth: width,
     viewportHeight: viewport.clientHeight,

@@ -12,7 +12,7 @@ import { Image, Text, useAnimatedValue, View, type TextSpan, type ViewStyle } fr
 import { advance, draws, family, leading, webFont } from './fonts.ts';
 import { look, palette, type Look, type Room, type Type } from './look.ts';
 import type { Block, CodeBlock, FieldBlock, Span, TextBlock } from './source.ts';
-import type { DocsStore, Page } from './store.ts';
+import type { Css, DocsStore, Page } from './store.ts';
 
 /** Tells the document how tall the page is and where its fixed parts end. */
 export type Settled = (page: { height: number; header: number; beside: boolean }) => void;
@@ -67,11 +67,8 @@ function insets(box: ViewStyle) {
 /** Keeps the page's element exactly under its painted box. */
 function usePlaced(store: DocsStore, element: HTMLElement, kind: string, hidden = false) {
   useLayoutEffect(() => {
-    element.dataset.box = hidden ? 'off' : kind;
-    return () => {
-      delete element.dataset.box;
-      store.unstyle(element, 'box');
-    };
+    store.place(element, hidden ? 'off' : kind);
+    return () => store.release(element);
   }, [element, kind, hidden, store]);
   return (box: Box) => {
     store.style(element, 'box', [
@@ -85,25 +82,26 @@ function usePlaced(store: DocsStore, element: HTMLElement, kind: string, hidden 
 /** Sets the page's text in the same face, size and place as the painted text. */
 function useSet(store: DocsStore, element: HTMLElement, type: Type, box: ViewStyle, wraps = false) {
   const [top, right, bottom, left] = insets(box);
-  const css = [
-    ['font', webFont(type.face, type.size, type.line)],
-    ['letter-spacing', `${(type.tracking ?? 0) * type.size}px`],
-    ['text-align', type.align ?? 'left'],
-    ['text-transform', type.upper ? 'uppercase' : 'none'],
-    ['padding-top', `${top}px`],
-    ['padding-bottom', `${bottom}px`],
-    ['padding-left', `${left}px`],
-    // Text that wraps takes its width from the painted lines instead.
-    ...(wraps ? [] : [['padding-right', `${right}px`] as const]),
-  ] as const;
-  const key = css.map(([, value]) => value).join('|');
+  const { face, size, line, tracking = 0, align = 'left', upper } = type;
+  // Each value by itself: a repaint describes the same text with new objects.
+  const css = useMemo<Css>(
+    () => [
+      ['font', webFont(face, size, line)],
+      ['letter-spacing', `${tracking * size}px`],
+      ['text-align', align],
+      ['text-transform', upper ? 'uppercase' : 'none'],
+      ['padding-top', `${top}px`],
+      ['padding-bottom', `${bottom}px`],
+      ['padding-left', `${left}px`],
+      // Text that wraps takes its width from the painted lines instead.
+      ...(wraps ? [] : [['padding-right', `${right}px`] as const]),
+    ],
+    [face, size, line, tracking, align, upper, top, right, bottom, left, wraps],
+  );
   useLayoutEffect(() => {
     store.style(element, 'text', css);
-    return () => {
-      store.unstyle(element, 'text');
-    };
-    // The key holds every value.
-  }, [store, element, key]);
+    return () => store.unstyle(element, 'text');
+  }, [store, element, css]);
 }
 const useHovered = (store: DocsStore, element: Element, active: boolean) =>
   useSyncExternalStore(store.subscribe, () => active && !!store.hovered && element.contains(store.hovered));
@@ -190,7 +188,10 @@ function TextNode({ store, block, seen, room }: { store: DocsStore; block: TextB
   const place = usePlaced(store, block.element, 'text');
   const hovered = useHovered(store, block.element, Boolean(seen.hover ?? seen.hoverColor));
   useSet(store, block.element, seen.type, seen.box, true);
-  const type = hovered && seen.hoverColor ? { ...seen.type, color: seen.hoverColor } : seen.type;
+  const type = useMemo(
+    () => (hovered && seen.hoverColor ? { ...seen.type, color: seen.hoverColor } : seen.type),
+    [hovered, seen],
+  );
   const hot = useSyncExternalStore(store.subscribe, () =>
     block.spans.find((span) => span.mark === 'link' && !!store.hovered && span.element.contains(store.hovered)),
   );
