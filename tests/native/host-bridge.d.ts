@@ -44,5 +44,6 @@ declare global {
   var __ludicNative: NativeBridge &
     Required<Pick<NativeBridge, 'textCaret'>> & {
       inspectNative(): { layouts: number; nodes: number; surfaces: number };
+      testQuit?(): void;
     };
 }

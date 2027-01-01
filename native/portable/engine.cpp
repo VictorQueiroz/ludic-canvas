@@ -1,9 +1,11 @@
 #include "engine.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
 
 namespace lc {
 std::string readFile(const std::filesystem::path &path) {
@@ -33,8 +35,24 @@ std::filesystem::path assetPath(const std::filesystem::path &root, const std::st
     throw std::runtime_error("Asset escapes bundle");
   return resolved;
 }
-double Engine::now() const {
-  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count();
+static double since(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+double Engine::now() const { return since(start_); }
+std::function<double()> Engine::clock() const {
+  return [start = start_] { return since(start); };
+}
+void Engine::interrupt() {
+  if (auto *const hermes = jsi::castInterface<facebook::hermes::IHermes>(runtime_.get()))
+    hermes->asyncTriggerTimeout();
+}
+std::optional<double> Engine::untilTimer() const {
+  if (timers_.empty())
+    return {};
+  double due = std::numeric_limits<double>::infinity();
+  for (const auto &[id, timer] : timers_)
+    due = std::min(due, timer.due);
+  return std::max(0.0, due - now());
 }
 void Engine::checkThread() const {
   if (std::this_thread::get_id() != owner_)
