@@ -39,6 +39,8 @@ test('reads the recorded blocks, which missed the cadence', async () => {
 
 test.each([
   ['a profiled run', /webgl2/, '"profile": false', '"profile": true', 'diagnostic or fallback'],
+  ['another isolation', /worker/, '"isolated": false', '"isolated": true', 'unmatched settings'],
+  ['another library', /worker/, '"libraryVersion": "0.18.0"', '"libraryVersion": "0.18.1"', 'unmatched settings'],
   ['another canvas size limit', /worker/, '"maxDpr": 2', '"maxDpr": 1', 'unmatched settings'],
 ])('%s gives no result', async (_, files, from, to, reason) => {
   const said = await analyze(files, (report) => report.replaceAll(from, to));
@@ -48,6 +50,12 @@ test.each([
 
 test.each([
   ['another warmup', /worker/, '"warmupFrames": 20', '"warmupFrames": 5', /COMPARISONS/],
+  ['a fallback', /worker/, '"fallback": "none"', '"fallback": "webgl2"', /did not measure/],
+  ['another device', /worker/, '"device": "MacBook', '"device": "Other', /did not measure/],
+  ['a trace', /webgl2/, '"tracing": false', '"tracing": true', /a trace/],
+  ['a diagnostic', /webgl2/, '"diagnostics": []', '"diagnostics": ["font"]', /diagnostics/],
+  ['a leak', /worker/, '"remainingMirrors": 0', '"remainingMirrors": 1', /left something/],
+  ['a missing workload', /worker/, '"workload": "telemetry"', '"workload": "static-hud"', /every workload/],
   ['another order within a block', /block-1-worker/, '"order": "forward"', '"order": "reverse"', /two orders/],
 ])('refuses %s', async (_, files, from, to, reason) => {
   await expect(analyze(files, (report) => report.replaceAll(from, to))).rejects.toThrow(reason);
@@ -55,10 +63,16 @@ test.each([
 
 test('takes the limit for frames from the refresh rate of the display', async () => {
   // Every frame of this copy comes at a steady 60 Hz.
+  const steadily = Array(119).fill(16.67).join();
   const steady = (refresh: string) =>
-    analyze(/json/, (report) => report.replace(/("frameIntervalMs": \{[^[]*\[)[^\]]*\]/g, '$1 16.67]'), refresh);
+    analyze(/json/, (report) => report.replace(/("frameIntervalMs": \{[^[]*\[)[^\]]*\]/g, `$1 ${steadily}]`), refresh);
   expect(await steady('60')).not.toContain('control missed cadence');
   expect((await steady('120')).match(/control missed cadence/g)).toHaveLength(4);
   await expect(run(evidence, '90')).rejects.toThrow(/60 or 120/);
   await expect(run(evidence)).rejects.toThrow(/60 or 120/);
+});
+
+test('refuses a report with too few samples', async () => {
+  const change = (report: string) => report.replace(/("cpuFrameMs": \{[^[]*\[)[^\]]*\]/, '$1 1, 2]');
+  await expect(analyze(/worker/, change)).rejects.toThrow(/120 samples/);
 });

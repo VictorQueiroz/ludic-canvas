@@ -10,11 +10,14 @@ import { compare, type Observation } from './contrast.ts';
 
 const isMetric = object({ samples: array(number) });
 const isReport = object({
-  path: object({ backend: string, device: string, isolated: unknown }),
+  schemaVersion: number,
+  libraryVersion: string,
+  distribution: string,
+  path: object({ backend: string, device: string, isolated: boolean, fallback: string, thread: string }),
   revision: string,
   suite: string,
   workloadVersion: string,
-  environment: unknown,
+  environment: object({ hardwareLabel: string }),
   configuration: object({
     sampleFrames: number,
     warmupFrames: number,
@@ -22,15 +25,21 @@ const isReport = object({
     profile: boolean,
     order: string,
   }),
+  acquisition: object({ tracing: boolean }),
+  lifecycle: array(object({ remainingMirrors: number })),
   errors: array(unknown),
+  diagnostics: array(unknown),
   results: array(object({ workload: string, dimensions: unknown, cpuFrameMs: isMetric, frameIntervalMs: isMetric })),
 });
 const blocks = 5;
+const workloads = ['static-hud', 'telemetry', 'inventory-scroll', 'responsive-layout'];
 /** The cell names of `compare`. React, layout and painting stay on the page in both. */
 const cells = { webgl2: 'ts-main', worker: 'ts-worker' } as const;
 const backends = { webgl2: 'webgl2', worker: 'compositor' } as const;
 
-function p95(samples: readonly number[]) {
+function p95(samples: readonly number[], length: number) {
+  if (samples.length !== length || !samples.every((value) => Number.isFinite(value) && value >= 0))
+    throw new Error(`Expected ${length} samples`);
   return [...samples].sort((a, b) => a - b)[Math.ceil(samples.length * 0.95) - 1] ?? NaN;
 }
 function read(directory: string, name: string) {
@@ -59,8 +68,28 @@ for (let block = 0; block < blocks; block++) {
   for (const drawing of ['webgl2', 'worker'] as const) {
     const report = read(directory, `block-${block + 1}-${drawing}.json`);
     revision ??= report.revision;
-    if (report.path.backend !== backends[drawing] || report.revision !== revision || report.errors.length)
+    const { path, environment, suite, workloadVersion, schemaVersion, libraryVersion, distribution } = report;
+    if (
+      path.backend !== backends[drawing] ||
+      path.fallback !== 'none' ||
+      path.thread !== 'main' ||
+      path.device !== environment.hardwareLabel ||
+      report.revision !== revision ||
+      schemaVersion !== 2 ||
+      suite !== 'hud-v1'
+    )
       throw new Error(`Block ${block + 1} did not measure what it names`);
+    if (report.errors.length || report.diagnostics.length || report.acquisition.tracing)
+      throw new Error(`Block ${block + 1} has errors, diagnostics or a trace`);
+    if (report.lifecycle.length !== 5 || report.lifecycle.some(({ remainingMirrors }) => remainingMirrors !== 0))
+      throw new Error(`Block ${block + 1} left something behind`);
+    if (
+      report.results
+        .map(({ workload }) => workload)
+        .sort()
+        .join() !== [...workloads].sort().join()
+    )
+      throw new Error(`Block ${block + 1} does not have every workload once`);
     const { order, profile, ...settings } = report.configuration;
     // The order of workloads alternates between blocks. Both ways of a block have the same.
     blockOrder ??= order;
@@ -68,18 +97,20 @@ for (let block = 0; block < blocks; block++) {
     if (settings.sampleFrames !== 120 || settings.warmupFrames !== 20 || settings.lifecycleCycles !== 5)
       throw new Error(`Block ${block + 1} was not measured as docs/COMPARISONS.md asks`);
     for (const { workload, dimensions, cpuFrameMs, frameIntervalMs } of report.results) {
-      const { environment, suite, workloadVersion } = report;
-      const configuration = JSON.stringify({ environment, suite, workloadVersion, dimensions, settings });
-      const cpuP95Ms = p95(cpuFrameMs.samples);
+      const versions = { schemaVersion, libraryVersion, distribution, suite, workloadVersion };
+      const configuration = JSON.stringify({ versions, environment, isolated: path.isolated, dimensions, settings });
+      const cpuP95Ms = p95(cpuFrameMs.samples, 120);
       const row = {
         ...{ block, cell: cells[drawing], configuration, fallback: false, profile, primary: cpuP95Ms },
-        guards: { cpuP95Ms, intervalP95Ms: p95(frameIntervalMs.samples) },
+        guards: { cpuP95Ms, intervalP95Ms: p95(frameIntervalMs.samples, 119) },
       };
       rows.set(workload, [...(rows.get(workload) ?? []), row]);
     }
   }
 }
 console.log(`Revision ${revision}`);
+console.log('Covers CPU time and the time between frames. docs/COMPARISONS.md also limits cold startup, input delay,');
+console.log('owned bytes and shipped size, which these runs do not measure. A pass alone is no reason to switch.');
 for (const [workload, list] of rows) {
   const of = (cell: Observation['cell'], value: (row: Observation) => number) =>
     list.filter((row) => row.cell === cell).map(value);
