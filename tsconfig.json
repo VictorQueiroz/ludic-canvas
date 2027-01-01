@@ -18,7 +18,9 @@
     "paths": {
       "ludic-canvas": ["./src/index.ts"],
       "ludic-canvas/core": ["./src/core.ts"],
-      "ludic-canvas/native": ["./src/native.ts"]
+      "ludic-canvas/engine": ["./src/engine.ts"],
+      "ludic-canvas/native": ["./src/native.ts"],
+      "ludic-canvas/shaping": ["./src/shaping.ts"]
     }
   },
   "include": ["src", "docs", "tests", "examples", "*.config.ts"]

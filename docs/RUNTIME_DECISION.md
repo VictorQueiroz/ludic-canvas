@@ -1,10 +1,34 @@
 # Native runtime evaluation: retain the reference
 
 **Decision for [#134](https://github.com/VictorQueiroz/ludic-canvas/issues/134):
-do not switch defaults.** This is an interim decision for experimental
-branches, not release qualification. Apply the [approved rules](COMPARISONS.md)
-to each workload separately. Counts below describe correctness checks, not
-performance samples.
+do not switch defaults.** The [approved rules](COMPARISONS.md) keep TypeScript
+when a comparison is missing or inconclusive, and every cell that could support a
+switch is missing. This is not a finding that TypeScript is faster. Counts below
+describe correctness checks, not performance samples.
+
+## Outcome by milestone, 2027-01-01
+
+The TypeScript renderer stays the default and the fallback for every part.
+
+| Milestone                                                                           | Evidence                                                                                                                                                                                                                                                                                                                                                    | Decision                                                                               |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [#99](https://github.com/VictorQueiroz/ludic-canvas/issues/99) Input, accessibility | [Second pointer model](../tests/pointer-model.test.tsx), [routing](../tests/browser/input.spec.ts), [scrolling](../tests/browser/scroll.spec.ts), [keyboard reveal](../tests/browser/keyboard-reveal.spec.ts), [semantics](../tests/native-semantics.test.ts), [editing](../tests/browser/editing.spec.ts), [selection](../tests/browser/selection.spec.ts) | Keep input, focus and editors on the page's thread and accessibility with the platform |
+| [#100](https://github.com/VictorQueiroz/ludic-canvas/issues/100) Qualification      | [Installed engine against TypeScript](../tools/engine/differential.ts) with a seeded mismatch, [every scene by renderer and thread](../tests/browser/graphics-matrix.ts), [regression, pass and inconclusive rules](../tests/paired-hud.test.ts)                                                                                                            | Keep TypeScript. No hardware comparison supports a switch                              |
+| [#101](https://github.com/VictorQueiroz/ludic-canvas/issues/101) Migration, release | [Packed and published consumers](../tests/consumers/startup.spec.ts), [package contents](../tools/test-package.mjs), [runtime guide](app/guide/runtime-choice.tsx), [0.18.0 and its rollback](SESSION_HANDOFF.md)                                                                                                                                           | Ship the optional parts switched off. A default change needs its own approval          |
+
+**Not tested.** These stay open and no result above covers them:
+
+- VoiceOver, other screen readers and real input methods, in
+  [#277](https://github.com/VictorQueiroz/ludic-canvas/issues/277). A person has to listen and type.
+- Radeon 680M in five paired blocks, a constrained Android phone and a 120 Hz display, in
+  [#278](https://github.com/VictorQueiroz/ludic-canvas/issues/278).
+- Touch on a physical screen and a real on-screen keyboard. Tests use emulated touch and a simulated inset.
+- Renderer comparisons on real graphics hardware or outside Chromium. They ran on software graphics.
+- Drawing, input and semantics inside the installed engine, which has no functions for them.
+
+Lost WebGL contexts in WebKit's tests came from Playwright's trace screencast, not from the
+library ([#306](https://github.com/VictorQueiroz/ludic-canvas/issues/306)): it held 4.4 GB of
+graphics memory where the same tests without it held 0.1 GB. Traces there now omit it.
 
 ## Browser matrix
 

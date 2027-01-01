@@ -63,9 +63,16 @@ as the existing browser contracts. The first headless Linux Firefox candidate
 could not acquire WebGL 1. That failure was in the CI graphics environment;
 startup deadlines and SDK behavior were not changed to accommodate it.
 
-## 0.8.0 consumer update
+## 0.18.0 consumer update
 
-Both standalone examples now pin the exact 0.8.0 registry artifact and its
+Both standalone examples pin the exact 0.18.0 registry artifact and its integrity. The counter
+moved from 0.8.0 and the survey from 0.16.0 without a source change. The published consumers
+passed in Chromium at 0.18.0 and at 0.16.0, used to rehearse a rollback. See
+[the verification record](SESSION_HANDOFF.md).
+
+## Historical 0.8.0 consumer update
+
+Both standalone examples were pinned to the 0.8.0 registry artifact and its
 integrity. The SDK adds wheel callbacks and the root UI hit query; the
 [map-and-sidebar example](../examples/input-routing) demonstrates both routing
 arrangements. Publication, installed-package interaction and deployment evidence

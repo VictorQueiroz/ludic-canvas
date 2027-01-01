@@ -1,4 +1,27 @@
-# Session handoff — 2026-12-31
+# Session handoff — 2027-01-01
+
+## 2027-01-01 Published 0.18.0, rollback and live site
+
+Three revisions, recorded separately:
+
+| State         | Revision                                                                        |
+| ------------- | ------------------------------------------------------------------------------- |
+| npm `latest`  | 0.18.0, tag and `gitHead` `8430d482c2af000f23e71dcf58e88824d1aef435`            |
+| Website       | `308f10ef235a5ef4b0580df02377afaa65b34f5f`, showing 0.18.0                      |
+| Not published | `ec55958`, which draws large borders with less GPU work. It awaits a release PR |
+
+- **Same bytes.** Packing a clean build of the tag gave the published tarball exactly:
+  1,295,256 bytes, SHA-256 `c0137e42c19b9bcb422119f8c848cfbe69f092a425f676459b542f2ed24672e9`.
+- **Release verifier.** It passed for the tag, registry metadata, tarball, the standalone survey and
+  six live pages. It had failed before, because the survey still pinned 0.16.0. Provenance was read
+  as metadata; its signature was not checked.
+- **Rollback.** One copy of the survey went from 0.18.0 to the 0.16.0 lock and back. Each step ran
+  `npm ci`, a production build and the game in Chromium: it started, paused, moved focus into the
+  panel and resumed, without page errors.
+- **Published consumers.** The counter, both starters and the survey passed in development and
+  production in Chromium, at 0.18.0 and at 0.16.0.
+
+All of this ran on Linux with software graphics.
 
 ## 2026-12-31 Published 0.16.0
 
