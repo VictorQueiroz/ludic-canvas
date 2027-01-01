@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from '@playwright/test';
+import { control, test, expect, type Locator } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 // Gallery contracts test scene switching; animated entrance has dedicated runtime coverage.
@@ -30,7 +30,7 @@ test('the Play gallery switches one game viewport and its integration notes', as
   await expectPlayerVisible(player);
   await expect(orbital).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('iframe')).toHaveCount(1);
-  await expect(game.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached(started);
+  await expect(control(game, 'button', { name: 'Launch courier', exact: true })).toBeAttached(started);
   expect(
     await page
       .locator('.game-thumbnail img')
@@ -53,16 +53,16 @@ test('the Play gallery switches one game viewport and its integration notes', as
       .toBeLessThanOrEqual(1);
   }
   await expectPlayerVisible(player);
-  await expect(game.getByRole('button', { name: 'Pause survey', exact: true })).toBeAttached(started);
+  await expect(control(game, 'button', { name: 'Pause survey', exact: true })).toBeAttached(started);
   await expect(page.getByRole('heading', { name: 'How Kestrel Survey uses Ludic Canvas.', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'How Orbital Relay uses Ludic Canvas.', exact: true })).toHaveCount(0);
   await expect(game.locator('body')).toHaveClass('game-page embedded');
-  await expect(game.getByRole('heading', { name: 'Kestrel Survey', exact: true })).toHaveCount(0);
+  await expect(control(game, 'heading', { name: 'Kestrel Survey', exact: true })).toHaveCount(0);
   // On a phone the whole page is taller than a software GPU's largest texture.
   await page.screenshot({ path: testInfo.outputPath('play-gallery.png') });
   await orbital.press('Enter');
   await expect(player).toHaveAttribute('data-example', 'orbital-relay');
-  await expect(game.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached(started);
+  await expect(control(game, 'button', { name: 'Launch courier', exact: true })).toBeAttached(started);
   await expect(page.locator('iframe')).toHaveCount(1);
   expect(errors).toEqual([]);
 });
@@ -80,21 +80,21 @@ test('gallery selection supports deep links and browser history', async ({ page 
   await expect(player).toHaveAttribute('data-example', 'kestrel-survey');
   if (stacked) await expectPlayerVisible(player);
   await expect(
-    page.frameLocator('#example-player').getByRole('button', { name: 'Pause survey', exact: true }),
+    control(page.frameLocator('#example-player'), 'button', { name: 'Pause survey', exact: true }),
   ).toBeAttached(started);
   await expect(page.getByRole('button', { name: /Kestrel Survey/ })).toHaveAttribute('aria-pressed', 'true');
   for (let reload = 0; reload < 3; reload++) {
     await page.reload();
     await expect(player).toHaveAttribute('src', '/3d/?embed=1');
     await expect(
-      page.frameLocator('#example-player').getByRole('button', { name: 'Pause survey', exact: true }),
+      control(page.frameLocator('#example-player'), 'button', { name: 'Pause survey', exact: true }),
     ).toBeAttached(started);
   }
   await page.goForward();
   await expect(player).toHaveAttribute('data-example', 'orbital-relay');
   if (stacked) await expectPlayerVisible(player);
   await expect(
-    page.frameLocator('#example-player').getByRole('button', { name: 'Launch courier', exact: true }),
+    control(page.frameLocator('#example-player'), 'button', { name: 'Launch courier', exact: true }),
   ).toBeAttached(started);
 });
 
@@ -103,13 +103,13 @@ test('the gallery and selected game fit 320 pixels, and legacy embeds still work
   await page.goto('http://127.0.0.1:6174/play/?example=kestrel-survey');
   const game = page.frameLocator('#example-player');
   await expectPlayerVisible(page.locator('#example-player'));
-  await expect(game.getByRole('button', { name: 'Open survey sites', exact: true })).toBeAttached();
+  await expect(control(game, 'button', { name: 'Open survey sites', exact: true })).toBeAttached();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(
     await game.locator('#survey-ui').evaluate((element) => element.getBoundingClientRect().width),
   ).toBeLessThanOrEqual(320);
   await page.goto('http://127.0.0.1:6174/play/?embed=1');
   await expect(page).toHaveURL(/\/play\/orbital-relay\/\?embed=1$/);
-  await expect(page.getByRole('button', { name: 'Launch courier', exact: true })).toBeAttached(started);
+  await expect(control(page, 'button', { name: 'Launch courier', exact: true })).toBeAttached(started);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

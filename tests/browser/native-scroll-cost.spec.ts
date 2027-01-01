@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 import type { ScrollDiagnostics } from '../../src/index.ts';
 import { present } from '../../src/present.ts';
 
@@ -25,7 +25,7 @@ test.beforeEach(({ page }) =>
 
 async function open(page: Page, kind: string) {
   await page.goto(`/tests/browser/native-scrolling/?kind=${kind}&reduced`);
-  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 1', exact: true })).toBeAttached();
   await expect.poll(() => page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode)).toBe('native');
   // Settle: first paint, images resident.
   await page.evaluate(async () => {
@@ -100,7 +100,7 @@ test('pressing a row repaints only the tile under it', async ({ page }) => {
 
 test('an idle native scroll region writes nothing to the DOM', async ({ page }) => {
   await open(page, 'simple');
-  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toHaveAttribute('tabindex', '0');
+  await expect(control(page, 'button', { name: 'Row 1', exact: true })).toHaveInfo({ tabIndex: 0 });
   const writes = await page.evaluate(() => {
     const c = window.nativeScrolling;
     let mutations = 0;
@@ -133,7 +133,7 @@ test('diagnostics advise a VirtualList for a long list and name what keeps a reg
   expect(native.advice.join(' ')).toMatch(/Prefer a VirtualList: \d+ nodes over/);
 
   await page.goto('/tests/browser/native-scrolling/?kind=canvas&reduced');
-  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 1', exact: true })).toBeAttached();
   const canvas = await page.evaluate(() => {
     const c = window.nativeScrolling;
     c.frame();
@@ -148,7 +148,7 @@ test('a transparent pass-through overlay keeps native scrolling; a real overlap 
   await open(page, 'veil');
   expect(await page.evaluate(() => window.scrollRegion().presentation)).toBe('native');
   await page.goto('/tests/browser/native-scrolling/?kind=overlap&reduced');
-  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 1', exact: true })).toBeAttached();
   const report = await page.evaluate(() => {
     const c = window.nativeScrolling;
     c.frame();
@@ -179,7 +179,7 @@ test('flowing lines refresh tiles along their painted span', async ({ page }) =>
 for (const kind of ['border', 'meter']) {
   test('painted ' + kind + ' overlays preserve canvas stacking', async ({ page }) => {
     await page.goto('/tests/browser/native-scrolling/?kind=' + kind + '&reduced');
-    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Row 1', exact: true })).toBeAttached();
     expect(await page.evaluate(() => window.scrollRegion().presentation)).toBe('canvas');
   });
 }
@@ -225,7 +225,7 @@ for (const kind of ['activity', 'display', 'opacity']) {
     await page.goto(
       '/tests/browser/native-scrolling/?kind=visibility-' + kind + '&reduced' + (canvas ? '&canvas' : ''),
     );
-    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Row 1', exact: true })).toBeAttached();
     const modes = () =>
       page.evaluate(() => {
         const c = window.nativeScrolling;
@@ -292,7 +292,7 @@ test('a distant flowing stroke without box effects leaves the first tile intact'
 
 test('an overlapping transparent scroll viewport keeps wheel ownership on the canvas', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=overlap-scroll&reduced');
-  await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 1', exact: true })).toBeAttached();
   const report = await page.evaluate(() => window.scrollRegion());
   expect(report.presentation).toBe('canvas');
   expect(report.culprit).toContain('Front');
@@ -314,7 +314,7 @@ test('diagnostics omit fully clipped regions but keep partial intersections', as
 for (const kind of ['cursor', 'region', 'pass-cursor']) {
   test('native stacking follows canvas hit testing for a transparent ' + kind + ' overlay', async ({ page }) => {
     await page.goto('/tests/browser/native-scrolling/?kind=' + kind + '&reduced');
-    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Row 1', exact: true })).toBeAttached();
     const report = await page.evaluate(() => window.scrollRegion());
     if (kind === 'pass-cursor') {
       expect(report.presentation).toBe('native');
@@ -329,7 +329,7 @@ for (const kind of ['cursor', 'region', 'pass-cursor']) {
 for (const kind of ['stroke', 'clipped', 'glow', 'offset', 'glyphs', 'scaled']) {
   test('native stacking uses the painted footprint of an overlay ' + kind, async ({ page }) => {
     await page.goto('/tests/browser/native-scrolling/?kind=overlay-' + kind + '&reduced');
-    await expect(page.getByRole('button', { name: 'Row 1', exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Row 1', exact: true })).toBeAttached();
     const report = await page.evaluate(() => window.scrollRegion());
     expect(report.presentation).toBe(kind === 'clipped' ? 'native' : 'canvas');
     if (kind === 'stroke' || kind === 'scaled') expect(report.culprit).toContain('Overlay stroke');
@@ -406,8 +406,8 @@ for (const kind of ['fill', 'blur', 'hit']) {
     page,
   }) => {
     await page.goto(`/tests/browser/native-scrolling/?kind=retire-${kind}&reduced`);
-    const control = page.getByRole('button', { name: 'Retiring overlay' });
-    await expect(control).toBeAttached();
+    const overlay = control(page, 'button', { name: 'Retiring overlay' });
+    await expect(overlay).toBeAttached();
     const commit = await page.evaluate(() => {
       const c = window.nativeScrolling;
       c.pause();
@@ -426,7 +426,7 @@ for (const kind of ['fill', 'blur', 'hit']) {
       at(0);
       return at(250);
     });
-    await expect(control).not.toBeAttached();
+    await expect(overlay).not.toBeAttached();
     if (kind === 'hit') expect(sample.mode).toBe('native');
     else {
       expect(sample.mode).toBe('canvas');

@@ -21,7 +21,8 @@ The TypeScript renderer stays the default and the fallback for every part.
 - VoiceOver, other screen readers and real input methods, in
   [#277](https://github.com/VictorQueiroz/ludic-canvas/issues/277). A person has to listen and type.
 - Radeon 680M in five paired blocks, a constrained Android phone and a 120 Hz display, in
-  [#278](https://github.com/VictorQueiroz/ludic-canvas/issues/278).
+  [#278](https://github.com/VictorQueiroz/ludic-canvas/issues/278). Two attempts on an Apple M3, comparing drawing on
+  the page with drawing in the worker, were [inconclusive](public/performance/paired-hud-m3-chrome-2027-01-01/README.md).
 - Touch on a physical screen and a real on-screen keyboard. Tests use emulated touch and a simulated inset.
 - Renderer comparisons on real graphics hardware or outside Chromium. They ran on software graphics.
 - Drawing, input and semantics inside the installed engine, which has no functions for them.
