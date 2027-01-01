@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import {
   createUI,
   createScrollHandle,
@@ -67,6 +67,29 @@ const retired = { calls: 0, activated: false, focused: false };
 const invoked = () => {
   retired.calls++;
 };
+/** Rows that the browser scrolls. One opens a dialog. */
+function NativeRows() {
+  const [open, setOpen] = useState(false);
+  const press = (name: string) => () => {
+    stage.dataset.rows = `${stage.dataset.rows ?? ''} ${name}`.trim();
+    setOpen(name === 'open');
+  };
+  const row = { width: 150, height: 40, flexShrink: 0 };
+  return (
+    <View>
+      <ScrollArea label="Rows" scrollMode="native" style={{ width: 160, height: 100 }}>
+        <View role="button" label="First" style={row} onPress={press('first')} />
+        <View role="button" label="Open" style={row} onPress={press('open')} />
+        <View style={row} />
+      </ScrollArea>
+      {open && (
+        <View modal role="dialog" label="Opened">
+          <View role="button" label="Close" style={row} onPress={press('close')} />
+        </View>
+      )}
+    </View>
+  );
+}
 function Scene({ name, behavior }: { name: string; behavior: string }) {
   useLayoutEffect(() => {
     if (name === 'Stop') {
@@ -84,6 +107,7 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
     }
     committed = name + (behavior ? ':' + behavior : '');
   }, [name, behavior]);
+  if (name === 'native-rows') return <NativeRows />;
   if (name === 'links-scroll' || name === 'links-native')
     return (
       <ScrollArea

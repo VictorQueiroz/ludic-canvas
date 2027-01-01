@@ -1,3 +1,4 @@
+import { present } from '../../src/present.ts';
 import { control, expect, test, type Page } from '../controls.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -117,4 +118,34 @@ test('canvas clipping and later blockers bound the anchor without swallowing whe
 test('something in front that ignores presses leaves the link clickable', async ({ page }) => {
   await control(page, 'link', { name: 'Next' }).click();
   await expect(page).toHaveURL(/#next$/);
+});
+
+test.describe('controls in a browser-scrolled region', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.evaluate(() => window.routing.render('native-rows'));
+    await expect(page.locator('output')).toHaveText('native-rows');
+    await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
+  });
+
+  test('are pressed only when the press also began on them', async ({ page }) => {
+    const first = control(page, 'button', { name: 'First' });
+    const from = present(await control(page, 'button', { name: 'Open' }).boundingBox(), 'row box');
+    const to = present(await first.boundingBox(), 'row box');
+    await page.mouse.move(from.x + 20, from.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 20, to.y + 20, { steps: 3 });
+    await page.mouse.up();
+    await first.click();
+    await expect(page.locator('#stage')).toHaveAttribute('data-rows', 'first');
+  });
+
+  test('get the focus back from a dialog that pressing them opened', async ({ page }) => {
+    const open = control(page, 'button', { name: 'Open' });
+    await open.focus();
+    await expect(open).toBeFocused();
+    await open.click();
+    await control(page, 'button', { name: 'Close' }).click();
+    await expect(page.locator('#stage')).toHaveAttribute('data-rows', 'open close');
+    await expect(open).toBeFocused();
+  });
 });

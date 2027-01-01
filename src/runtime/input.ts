@@ -87,7 +87,6 @@ export class InputSystem extends PointerRouter {
   /** Keys held when the pointer was released, which decide how a link opens. */
   #release: Modifiers | undefined;
   readonly #native?: NativeScrollManager;
-  #selectedTarget?: Element | null;
   readonly #selection: TextSelectionManager;
   get selection() {
     return this.#selection.controls;
@@ -97,6 +96,8 @@ export class InputSystem extends PointerRouter {
     return this.#editors.size > 0;
   }
   #nativePressed?: { node: HostNode; event: HostPointerEvent };
+  /** A control that a press over browser scrolling began and ended on, until the browser's click says it was no pan. */
+  #nativeClick: HostNode | undefined;
   /** Nodes whose layers are not where the painter put them. */
   #projected: ReadonlyMap<HostNode, Placement> | undefined;
   readonly #placement = (node: HostNode): Placement => this.#projected?.get(node) ?? node;
@@ -292,6 +293,9 @@ export class InputSystem extends PointerRouter {
         if (!pressed || pressed.event.pointerId !== event.pointerId) return;
         this.#nativePressed = undefined;
         pressed.node.pressed = false;
+        if (handler === 'onPointerUp' && this.hit(...this.#local(event), pointerTarget) === pressed.node)
+          this.#nativeClick = pressed.node;
+        else this.pressedFocus = undefined;
         if (this.enabled && !pressed.node.destroyed)
           this.dispatchPointer(
             pressed.node.retained ? 'onPointerCancel' : handler,
@@ -303,9 +307,12 @@ export class InputSystem extends PointerRouter {
       if (!this.enabled || !this.#native?.containsTarget(event.target) || !event.isPrimary || event.button !== 0)
         return;
       const node = this.hit(...this.#local(event), pointerTarget);
+      const focused = this.focusedControl();
+      this.#cancelNativePointer();
+      this.pressedFocus = undefined;
       this.#focusCanvas(undefined);
       if (!node) return;
-      this.#cancelNativePointer();
+      if (node === focused) this.pressedFocus = node;
       node.pressed = true;
       const input = this.#pointerEvent(event);
       this.#nativePressed = { node, event: input };
@@ -343,12 +350,7 @@ export class InputSystem extends PointerRouter {
       if (event.target instanceof Element && event.target.closest('input,textarea')) return;
       // Default control labels opt out in the selection policy. An explicit opt-in
       // takes capture on the canvas before a press can start.
-      const target = event.target instanceof Element ? event.target.closest('[data-ludic-scroll]') : null;
-      this.#selectedTarget = null;
-      const selected = () => {
-        this.#selectedTarget = target;
-        this.#cancelNativePointer();
-      };
+      const selected = () => this.#cancelNativePointer();
       if (this.#selection.pointerDown(event, selected)) selected();
       else nativePointer(event, 'onPointerDown');
     });
@@ -358,11 +360,9 @@ export class InputSystem extends PointerRouter {
     });
     // The browser sends no click after it has panned.
     listen(a11y, 'click', (event) => {
-      if (!this.enabled || !this.#native?.containsTarget(event.target)) return;
-      if (event.target instanceof Element && event.target.closest('[data-ludic-scroll]') === this.#selectedTarget)
-        return;
-      const node = this.hit(...this.#local(event), pointerTarget);
-      if (!node || !this.#native.owns(node)) return;
+      const node = this.#nativeClick;
+      this.#nativeClick = undefined;
+      if (!this.enabled || !node || node.unmounted || node.props.disabled || !this.#native?.owns(node)) return;
       this.#release = event;
       this.press(node);
     });
@@ -414,6 +414,7 @@ export class InputSystem extends PointerRouter {
   #cancelNativePointer() {
     const pressed = this.#nativePressed;
     this.#nativePressed = undefined;
+    this.#nativeClick = undefined;
     if (!pressed) return;
     pressed.node.pressed = false;
     if (this.enabled && !pressed.node.destroyed) this.dispatchPointer('onPointerCancel', pressed.node, pressed.event);

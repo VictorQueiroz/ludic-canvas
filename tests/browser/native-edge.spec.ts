@@ -201,6 +201,9 @@ test('tile and control move together; a scroll command settles both without acti
     const click = () => {
       const { x, y } = control();
       const at = { clientX: x + 5, clientY: y + 25, detail: 1, bubbles: true, cancelable: true };
+      const pointer = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+      view.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
+      view.dispatchEvent(new PointerEvent('pointerup', pointer));
       view.dispatchEvent(new MouseEvent('click', at));
     };
     view.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, cancelable: true, bubbles: true }));
