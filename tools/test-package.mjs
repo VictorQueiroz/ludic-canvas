@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { checkDifferential } from './engine/check-differential.ts';
 import { access, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -77,10 +78,7 @@ try {
     { cwd: project },
   );
   const installed = join(project, 'node_modules/ludic-canvas');
-  execFileSync(process.execPath, ['tools/engine/differential.ts', join(installed, 'assets/engine.wasm')], {
-    cwd: root,
-    stdio: 'inherit',
-  });
+  checkDifferential(join(installed, 'assets/engine.wasm'));
   const metadata = parseJson(await readFile(join(installed, 'package.json'), 'utf8'));
   const bin = join(installed, expectShape(get(metadata, 'bin', 'ludic-canvas'), string, 'packed executable path'));
   await access(join(project, 'node_modules/.bin', process.platform === 'win32' ? 'ludic-canvas.cmd' : 'ludic-canvas'));

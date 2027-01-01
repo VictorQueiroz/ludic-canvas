@@ -6,6 +6,29 @@ import { get, isArray, isObject } from '../lib/json.ts';
 
 export const groups = ['verify', 'native-macos', 'browser-tests', 'browser-webkit', 'site-image'];
 
+const wasmInputs = [
+  'native/layout/',
+  'native/runtime/',
+  'native/engine/check.sh',
+  'native/engine/quiet.hpp',
+  'tools/fontgen/',
+  'tools/toolchain/',
+  'tools/ci/',
+  'cmake/',
+  'CMakeLists.txt',
+  'CMakePresets.json',
+  'assets/layout.wasm',
+  'assets/fontgen',
+  '.github/workflows/',
+  'package.json',
+];
+
+// Full runs (including releases) have no path list. Never skip on an empty diff.
+/** @param {string[] | undefined} files */
+export function needsWasm(files) {
+  return !files?.length || files.some((path) => wasmInputs.some((input) => path.startsWith(input)));
+}
+
 // Keep this allowlist narrow. Generated pages, assets, examples, workflow changes
 // and unknown paths must exercise the complete runtime matrix.
 const prose = (/** @type {string} */ path) => /^(?:[^/]+\.md|docs\/[^/]+\.md|\.changeset\/[^/]+\.md)$/.test(path);

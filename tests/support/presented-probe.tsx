@@ -8,6 +8,8 @@ import {
   DrawOp,
   DRAW_COMMAND_STRIDE,
   type PresentedTransforms,
+  type UIPointerEvent,
+  type UIWheelEvent,
 } from '../../src/core.ts';
 import { YogaLayout } from '../../src/wasm/layout.ts';
 import { RangeReader, RangeWriter } from '../../src/runtime/engine/ranges.ts';
@@ -23,33 +25,62 @@ export async function presentedProbe(yoga: Uint8Array, candidate: boolean) {
   const errors: unknown[] = [];
   const ui = createPortableUI({ host, renderer, layout, fonts: new FontBook(), onError: (e) => errors.push(e) });
   const trace: unknown[][] = [];
-  const record = (kind: string) => (e: { localX: number; localY: number; shiftKey?: boolean; velocityX?: number }) => {
-    trace.push([kind, e.localX, e.localY, e.shiftKey, e.velocityX ?? 0]);
+  let owner = '';
+  const release = host.releasePointer;
+  host.releasePointer = (id) => {
+    release(id);
+    if (host.hasPointerCapture(id)) throw new Error('Capture survived release');
+    trace.push(['release', owner]);
   };
-  function Scene({ ready, show }: { ready: () => void; show: boolean }) {
+  function target(id: string) {
+    const record = (kind: string) => (e: UIPointerEvent | UIWheelEvent) => {
+      if (kind === 'down') owner = id;
+      trace.push([
+        kind,
+        id,
+        e.localX,
+        e.localY,
+        e.shiftKey,
+        e.ctrlKey,
+        e.altKey,
+        e.metaKey,
+        'velocityX' in e ? e.velocityX : 0,
+        'velocityY' in e ? e.velocityY : 0,
+      ]);
+    };
+    return (
+      <View
+        key={id}
+        exit={id === 'b' ? { opacity: 0, duration: 0 } : undefined}
+        modal={id === 'modal'}
+        style={{ position: 'absolute', width: 40, height: 40, background: '#123' }}
+        onHover={(v) => {
+          trace.push(['hover', id, v]);
+        }}
+        onPointerDown={record('down')}
+        onPointerMove={record('move')}
+        onPointerUp={record('up')}
+        onWheel={record('wheel')}
+        onPointerCancel={record('cancel')}
+      />
+    );
+  }
+  function Scene({ ready, order }: { ready: () => void; order: string[] }) {
     useLayoutEffect(ready, [ready]);
     return (
       <View layer style={{ width: 30, height: 30, overflow: 'hidden', background: '#fff' }}>
-        {show && (
-          <View
-            layer
-            style={{ width: 40, height: 40, flexShrink: 0, background: '#123' }}
-            onHover={(v) => {
-              trace.push(['hover', v]);
-            }}
-            onPointerDown={record('down')}
-            onPointerMove={record('move')}
-            onWheel={record('wheel')}
-            onPointerCancel={record('cancel')}
-          />
-        )}
+        <View layer style={{ width: 40, height: 40, flexShrink: 0 }}>
+          {order.map(target)}
+        </View>
       </View>
     );
   }
-  const render = (show: boolean) => new Promise<void>((ready) => ui.render(<Scene ready={ready} show={show} />));
-  try {
-    await render(true);
+  async function render(...order: string[]) {
+    await new Promise<void>((ready) => ui.render(<Scene ready={ready} order={order} />));
     ui.frame();
+  }
+  try {
+    await render('b', 'a');
     const ids: number[] = [];
     const commands = renderer.frame.commands;
     for (let i = 0; i < commands.length; i += DRAW_COMMAND_STRIDE)
@@ -100,10 +131,16 @@ export async function presentedProbe(yoga: Uint8Array, candidate: boolean) {
       buttons: 1,
       shiftKey: true,
       ctrlKey: false,
-      altKey: false,
+      altKey: true,
       metaKey: false,
       x: 38,
       y: 26,
+    };
+    const wheel = (x: number) =>
+      host.dispatch({ ...pointer, type: 'wheel', x, deltaX: 0, deltaY: 1, deltaZ: 0, deltaMode: 0 });
+    const down = (timeStamp: number) => {
+      host.dispatch({ ...pointer, type: 'pointerdown', timeStamp });
+      if (host.hasPointerCapture(1) === false) throw new Error('Missing capture');
     };
     place(20);
     ui.frame();
@@ -112,17 +149,58 @@ export async function presentedProbe(yoga: Uint8Array, candidate: boolean) {
     ui.frame();
     place(20);
     ui.frame();
-    for (const x of [95, 38])
-      host.dispatch({ ...pointer, type: 'wheel', x, deltaX: 0, deltaY: 1, deltaZ: 0, deltaMode: 0 });
-    host.dispatch({ ...pointer, type: 'pointerdown', timeStamp: 10 });
+    wheel(95);
+    wheel(38);
+    down(10);
     for (const t of [20, 30, 40]) host.dispatch({ ...pointer, type: 'pointermove', x: 38 + 2 * t, timeStamp: t });
     place(20, 0);
     ui.frame();
-    await render(false);
+    const placement = trace.splice(0);
+    place(20);
     ui.frame();
-    if (host.hasPointerCapture(1)) throw new Error('Capture survived removal');
+    // 16 by 8 screen pixels every 1/64 second gives exact binary velocity samples.
+    down(100);
+    host.dispatch({
+      ...pointer,
+      type: 'pointermove',
+      timeStamp: 115.625,
+      x: 54,
+      y: 34,
+      shiftKey: false,
+      ctrlKey: true,
+      metaKey: false,
+    });
+    const up = { ...pointer, type: 'pointerup', buttons: 0 } as const;
+    host.dispatch({ ...up, timeStamp: 131.25, x: 70, y: 42, ctrlKey: true, altKey: false, metaKey: true });
+    down(140);
+    host.dispatch({ ...up, timeStamp: 150 });
+    const motion = trace.splice(0);
+    await render('a', 'b');
+    wheel(38);
+    const overlap = trace.splice(0);
+    // Direct removal: an instant exit still receives cancel; destruction below does not.
+    down(160);
+    await render('a');
+    const finishCancelled = (timeStamp: number) => {
+      if (host.hasPointerCapture(1)) throw new Error('Capture survived cancellation');
+      host.dispatch({ ...up, timeStamp });
+    };
+    finishCancelled(170);
+    const removal = trace.splice(0);
+    down(180);
+    // Paint the modal behind the background to isolate scope from paint order.
+    await render('modal', 'a');
+    wheel(38);
+    await render('a');
+    finishCancelled(190);
+    const modal = trace.splice(0);
+    await render('c', 'a');
+    down(200);
+    await render('c');
+    finishCancelled(210);
+    const destroyed = trace.splice(0);
     if (errors.length) throw errors[0];
-    return trace;
+    return { placement, motion, overlap, removal, modal, destroyed };
   } finally {
     ui.destroy();
   }

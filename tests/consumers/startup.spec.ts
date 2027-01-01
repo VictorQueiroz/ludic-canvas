@@ -1,3 +1,4 @@
+import { studyControls } from '../support/study.ts';
 import { test, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -201,28 +202,44 @@ async function check(page: Page, url: string, kind: string) {
       await expect(add).toBeFocused();
       await expect(page.locator('#status')).toBeHidden();
       if (identity.kind === 'packed' && page.context().browser()?.browserType().name() === 'chromium') {
-        const [worker] = await Promise.all([
-          page.waitForEvent('worker'),
-          page.evaluate(() => window.dispatchEvent(new Event('start-study'))),
-        ]);
-        const surface = page.locator('#packed-study canvas');
-        const painted = () =>
-          surface.evaluate((canvas) => {
-            const ctx = document.createElement('canvas').getContext('2d');
-            if (!ctx) throw new Error('Missing 2d context');
-            ctx.drawImage(canvas as HTMLCanvasElement, 0, 0, 96, 84);
-            return ctx.getImageData(0, 0, 96, 84).data.some((value, i) => i % 4 === 3 && value > 0);
-          });
-        await expect.poll(painted).toBe(true);
+        for (const owned of [false, true]) {
+          const [worker] = await Promise.all([
+            page.waitForEvent('worker'),
+            page.evaluate((owned) => window.dispatchEvent(new CustomEvent('start-study', { detail: owned })), owned),
+          ]);
+          const surface = page.locator('#packed-study canvas');
+          const painted = () =>
+            surface.evaluate((canvas) => {
+              const ctx = document.createElement('canvas').getContext('2d');
+              if (ctx === null) throw new Error('Missing 2d context');
+              ctx.drawImage(canvas as HTMLCanvasElement, 0, 0, 96, 84);
+              return ctx.getImageData(0, 0, 96, 84).data.some((value, i) => i % 4 === 3 && value > 0);
+            });
+          await expect.poll(painted).toBe(true);
 
-        const original = present(await surface.elementHandle(), 'original element');
+          const original = present(await surface.elementHandle(), 'original element');
 
-        await worker.evaluate(() => self.postMessage({ type: 'lost' }));
-        await expect.poll(() => original.evaluate((el) => el.isConnected)).toBe(false);
-        await expect(surface).toHaveCount(1);
-        await expect.poll(painted).toBe(true);
-        await expect.poll(() => page.workers().includes(worker)).toBe(false);
-        await page.evaluate(() => window.dispatchEvent(new Event('stop-study')));
+          await worker.evaluate(() => self.postMessage({ type: 'lost' }));
+          await expect.poll(() => original.evaluate((el) => el.isConnected)).toBe(false);
+          await expect(surface).toHaveCount(1);
+          await expect.poll(painted).toBe(true);
+          await expect.poll(() => page.workers().includes(worker)).toBe(false);
+          await page.evaluate(() => window.dispatchEvent(new Event('stop-study')));
+          await expect(surface).toHaveCount(0);
+        }
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const poses = new Map<string, string>();
+        for (const local of [false, true]) {
+          if (local) {
+            await page.reload();
+            await expect(page.getByRole('button', { name: 'Add one (count 0)' })).toBeAttached();
+          }
+          const [studyWorker] = await Promise.all([
+            local ? undefined : page.waitForEvent('worker'),
+            page.evaluate((local) => window.dispatchEvent(new CustomEvent('mount-study', { detail: local })), local),
+          ]);
+          await studyControls(page, poses, studyWorker);
+        }
       }
     } else if (kind === 'kestrel-survey') {
       await expect(page.locator('#survey-stage')).toHaveAttribute('data-ready', 'true');
@@ -303,24 +320,34 @@ for (const kind of ['first-interface', 'canvas2d', 'three', 'kestrel-survey']) {
     if (kind === 'first-interface' && identity.kind === 'packed') {
       for (const name of ['study', 'recovery'])
         await cp(join(root, 'docs', name + '.ts'), join(project, 'src', name + '.ts'));
+      const html = await readFile(join(root, 'docs/index.html'), 'utf8');
+      const figure = present(html.match(/<figure class="motion-study"[^>]*>.*?<\/figure>/s)?.[0], 'study markup');
       await appendFile(
         join(project, 'src', 'main.tsx'),
         `
-import { sculpture } from './study';
+import { mountStudy, sculpture } from './study';
 import { start } from './recovery';
-window.addEventListener('start-study', () => {
+window.addEventListener('mount-study', (event) => {
+  if (event instanceof CustomEvent && event.detail === true) Object.defineProperty(window, 'Worker', { value: undefined });
+  document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(figure)});
+  const study = document.querySelector<HTMLElement>('.motion-study');
+  if (study === null) throw new Error('Missing study');
+  study.style.cssText = 'position:fixed;inset:0;width:384px;height:336px';
+  mountStudy();
+},{once:true});
+window.addEventListener('start-study', (event) => {
   const container = document.createElement('div');
   container.id = 'packed-study';
   container.style.cssText = 'position:fixed;inset:0;width:384px;height:336px';
-  const surface = document.createElement('canvas');
-  container.append(surface);
+  const surface = event instanceof CustomEvent && event.detail === true ? undefined : document.createElement('canvas');
+  if (surface) container.append(surface);
   document.body.append(container);
-  const motion = start(sculpture(),container,surface);
+  const motion = start(sculpture(), container, surface);
   window.addEventListener('stop-study', () => {
     motion.destroy();
-    container.remove();
+    if (surface || container.childElementCount === 0) container.remove();
   },{once:true});
-},{once:true});
+});
 `,
       );
     }

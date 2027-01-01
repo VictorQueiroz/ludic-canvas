@@ -33,7 +33,7 @@ int main() try {
     {
       using namespace lc::wire;
       std::array<uint8_t, Batch::size + Record::size + 6> packet{};
-      Batch::write(packet.data(), version, packet.size(), 1);
+      Batch::write(packet.data(), semanticVersion, packet.size(), 1);
       auto *update = packet.data() + Batch::size;
       Record::write(update, Record::size + 6, Kind::Update, 1, 60, Value::String);
       update[Record::size] = 'A';
@@ -52,7 +52,7 @@ int main() try {
       }
       check(rejected, "truncated accessibility updates must be rejected");
       std::array<uint8_t, Batch::size + Record::size + 8> wrongType{};
-      Batch::write(wrongType.data(), version, wrongType.size(), 1);
+      Batch::write(wrongType.data(), semanticVersion, wrongType.size(), 1);
       Record::write(wrongType.data() + Batch::size, Record::size + 8, Kind::Update, 1, 60, Value::Number);
       rejected = false;
       try {
@@ -65,6 +65,12 @@ int main() try {
     }
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    {
+      LCElement *heading = [LCElement new];
+      heading.nodeInfo = @{@"role" : @"heading", @"label" : @"Results", @"level" : @3};
+      check([heading.accessibilityRole isEqual:@"AXHeading"] && [heading.accessibilityValue isEqual:@3],
+            "a heading reports its level");
+    }
     {
       Engine host;
       auto &rt = host.runtime();
@@ -175,8 +181,35 @@ int main() try {
     check(view.events.count == 2 && [view.events.lastObject[@"type"] isEqual:@"editorNavigation"] &&
           [view.events.lastObject[@"key"] isEqual:@1], "press in a text area claims scrolling");
 
+    {
+      using namespace lc::wire;
+      [view sync:@[multiline, @{@"key": @2, @"role": @"button", @"label": @"Action"}]];
+      check(window.firstResponder == area && view.elements[@2], "focused editor and accessibility button mounted");
+      LCRecordingView *other = [[LCRecordingView alloc] initWithFrame:view.bounds];
+      NSMutableDictionary *peer = [multiline mutableCopy];
+      peer[@"editor"] = @{@"multiline": @YES, @"value": @"peer text"};
+      [other sync:@[peer]];
+      NSScrollView *otherViewport = (NSScrollView *)other.editors[@1];
+      NSTextView *otherArea = (NSTextView *)otherViewport.documentView;
+      otherArea.selectedRange = NSMakeRange(2, 4);
+
+      std::array<uint8_t, Batch::size + 2 * Record::size> packet{};
+      Batch::write(packet.data(), version, packet.size(), 2);
+      auto *removal = packet.data() + Batch::size;
+      for (const unsigned key : {1U, 2U}) {
+        Record::write(removal, Record::size, Kind::Remove, key, 0, 0);
+        removal += Record::size;
+      }
+      [view sync:applySemanticDelta(view.semantics, packet)];
+      check(!view.editors[@1] && !viewport.superview && !view.elements[@2] && !view.accessibilityChildren.count,
+            "removal detaches the editor and retires the accessibility button");
+      check(other.editors[@1] == otherViewport && otherViewport.documentView == otherArea &&
+            [otherArea.string isEqual:@"peer text"] && NSEqualRanges(otherArea.selectedRange, NSMakeRange(2, 4)),
+            "removal preserves the other surface's editor, text and selection");
+      [other dispose];
+    }
+
     // Start secure too: cover the inverse transition independently of the first.
-    [view sync:@[]];
     [view sync:@[editor(@"password", @"secret")]];
     [view focusKey:0];
     [view sync:@[editor(@"text", @"secret")]];

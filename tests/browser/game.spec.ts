@@ -29,3 +29,25 @@ test('the built game fits a narrow viewport with both font families', async ({ p
   expect(box.width).toBeLessThanOrEqual(320);
   expect(box.height).toBeGreaterThan(0);
 });
+
+test('an embedded game leaves the page focus alone and lets Tab pass through it', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'Safari tabs to buttons only with a system setting');
+  // Still scenes: software rendering would otherwise slow every key press.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:6174/');
+  // The embed moves when the page takes its final layout.
+  await expect(page.locator('html')).toHaveClass(/\bpainted\b/);
+  const launch = page.frameLocator('.game-embed iframe').getByRole('button', { name: 'Launch courier', exact: true });
+  await page.locator('.game-embed').scrollIntoViewIfNeeded();
+  await expect(launch).toBeAttached();
+  await expect(launch).not.toBeFocused();
+  await page.getByRole('button', { name: /^(Play|Pause) motion$/ }).focus();
+  const after = page.getByRole('link', { name: /Open the game/ });
+  let reached = false;
+  for (let i = 0; i < 12 && !(await after.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press('Tab');
+    reached ||= await launch.evaluate((el) => el === document.activeElement);
+  }
+  expect(reached).toBe(true);
+  await expect(after).toBeFocused();
+});

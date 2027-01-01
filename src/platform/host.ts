@@ -8,6 +8,8 @@ export interface SemanticNode {
   parent?: number;
   id?: string;
   role: string;
+  href?: string;
+  level?: number;
   positionInSet?: number;
   setSize?: number;
   label: string;

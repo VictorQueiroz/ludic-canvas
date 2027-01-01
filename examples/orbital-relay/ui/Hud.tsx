@@ -14,83 +14,97 @@ function Overlay({ snapshot, game, compact }: { snapshot: Snapshot; game: Game; 
   const ready = snapshot.status === 'ready',
     paused = snapshot.status === 'paused',
     won = snapshot.status === 'won';
+  const cover = {
+    zIndex: 20,
+    style: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+      background: '#06101bdf',
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 16,
+    },
+  } as const;
+  const body = (
+    <View
+      style={{ ...panel, padding: compact ? 20 : 28, width: '100%', maxWidth: 410, gap: compact ? 13 : 17 }}
+      enter={{ opacity: 0, translateY: 12, duration: 220 }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Image src="courier" style={{ width: 44, height: 44, fit: 'contain' }} />
+        <View style={{ flex: 1, gap: 4 }}>
+          <Mono style={{ color: colors.mint }}>
+            {paused
+              ? 'FLIGHT SUSPENDED'
+              : won
+                ? 'CONTRACT COMPLETE'
+                : ready
+                  ? 'A LUDIC CANVAS MINI GAME'
+                  : 'CONTRACT ENDED'}
+          </Mono>
+          <Title size={compact ? 29 : 34}>
+            {paused ? 'Take a breather.' : won ? 'Special delivery.' : ready ? 'Orbital Relay' : 'One more flight?'}
+          </Title>
+        </View>
+      </View>
+      <Text style={{ fontFamily: 'display', fontSize: 16, color: '#c8d5dc', lineHeight: 1.5 }}>
+        {ready
+          ? 'Three cargo pods. One debris belt. Get the supplies home before the delivery window closes.'
+          : paused
+            ? 'Your ship and the delivery clock are paused. Your cargo is safe.'
+            : snapshot.message}
+      </Text>
+      {ready ? (
+        <View style={{ gap: 9, background: '#1a2a37', padding: 13, borderRadius: 7 }}>
+          <Mono>01 / Select a beacon to fly there.</Mono>
+          <Mono>02 / Use boost to cross drifting debris.</Mono>
+          <Mono>03 / Return to Relay with all 3 pods.</Mono>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingY: 7 }}>
+          <Mono style={{ color: colors.gold }}>{`${snapshot.delivered.length}/3 DELIVERED`}</Mono>
+          <Mono>{`${Math.ceil(snapshot.hull)}% HULL`}</Mono>
+          <Mono>{`${Math.ceil(snapshot.remaining)}s LEFT`}</Mono>
+        </View>
+      )}
+      <Button
+        primary
+        hotkey={paused ? 'Escape' : 'Enter'}
+        label={paused ? 'Resume flight' : ready ? 'Launch courier' : 'Fly again'}
+        onPress={paused ? game.pause : game.start}
+      >
+        {paused ? 'Resume flight' : ready ? 'Launch courier   [Enter]' : 'Fly again   [Enter]'}
+      </Button>
+      {paused && (
+        <Button label="Restart flight" onPress={game.start}>
+          Restart flight
+        </Button>
+      )}
+      <Mono style={{ fontSize: 9, textAlign: 'center' }}>CLICK / TAP TO PLAY | 1-4 COURSE B BOOST ESC PAUSE</Mono>
+    </View>
+  );
+  // The briefing opens by itself, often inside a page the player is only reading.
+  // A modal would take the keyboard focus there and never let Tab leave the game.
+  if (ready)
+    return (
+      <View block role="region" label="Courier briefing" {...cover}>
+        {body}
+      </View>
+    );
   return (
     <Dialog
       open
-      label={paused ? 'Flight paused' : ready ? 'Courier briefing' : 'Flight result'}
+      label={paused ? 'Flight paused' : 'Flight result'}
       closeOnEscape={paused}
       onOpenChange={() => {
         if (paused) game.pause();
       }}
-      zIndex={20}
-      style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        top: 0,
-        bottom: 0,
-        background: '#06101bdf',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 16,
-      }}
+      {...cover}
     >
-      <View
-        style={{ ...panel, padding: compact ? 20 : 28, width: '100%', maxWidth: 410, gap: compact ? 13 : 17 }}
-        enter={{ opacity: 0, translateY: 12, duration: 220 }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <Image src="courier" style={{ width: 44, height: 44, fit: 'contain' }} />
-          <View style={{ flex: 1, gap: 4 }}>
-            <Mono style={{ color: colors.mint }}>
-              {paused
-                ? 'FLIGHT SUSPENDED'
-                : won
-                  ? 'CONTRACT COMPLETE'
-                  : ready
-                    ? 'A LUDIC CANVAS MINI GAME'
-                    : 'CONTRACT ENDED'}
-            </Mono>
-            <Title size={compact ? 29 : 34}>
-              {paused ? 'Take a breather.' : won ? 'Special delivery.' : ready ? 'Orbital Relay' : 'One more flight?'}
-            </Title>
-          </View>
-        </View>
-        <Text style={{ fontFamily: 'display', fontSize: 16, color: '#c8d5dc', lineHeight: 1.5 }}>
-          {ready
-            ? 'Three cargo pods. One debris belt. Get the supplies home before the delivery window closes.'
-            : paused
-              ? 'Your ship and the delivery clock are paused. Your cargo is safe.'
-              : snapshot.message}
-        </Text>
-        {ready ? (
-          <View style={{ gap: 9, background: '#1a2a37', padding: 13, borderRadius: 7 }}>
-            <Mono>01 / Select a beacon to fly there.</Mono>
-            <Mono>02 / Use boost to cross drifting debris.</Mono>
-            <Mono>03 / Return to Relay with all 3 pods.</Mono>
-          </View>
-        ) : (
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingY: 7 }}>
-            <Mono style={{ color: colors.gold }}>{`${snapshot.delivered.length}/3 DELIVERED`}</Mono>
-            <Mono>{`${Math.ceil(snapshot.hull)}% HULL`}</Mono>
-            <Mono>{`${Math.ceil(snapshot.remaining)}s LEFT`}</Mono>
-          </View>
-        )}
-        <Button
-          primary
-          hotkey={paused ? 'Escape' : 'Enter'}
-          label={paused ? 'Resume flight' : ready ? 'Launch courier' : 'Fly again'}
-          onPress={paused ? game.pause : game.start}
-        >
-          {paused ? 'Resume flight' : ready ? 'Launch courier   [Enter]' : 'Fly again   [Enter]'}
-        </Button>
-        {paused && (
-          <Button label="Restart flight" onPress={game.start}>
-            Restart flight
-          </Button>
-        )}
-        <Mono style={{ fontSize: 9, textAlign: 'center' }}>CLICK / TAP TO PLAY | 1-4 COURSE B BOOST ESC PAUSE</Mono>
-      </View>
+      {body}
     </Dialog>
   );
 }

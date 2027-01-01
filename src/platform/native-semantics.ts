@@ -1,6 +1,6 @@
 import type { PlatformHost } from './host.ts';
 import { Mutations } from '../runtime/engine/mutations.ts';
-import { Batch } from '../runtime/engine/wire.ts';
+import { Batch, semanticVersion } from '../runtime/engine/wire.ts';
 import { semanticFields } from './semantic-fields.ts';
 
 type Row = { index: number; fields: ReturnType<typeof semanticFields> };
@@ -27,7 +27,7 @@ export function nativeSemantics(send: (packet: ArrayBuffer) => void) {
       }
     }
     if (previous) for (const id of previous.keys()) if (!next.has(id)) writer.remove(id);
-    const packet = writer.finish();
+    const packet = writer.finish(semanticVersion);
     if (packet.length === Batch.size) return;
     previous = undefined;
     const sent = ++generation;

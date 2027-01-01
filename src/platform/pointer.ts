@@ -79,8 +79,10 @@ interface ScrollDrag {
   began?: number;
 }
 type PointerHandler = 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel';
-const pointerTarget = (n: HostNode) =>
-  Boolean(n.props.onPress || n.props.onPointerDown || n.props.onPointerMove || n.props.onPointerUp);
+export const pointerTarget = (n: HostNode) =>
+  Boolean(
+    n.props.role === 'link' || n.props.onPress || n.props.onPointerDown || n.props.onPointerMove || n.props.onPointerUp,
+  );
 export const inside = (n: HostNode, scope: HostNode | undefined): boolean => {
   if (!scope) return true;
   for (let p: HostNode | undefined = n; p; p = p.parent) if (p === scope) return true;
@@ -670,7 +672,7 @@ export class PointerRouter {
     const drag = this.#drag;
     const prevented = this.dispatchPointer('onPointerDown', target, e);
     if (!this.enabled || this.#pointerId !== e.pointerId || this.#drag !== drag) return;
-    if (!prevented && target?.props.onPress) {
+    if (!prevented && (target?.props.onPress || target?.props.role === 'link')) {
       this.#pressed = target;
       target.pressed = true;
     }
@@ -684,6 +686,10 @@ export class PointerRouter {
       }
     }
     this.surface.capturePointer(e.pointerId);
+  }
+  protected press(node: HostNode) {
+    if (node.props.role === 'link') this.call(() => node.props.onPress?.({ preventDefault() {} }));
+    else this.call(node.props.onPress);
   }
   pointerUp(e: HostPointerEvent) {
     if (e.pointerId === this.#starting) return this.cancelPointer(e, false);
@@ -728,7 +734,7 @@ export class PointerRouter {
     }
     this.cancelPointer(e, false);
     if (!prevented && !dragged && pressed && !pressed.destroyed && this.hit(x, y, pointerTarget) === pressed)
-      this.call(pressed.props.onPress);
+      this.press(pressed);
   }
   #sample(e: HostPointerEvent) {
     const route = this.#lastEvent;

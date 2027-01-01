@@ -157,6 +157,68 @@ test('nested scrolling chains at boundaries and disabled children remain scrolla
   expect(state.calls).toEqual(['inner', 'outer', 'inner', 'outer']);
 });
 
+test('a scaled thumb maps screen travel and releases canvas capture on removal', async ({ page }) => {
+  await scene(page, 'scaled-grip');
+  const canvas = page.locator('canvas');
+  const box = present(await canvas.boundingBox(), 'canvas box');
+  await page.evaluate(() => {
+    const { canvas, inner, frame } = window.routing;
+    canvas.addEventListener(
+      'pointerdown',
+      (event) => {
+        canvas.dataset.pointer = String(event.pointerId);
+      },
+      { once: true },
+    );
+    inner.scrollTo(100);
+    frame();
+  });
+  const captured = () => canvas.evaluate((element) => element.hasPointerCapture(Number(element.dataset.pointer)));
+  try {
+    await page.mouse.move(box.x + 266, box.y + 75);
+    await page.mouse.down();
+    expect(await captured()).toBe(true);
+    expect(await page.evaluate(() => window.routing.inner.getSnapshot().offset)).toBe(100);
+    // At 2x, 50 screen pixels cover 25 of the 75 logical pixels of travel.
+    await page.mouse.move(box.x + 266, box.y + 125);
+    await expect.poll(() => page.evaluate(() => window.routing.inner.getSnapshot().offset)).toBe(200);
+    expect(await captured()).toBe(true);
+    await scene(page, 'map');
+    expect(await captured()).toBe(false);
+  } finally {
+    await page.mouse.up();
+  }
+});
+
+test('one trusted wheel scrolls only the inner canvas, not its native overflow parent', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Desktop wheel input');
+  await scene(page, 'scroll');
+  const stage = page.locator('#stage');
+  await stage.evaluate((element) => {
+    element.style.height = '150px';
+    element.style.overflow = 'auto';
+    element.addEventListener(
+      'wheel',
+      (event) => {
+        element.dataset.consumed = String(event.isTrusted && event.defaultPrevented);
+      },
+      { once: true },
+    );
+  });
+  const offsets = () =>
+    stage.evaluate((element) => {
+      const { inner, outer } = window.routing;
+      return [inner.getSnapshot().offset, outer.getSnapshot().offset, element.scrollTop];
+    });
+  expect(await stage.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThanOrEqual(60);
+  expect(await offsets()).toEqual([0, 0, 0]);
+  const box = present(await stage.boundingBox(), 'stage box');
+  await page.mouse.move(box.x + 40, box.y + 40);
+  await page.mouse.wheel(0, 60);
+  await expect(stage).toHaveAttribute('data-consumed', 'true');
+  await expect.poll(offsets).toEqual([60, 0, 0]);
+});
+
 test('preventDefault cancels scrolling while stopPropagation preserves the default scroll', async ({ page }) => {
   for (const name of ['prevent', 'stop']) {
     await scene(page, name);

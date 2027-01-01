@@ -369,7 +369,20 @@ export interface CommonProps extends Interactive {
   children?: ReactNode;
 }
 
-export interface ViewProps extends CommonProps {
+/** A press. On a link, prevent the default to stay on the page. */
+export interface PressEvent {
+  preventDefault(): void;
+}
+
+export interface ViewProps extends Omit<CommonProps, 'role' | 'onPress'> {
+  /** A `heading` needs a `level`. A `link` needs an `href`. */
+  role?: Interactive['role'] | 'heading' | 'link';
+  /** From 1 to 6. Only for a heading. */
+  level?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** A relative, HTTP or HTTPS address. Only for a link. */
+  href?: string;
+  /** Not for a heading. Links always pass the event; other roles pass none. */
+  onPress?: (event?: PressEvent) => void;
   /** Keep this subtree in its own local display list on retained-layer hosts. Inline otherwise. */
   layer?: boolean;
   /** Opt into reuse for layout-only cells. Unsupported styles use normal painting. */
@@ -530,6 +543,7 @@ export interface RectBatchProps extends CommonProps {
 
 export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects' | 'texts';
 export type AnyProps = ViewProps &
-  TextProps &
-  Partial<ImageProps> &
-  Partial<LineProps> & { editor?: EditorProps; batch?: TextBatchHandle };
+  Omit<TextProps & Partial<ImageProps> & Partial<LineProps>, 'role' | 'onPress'> & {
+    editor?: EditorProps;
+    batch?: TextBatchHandle;
+  };
