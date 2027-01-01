@@ -123,8 +123,10 @@ async function unpack(name, { url, sha256 }, directory) {
     .digest('hex');
   if (digest !== sha256) throw new Error(`${name}: checksum mismatch`);
   await mkdir(directory, { recursive: true });
-  // The tar of macOS and Windows reads zip files too.
-  run('tar', ['-xf', archive, '-C', directory], toolchain);
+  // The tar of macOS and Windows reads zip files too. Git for Windows has another, which does not, and which takes
+  // the letter of a drive for the name of a computer.
+  const { SystemRoot = 'C:\\Windows' } = process.env;
+  run(process.platform === 'win32' ? join(SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xf', archive, '-C', directory], toolchain);
 }
 
 /** Licenses of what is in the libraries. Zlib's and Abseil's are also in them. */
