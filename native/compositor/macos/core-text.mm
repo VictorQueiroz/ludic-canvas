@@ -58,7 +58,7 @@ double encoded(double value) {
 std::array<std::uint8_t, 256> blending(int tone) {
   std::array<std::uint8_t, 256> table{};
   // Half of the tone, because Core Graphics has widened the outlines already.
-  const int step = tone / 2;
+  const auto step = static_cast<unsigned>(tone) / 2;
   const double text = ((step << 5) | (step << 2) | (step >> 1)) / 255.0, behind = 1 - text;
   for (std::size_t index = 0; index < table.size(); index++) {
     double coverage = static_cast<double>(index) / 255;

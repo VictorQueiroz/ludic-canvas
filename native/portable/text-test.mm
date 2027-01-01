@@ -28,7 +28,7 @@ struct Case {
 constexpr Tint black{0, 0, 0, 1}, white{1, 1, 1, 1}, blue{0.1F, 0.3F, 0.9F, 1}, faint{0.3F, 0.3F, 0.3F, 0.5F};
 // Without emoji on a retina window. macOS draws them larger in small text, and shapes them so. Skia takes the
 // font at twice the size, and leaves gaps.
-const std::vector<Case> cases{
+constexpr auto cases = std::to_array<Case>({
     {"black on white", "Sphinx of black quartz", "Helvetica", 14, 8, 8, 1, black, white},
     {"white on black", "Sphinx of black quartz", "Helvetica", 14, 8, 8, 1, white, black},
     {"a retina window", "judge my vow, 0123", "Helvetica", 13, 8.5F, 8.25F, 2, black, white},
@@ -41,7 +41,7 @@ const std::vector<Case> cases{
     {"emoji, half a pixel on", "🙂👩‍🚀🎉", "Helvetica", 24, 8.5F, 8, 1, black, white},
     {"emoji, nearly a pixel on", "🙂👩‍🚀🎉", "Helvetica", 24, 8.8F, 8, 1, black, white},
     {"large", "Qg&", "Helvetica", 60, 8, 2, 1, black, white},
-};
+});
 
 lc::TextRequest request(const Case &each) {
   lc::TextRequest result;
