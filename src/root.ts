@@ -607,7 +607,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           ownedA11y.style.width = `${rect.width}px`;
           ownedA11y.style.height = `${rect.height}px`;
         }
-        compositor?.place(rect);
+        compositor?.place();
         const info = {
           width,
           height,
