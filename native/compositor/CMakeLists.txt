@@ -26,6 +26,7 @@ target_link_libraries(compositor_recording PUBLIC compositor_core)
 lc_strict_warnings(compositor_motion compositor_core compositor_recording)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
+  target_compile_options(compositor_motion PUBLIC -fno-exceptions)
   if(NOT CMAKE_CXX_COMPILER_TARGET STREQUAL "wasm32-wasip1")
     message(FATAL_ERROR "Use the single-thread wasm32-wasip1 toolchain")
   endif()
@@ -53,6 +54,10 @@ add_executable(gl-contract gl-contract.cpp)
 target_link_libraries(gl-contract PRIVATE compositor_offscreen compositor_thread)
 add_executable(capture capture.cpp)
 target_link_libraries(capture PRIVATE compositor_offscreen compositor_recording)
+if(WIN32)
+  # Microsoft's library marks the standard fopen as deprecated.
+  target_compile_definitions(capture PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 # The macOS host's own contract for the shared frame reader.
 add_executable(display-list-contract ../portable/layer-test.cpp)
 lc_strict_warnings(compositor_offscreen gl-contract capture compositor_thread executor-contract
