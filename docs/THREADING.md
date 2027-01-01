@@ -1,8 +1,8 @@
 # Threaded rendering: a retained compositor in C++23
 
-**Status: proposed. Nothing here is implemented in the package, and no phase
-starts before the maintainer approves this document.** Tracker:
-[#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
+**Status: approved on 2026-12-31. Phase 1 is being built in
+[native/compositor](../native/compositor/README.md). Nothing in the package uses it
+yet.** Tracker: [#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
 
 ## Recommendation
 
@@ -413,16 +413,18 @@ step inside phase 2.
 - **ANGLE** adds a large dependency to macOS and Windows builds.
 - **Silent fallback** hides problems, so every root reports its mode and reason.
 
-## Decisions needed
+## Decisions
 
-| #   | Decision                                                     | Recommendation                                              |
-| --- | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| 1   | Build the retained C++ compositor as described?              | Yes, starting with phase 1                                  |
-| 2   | OpenGL ES through ANGLE and Mesa as the one graphics layer?  | Yes. It keeps today's shaders and matched pixels exactly    |
-| 3   | Move text fields and their pixels together, on own surfaces? | Yes. It was the only method that stayed in place every time |
-| 4   | Accept that a blocked web page cannot take new canvas input? | Yes. Use the browser's scrolling where that matters         |
-| 5   | When may it become the web default?                          | After phase 3, with evidence from real phones and displays  |
-| 6   | Replace Skia in the native host?                             | Yes, once images and effects match                          |
+The maintainer approved all six recommendations.
+
+| #   | Decision                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------------- |
+| 1   | Build the retained C++ compositor as described, starting with phase 1                                       |
+| 2   | Use OpenGL ES through ANGLE and Mesa as the one graphics layer. It keeps today's shaders                    |
+| 3   | Move a text field and its pixels together, on a surface of their own                                        |
+| 4   | Accept that a blocked web page cannot take new canvas input. Use the browser's scrolling where that matters |
+| 5   | Make it the web default only after phase 3, with evidence from real phones and displays                     |
+| 6   | Replace Skia in the native host once images and effects match                                               |
 
 ## Repeat the measurements
 
