@@ -80,6 +80,14 @@ open build/native/app/ludic-compositor.app
 Applications use the same `createNativeUI`. The window scrolls regions by itself, and its text
 fields and scrollbars move in the same transaction as the picture. The differences today:
 
+- The application has a thread of its own. Text fields, the scrollbar, scrolling and
+  accessibility work while it is busy, and the application hears of them afterwards.
+- A key that the application does not handle reaches the text field a moment later, once the
+  application has said so.
+- An application that stays busy for five seconds after its user quits is interrupted. One that
+  never returns cannot react to its window's close button.
+- Accessibility reports an element where the application last painted it. A region that the
+  window has scrolled meanwhile is ahead of that. Text fields are exact.
 - Text comes from font atlases. `nativeText` needs the Skia host.
 - `backdropBlur` and `innerGlow` are not drawn, and a warning says so once.
 - A region stops at its ends, without a rubber band. Trackpad momentum still works, because
@@ -91,7 +99,8 @@ fields and scrollbars move in the same transaction as the picture. The differenc
 - OpenGL ES comes from the ANGLE that Playwright's WebKit has. `EGL` and `GLES` name another.
 
 `native:test:compositor` needs a logged-in session. It scrolls a region, drags its scrollbar,
-checks where the text field shows, and checks that errors leave nothing behind.
+types, keeps the application busy meanwhile, and checks that errors leave nothing behind. With
+`-- --sanitize` it repeats this under the address, undefined and thread sanitizers.
 
 `examples/portable/App.tsx` is used unchanged by every host. The browser entry
 is available at `/examples/portable/` with `npm run test:browser:serve`.
@@ -140,7 +149,9 @@ loop, unmounts React and releases services; it is idempotent. A custom scheduler
 must supply a monotonic millisecond clock. React also needs ordinary JavaScript
 timers and microtasks; the Hermes embedding installs them before loading a bundle.
 
-The native runtime is accessed only on its owning thread. JSI callbacks and
+The native runtime is accessed only on its owning thread: the window's thread in the host with
+Skia, and the application's own in the host with a compositor. There the window's thread never
+waits for the application. The application waits for it only to open a window. JSI callbacks and
 layout measurement closures are released before destroying Hermes. Automatic
 frames currently use host timers, rather than display synchronization.
 Closing a window destroys its root; quitting the app closes every owned root

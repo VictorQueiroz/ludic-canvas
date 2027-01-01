@@ -103,7 +103,7 @@ NSArray *applySemanticDelta(NSArray *prior, std::span<const uint8_t> packet) {
 
 // The AppKit event is already a flat PlatformEvent. Construct that object
 // directly; never stringify it or look up a user-replaceable global parser.
-static jsi::Object inputEvent(jsi::Runtime &rt, NSDictionary *event) {
+jsi::Object inputEvent(jsi::Runtime &rt, NSDictionary *event) {
   jsi::Object result(rt);
   for (NSString *field in event) {
     const char *name = field.UTF8String; // Only static ASCII host field names.
@@ -306,6 +306,15 @@ static NSString *role(NSString *value) {
     return NO;
   }
 }
+- (BOOL)emit:(NSDictionary *)event otherwise:(dispatch_block_t)fallback {
+  return [self emit:event];
+}
+- (BOOL)listens {
+  return listener != nullptr;
+}
+- (BOOL)isAhead:(NSNumber *)key {
+  return NO;
+}
 - (void)updateTrackingAreas {
   [super updateTrackingAreas];
   if (self.tracking)
@@ -399,9 +408,9 @@ static NSString *role(NSString *value) {
     return e.charactersIgnoringModifiers ?: @"";
   }
 }
-- (BOOL)sendKey:(NSEvent *)e {
+- (BOOL)sendKey:(NSEvent *)e otherwise:(dispatch_block_t)fallback {
   NSString *key = [self key:e];
-  return [self emit:@{
+  NSDictionary *event = @{
     @"type" : @"keydown",
     @"key" : key,
     @"code" : key,
@@ -410,13 +419,28 @@ static NSString *role(NSString *value) {
     @"ctrlKey" : @((e.modifierFlags & NSEventModifierFlagControl) != 0),
     @"altKey" : @((e.modifierFlags & NSEventModifierFlagOption) != 0),
     @"metaKey" : @((e.modifierFlags & NSEventModifierFlagCommand) != 0)
-  }];
+  };
+  return [self emit:event otherwise:fallback];
+}
+- (void)declineKey:(NSEvent *)e {
+  [super keyDown:e];
 }
 - (void)keyDown:(NSEvent *)e {
-  if (![self sendKey:e])
-    [super keyDown:e];
+  if (![self sendKey:e otherwise:^{ [self declineKey:e]; }])
+    [self declineKey:e];
 }
-- (BOOL)focusKey:(NSInteger)key {
+- (BOOL)sendCommand:(SEL)selector of:(NSTextView *)text {
+  return [self sendKey:NSApp.currentEvent
+             otherwise:^{
+               // The focus can have moved since.
+               if (self.window.firstResponder != text)
+                 return;
+               self.replaying = YES;
+               [text doCommandBySelector:selector];
+               self.replaying = NO;
+             }];
+}
+- (BOOL)moveFocus:(NSInteger)key {
   NSView *editor = self.editors[@(key)];
   if (editor.hidden)
     return NO;
@@ -428,12 +452,24 @@ static NSString *role(NSString *value) {
   } else
     [self.window makeFirstResponder:self];
   self.focusedKey = key;
+  return YES;
+}
+- (void)announceFocus:(NSInteger)key {
+  NSAccessibilityPostNotification(self.editors[@(key)] ?: self.elements[@(key)] ?: self,
+                                  NSAccessibilityFocusedUIElementChangedNotification);
+}
+- (BOOL)focusKey:(NSInteger)key {
+  if (![self moveFocus:key])
+    return NO;
   [self emit:@{@"type" : @"focus", @"key" : key ? @(key) : NSNull.null}];
-  NSAccessibilityPostNotification(editor ?: self.elements[@(key)] ?: self,NSAccessibilityFocusedUIElementChangedNotification);
+  [self announceFocus:key];
   return YES;
 }
 - (BOOL)selectEditor:(NSInteger)key {
   [self focusKey:key];
+  return [self selectText:key];
+}
+- (BOOL)selectText:(NSInteger)key {
   NSView *editor = self.editors[@(key)];
   if ([editor isKindOfClass:NSTextField.class])
     [(NSTextField *)editor selectText:nil];
@@ -505,21 +541,25 @@ static NSString *role(NSString *value) {
     [self emit:@{@"type" : @"editorNavigation", @"key" : @(key)}];
 }
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)text doCommandBySelector:(SEL)selector {
+  if (self.replaying)
+    return NO;
   [self notifyEditorNavigation:selector identifier:control.identifier];
   if (text.hasMarkedText)
     return NO;
   if (selector == @selector(insertTab:) || selector == @selector(insertBacktab:) ||
       selector == @selector(cancelOperation:) || selector == @selector(insertNewline:))
-    return [self sendKey:NSApp.currentEvent];
+    return [self sendCommand:selector of:text];
   return NO;
 }
 - (BOOL)textView:(NSTextView *)text doCommandBySelector:(SEL)selector {
+  if (self.replaying)
+    return NO;
   [self notifyEditorNavigation:selector identifier:text.identifier];
   if (text.hasMarkedText)
     return NO;
   if (selector == @selector(insertTab:) || selector == @selector(insertBacktab:) ||
       selector == @selector(cancelOperation:))
-    return [self sendKey:NSApp.currentEvent];
+    return [self sendCommand:selector of:text];
   return NO;
 }
 - (BOOL)textView:(NSTextView *)text
@@ -667,7 +707,7 @@ static NSString *role(NSString *value) {
           field.placeholderString = description[@"placeholder"];
           field.accessibilityLabel = n[@"label"];
           NSTextView *text = (NSTextView *)field.currentEditor;
-          if (![field.stringValue isEqual:value] && !text.hasMarkedText) {
+          if (![field.stringValue isEqual:value] && !text.hasMarkedText && ![self isAhead:key]) {
             NSRange selection = text.selectedRange;
             field.stringValue = value;
             if (text)
@@ -687,7 +727,7 @@ static NSString *role(NSString *value) {
           text.accessibilityLabel = n[@"label"];
           text.textContainer.containerSize = NSMakeSize(native.bounds.size.width, CGFLOAT_MAX);
           text.textContainer.widthTracksTextView = YES;
-          if (![text.string isEqual:value] && !text.hasMarkedText) {
+          if (![text.string isEqual:value] && !text.hasMarkedText && ![self isAhead:key]) {
             NSRange selection = text.selectedRange;
             text.string = value;
             text.selectedRange =
@@ -754,7 +794,7 @@ static NSString *role(NSString *value) {
 }
 - (BOOL)windowShouldClose:(NSWindow *)window {
   LCView *v = window.contentView;
-  if ([v isKindOfClass:LCView.class] && v->listener) {
+  if ([v isKindOfClass:LCView.class] && [v listens]) {
     [v emit:@{@"type" : @"close"}];
     return NO;
   }

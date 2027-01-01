@@ -581,6 +581,12 @@ graphics card. One of the 72 recordings, of the shared parent layer, came back e
 reason that was not found. The raw results are in
 [window-macos-fields.json](qualification/threading/window-macos-fields.json).
 
+In the macOS host the application has a thread of its own too. The window's thread never waits
+for it, and takes three things on itself. It counts what the user types, so that an older value
+of the application does not replace newer text. It asks about a key and lets the text field
+have it only once the application has declined. It ends an application that is still busy five
+seconds after its user has quit. `native:test:compositor` checks these in a real window.
+
 ## Repeat the measurements
 
 The packaged renderer, about a minute for each browser:
