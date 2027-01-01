@@ -92,7 +92,8 @@ for (const name of builds) {
   for (const [fixture, expected] of [
     ['host-dispose-error', /expected error after surface disposal/],
     ['host-startup-error', /expected host startup failure with live resources/],
-    ['host-stuck', /execution has timed out/],
+    // Once in a timer, and once more in its close handler.
+    ['host-stuck', /execution has timed out[^]*execution has timed out/],
   ]) {
     const result = await run(host, join(root, `tests/native/${String(fixture)}.js`), '--test');
     strictEqual(result.status, 1, `${String(fixture)}: expected a reported application error\n${result.said}`);
