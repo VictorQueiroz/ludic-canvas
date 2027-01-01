@@ -24,6 +24,8 @@ export interface BenchmarkOptions {
   profile?: boolean;
   suite?: 'hud-v1' | 'collections-v1';
   order?: 'forward' | 'reverse';
+  /** What draws. 'worker' uses the compositor and fails rather than falling back to the page. Default: 'webgl1'. */
+  drawing?: 'webgl1' | 'webgl2' | 'worker';
   onProgress?: (message: string) => void;
 }
 function countNodes(value: unknown): number {
@@ -53,6 +55,16 @@ function integer(value: number, min: number, max: number) {
   return value;
 }
 
+/** The graphics hardware, read from a context of its own so that the measured canvas stays as it is. */
+function graphics() {
+  const gl = document.createElement('canvas').getContext('webgl');
+  if (!gl) throw new Error('Reference WebGL context unavailable');
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return name;
+}
+
 /** UI-only browser microbenchmark; no gl.finish(), GPU timers or inferred hardware certification. */
 export async function runBenchmark(canvas: HTMLCanvasElement, options: BenchmarkOptions) {
   const sampleFrames = integer(options.sampleFrames ?? 120, 2, 3600);
@@ -65,6 +77,8 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
   if (order !== 'forward' && order !== 'reverse') throw new Error('Unknown workload order');
   const selectedWorkloads = [...(suite === 'collections-v1' ? collectionWorkloads : workloads)];
   if (order === 'reverse') selectedWorkloads.reverse();
+  const drawing = options.drawing ?? 'webgl1';
+  if (drawing !== 'webgl1' && drawing !== 'webgl2' && drawing !== 'worker') throw new Error('Unknown drawing path');
   evaluateBudgets([0], [0], budgets);
   const signal = options.signal;
   signal.throwIfAborted();
@@ -87,7 +101,8 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
     const root = await createUI({
       canvas,
       scrollMode: 'canvas',
-      renderer: 'webgl1',
+      // Software graphics are allowed so that CI can check the structure of a report. They are no evidence.
+      ...(drawing === 'worker' ? { compositor: { software: true } } : { renderer: drawing }),
       fonts,
       autoStart: false,
       profile: options.profile ?? false,
@@ -98,6 +113,9 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
       onFontDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     });
     roots.add(root);
+    const { backend, skipped } = present(root.rendererInfo, 'rendererInfo');
+    if (backend !== (drawing === 'worker' ? 'compositor' : drawing))
+      throw new Error(`Requested ${drawing}, but ${backend} draws: ${skipped.join(', ')}`);
     return root;
   };
   const destroy = (root: UIRoot) => {
@@ -116,10 +134,7 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
     const initializedAt = performance.now();
     const root = await create();
     const initializationMs = performance.now() - initializedAt;
-    // An explicit renderer cannot silently switch to a different backend.
-    const gl = canvas.getContext('webgl');
-    if (!gl || gl.isContextLost()) throw new Error('Reference WebGL context unavailable');
-    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const { backend } = present(root.rendererInfo, 'rendererInfo');
     const environment = {
       hardwareLabel: options.hardwareLabel?.trim() || 'not-recorded',
       execution: options.execution ?? 'interactive-browser',
@@ -127,7 +142,7 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
       language: navigator.language,
       hardwareConcurrency: navigator.hardwareConcurrency,
       devicePixelRatio,
-      gpu: String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)),
+      gpu: graphics(),
       viewport: { width: innerWidth, height: innerHeight },
     };
     const results = [];
@@ -264,8 +279,9 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
         implementation: 'typescript',
         layout: 'yoga-wasm',
         thread: 'main',
-        backend: 'webgl1',
-        transport: 'direct',
+        // React, layout and painting stay on the page's thread either way.
+        backend,
+        transport: drawing === 'worker' ? 'transferred-buffers' : 'direct',
         isolated: window.crossOriginIsolated === true,
         device: environment.hardwareLabel,
         fallback: 'none',

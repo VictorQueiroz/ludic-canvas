@@ -42,12 +42,14 @@ test('acquire repeated hardware workloads and an optional diagnostic trace', asy
   const limit = process.env.LUDIC_BENCHMARK_CPU_P95_MS;
   const repetitions = Number(process.env.LUDIC_BENCHMARK_RUNS ?? 3);
   const sampleFrames = Number(process.env.LUDIC_BENCHMARK_FRAMES ?? 120);
+  // Blocks of two runs, drawn by the page and by the worker. The order alternates.
+  const paired = process.env.LUDIC_BENCHMARK_PAIRED === '1';
   if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 10) throw new Error('Use 1 to 10 repetitions');
   const directory = join('build/benchmarks', new Date().toISOString().replaceAll(':', '-'));
   await mkdir(directory, { recursive: true });
   await page.goto('http://127.0.0.1:6176/performance/');
   await page.waitForFunction(() => !!window.ludicPerformance);
-  const run = async (index: number, profile: boolean) => {
+  const run = async (index: number, profile: boolean, drawing: NonNullable<BenchmarkOptions['drawing']> = 'webgl1') => {
     const options: Omit<BenchmarkOptions, 'signal'> = {
       suite,
       hardwareLabel,
@@ -56,11 +58,12 @@ test('acquire repeated hardware workloads and an optional diagnostic trace', asy
       warmupFrames: 20,
       lifecycleCycles: 5,
       profile,
+      drawing,
       order: index % 2 ? 'reverse' : 'forward',
       budgets: limit === undefined ? {} : { cpuFrameP95Ms: Number(limit) },
     };
     const report = await page.evaluate(async (options) => window.ludicPerformance.run(options), options);
-    const name = profile ? 'diagnostic' : `run-${index + 1}`;
+    const name = profile ? 'diagnostic' : paired ? `block-${index + 1}-${drawing}` : `run-${index + 1}`;
     const acquired = {
       ...report,
       acquisition: {
@@ -90,7 +93,12 @@ test('acquire repeated hardware workloads and an optional diagnostic trace', asy
       }),
     );
   };
-  for (let index = 0; index < repetitions; index++) await run(index, false);
+  for (let index = 0; index < repetitions; index++) {
+    if (!paired) await run(index, false);
+    else
+      for (const drawing of index % 2 ? (['worker', 'webgl2'] as const) : (['webgl2', 'worker'] as const))
+        await run(index, false, drawing);
+  }
   if (process.env.LUDIC_BENCHMARK_TRACE === '1') {
     const client = await page.context().newCDPSession(page);
     await client.send('Tracing.start', {
