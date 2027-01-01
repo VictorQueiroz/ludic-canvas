@@ -68,11 +68,18 @@
       "gn": {
         "url": "https://chrome-infra-packages.appspot.com/dl/gn/gn/windows-amd64/+/git_revision:ed7fee04cb30b96ed40ef188acfad5417349e399",
         "sha256": "636be64b81a72cb3ea7d8fe4639daef12522b70ef350c1a8eb5d25363a40cfa6"
+      },
+      "rc": {
+        "url": "https://commondatastorage.googleapis.com/chromium-browser-clang/rc/dea7da0d9bfcb8dad6cf53ca608dddac3459faaa",
+        "sha256": "903769d98df8a005c79d52d7089fe34f23c0b7ada4cd0c42b6063526a5593e6a"
       }
     }
   },
   "windows": {
-    "sdk": { "version": "10.0.26100.0", "name": "NTDDI_WIN11_GE" },
+    "sdk": {
+      "version": "10.0.26100.0",
+      "name": "NTDDI_WIN11_GE"
+    },
     "sources": {
       "tools/win": {
         "url": "https://chromium.googlesource.com/chromium/src/tools/win",

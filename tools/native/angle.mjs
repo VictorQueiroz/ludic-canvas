@@ -105,12 +105,11 @@ async function checkout(directory, { url, revision }) {
 }
 
 /**
- * Downloads an archive once, checks it, and unpacks it.
+ * Downloads a file once, and checks it.
  * @param {string} name
  * @param {{ url: string; sha256: string }} pin
- * @param {string} directory
  */
-async function unpack(name, { url, sha256 }, directory) {
+async function download(name, { url, sha256 }) {
   const archive = join(toolchain, 'downloads', `angle-${name}-${sha256.slice(0, 12)}`);
   await mkdir(dirname(archive), { recursive: true });
   if (!existsSync(archive)) {
@@ -122,6 +121,16 @@ async function unpack(name, { url, sha256 }, directory) {
     .update(await readFile(archive))
     .digest('hex');
   if (digest !== sha256) throw new Error(`${name}: checksum mismatch`);
+  return archive;
+}
+
+/**
+ * @param {string} name
+ * @param {{ url: string; sha256: string }} pin
+ * @param {string} directory
+ */
+async function unpack(name, pin, directory) {
+  const archive = await download(name, pin);
   await mkdir(directory, { recursive: true });
   // The tar of macOS and Windows reads zip files too. Git for Windows has another, which does not, and which takes
   // the letter of a drive for the name of a computer.
@@ -190,6 +199,8 @@ export async function angle() {
   await unpack('clang.tar.xz', tools.clang, join(source, 'third_party/llvm-build/Release+Asserts'));
   if ('objdump' in tools)
     await unpack('objdump.tar.xz', tools.objdump, join(source, 'third_party/llvm-build/Release+Asserts'));
+  if ('rc' in tools)
+    await copyFile(await download('rc.exe', tools.rc), join(source, 'build/toolchain/win/rc/win/rc.exe'));
   await unpack('gn.zip', tools.gn, join(source, 'third_party/gn'));
   // What ANGLE's own checkout tool writes.
   await writeFile(join(source, 'build/config/gclient_args.gni'), declined.map((name) => `${name} = false\n`).join(''));
