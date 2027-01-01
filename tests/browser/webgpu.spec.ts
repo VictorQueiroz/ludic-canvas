@@ -1,4 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { present } from '../../src/present.ts';
+import { graphicsReport, observeAdapter } from './graphics-report.ts';
+import { test, expect, type Page } from '@playwright/test';
 import { renderedColors } from './rendered-pixels.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Requires Chromium software WebGPU');
@@ -19,33 +21,13 @@ test('WebGPU paints batched primitives, clips, updates live images and releases 
   test.skip(info.project.name !== 'chromium', 'Uses the Chromium software adapter');
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await observeAdapter(page);
   await page.goto('/tests/browser/webgpu/');
   await expect(page.locator('output')).toHaveText('WebGPU');
+  await graphicsReport(page, 'webgpu', present(await page.evaluate(() => window.gpuDemo.info), 'renderer'));
   const frame = () => page.evaluate(() => window.gpuDemo.frame());
   await expect.poll(async () => (await frame()).drawCalls).toBeGreaterThan(1);
-  const colors = await renderedColors(page, { x: 0, y: 0, width: 360, height: 100 }, [
-    [255, 0, 0],
-    [0, 0, 255],
-    [0, 255, 0],
-    [255, 0, 255],
-    [255, 255, 255],
-    [255, 255, 0],
-  ]);
-  expect(colors.counts[0]).toBeGreaterThan(6000);
-  expect(colors.counts[1]).toBeGreaterThan(1800);
-  expect(colors.counts[1]).toBeLessThanOrEqual(2000);
-  expect(colors.counts[2]).toBe(10000);
-  expect(colors.counts[3]).toBeGreaterThan(400);
-  expect(colors.counts[4]).toBeGreaterThan(50);
-  expect(colors.counts[5]).toBeGreaterThan(300);
-  await page.evaluate(() => window.gpuDemo.update());
-  expect((await frame()).textureBytes).toBe(16 * 8 * 4);
-  expect((await renderedColors(page, { x: 100, y: 0, width: 100, height: 100 }, [[0, 255, 255]])).counts[0]).toBe(
-    10000,
-  );
-  await page.evaluate(() => window.gpuDemo.invalidate());
-  expect((await frame()).textureBytes).toBe(16 * 8 * 4);
-  expect((await renderedColors(page, { x: 100, y: 0, width: 100, height: 100 }, [[0, 0, 255]])).counts[0]).toBe(10000);
+  await checkScene(page);
   await page.evaluate(() => window.gpuDemo.showScroll());
   await expect
     .poll(async () => {
@@ -180,3 +162,74 @@ test('automatic selection propagates operational device failure without claiming
   });
   expect(result).toEqual({ error: true, available: true });
 });
+
+async function checkScene(page: Page) {
+  const frame = () => page.evaluate(() => window.gpuDemo.frame());
+  const colors = await renderedColors(page, { x: 0, y: 0, width: 360, height: 100 }, [
+    [255, 0, 0],
+    [0, 0, 255],
+    [0, 255, 0],
+    [255, 0, 255],
+    [255, 255, 255],
+    [255, 255, 0],
+  ]);
+  expect(colors.counts[0]).toBeGreaterThan(6000);
+  expect(colors.counts[1]).toBeGreaterThan(1800);
+  expect(colors.counts[1]).toBeLessThanOrEqual(2000);
+  expect(colors.counts[2]).toBe(10000);
+  expect(colors.counts[3]).toBeGreaterThan(400);
+  expect(colors.counts[4]).toBeGreaterThan(50);
+  expect(colors.counts[5]).toBeGreaterThan(300);
+  await page.evaluate(() => window.gpuDemo.update());
+  expect((await frame()).textureBytes).toBe(16 * 8 * 4);
+  expect((await renderedColors(page, { x: 100, y: 0, width: 100, height: 100 }, [[0, 255, 255]])).counts[0]).toBe(
+    10000,
+  );
+  await page.evaluate(() => window.gpuDemo.invalidate());
+  expect((await frame()).textureBytes).toBe(16 * 8 * 4);
+  expect((await renderedColors(page, { x: 100, y: 0, width: 100, height: 100 }, [[0, 0, 255]])).counts[0]).toBe(10000);
+}
+
+for (const renderer of ['webgl1', 'webgl2', 'webgpu'] as const) {
+  test(renderer + ' repeats interactive roots through loss without retaining resources', async ({ page }, info) => {
+    test.skip(info.project.name !== 'chromium', 'Desktop software adapters');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await observeAdapter(page);
+    await page.goto('/tests/browser/webgpu/?renderer=' + renderer);
+    await expect(page.locator('output')).toHaveText(renderer);
+    const frame = () => page.evaluate(() => window.gpuDemo.frame());
+    for (let cycle = 1; cycle <= 2; cycle++) {
+      if (cycle > 1) await page.evaluate(() => window.gpuDemo.remount());
+      const actual = present(await page.evaluate(() => window.gpuDemo.info), 'renderer');
+      await graphicsReport(page, renderer, actual);
+      expect(actual.backend).toBe(renderer);
+      await expect.poll(async () => (await frame()).drawCalls).toBeGreaterThan(1);
+      await checkScene(page);
+      await page.evaluate(() => window.gpuDemo.interact());
+      const editor = page.getByRole('textbox', { name: 'Note' });
+      // The previous tree also has a resident image. Wait for this tree's scroll region.
+      const offset = () => page.evaluate(() => window.gpuDemo.offset());
+      await expect.poll(offset).toBe(0);
+      expect((await frame()).textureBytes).toBe(16 * 8 * 4);
+      await expect(page.locator('canvas')).toHaveCount(1);
+      await expect(page.locator('[data-ludic-canvas="accessibility"]')).toHaveCount(1);
+      await expect(page.getByRole('button', { name: 'Action' })).toBeAttached();
+      await editor.fill('hello');
+      await expect(editor).toHaveValue('hello');
+      await page.mouse.move(320, 50);
+      await page.mouse.wheel(0, 120);
+      await expect.poll(offset).toBe(100);
+      expect((await renderedColors(page, { x: 300, y: 10, width: 40, height: 80 }, [[0, 255, 0]])).counts[0]).toBe(
+        3200,
+      );
+      await page.evaluate(() => window.gpuDemo.lose());
+      await expect.poll(() => page.evaluate(() => window.gpuDemo.losses())).toBe(cycle);
+      expect(await frame()).toMatchObject({ contextLost: true, drawCalls: 0, textureBytes: 0 });
+      await page.evaluate(() => window.gpuDemo.destroy());
+      await expect(page.locator('canvas,input,textarea,button,[data-ludic-canvas]')).toHaveCount(0);
+      expect(await page.evaluate(() => window.gpuDemo.errors)).toEqual([]);
+      expect(errors).toEqual([]);
+    }
+  });
+}
