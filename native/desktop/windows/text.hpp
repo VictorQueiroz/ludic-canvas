@@ -6,10 +6,15 @@
 #endif
 #include <windows.h>
 
+#include <bit>
+#include <concepts>
 #include <string>
 #include <string_view>
 
 namespace lc::desktop {
+/** A pointer or handle that Windows passes as a number. */
+template <typename T> T from(std::integral auto value) { return std::bit_cast<T>(value); }
+
 inline std::wstring wide(std::string_view text) {
   const auto size = static_cast<int>(text.size());
   std::wstring result(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, text.data(), size, nullptr, 0)), L'\0');

@@ -4,6 +4,7 @@
 //   ludic-desktop                     runs app.hbc beside the program
 //   ludic-desktop <bundle> [--test]   another application, with functions for its tests
 #include "desktop/desktop.hpp"
+#include "text.hpp"
 #include "window.hpp"
 
 #include <objbase.h>
@@ -11,8 +12,12 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <algorithm>
+#include <chrono>
 #include <deque>
 #include <iostream>
+#include <map>
+#include <mutex>
 #include <system_error>
 
 namespace {
@@ -114,8 +119,8 @@ protected:
       PostMessageW(work_, WM_APP, 0, 0);
   }
   void schedule(std::chrono::milliseconds time, std::function<void()> work) override {
-    later_.emplace(++last_, std::move(work));
-    SetTimer(work_, last_, static_cast<UINT>(time.count()), nullptr);
+    later_.emplace(std::chrono::steady_clock::now() + time, std::move(work));
+    wake();
   }
   std::unique_ptr<Window> make(const Window::Options &options) override {
     return std::make_unique<Win32Window>(options);
@@ -127,22 +132,38 @@ private:
   std::mutex mutex_;
   std::deque<std::function<void()>> waiting_;
   // Only for the main thread.
-  std::map<UINT_PTR, std::function<void()>> later_;
-  UINT_PTR last_ = 0;
+  /** By when they are due. Windows has no order for several timers that end together, so there is one for all. */
+  std::multimap<std::chrono::steady_clock::time_point, std::function<void()>> later_;
 
   static LRESULT CALLBACK receive(HWND window, UINT message, WPARAM wide, LPARAM narrow) {
-    auto *const self = reinterpret_cast<Win32Desktop *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    auto *const self = from<Win32Desktop *>(GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self != nullptr && message == WM_APP) {
       self->work();
       return 0;
     }
     if (self != nullptr && message == WM_TIMER) {
-      KillTimer(window, wide);
-      if (const auto found = self->later_.extract(wide))
-        found.mapped()();
+      self->due();
       return 0;
     }
     return DefWindowProcW(window, message, wide, narrow);
+  }
+  /** Sets the timer for what is due first. */
+  void wake() {
+    if (later_.empty()) {
+      KillTimer(work_, 1);
+      return;
+    }
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(later_.begin()->first - std::chrono::steady_clock::now());
+    SetTimer(work_, 1, static_cast<UINT>(std::max(left.count(), std::chrono::milliseconds::rep{0})), nullptr);
+  }
+  void due() {
+    const auto now = std::chrono::steady_clock::now();
+    while (!later_.empty() && later_.begin()->first <= now) {
+      // It can schedule more.
+      const auto first = later_.extract(later_.begin());
+      first.mapped()();
+    }
+    wake();
   }
   void work() {
     std::deque<std::function<void()>> all;
@@ -154,16 +175,21 @@ private:
       each();
   }
 };
-} // namespace
 
-int main(int argc, char **argv) try {
+int start(const std::vector<std::string> &arguments) {
   // Text fields, input methods and UI Automation want an apartment of its own for the windows' thread.
   const Com com(COINIT_APARTMENTTHREADED);
   const auto program = programPath();
-  const std::vector<std::string> arguments(argv + 1, argv + argc);
   Win32Desktop desktop(program);
   return run(desktop, program, arguments);
-} catch (const std::exception &error) {
-  std::cerr << error.what() << '\n';
-  return 1;
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  try {
+    return start({argv + 1, argv + argc});
+  } catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
 }

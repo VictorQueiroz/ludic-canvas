@@ -23,6 +23,9 @@ constexpr DWORD windowStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
   throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), what);
 }
 
+/** A key that is held down sends its message again and again. */
+bool repeats(LPARAM details) { return (static_cast<std::size_t>(details) & 0x40000000U) != 0; }
+
 bool down(int key) { return GetKeyState(key) < 0; }
 Modifiers modifiers() {
   return {.shift = down(VK_SHIFT),
@@ -119,7 +122,7 @@ std::uint32_t mix(std::uint32_t under, double gray, double alpha) {
 } // namespace
 
 Win32Window::Win32Window(const Options &options) : Window(options), cursor_(LoadCursorW(nullptr, IDC_ARROW)) {
-  const HINSTANCE program = GetModuleHandleW(nullptr);
+  auto *const program = GetModuleHandleW(nullptr);
   constexpr const wchar_t *name = L"LudicWindow";
   static const ATOM kind = [&] {
     WNDCLASSEXW description{};
@@ -161,10 +164,10 @@ double Win32Window::accessScale() const { return GetDpiForWindow(window_) / stat
 
 LRESULT CALLBACK Win32Window::receive(HWND window, UINT message, WPARAM wide, LPARAM narrow) {
   if (message == WM_NCCREATE) {
-    const auto *const made = reinterpret_cast<const CREATESTRUCTW *>(narrow);
+    const auto *const made = from<const CREATESTRUCTW *>(narrow);
     SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(made->lpCreateParams));
   }
-  auto *const self = reinterpret_cast<Win32Window *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+  auto *const self = from<Win32Window *>(GetWindowLongPtrW(window, GWLP_USERDATA));
   // Messages come before the constructor has the window.
   if (self != nullptr && self->window_ == window && self->tree_)
     if (const auto answer = self->handle(message, wide, narrow))
@@ -174,7 +177,7 @@ LRESULT CALLBACK Win32Window::receive(HWND window, UINT message, WPARAM wide, LP
 
 LRESULT CALLBACK Win32Window::receiveField(HWND field, UINT message, WPARAM wide, LPARAM narrow, UINT_PTR key,
                                            DWORD_PTR self) {
-  if (const auto answer = reinterpret_cast<Win32Window *>(self)->handleField(static_cast<std::uint32_t>(key), message,
+  if (const auto answer = from<Win32Window *>(self)->handleField(static_cast<std::uint32_t>(key), message,
                                                                              wide, narrow))
     return *answer;
   return DefSubclassProc(field, message, wide, narrow);
@@ -192,7 +195,7 @@ std::optional<LRESULT> Win32Window::handle(UINT message, WPARAM wide, LPARAM nar
     place();
     return 0;
   case WM_DPICHANGED: {
-    const auto &box = *reinterpret_cast<const RECT *>(narrow);
+    const auto &box = *from<const RECT *>(narrow);
     SetWindowPos(window_, nullptr, box.left, box.top, box.right - box.left, box.bottom - box.top,
                  SWP_NOZORDER | SWP_NOACTIVATE);
     watchSize();
@@ -217,7 +220,7 @@ std::optional<LRESULT> Win32Window::handle(UINT message, WPARAM wide, LPARAM nar
     return 0;
   }
   case WM_SETCURSOR:
-    if (LOWORD(narrow) != HTCLIENT || reinterpret_cast<HWND>(wide) != window_)
+    if (LOWORD(narrow) != HTCLIENT || from<HWND>(wide) != window_)
       return {};
     SetCursor(cursor_);
     return TRUE;
@@ -260,7 +263,7 @@ std::optional<LRESULT> Win32Window::handle(UINT message, WPARAM wide, LPARAM nar
   case WM_COMMAND:
     if (HIWORD(wide) == EN_CHANGE)
       for (const auto &[key, field] : fields_)
-        if (field.handle == reinterpret_cast<HWND>(narrow)) {
+        if (field.handle == from<HWND>(narrow)) {
           limit(field, 0);
           // The old text may be under the new one.
           InvalidateRect(field.handle, nullptr, TRUE);
@@ -272,8 +275,8 @@ std::optional<LRESULT> Win32Window::handle(UINT message, WPARAM wide, LPARAM nar
   case WM_CTLCOLOREDIT:
   case WM_CTLCOLORSTATIC:
     for (const auto &[key, field] : fields_)
-      if (field.handle == reinterpret_cast<HWND>(narrow) && behind_) {
-        const auto dc = reinterpret_cast<HDC>(wide);
+      if (field.handle == from<HWND>(narrow) && behind_) {
+        auto *const dc = from<HDC>(wide);
         POINT at{};
         MapWindowPoints(field.handle, window_, &at, 1);
         SetBkMode(dc, TRANSPARENT);
@@ -330,7 +333,7 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
     if (field.composing || (wide != VK_TAB && wide != VK_ESCAPE && (wide != VK_RETURN || many)))
       return {};
     const auto held = modifiers();
-    Window::key({.name = keyName(wide, narrow), .repeat = (narrow & 0x40000000) != 0, .modifiers = held},
+    Window::key({.name = keyName(wide, narrow), .repeat = repeats(narrow), .modifiers = held},
                 [this, key, tab = wide == VK_TAB, shift = held.shift] {
                   if (tab)
                     declined(key, shift);
@@ -391,7 +394,7 @@ void Win32Window::turn(bool across, WPARAM wide, LPARAM narrow) {
 bool Win32Window::pressed(WPARAM wide, LPARAM narrow) {
   const auto name = keyName(wide, narrow);
   return !name.empty() &&
-         key({.name = name, .repeat = (narrow & 0x40000000) != 0, .modifiers = modifiers()});
+         key({.name = name, .repeat = repeats(narrow), .modifiers = modifiers()});
 }
 
 void Win32Window::declined(std::uint32_t key, bool shift) {
@@ -471,7 +474,7 @@ void Win32Window::compose() {
 
 void Win32Window::paint() {
   PAINTSTRUCT area{};
-  const auto dc = BeginPaint(window_, &area);
+  auto *const dc = BeginPaint(window_, &area);
   RECT all{};
   GetClientRect(window_, &all);
   if (!frame_.empty()) {
@@ -487,7 +490,7 @@ void Win32Window::paint() {
   }
   // What a growing window has before its next picture.
   SetDCBrushColor(dc, RGB((background >> 16U) & 0xFFU, (background >> 8U) & 0xFFU, background & 0xFFU));
-  const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+  auto *const brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
   const int width = frame_.empty() ? 0 : width_, height = frame_.empty() ? 0 : height_;
   const RECT right{width, 0, all.right, all.bottom}, below{0, height, width, all.bottom};
   FillRect(dc, &right, brush);
@@ -555,8 +558,8 @@ void Win32Window::fill(Field &field, const Node &node) {
                                           family.c_str()));
     SendMessageW(field.handle, WM_SETFONT, reinterpret_cast<WPARAM>(font.get()), FALSE);
     SendMessageW(field.handle, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
-    const auto dc = GetDC(field.handle);
-    const auto before = SelectObject(dc, font.get());
+    auto *const dc = GetDC(field.handle);
+    auto *const before = SelectObject(dc, font.get());
     TEXTMETRICW metrics{};
     GetTextMetricsW(dc, &metrics);
     SelectObject(dc, before);
@@ -612,7 +615,7 @@ void Win32Window::show() {
       ++each;
       continue;
     }
-    const auto window = each->second.handle;
+    auto *const window = each->second.handle;
     RemoveWindowSubclass(window, receiveField, each->first);
     if (GetFocus() == window)
       SetFocus(window_);
@@ -644,7 +647,7 @@ void Win32Window::show() {
 
 void Win32Window::focusField(std::uint32_t key, bool select) {
   const auto found = fields_.find(key);
-  const auto target = found == fields_.end() ? window_ : found->second.handle;
+  auto *const target = found == fields_.end() ? window_ : found->second.handle;
   if (GetFocus() != target)
     SetFocus(target);
   if (found == fields_.end())

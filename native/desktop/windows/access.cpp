@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <optional>
 
 namespace lc::desktop {
@@ -72,6 +73,8 @@ class Provider final : public IRawElementProviderSimple,
                        public ISelectionItemProvider {
 public:
   Provider(Link link, std::uint32_t key) : link_(std::move(link)), key_(key) {}
+  Provider(const Provider &) = delete;
+  Provider &operator=(const Provider &) = delete;
 
   ULONG STDMETHODCALLTYPE AddRef() override { return ++count_; }
   ULONG STDMETHODCALLTYPE Release() override {
@@ -106,7 +109,7 @@ public:
   // IRawElementProviderSimple
   HRESULT STDMETHODCALLTYPE get_ProviderOptions(ProviderOptions *result) override {
     // The calls come on the window's thread.
-    *result = static_cast<ProviderOptions>(ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading);
+    *result = std::bit_cast<ProviderOptions>(int{ProviderOptions_ServerSideProvider} | int{ProviderOptions_UseComThreading});
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetPatternProvider(PATTERNID pattern, IUnknown **result) override {
@@ -144,7 +147,8 @@ public:
         put(*result, static_cast<int>(type));
       else if (property == UIA_IsEnabledPropertyId)
         put(*result, !node.flag(tag::disabled));
-      else if (property == UIA_IsControlElementPropertyId || property == UIA_IsContentElementPropertyId)
+      else if (property == UIA_IsControlElementPropertyId || property == UIA_IsContentElementPropertyId ||
+               (property == UIA_IsDialogPropertyId && node.text(tag::role) == "dialog"))
         put(*result, true);
       else if (property == UIA_IsKeyboardFocusablePropertyId)
         put(*result, takesFocus && !node.flag(tag::disabled));
@@ -155,8 +159,6 @@ public:
       else if (property == UIA_HeadingLevelPropertyId && node.text(tag::role) == "heading")
         put(*result, static_cast<int>(HeadingLevel_None) +
                          static_cast<int>(std::clamp(node.number(tag::level, 1), 1.0, 9.0)));
-      else if (property == UIA_IsDialogPropertyId && node.text(tag::role) == "dialog")
-        put(*result, true);
       return S_OK;
     });
   }
@@ -207,12 +209,15 @@ public:
     *result = nullptr;
     if (key_ == 0)
       return S_OK;
-    std::array<int, 2> id{UiaAppendRuntimeId, static_cast<int>(key_)};
+    const std::array<int, 2> id{UiaAppendRuntimeId, static_cast<int>(key_)};
     *result = SafeArrayCreateVector(VT_I4, 0, static_cast<ULONG>(id.size()));
     if (*result == nullptr)
       return E_OUTOFMEMORY;
-    for (LONG at = 0; at < static_cast<LONG>(id.size()); at++)
-      SafeArrayPutElement(*result, &at, &id.at(static_cast<std::size_t>(at)));
+    LONG at = 0;
+    for (int part : id) {
+      SafeArrayPutElement(*result, &at, &part);
+      at++;
+    }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE get_BoundingRectangle(UiaRect *result) override {
@@ -390,7 +395,7 @@ template <class Value> void raise(Provider &provider, PROPERTYID property, const
 AccessTree::AccessTree(AccessHost &host) : link_(std::make_shared<AccessHost *>(&host)) {}
 
 AccessTree::~AccessTree() {
-  const auto window = (*link_)->handle();
+  auto *const window = (*link_)->handle();
   *link_ = nullptr;
   // UI Automation lets go of what it holds for the window.
   UiaReturnRawElementProvider(window, 0, 0, nullptr);
