@@ -1,0 +1,168 @@
+{
+  "recordedAt": "2026-12-31T23:41:48.623Z",
+  "environment": {
+    "browser": "chromium 156.0.8078.4",
+    "headless": true,
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cores": 4,
+    "os": "win32 10.0.26100"
+  },
+  "editing": {
+    "today": {
+      "value": "movinXYZg",
+      "caret": 8,
+      "focused": true,
+      "afterBlockedTyping": "movinXYZ123g",
+      "composed": "movinXYZ123g日本",
+      "keyToElement": {
+        "p50": 0.28,
+        "p95": 0.52,
+        "max": 0.52,
+        "n": 9
+      },
+      "keyToCanvas": {
+        "p50": 10.08,
+        "p95": 16.5,
+        "max": 16.5,
+        "n": 9
+      }
+    },
+    "compositor": {
+      "value": "movinXYZg",
+      "caret": 8,
+      "focused": true,
+      "afterBlockedTyping": "movinXYZ123g",
+      "composed": "movinXYZ123g日本",
+      "keyToElement": {
+        "p50": 0.24,
+        "p95": 0.33,
+        "max": 0.33,
+        "n": 9
+      },
+      "keyToCanvas": {
+        "p50": 19.62,
+        "p95": 273.92,
+        "max": 273.92,
+        "n": 9
+      }
+    }
+  },
+  "accessibility": {
+    "nodes": [326, 326],
+    "sameTree": true,
+    "row50": [
+      {
+        "x": 32,
+        "y": 274,
+        "width": 435,
+        "height": 20
+      },
+      {
+        "x": 32,
+        "y": 274,
+        "width": 435,
+        "height": 20
+      }
+    ]
+  },
+  "nativeScrolling": [
+    {
+      "tiles": 6,
+      "megabytes": 12.63,
+      "blockedFor": 0,
+      "positionsShown": 1,
+      "gap": {
+        "p50": null,
+        "p95": null,
+        "max": null,
+        "n": 0
+      },
+      "scrolled": 1800,
+      "worstBarePixels": 0
+    },
+    {
+      "tiles": 6,
+      "megabytes": 12.63,
+      "blockedFor": 1000,
+      "positionsShown": 1,
+      "gap": {
+        "p50": null,
+        "p95": null,
+        "max": null,
+        "n": 0
+      },
+      "scrolled": 1800,
+      "worstBarePixels": 0
+    },
+    {
+      "tiles": 12,
+      "megabytes": 25.27,
+      "blockedFor": 1000,
+      "positionsShown": 1,
+      "gap": {
+        "p50": null,
+        "p95": null,
+        "max": null,
+        "n": 0
+      },
+      "scrolled": 1800,
+      "worstBarePixels": 0
+    }
+  ],
+  "pictures": {
+    "compositorAgainstToday": {
+      "channels": 192,
+      "largest": 99,
+      "of": 11200000,
+      "box": [0, 0.5, 3.5, 4]
+    },
+    "nativeAgainstBrowser": [
+      {
+        "channels": 71318,
+        "largest": 7,
+        "of": 11200000,
+        "box": [20, 25, 941.5, 660]
+      },
+      {
+        "channels": 90287,
+        "largest": 9,
+        "of": 11200000,
+        "box": [20.5, 25, 975.5, 650]
+      },
+      {
+        "channels": 99431,
+        "largest": 8,
+        "of": 11200000,
+        "box": [20.5, 25, 988.5, 660]
+      },
+      {
+        "channels": 130635,
+        "largest": 242,
+        "of": 11200000,
+        "box": [20.5, 25, 987.5, 652]
+      }
+    ]
+  },
+  "nativeHost": {
+    "renderer": "ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11-10.0.26100.33648)",
+    "frames": 3,
+    "gapP50": 1504.72,
+    "gapP95": 1504.72,
+    "gapMax": 1504.72,
+    "drawP50": 0.734,
+    "drawP95": 3.123,
+    "inputs": 50,
+    "inputToDrawnP50": 2111.83,
+    "inputToDrawnP95": 2835.89
+  },
+  "sizes": {
+    "wasm": {
+      "bytes": 77000,
+      "gzip": 37230
+    },
+    "worker.js": {
+      "bytes": 5044,
+      "gzip": 2214
+    }
+  }
+}

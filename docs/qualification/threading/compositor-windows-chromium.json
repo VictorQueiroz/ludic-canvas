@@ -1,0 +1,588 @@
+{
+  "recordedAt": "2026-12-31T22:49:38.049Z",
+  "environment": {
+    "browser": "chromium 156.0.8078.4",
+    "headless": true,
+    "cpu": "AMD EPYC 9V45 96-Core Processor                ",
+    "cores": 4,
+    "os": "win32 10.0.26100"
+  },
+  "motion": [
+    {
+      "condition": "quiet",
+      "variant": "page",
+      "frames": 13,
+      "gap": {
+        "p50": 155.26,
+        "p95": 159.39,
+        "max": 159.79,
+        "n": 36
+      },
+      "longestGapPerRun": [159.79, 156.14, 159.39],
+      "drawMs": {
+        "p50": 4.24,
+        "p95": 7.63,
+        "max": 8.38,
+        "n": 39
+      },
+      "startup": 137.04
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor",
+      "frames": 13,
+      "gap": {
+        "p50": 155.15,
+        "p95": 171.61,
+        "max": 173.73,
+        "n": 36
+      },
+      "longestGapPerRun": [173.73, 171.61, 169.55],
+      "drawMs": {
+        "p50": 0.5,
+        "p95": 1.35,
+        "max": 1.46,
+        "n": 39
+      },
+      "startup": 100.13
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor, shared memory",
+      "frames": 13,
+      "gap": {
+        "p50": 155.68,
+        "p95": 175.05,
+        "max": 181.27,
+        "n": 36
+      },
+      "longestGapPerRun": [181.27, 173.51, 169.79],
+      "drawMs": {
+        "p50": 0.53,
+        "p95": 1.25,
+        "max": 1.54,
+        "n": 39
+      },
+      "startup": 95.91
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "page",
+      "frames": 12,
+      "gap": {
+        "p50": 157.75,
+        "p95": 201.85,
+        "max": 203.12,
+        "n": 33
+      },
+      "longestGapPerRun": [203.12, 201.85, 197.79],
+      "drawMs": {
+        "p50": 4.07,
+        "p95": 7.3,
+        "max": 7.34,
+        "n": 36
+      },
+      "startup": 124.24
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor",
+      "frames": 13,
+      "gap": {
+        "p50": 154.31,
+        "p95": 174,
+        "max": 178.99,
+        "n": 36
+      },
+      "longestGapPerRun": [178.99, 174, 167.44],
+      "drawMs": {
+        "p50": 0.54,
+        "p95": 1.36,
+        "max": 1.46,
+        "n": 39
+      },
+      "startup": 92.91
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor, shared memory",
+      "frames": 13,
+      "gap": {
+        "p50": 155.45,
+        "p95": 174.87,
+        "max": 182.57,
+        "n": 36
+      },
+      "longestGapPerRun": [174.87, 182.57, 172.06],
+      "drawMs": {
+        "p50": 0.52,
+        "p95": 1.23,
+        "max": 1.31,
+        "n": 39
+      },
+      "startup": 92.27
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "page",
+      "frames": 7,
+      "gap": {
+        "p50": 151.44,
+        "p95": 1158.59,
+        "max": 1158.59,
+        "n": 18
+      },
+      "longestGapPerRun": [1158.59, 1151.37, 1151.68],
+      "drawMs": {
+        "p50": 4.68,
+        "p95": 7.19,
+        "max": 8.35,
+        "n": 21
+      },
+      "startup": 125.36
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "compositor",
+      "frames": 13,
+      "gap": {
+        "p50": 156.26,
+        "p95": 174.39,
+        "max": 181.3,
+        "n": 35
+      },
+      "longestGapPerRun": [181.3, 167.66, 172.53],
+      "drawMs": {
+        "p50": 0.56,
+        "p95": 1.59,
+        "max": 2.45,
+        "n": 38
+      },
+      "startup": 91.83
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "compositor, shared memory",
+      "frames": 13,
+      "gap": {
+        "p50": 157.24,
+        "p95": 172.51,
+        "max": 174.83,
+        "n": 36
+      },
+      "longestGapPerRun": [174.83, 170.61, 172.28],
+      "drawMs": {
+        "p50": 0.53,
+        "p95": 1.23,
+        "max": 1.33,
+        "n": 39
+      },
+      "startup": 91.02
+    }
+  ],
+  "commits": {
+    "ms": {
+      "p50": 1.2,
+      "p95": 150.8,
+      "max": 179.35,
+      "n": 151
+    },
+    "bytes": {
+      "p50": 4704,
+      "p95": 4704,
+      "max": 4704,
+      "n": 151
+    }
+  },
+  "undrawnCommands": 0,
+  "textFields": [
+    {
+      "follow": "report",
+      "condition": "quiet",
+      "images": 18,
+      "spring": {
+        "positions": 7,
+        "apart": {
+          "p50": 5.44,
+          "p95": 290.37,
+          "max": 290.37,
+          "n": 6
+        },
+        "exact": 3,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 11,
+        "apart": {
+          "p50": 0.5,
+          "p95": 67.91,
+          "max": 67.91,
+          "n": 11
+        },
+        "exact": 6,
+        "atRest": 3.06
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "page blocked for all of the motion",
+      "images": 20,
+      "spring": {
+        "positions": 9,
+        "apart": {
+          "p50": 407.81,
+          "p95": 422.01,
+          "max": 422.01,
+          "n": 9
+        },
+        "exact": 1,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 14,
+        "apart": {
+          "p50": 148.85,
+          "p95": 227.56,
+          "max": 227.56,
+          "n": 13
+        },
+        "exact": 3,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "quiet",
+      "images": 29,
+      "spring": {
+        "positions": 9,
+        "apart": {
+          "p50": 2.22,
+          "p95": 248.85,
+          "max": 248.85,
+          "n": 11
+        },
+        "exact": 5,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 14,
+        "apart": {
+          "p50": 5.97,
+          "p95": 64.1,
+          "max": 64.1,
+          "n": 13
+        },
+        "exact": 3,
+        "atRest": 1.59
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "page blocked for all of the motion",
+      "images": 16,
+      "spring": {
+        "positions": 10,
+        "apart": {
+          "p50": 408.48,
+          "p95": 423.11,
+          "max": 423.11,
+          "n": 9
+        },
+        "exact": 1,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 12,
+        "apart": {
+          "p50": 131.5,
+          "p95": 165,
+          "max": 165,
+          "n": 11
+        },
+        "exact": 0,
+        "atRest": 2.56
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "quiet",
+      "images": 45,
+      "spring": {
+        "positions": 9,
+        "apart": {
+          "p50": 2,
+          "p95": 282.76,
+          "max": 282.76,
+          "n": 9
+        },
+        "exact": 2,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 17,
+        "apart": {
+          "p50": 6.06,
+          "p95": 67.91,
+          "max": 67.91,
+          "n": 18
+        },
+        "exact": 1,
+        "atRest": 0.56
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "page blocked for all of the motion",
+      "images": 37,
+      "spring": {
+        "positions": 9,
+        "apart": {
+          "p50": 13.66,
+          "p95": 272.2,
+          "max": 272.2,
+          "n": 8
+        },
+        "exact": 2,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 16,
+        "apart": {
+          "p50": 14.03,
+          "p95": 112.97,
+          "max": 112.97,
+          "n": 15
+        },
+        "exact": 1,
+        "atRest": 1.97
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "quiet",
+      "images": 37,
+      "spring": {
+        "positions": 13,
+        "apart": {
+          "p50": 0.5,
+          "p95": 1.04,
+          "max": 1.04,
+          "n": 15
+        },
+        "exact": 14,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "page blocked for all of the motion",
+      "images": 26,
+      "spring": {
+        "positions": 10,
+        "apart": {
+          "p50": 0.5,
+          "p95": 0.91,
+          "max": 0.91,
+          "n": 9
+        },
+        "exact": 9,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "quiet",
+      "images": 26,
+      "spring": {
+        "positions": 12,
+        "apart": {
+          "p50": 0.7,
+          "p95": 299.93,
+          "max": 299.93,
+          "n": 11
+        },
+        "exact": 7,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 20,
+        "apart": {
+          "p50": 0.5,
+          "p95": 68.29,
+          "max": 68.29,
+          "n": 19
+        },
+        "exact": 11,
+        "atRest": 1.97
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "page blocked for all of the motion",
+      "images": 17,
+      "spring": {
+        "positions": 10,
+        "apart": {
+          "p50": 408.48,
+          "p95": 423.58,
+          "max": 423.58,
+          "n": 9
+        },
+        "exact": 1,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 14,
+        "apart": {
+          "p50": 174.5,
+          "p95": 231.54,
+          "max": 231.54,
+          "n": 13
+        },
+        "exact": 1,
+        "atRest": 1.09
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "quiet",
+      "images": 26,
+      "spring": {
+        "positions": 8,
+        "apart": {
+          "p50": 2.06,
+          "p95": 243.18,
+          "max": 243.18,
+          "n": 7
+        },
+        "exact": 3,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 12,
+        "apart": {
+          "p50": 11.53,
+          "p95": 44.94,
+          "max": 44.94,
+          "n": 11
+        },
+        "exact": 2,
+        "atRest": 4.03
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "page blocked for all of the motion",
+      "images": 17,
+      "spring": {
+        "positions": 10,
+        "apart": {
+          "p50": 163.41,
+          "p95": 243.54,
+          "max": 243.54,
+          "n": 9
+        },
+        "exact": 1,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 13,
+        "apart": {
+          "p50": 81.5,
+          "p95": 118.5,
+          "max": 118.5,
+          "n": 12
+        },
+        "exact": 1,
+        "atRest": 1.64
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "quiet",
+      "images": 35,
+      "spring": {
+        "positions": 10,
+        "apart": {
+          "p50": 7.76,
+          "p95": 245.12,
+          "max": 245.12,
+          "n": 9
+        },
+        "exact": 2,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 15,
+        "apart": {
+          "p50": 11.59,
+          "p95": 113.08,
+          "max": 113.08,
+          "n": 14
+        },
+        "exact": 0,
+        "atRest": 1.53
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "page blocked for all of the motion",
+      "images": 35,
+      "spring": {
+        "positions": 10,
+        "apart": {
+          "p50": 11.55,
+          "p95": 243.26,
+          "max": 243.26,
+          "n": 10
+        },
+        "exact": 2,
+        "atRest": 0.06
+      },
+      "scroll": {
+        "positions": 14,
+        "apart": {
+          "p50": 13.53,
+          "p95": 113.08,
+          "max": 113.08,
+          "n": 13
+        },
+        "exact": 0,
+        "atRest": 1.56
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "quiet",
+      "images": 37,
+      "spring": {
+        "positions": 11,
+        "apart": {
+          "p50": 0.19,
+          "p95": 0.97,
+          "max": 0.97,
+          "n": 11
+        },
+        "exact": 11,
+        "atRest": 0.06
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "page blocked for all of the motion",
+      "images": 31,
+      "spring": {
+        "positions": 11,
+        "apart": {
+          "p50": 0.5,
+          "p95": 0.94,
+          "max": 0.94,
+          "n": 10
+        },
+        "exact": 10,
+        "atRest": 0.06
+      }
+    }
+  ]
+}

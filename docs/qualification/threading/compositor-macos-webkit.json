@@ -1,0 +1,720 @@
+{
+  "recordedAt": "2027-01-01T00:01:09.380Z",
+  "environment": {
+    "browser": "webkit 27.2",
+    "headless": true,
+    "cpu": "Apple M3",
+    "cores": 8,
+    "os": "darwin 27.2.0"
+  },
+  "motion": [
+    {
+      "condition": "quiet",
+      "variant": "page",
+      "frames": 120,
+      "gap": {
+        "p50": 16.64,
+        "p95": 18.14,
+        "max": 26.78,
+        "n": 356
+      },
+      "longestGapPerRun": [26.78, 18.6, 20.42],
+      "drawMs": {
+        "p50": 2.3,
+        "p95": 3.04,
+        "max": 8.08,
+        "n": 359
+      },
+      "startup": 54.42
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor",
+      "frames": 105,
+      "gap": {
+        "p50": 19.26,
+        "p95": 21.6,
+        "max": 84.34,
+        "n": 312
+      },
+      "longestGapPerRun": [84.34, 21.8, 21.74],
+      "drawMs": {
+        "p50": 0.28,
+        "p95": 0.44,
+        "max": 4.26,
+        "n": 315
+      },
+      "startup": 60.38
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor, shared memory",
+      "frames": 105,
+      "gap": {
+        "p50": 19.36,
+        "p95": 21.68,
+        "max": 21.84,
+        "n": 313
+      },
+      "longestGapPerRun": [21.78, 21.84, 21.7],
+      "drawMs": {
+        "p50": 0.28,
+        "p95": 0.46,
+        "max": 1.5,
+        "n": 316
+      },
+      "startup": 60.24
+    },
+    {
+      "condition": "quiet",
+      "variant": "compositor, own timer",
+      "frames": 123,
+      "gap": {
+        "p50": 16.04,
+        "p95": 21.36,
+        "max": 23.64,
+        "n": 366
+      },
+      "longestGapPerRun": [23.5, 23.48, 23.64],
+      "drawMs": {
+        "p50": 0.28,
+        "p95": 0.5,
+        "max": 2.48,
+        "n": 369
+      },
+      "startup": 71.84
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "page",
+      "frames": 103,
+      "gap": {
+        "p50": 16.44,
+        "p95": 52.68,
+        "max": 58.46,
+        "n": 305
+      },
+      "longestGapPerRun": [56.9, 56.64, 58.46],
+      "drawMs": {
+        "p50": 1.72,
+        "p95": 3.18,
+        "max": 8.08,
+        "n": 308
+      },
+      "startup": 46.74
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor",
+      "frames": 105,
+      "gap": {
+        "p50": 19.56,
+        "p95": 21.7,
+        "max": 26.54,
+        "n": 312
+      },
+      "longestGapPerRun": [21.7, 21.82, 26.54],
+      "drawMs": {
+        "p50": 0.24,
+        "p95": 0.52,
+        "max": 2.08,
+        "n": 315
+      },
+      "startup": 62.2
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor, shared memory",
+      "frames": 103,
+      "gap": {
+        "p50": 19.58,
+        "p95": 21.78,
+        "max": 22.02,
+        "n": 309
+      },
+      "longestGapPerRun": [21.84, 21.84, 22.02],
+      "drawMs": {
+        "p50": 0.24,
+        "p95": 0.42,
+        "max": 1.44,
+        "n": 312
+      },
+      "startup": 58.98
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "variant": "compositor, own timer",
+      "frames": 121,
+      "gap": {
+        "p50": 16.2,
+        "p95": 22.16,
+        "max": 23.66,
+        "n": 363
+      },
+      "longestGapPerRun": [23.66, 23.58, 23.64],
+      "drawMs": {
+        "p50": 0.22,
+        "p95": 0.34,
+        "max": 1.04,
+        "n": 366
+      },
+      "startup": 64.58
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "page",
+      "frames": 61,
+      "gap": {
+        "p50": 16.64,
+        "p95": 17.82,
+        "max": 1018.2,
+        "n": 181
+      },
+      "longestGapPerRun": [1005.7, 1018.2, 1014.26],
+      "drawMs": {
+        "p50": 2.14,
+        "p95": 3.44,
+        "max": 7.48,
+        "n": 184
+      },
+      "startup": 46.32
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "compositor",
+      "frames": 105,
+      "gap": {
+        "p50": 19.44,
+        "p95": 21.72,
+        "max": 40.08,
+        "n": 310
+      },
+      "longestGapPerRun": [40.08, 21.8, 21.82],
+      "drawMs": {
+        "p50": 0.24,
+        "p95": 0.4,
+        "max": 1.64,
+        "n": 313
+      },
+      "startup": 60.48
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "compositor, shared memory",
+      "frames": 103,
+      "gap": {
+        "p50": 20.54,
+        "p95": 21.76,
+        "max": 21.88,
+        "n": 306
+      },
+      "longestGapPerRun": [21.84, 21.88, 21.82],
+      "drawMs": {
+        "p50": 0.26,
+        "p95": 0.4,
+        "max": 1.7,
+        "n": 309
+      },
+      "startup": 60.34
+    },
+    {
+      "condition": "page blocked once for 1000 ms",
+      "variant": "compositor, own timer",
+      "frames": 127,
+      "gap": {
+        "p50": 16,
+        "p95": 22,
+        "max": 23.52,
+        "n": 379
+      },
+      "longestGapPerRun": [23.52, 22.72, 23.46],
+      "drawMs": {
+        "p50": 0.22,
+        "p95": 0.34,
+        "max": 1.28,
+        "n": 382
+      },
+      "startup": 63.46
+    }
+  ],
+  "commits": {
+    "ms": {
+      "p50": 0.64,
+      "p95": 8.54,
+      "max": 12.66,
+      "n": 489
+    },
+    "bytes": {
+      "p50": 4704,
+      "p95": 4704,
+      "max": 4704,
+      "n": 489
+    }
+  },
+  "undrawnCommands": 0,
+  "editing": {
+    "today": {
+      "value": "movinXYZg",
+      "caret": 8,
+      "focused": true,
+      "afterBlockedTyping": "movinXYZ123g",
+      "keyToElement": {
+        "p50": 0.02,
+        "p95": 6.64,
+        "max": 6.64,
+        "n": 9
+      },
+      "keyToCanvas": {
+        "p50": 11.02,
+        "p95": 21.06,
+        "max": 21.06,
+        "n": 9
+      }
+    },
+    "compositor": {
+      "value": "movinXYZg",
+      "caret": 8,
+      "focused": true,
+      "afterBlockedTyping": "movinXYZ123g",
+      "keyToElement": {
+        "p50": 0.02,
+        "p95": 0.68,
+        "max": 0.68,
+        "n": 9
+      },
+      "keyToCanvas": {
+        "p50": 14.64,
+        "p95": 37.52,
+        "max": 37.52,
+        "n": 9
+      }
+    }
+  },
+  "accessibility": {
+    "nodes": [326, 326],
+    "sameTree": true,
+    "row50": [
+      {
+        "x": 32,
+        "y": 274.078125,
+        "width": 435,
+        "height": 20
+      },
+      {
+        "x": 32,
+        "y": 274.078125,
+        "width": 435,
+        "height": 20
+      }
+    ]
+  },
+  "nativeScrolling": [],
+  "pictures": {
+    "compositorAgainstToday": {
+      "channels": 195,
+      "largest": 99,
+      "of": 11200000,
+      "box": [0, 0.5, 133, 482.5]
+    }
+  },
+  "sizes": {
+    "wasm": {
+      "bytes": 77000,
+      "gzip": 37230
+    },
+    "worker.js": {
+      "bytes": 5109,
+      "gzip": 2288
+    }
+  },
+  "textFields": [
+    {
+      "follow": "report",
+      "condition": "quiet",
+      "images": 94,
+      "spring": {
+        "positions": 18,
+        "apart": {
+          "p50": 0.47,
+          "p95": 41.79,
+          "max": 41.79,
+          "n": 19
+        },
+        "exact": 14,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 44,
+        "apart": {
+          "p50": 0.53,
+          "p95": 5.12,
+          "max": 8.66,
+          "n": 43
+        },
+        "exact": 32,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "page blocked for all of the motion",
+      "images": 94,
+      "spring": {
+        "positions": 16,
+        "apart": {
+          "p50": 368.22,
+          "p95": 386.95,
+          "max": 386.95,
+          "n": 17
+        },
+        "exact": 1,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 42,
+        "apart": {
+          "p50": 153.76,
+          "p95": 204.44,
+          "max": 206.44,
+          "n": 41
+        },
+        "exact": 8,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "quiet",
+      "images": 93,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 0.7,
+          "p95": 37.3,
+          "max": 37.3,
+          "n": 17
+        },
+        "exact": 14,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 43,
+        "apart": {
+          "p50": 0.5,
+          "p95": 1.18,
+          "max": 14.39,
+          "n": 43
+        },
+        "exact": 39,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "page blocked for all of the motion",
+      "images": 92,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 346.59,
+          "p95": 364.93,
+          "max": 364.93,
+          "n": 18
+        },
+        "exact": 0,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 42,
+        "apart": {
+          "p50": 147.19,
+          "p95": 196.85,
+          "max": 199.65,
+          "n": 41
+        },
+        "exact": 7,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "quiet",
+      "images": 92,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 1.73,
+          "p95": 30.55,
+          "max": 30.55,
+          "n": 20
+        },
+        "exact": 9,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 44,
+        "apart": {
+          "p50": 0.73,
+          "p95": 6.4,
+          "max": 16,
+          "n": 44
+        },
+        "exact": 26,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "page blocked for all of the motion",
+      "images": 93,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 1.03,
+          "p95": 40.34,
+          "max": 40.34,
+          "n": 18
+        },
+        "exact": 9,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 43,
+        "apart": {
+          "p50": 0.67,
+          "p95": 6.48,
+          "max": 17.34,
+          "n": 42
+        },
+        "exact": 30,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "quiet",
+      "images": 92,
+      "spring": {
+        "positions": 18,
+        "apart": {
+          "p50": 0.47,
+          "p95": 1,
+          "max": 1,
+          "n": 18
+        },
+        "exact": 17,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "page blocked for all of the motion",
+      "images": 93,
+      "spring": {
+        "positions": 16,
+        "apart": {
+          "p50": 0.5,
+          "p95": 1.1,
+          "max": 1.1,
+          "n": 18
+        },
+        "exact": 16,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "quiet",
+      "images": 92,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 0.5,
+          "p95": 34.98,
+          "max": 34.98,
+          "n": 18
+        },
+        "exact": 13,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 43,
+        "apart": {
+          "p50": 0.53,
+          "p95": 6.09,
+          "max": 7.68,
+          "n": 42
+        },
+        "exact": 32,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "report",
+      "condition": "page blocked for all of the motion",
+      "images": 93,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 333.83,
+          "p95": 352.63,
+          "max": 352.63,
+          "n": 17
+        },
+        "exact": 1,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 43,
+        "apart": {
+          "p50": 138.63,
+          "p95": 194.97,
+          "max": 196.93,
+          "n": 43
+        },
+        "exact": 11,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "quiet",
+      "images": 92,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 0.85,
+          "p95": 12.21,
+          "max": 12.21,
+          "n": 18
+        },
+        "exact": 14,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 44,
+        "apart": {
+          "p50": 0.5,
+          "p95": 2.57,
+          "max": 3.6,
+          "n": 43
+        },
+        "exact": 37,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "mirror",
+      "condition": "page blocked for all of the motion",
+      "images": 92,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 341.07,
+          "p95": 359.62,
+          "max": 359.62,
+          "n": 18
+        },
+        "exact": 0,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 41,
+        "apart": {
+          "p50": 151.03,
+          "p95": 197.53,
+          "max": 198.9,
+          "n": 40
+        },
+        "exact": 6,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "quiet",
+      "images": 92,
+      "spring": {
+        "positions": 16,
+        "apart": {
+          "p50": 1.08,
+          "p95": 73.6,
+          "max": 73.6,
+          "n": 18
+        },
+        "exact": 7,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 43,
+        "apart": {
+          "p50": 0.62,
+          "p95": 5.96,
+          "max": 14.03,
+          "n": 42
+        },
+        "exact": 30,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "animation",
+      "condition": "page blocked for all of the motion",
+      "images": 93,
+      "spring": {
+        "positions": 16,
+        "apart": {
+          "p50": 0.97,
+          "p95": 46.57,
+          "max": 46.57,
+          "n": 17
+        },
+        "exact": 9,
+        "atRest": 0.5
+      },
+      "scroll": {
+        "positions": 45,
+        "apart": {
+          "p50": 0.71,
+          "p95": 3.37,
+          "max": 8.68,
+          "n": 44
+        },
+        "exact": 30,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "quiet",
+      "images": 93,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 0.52,
+          "p95": 0.95,
+          "max": 0.95,
+          "n": 18
+        },
+        "exact": 18,
+        "atRest": 0.5
+      }
+    },
+    {
+      "follow": "together",
+      "condition": "page blocked for all of the motion",
+      "images": 93,
+      "spring": {
+        "positions": 17,
+        "apart": {
+          "p50": 0.39,
+          "p95": 1,
+          "max": 1,
+          "n": 18
+        },
+        "exact": 17,
+        "atRest": 0.5
+      }
+    }
+  ]
+}

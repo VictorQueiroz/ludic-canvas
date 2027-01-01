@@ -1,0 +1,3225 @@
+{
+  "recordedAt": "2026-12-31T20:32:07.936Z",
+  "environment": {
+    "browser": "webkit 27.2",
+    "headless": true,
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memory": 8589934592,
+    "os": "darwin 27.2.0"
+  },
+  "repeats": 2,
+  "rows": [
+    {
+      "condition": "quiet",
+      "workload": "telemetry",
+      "mode": "page",
+      "page ms p50": 3.4,
+      "page ms p95": 6.58,
+      "worker ms p50": null,
+      "input→submit p50": 3.4,
+      "p95 ": 6.56,
+      "drawn/s": 60.33,
+      "gap p95": 19.48,
+      "startup": 85.28
+    },
+    {
+      "condition": "quiet",
+      "workload": "telemetry",
+      "mode": "replay",
+      "page ms p50": 3.38,
+      "page ms p95": 5.66,
+      "worker ms p50": 0.44,
+      "input→submit p50": 3.78,
+      "p95 ": 6.26,
+      "drawn/s": 60.84,
+      "gap p95": 19.08,
+      "startup": 57.84
+    },
+    {
+      "condition": "quiet",
+      "workload": "telemetry",
+      "mode": "shared",
+      "page ms p50": 3.24,
+      "page ms p95": 7.2,
+      "worker ms p50": 0.64,
+      "input→submit p50": 3.86,
+      "p95 ": 7.94,
+      "drawn/s": 61.05,
+      "gap p95": 20.28,
+      "startup": 69.42
+    },
+    {
+      "condition": "quiet",
+      "workload": "telemetry",
+      "mode": "worker",
+      "page ms p50": 0.02,
+      "page ms p95": 0.06,
+      "worker ms p50": 3.36,
+      "input→submit p50": 3.84,
+      "p95 ": 24.98,
+      "drawn/s": 60.23,
+      "gap p95": 23.28,
+      "startup": 74.04
+    },
+    {
+      "condition": "quiet",
+      "workload": "scroll",
+      "mode": "page",
+      "page ms p50": 1.04,
+      "page ms p95": 3.24,
+      "worker ms p50": null,
+      "input→submit p50": 1.04,
+      "p95 ": 3.22,
+      "drawn/s": 60.49,
+      "gap p95": 18.1,
+      "startup": 23.12
+    },
+    {
+      "condition": "quiet",
+      "workload": "scroll",
+      "mode": "replay",
+      "page ms p50": 0.68,
+      "page ms p95": 1.4,
+      "worker ms p50": 0.26,
+      "input→submit p50": 0.94,
+      "p95 ": 2.18,
+      "drawn/s": 61.52,
+      "gap p95": 18.6,
+      "startup": 61.22
+    },
+    {
+      "condition": "quiet",
+      "workload": "scroll",
+      "mode": "shared",
+      "page ms p50": 0.78,
+      "page ms p95": 1.8,
+      "worker ms p50": 0.34,
+      "input→submit p50": 1.08,
+      "p95 ": 2.26,
+      "drawn/s": 61.4,
+      "gap p95": 18.5,
+      "startup": 71.88
+    },
+    {
+      "condition": "quiet",
+      "workload": "scroll",
+      "mode": "worker",
+      "page ms p50": 0.02,
+      "page ms p95": 0.06,
+      "worker ms p50": 0.96,
+      "input→submit p50": 1.1,
+      "p95 ": 17.3,
+      "drawn/s": 60.89,
+      "gap p95": 18.74,
+      "startup": 72.58
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "workload": "telemetry",
+      "mode": "page",
+      "page ms p50": 3.28,
+      "page ms p95": 7.48,
+      "worker ms p50": null,
+      "input→submit p50": 3.26,
+      "p95 ": 7.48,
+      "drawn/s": 51.36,
+      "gap p95": 50.6,
+      "startup": 31.72
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "workload": "telemetry",
+      "mode": "replay",
+      "page ms p50": 3.18,
+      "page ms p95": 6.38,
+      "worker ms p50": 0.46,
+      "input→submit p50": 3.66,
+      "p95 ": 6.94,
+      "drawn/s": 57.32,
+      "gap p95": 55.62,
+      "startup": 61.68
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "workload": "telemetry",
+      "mode": "shared",
+      "page ms p50": 2.96,
+      "page ms p95": 6.14,
+      "worker ms p50": 0.48,
+      "input→submit p50": 3.52,
+      "p95 ": 6.88,
+      "drawn/s": 54.4,
+      "gap p95": 56.9,
+      "startup": 49.72
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "workload": "telemetry",
+      "mode": "worker",
+      "page ms p50": 0.02,
+      "page ms p95": 0.04,
+      "worker ms p50": 3.26,
+      "input→submit p50": 11.36,
+      "p95 ": 22.32,
+      "drawn/s": 50.83,
+      "gap p95": 52.82,
+      "startup": 82.18
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "workload": "scroll",
+      "mode": "page",
+      "page ms p50": 0.78,
+      "page ms p95": 1.32,
+      "worker ms p50": null,
+      "input→submit p50": 0.78,
+      "p95 ": 1.32,
+      "drawn/s": 56.35,
+      "gap p95": 55.1,
+      "startup": 22.9
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "workload": "scroll",
+      "mode": "replay",
+      "page ms p50": 0.66,
+      "page ms p95": 1.24,
+      "worker ms p50": 0.26,
+      "input→submit p50": 1,
+      "p95 ": 4.8,
+      "drawn/s": 55.68,
+      "gap p95": 55.36,
+      "startup": 59.02
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "workload": "scroll",
+      "mode": "shared",
+      "page ms p50": 0.7,
+      "page ms p95": 1.18,
+      "worker ms p50": 0.3,
+      "input→submit p50": 1.08,
+      "p95 ": 3.9,
+      "drawn/s": 55.42,
+      "gap p95": 53.5,
+      "startup": 61.86
+    },
+    {
+      "condition": "page blocked 40 of every 100 ms",
+      "workload": "scroll",
+      "mode": "worker",
+      "page ms p50": 0.02,
+      "page ms p95": 0.04,
+      "worker ms p50": 0.84,
+      "input→submit p50": 12.84,
+      "p95 ": 19.7,
+      "drawn/s": 49.96,
+      "gap p95": 53.16,
+      "startup": 72.86
+    },
+    {
+      "condition": "animating, page blocked 40 of every 100 ms",
+      "workload": "telemetry",
+      "mode": "page",
+      "page ms p50": 3.38,
+      "page ms p95": 7.02,
+      "worker ms p50": null,
+      "input→submit p50": 3.36,
+      "p95 ": 7,
+      "drawn/s": 51.81,
+      "gap p95": 54.2,
+      "startup": 31.44
+    },
+    {
+      "condition": "animating, page blocked 40 of every 100 ms",
+      "workload": "telemetry",
+      "mode": "replay",
+      "page ms p50": 3.14,
+      "page ms p95": 6.1,
+      "worker ms p50": 0.44,
+      "input→submit p50": 3.66,
+      "p95 ": 6.88,
+      "drawn/s": 56.95,
+      "gap p95": 54.12,
+      "startup": 52
+    },
+    {
+      "condition": "animating, page blocked 40 of every 100 ms",
+      "workload": "telemetry",
+      "mode": "shared",
+      "page ms p50": 3.02,
+      "page ms p95": 7.06,
+      "worker ms p50": 0.44,
+      "input→submit p50": 3.48,
+      "p95 ": 8.24,
+      "drawn/s": 53.84,
+      "gap p95": 53.92,
+      "startup": 50.98
+    },
+    {
+      "condition": "animating, page blocked 40 of every 100 ms",
+      "workload": "telemetry",
+      "mode": "worker",
+      "page ms p50": null,
+      "page ms p95": null,
+      "worker ms p50": 3.18,
+      "input→submit p50": null,
+      "p95 ": null,
+      "drawn/s": 56.62,
+      "gap p95": 20.78,
+      "startup": 71.92
+    },
+    {
+      "condition": "animating, page blocked 40 of every 100 ms",
+      "workload": "scroll",
+      "mode": "page",
+      "page ms p50": 0.86,
+      "page ms p95": 1.94,
+      "worker ms p50": null,
+      "input→submit p50": 0.86,
+      "p95 ": 1.94,
+      "drawn/s": 60,
+      "gap p95": 53.92,
+      "startup": 21.54
+    },
+    {
+      "condition": "animating, page blocked 40 of every 100 ms",
+      "workload": "scroll",
+      "mode": "replay",
+      "page ms p50": 0.76,
+      "page ms p95": 1.38,
+      "worker ms p50": 0.24,
+      "input→submit p50": 1.08,
+      "p95 ": 3.12,
+      "drawn/s": 59.21,
+      "gap p95": 54.44,
+      "startup": 69.4
+    },
+    {
+      "condition": "animating, page blocked 40 of every 100 ms",
+      "workload": "scroll",
+      "mode": "shared",
+      "page ms p50": 0.6,
+      "page ms p95": 1.08,
+      "worker ms p50": 0.24,
+      "input→submit p50": 0.9,
+      "p95 ": 2.14,
+      "drawn/s": 56.05,
+      "gap p95": 55.92,
+      "startup": 55.3
+    },
+    {
+      "condition": "animating, page blocked 40 of every 100 ms",
+      "workload": "scroll",
+      "mode": "worker",
+      "page ms p50": null,
+      "page ms p95": null,
+      "worker ms p50": 0.68,
+      "input→submit p50": null,
+      "p95 ": null,
+      "drawn/s": 57.13,
+      "gap p95": 21.58,
+      "startup": 62.66
+    },
+    {
+      "condition": "every core busy",
+      "workload": "telemetry",
+      "mode": "page",
+      "page ms p50": 2.84,
+      "page ms p95": 13.36,
+      "worker ms p50": null,
+      "input→submit p50": 2.84,
+      "p95 ": 13.36,
+      "drawn/s": 41.99,
+      "gap p95": 87.32,
+      "startup": 200.62
+    },
+    {
+      "condition": "every core busy",
+      "workload": "telemetry",
+      "mode": "replay",
+      "page ms p50": 2.94,
+      "page ms p95": 22.66,
+      "worker ms p50": 0.8,
+      "input→submit p50": 40.96,
+      "p95 ": 100.24,
+      "drawn/s": 20.14,
+      "gap p95": 120.78,
+      "startup": 254.34
+    },
+    {
+      "condition": "every core busy",
+      "workload": "telemetry",
+      "mode": "shared",
+      "page ms p50": 2.94,
+      "page ms p95": 8.5,
+      "worker ms p50": 0.72,
+      "input→submit p50": 29.28,
+      "p95 ": 80.5,
+      "drawn/s": 36.09,
+      "gap p95": 94.04,
+      "startup": 328.22
+    },
+    {
+      "condition": "every core busy",
+      "workload": "telemetry",
+      "mode": "worker",
+      "page ms p50": 0.02,
+      "page ms p95": 0.04,
+      "worker ms p50": 7.32,
+      "input→submit p50": 25.26,
+      "p95 ": 93.66,
+      "drawn/s": 37.89,
+      "gap p95": 103.46,
+      "startup": 293.2
+    },
+    {
+      "condition": "every core busy",
+      "workload": "scroll",
+      "mode": "page",
+      "page ms p50": 0.68,
+      "page ms p95": 1.52,
+      "worker ms p50": null,
+      "input→submit p50": 0.68,
+      "p95 ": 1.48,
+      "drawn/s": 42.31,
+      "gap p95": 74.1,
+      "startup": 675.86
+    },
+    {
+      "condition": "every core busy",
+      "workload": "scroll",
+      "mode": "replay",
+      "page ms p50": 0.62,
+      "page ms p95": 1.02,
+      "worker ms p50": 0.36,
+      "input→submit p50": 25.2,
+      "p95 ": 133.96,
+      "drawn/s": 41.08,
+      "gap p95": 111.52,
+      "startup": 350.34
+    },
+    {
+      "condition": "every core busy",
+      "workload": "scroll",
+      "mode": "shared",
+      "page ms p50": 0.6,
+      "page ms p95": 1.4,
+      "worker ms p50": 0.36,
+      "input→submit p50": 12.78,
+      "p95 ": 53.74,
+      "drawn/s": 52.39,
+      "gap p95": 68.86,
+      "startup": 174.82
+    },
+    {
+      "condition": "every core busy",
+      "workload": "scroll",
+      "mode": "worker",
+      "page ms p50": 0.02,
+      "page ms p95": 0.04,
+      "worker ms p50": 1.66,
+      "input→submit p50": 12.42,
+      "p95 ": 63.86,
+      "drawn/s": 53.46,
+      "gap p95": 49.72,
+      "startup": 400.06
+    }
+  ],
+  "pixelsAgainstPageMode": {
+    "telemetry": {
+      "page": {
+        "channels": 0,
+        "largest": 0
+      },
+      "replay": {
+        "channels": 360,
+        "largest": 1
+      },
+      "shared": {
+        "channels": 360,
+        "largest": 1
+      },
+      "worker": {
+        "channels": 0,
+        "largest": 0
+      }
+    },
+    "scroll": {
+      "page": {
+        "channels": 0,
+        "largest": 0
+      },
+      "replay": {
+        "channels": 191,
+        "largest": 2
+      },
+      "shared": {
+        "channels": 191,
+        "largest": 2
+      },
+      "worker": {
+        "channels": 0,
+        "largest": 0
+      }
+    }
+  },
+  "severalRoots": [
+    {
+      "count": 1,
+      "shared": false,
+      "startup": 25.30000000000001,
+      "frameMs": 3.3600000000000136,
+      "contexts": 1,
+      "contextsLost": 0,
+      "blank": 0,
+      "errors": [],
+      "fontTextureBytes": 1048576
+    },
+    {
+      "count": 1,
+      "shared": true,
+      "startup": 21.900000000000006,
+      "frameMs": 4.480000000000018,
+      "contexts": 1,
+      "contextsLost": 0,
+      "blank": 0,
+      "errors": [],
+      "fontTextureBytes": 1048576
+    },
+    {
+      "count": 8,
+      "shared": false,
+      "startup": 183.39999999999998,
+      "frameMs": 21.56000000000006,
+      "contexts": 8,
+      "contextsLost": 0,
+      "blank": 0,
+      "errors": [],
+      "fontTextureBytes": 8388608
+    },
+    {
+      "count": 8,
+      "shared": true,
+      "startup": 30.25999999999999,
+      "frameMs": 34.77999999999997,
+      "contexts": 1,
+      "contextsLost": 0,
+      "blank": 0,
+      "errors": [],
+      "fontTextureBytes": 1048576
+    },
+    {
+      "count": 20,
+      "shared": false,
+      "startup": 434.82000000000005,
+      "frameMs": 51.75999999999999,
+      "contexts": 20,
+      "contextsLost": 4,
+      "blank": 4,
+      "errors": [],
+      "fontTextureBytes": 20971520
+    },
+    {
+      "count": 20,
+      "shared": true,
+      "startup": 70.9,
+      "frameMs": 77.29999999999995,
+      "contexts": 1,
+      "contextsLost": 0,
+      "blank": 0,
+      "errors": [],
+      "fontTextureBytes": 1048576
+    }
+  ],
+  "failures": {
+    "oneThrows": {
+      "count": 4,
+      "shared": true,
+      "startup": 26.159999999999997,
+      "frameMs": 15.640000000000043,
+      "contexts": 1,
+      "contextsLost": 0,
+      "blank": 1,
+      "errors": [1],
+      "fontTextureBytes": 1048576
+    },
+    "contextLost": {
+      "count": 4,
+      "shared": true,
+      "startup": 44.84,
+      "frameMs": 11.580000000000041,
+      "contexts": 1,
+      "contextsLost": 1,
+      "blank": 0,
+      "rebuildMs": 15,
+      "errors": [],
+      "fontTextureBytes": 1048576
+    }
+  },
+  "memory": {},
+  "withoutIsolation": [
+    {
+      "mode": "page",
+      "isolated": false,
+      "framesDrawn": 30
+    },
+    {
+      "mode": "replay",
+      "isolated": false,
+      "framesDrawn": 30
+    },
+    {
+      "mode": "worker",
+      "isolated": false,
+      "framesDrawn": 30
+    }
+  ],
+  "recordings": [],
+  "sizes": [
+    {
+      "name": "default-font-TDtp87Gx.json",
+      "bytes": 47986,
+      "gzip": 5300
+    },
+    {
+      "name": "default-font-hRPMcUCz.png",
+      "bytes": 204425,
+      "gzip": 203658
+    },
+    {
+      "name": "index-C71OluYh.js",
+      "bytes": 385980,
+      "gzip": 129689
+    },
+    {
+      "name": "layout-BXF3RUZ7.wasm",
+      "bytes": 90047,
+      "gzip": 29967
+    },
+    {
+      "name": "worker-BJmD3dA9.js",
+      "bytes": 375702,
+      "gzip": 125609
+    }
+  ],
+  "results": [
+    {
+      "mode": "page",
+      "workload": "telemetry",
+      "frames": 60,
+      "isolated": true,
+      "startup": 85.27999999999997,
+      "elapsed": 1004.38,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 2.8999999999999773,
+        "p95": 5.399999999999977,
+        "max": 14.519999999999982,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 2.89990234375,
+        "p95": 5.3798828125,
+        "max": 14.4599609375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.579833984375,
+        "p95": 18.47998046875,
+        "max": 18.97998046875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 19.08000000000004,
+        "max": 24.239999999999952,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "replay",
+      "workload": "telemetry",
+      "frames": 60,
+      "isolated": true,
+      "startup": 57.84,
+      "elapsed": 996.14,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.080000000000041,
+        "p95": 5.659999999999968,
+        "max": 10.299999999999983,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.39999999999997726,
+        "p95": 0.7599999999999909,
+        "max": 0.980000000000004,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.499755859375,
+        "p95": 6.260009765625,
+        "max": 11.139892578125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.679931640625,
+        "p95": 19.080078125,
+        "max": 21.39990234375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 17.95999999999998,
+        "max": 26.420000000000016,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "shared",
+      "workload": "telemetry",
+      "frames": 60,
+      "isolated": true,
+      "startup": 69.41999999999999,
+      "elapsed": 988.18,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.199999999999932,
+        "p95": 6.539999999999964,
+        "max": 11.379999999999995,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.6399999999999864,
+        "p95": 1.3799999999999955,
+        "max": 1.559999999999988,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.860107421875,
+        "p95": 7.93994140625,
+        "max": 12.56005859375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.5400390625,
+        "p95": 19.52001953125,
+        "max": 20.780029296875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.59999999999991,
+        "max": 19.180000000000064,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "worker",
+      "workload": "telemetry",
+      "frames": 60,
+      "isolated": true,
+      "startup": 74.03999999999999,
+      "elapsed": 979.6,
+      "framesDrawn": 59,
+      "pageMs": {
+        "p50": 0.020000000000038654,
+        "p95": 0.04000000000007731,
+        "max": 0.06000000000005912,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 3.3600000000000136,
+        "p95": 8.379999999999995,
+        "max": 12.480000000000004,
+        "n": 59
+      },
+      "inputToSubmit": {
+        "p50": 3.539794921875,
+        "p95": 21.879638671875,
+        "max": 22.77978515625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.619873046875,
+        "p95": 20.1201171875,
+        "max": 21.159912109375,
+        "n": 58
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.519999999999982,
+        "max": 18.639999999999986,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "page",
+      "workload": "scroll",
+      "frames": 60,
+      "isolated": true,
+      "startup": 23.119999999999976,
+      "elapsed": 992.1600000000001,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 1.0399999999999636,
+        "p95": 3.2399999999998954,
+        "max": 16.28,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 1.0400390625,
+        "p95": 3.219970703125,
+        "max": 16.219970703125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.679931640625,
+        "p95": 18.0400390625,
+        "max": 18.93994140625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000025,
+        "p95": 17.840000000000032,
+        "max": 18.900000000000006,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "replay",
+      "workload": "scroll",
+      "frames": 60,
+      "isolated": true,
+      "startup": 61.22,
+      "elapsed": 972.04,
+      "framesDrawn": 59,
+      "pageMs": {
+        "p50": 0.6800000000000068,
+        "p95": 1.0400000000000205,
+        "max": 2.259999999999991,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.2599999999999909,
+        "p95": 0.5199999999999818,
+        "max": 0.5400000000000063,
+        "n": 59
+      },
+      "inputToSubmit": {
+        "p50": 0.940185546875,
+        "p95": 1.440185546875,
+        "max": 5.14013671875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.619873046875,
+        "p95": 18.60009765625,
+        "max": 19,
+        "n": 58
+      },
+      "pageInterval": {
+        "p50": 16.659999999999968,
+        "p95": 18.56000000000006,
+        "max": 18.680000000000064,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "shared",
+      "workload": "scroll",
+      "frames": 60,
+      "isolated": true,
+      "startup": 71.88,
+      "elapsed": 978.1999999999999,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.7799999999999727,
+        "p95": 1.799999999999983,
+        "max": 3.079999999999984,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.34000000000003183,
+        "p95": 0.7599999999999909,
+        "max": 1.8799999999999955,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 1.080078125,
+        "p95": 2.260009765625,
+        "max": 6.06005859375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.659912109375,
+        "p95": 18.5,
+        "max": 19.280029296875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.659999999999968,
+        "p95": 18.600000000000023,
+        "max": 19.5,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "worker",
+      "workload": "scroll",
+      "frames": 60,
+      "isolated": true,
+      "startup": 72.58000000000001,
+      "elapsed": 977.1400000000001,
+      "framesDrawn": 59,
+      "pageMs": {
+        "p50": 0.020000000000038654,
+        "p95": 0.060000000000002274,
+        "max": 0.06000000000005912,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.9600000000000364,
+        "p95": 1.8600000000000136,
+        "max": 4.359999999999999,
+        "n": 59
+      },
+      "inputToSubmit": {
+        "p50": 1.099853515625,
+        "p95": 15.2998046875,
+        "max": 18.3798828125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.659912109375,
+        "p95": 18.739990234375,
+        "max": 19.659912109375,
+        "n": 58
+      },
+      "pageInterval": {
+        "p50": 16.659999999999968,
+        "p95": 18.25999999999999,
+        "max": 18.720000000000027,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "page",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 31.720000000000027,
+      "elapsed": 1168.12,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.2799999999999727,
+        "p95": 7.480000000000018,
+        "max": 13.080000000000013,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.260009765625,
+        "p95": 7.47998046875,
+        "max": 13.0400390625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.159912109375,
+        "p95": 50.60009765625,
+        "max": 55.860107421875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.139999999999873,
+        "p95": 51.86000000000013,
+        "max": 55.92000000000007,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "replay",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 61.68000000000001,
+      "elapsed": 1058.46,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.180000000000007,
+        "p95": 6.3799999999999955,
+        "max": 15.02000000000001,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.42000000000007276,
+        "p95": 0.6999999999999318,
+        "max": 1.9399999999999977,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.659912109375,
+        "p95": 6.93994140625,
+        "max": 16.820068359375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.02001953125,
+        "p95": 55.6201171875,
+        "max": 56.260009765625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.45999999999998,
+        "p95": 55.25999999999999,
+        "max": 56.360000000000014,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "shared",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 47.76000000000002,
+      "elapsed": 1102.88,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 2.8999999999999773,
+        "p95": 5.599999999999994,
+        "max": 10.060000000000002,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.44000000000005457,
+        "p95": 0.960000000000008,
+        "max": 1.4200000000000017,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.4599609375,
+        "p95": 6.119873046875,
+        "max": 11.380126953125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.97998046875,
+        "p95": 49.739990234375,
+        "max": 51.5,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.420000000000073,
+        "p95": 49.919999999999845,
+        "max": 51,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "worker",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 82.18,
+      "elapsed": 1079.1,
+      "framesDrawn": 48,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.040000000000020464,
+        "max": 0.060000000000002274,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 3.259999999999991,
+        "p95": 6.460000000000008,
+        "max": 15.219999999999999,
+        "n": 48
+      },
+      "inputToSubmit": {
+        "p50": 9.93994140625,
+        "p95": 22.320068359375,
+        "max": 23.199951171875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.860107421875,
+        "p95": 52.820068359375,
+        "max": 54.840087890625,
+        "n": 47
+      },
+      "pageInterval": {
+        "p50": 16.620000000000005,
+        "p95": 53.01999999999998,
+        "max": 55.700000000000045,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "page",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 22.900000000000006,
+      "elapsed": 1064.7,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.7199999999999136,
+        "p95": 1.200000000000017,
+        "max": 17.139999999999986,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.719970703125,
+        "p95": 1.2001953125,
+        "max": 17.139892578125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.300048828125,
+        "p95": 50.5,
+        "max": 57.820068359375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 15.32000000000005,
+        "p95": 50.379999999999995,
+        "max": 57.799999999999955,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "replay",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 59.01999999999998,
+      "elapsed": 1050.46,
+      "framesDrawn": 56,
+      "pageMs": {
+        "p50": 0.6600000000000819,
+        "p95": 1.240000000000009,
+        "max": 2.5800000000000125,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.2599999999999909,
+        "p95": 0.5,
+        "max": 0.960000000000008,
+        "n": 56
+      },
+      "inputToSubmit": {
+        "p50": 1,
+        "p95": 4.800048828125,
+        "max": 5.719970703125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.820068359375,
+        "p95": 50.099853515625,
+        "max": 53.5,
+        "n": 55
+      },
+      "pageInterval": {
+        "p50": 16.21999999999997,
+        "p95": 50.12000000000012,
+        "max": 53.600000000000136,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "shared",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 61.860000000000014,
+      "elapsed": 1080.92,
+      "framesDrawn": 59,
+      "pageMs": {
+        "p50": 0.6999999999999318,
+        "p95": 1.1400000000000148,
+        "max": 2.299999999999983,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.3000000000000682,
+        "p95": 0.6599999999999966,
+        "max": 1.1000000000000227,
+        "n": 59
+      },
+      "inputToSubmit": {
+        "p50": 1.079833984375,
+        "p95": 3.89990234375,
+        "max": 4.399658203125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.02001953125,
+        "p95": 53.5,
+        "max": 58.639892578125,
+        "n": 58
+      },
+      "pageInterval": {
+        "p50": 15.939999999999998,
+        "p95": 53.219999999999914,
+        "max": 58.56000000000017,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "worker",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 72.86000000000001,
+      "elapsed": 980.7,
+      "framesDrawn": 49,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.04000000000007731,
+        "max": 0.08000000000004093,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.8400000000000318,
+        "p95": 1.240000000000009,
+        "max": 4.320000000000007,
+        "n": 49
+      },
+      "inputToSubmit": {
+        "p50": 12.840087890625,
+        "p95": 19.7001953125,
+        "max": 20.800048828125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 17.280029296875,
+        "p95": 43.0400390625,
+        "max": 47.699951171875,
+        "n": 48
+      },
+      "pageInterval": {
+        "p50": 16.299999999999955,
+        "p95": 46.19999999999993,
+        "max": 48.799999999999955,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "page",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 25.360000000000014,
+      "elapsed": 1159.8999999999999,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 2.9600000000000364,
+        "p95": 6.3799999999999955,
+        "max": 13.140000000000015,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 2.9599609375,
+        "p95": 6.3798828125,
+        "max": 13.080078125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.360107421875,
+        "p95": 48.940185546875,
+        "max": 54.739990234375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 15.339999999999918,
+        "p95": 48.799999999999955,
+        "max": 54.820000000000164,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "replay",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 52,
+      "elapsed": 1053.6200000000001,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.1399999999999864,
+        "p95": 6.100000000000023,
+        "max": 12.100000000000023,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.4399999999999977,
+        "p95": 0.9000000000000057,
+        "max": 1.019999999999996,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.66015625,
+        "p95": 6.8798828125,
+        "max": 12.820068359375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.019775390625,
+        "p95": 48.580078125,
+        "max": 49.719970703125,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.06000000000006,
+        "p95": 48.43999999999994,
+        "max": 48.8599999999999,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "shared",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 50.97999999999999,
+      "elapsed": 1159.4,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.019999999999982,
+        "p95": 7.060000000000002,
+        "max": 10.080000000000013,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.4399999999999409,
+        "p95": 1,
+        "max": 1.6400000000000006,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.480224609375,
+        "p95": 8.239990234375,
+        "max": 11.18017578125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.280029296875,
+        "p95": 53.39990234375,
+        "max": 53.840087890625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.6400000000001,
+        "p95": 53.45999999999992,
+        "max": 56.039999999999964,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "worker",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 56.400000000000006,
+      "elapsed": 1083.46,
+      "framesDrawn": 60,
+      "drawMs": {
+        "p50": 3.180000000000007,
+        "p95": 5,
+        "max": 10.68,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 18.580078125,
+        "p95": 20.66015625,
+        "max": 21.260009765625,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "page",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 21.04000000000002,
+      "elapsed": 1159.84,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.8600000000000136,
+        "p95": 1.9400000000000546,
+        "max": 16.159999999999997,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.85986328125,
+        "p95": 1.940185546875,
+        "max": 16.14013671875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.400146484375,
+        "p95": 53.919921875,
+        "max": 57.159912109375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.58000000000004,
+        "p95": 54.51999999999998,
+        "max": 57,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "replay",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 69.39999999999998,
+      "elapsed": 1151.54,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.7600000000001046,
+        "p95": 1.3800000000000523,
+        "max": 2.480000000000018,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.2400000000000091,
+        "p95": 0.5,
+        "max": 0.7800000000000011,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 1.080078125,
+        "p95": 3.1201171875,
+        "max": 4.5400390625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.579833984375,
+        "p95": 54.440185546875,
+        "max": 58.420166015625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.6400000000001,
+        "p95": 54.719999999999914,
+        "max": 57.8599999999999,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "shared",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 55.30000000000001,
+      "elapsed": 1071.94,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.6000000000001364,
+        "p95": 1.079999999999984,
+        "max": 2.180000000000007,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.2400000000000091,
+        "p95": 0.5799999999999983,
+        "max": 0.8999999999999986,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.900146484375,
+        "p95": 2.14013671875,
+        "max": 3.920166015625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.22021484375,
+        "p95": 55.919921875,
+        "max": 59.16015625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.300000000000068,
+        "p95": 56.02000000000004,
+        "max": 59.080000000000155,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "worker",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 61.94,
+      "elapsed": 1050.26,
+      "framesDrawn": 60,
+      "drawMs": {
+        "p50": 0.6200000000001182,
+        "p95": 1.1800000000000068,
+        "max": 3.759999999999998,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.760009765625,
+        "p95": 21.43994140625,
+        "max": 21.780029296875,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "page",
+      "workload": "telemetry",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 200.62,
+      "elapsed": 1875.5200000000002,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 2.8400000000001455,
+        "p95": 13.360000000000014,
+        "max": 26.74000000000001,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 2.83984375,
+        "p95": 13.360107421875,
+        "max": 26.699951171875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 21.35986328125,
+        "p95": 87.320068359375,
+        "max": 114.340087890625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 25.200000000000045,
+        "p95": 86.5,
+        "max": 114.22000000000003,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "replay",
+      "workload": "telemetry",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 254.34000000000003,
+      "elapsed": 1055.3,
+      "framesDrawn": 18,
+      "pageMs": {
+        "p50": 2.9400000000000546,
+        "p95": 22.660000000000025,
+        "max": 39.12000000000012,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.7999999999999545,
+        "p95": 13.400000000000034,
+        "max": 13.400000000000034,
+        "n": 18
+      },
+      "inputToSubmit": {
+        "p50": 40.9599609375,
+        "p95": 100.239990234375,
+        "max": 112.81982421875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 61.64013671875,
+        "p95": 110.5400390625,
+        "max": 110.5400390625,
+        "n": 17
+      },
+      "pageInterval": {
+        "p50": 16.679999999999836,
+        "p95": 24.420000000000016,
+        "max": 45.940000000000055,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "shared",
+      "workload": "telemetry",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 114.56,
+      "elapsed": 997.6000000000001,
+      "framesDrawn": 36,
+      "pageMs": {
+        "p50": 2.9400000000000546,
+        "p95": 6,
+        "max": 14.060000000000002,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.7200000000000273,
+        "p95": 3.159999999999968,
+        "max": 3.480000000000018,
+        "n": 36
+      },
+      "inputToSubmit": {
+        "p50": 19.419921875,
+        "p95": 67.33984375,
+        "max": 88.619873046875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 19.02001953125,
+        "p95": 68.280029296875,
+        "max": 97.739990234375,
+        "n": 35
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.660000000000082,
+        "max": 28.579999999999984,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "worker",
+      "workload": "telemetry",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 293.2,
+      "elapsed": 976.5800000000002,
+      "framesDrawn": 37,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.03999999999996362,
+        "max": 0.040000000000190994,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 6.879999999999882,
+        "p95": 23.440000000000055,
+        "max": 41.020000000000095,
+        "n": 37
+      },
+      "inputToSubmit": {
+        "p50": 25.26025390625,
+        "p95": 63.420166015625,
+        "max": 96.699951171875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 18.199951171875,
+        "p95": 60.139892578125,
+        "max": 106.599853515625,
+        "n": 36
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.45999999999998,
+        "max": 18.69999999999999,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "page",
+      "workload": "scroll",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 106.23999999999998,
+      "elapsed": 1418.1399999999999,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.6200000000000045,
+        "p95": 1.5199999999999818,
+        "max": 20.180000000000007,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.619873046875,
+        "p95": 1.47998046875,
+        "max": 20.16015625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.699951171875,
+        "p95": 53.39990234375,
+        "max": 64.33984375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 52.52000000000021,
+        "max": 73.66000000000003,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "replay",
+      "workload": "scroll",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 350.34,
+      "elapsed": 983.72,
+      "framesDrawn": 28,
+      "pageMs": {
+        "p50": 0.5800000000001546,
+        "p95": 0.8600000000000136,
+        "max": 2.080000000000041,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.35999999999989996,
+        "p95": 0.5800000000000409,
+        "max": 2.259999999999991,
+        "n": 28
+      },
+      "inputToSubmit": {
+        "p50": 25.199951171875,
+        "p95": 133.9599609375,
+        "max": 167.280029296875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 17.68017578125,
+        "p95": 111.52001953125,
+        "max": 170.89990234375,
+        "n": 27
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.5,
+        "max": 19.38000000000011,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "shared",
+      "workload": "scroll",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 133.06,
+      "elapsed": 973.1399999999999,
+      "framesDrawn": 35,
+      "pageMs": {
+        "p50": 0.6000000000000227,
+        "p95": 1.3999999999999773,
+        "max": 1.7799999999999727,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.36000000000001364,
+        "p95": 1.080000000000041,
+        "max": 3.680000000000007,
+        "n": 35
+      },
+      "inputToSubmit": {
+        "p50": 12.780029296875,
+        "p95": 53.740234375,
+        "max": 84.880126953125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 18.300048828125,
+        "p95": 68.860107421875,
+        "max": 85.179931640625,
+        "n": 34
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.480000000000018,
+        "max": 18.659999999999854,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "worker",
+      "workload": "scroll",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 400.05999999999995,
+      "elapsed": 976.24,
+      "framesDrawn": 39,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.03999999999996362,
+        "max": 0.05999999999994543,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 1.6600000000000819,
+        "p95": 6.0400000000000205,
+        "max": 6.899999999999977,
+        "n": 39
+      },
+      "inputToSubmit": {
+        "p50": 12.420166015625,
+        "p95": 63.85986328125,
+        "max": 97.159912109375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 17.780029296875,
+        "p95": 49.719970703125,
+        "max": 110.619873046875,
+        "n": 38
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.25999999999999,
+        "max": 18.480000000000018,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "replay",
+      "workload": "telemetry",
+      "frames": 60,
+      "isolated": true,
+      "startup": 45.599999999999994,
+      "elapsed": 986.24,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.3799999999999955,
+        "p95": 5.539999999999992,
+        "max": 9.400000000000006,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.4399999999999977,
+        "p95": 0.6599999999999682,
+        "max": 0.9200000000000017,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.780029296875,
+        "p95": 5.919921875,
+        "max": 10.219970703125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.699951171875,
+        "p95": 18.6201171875,
+        "max": 19.35986328125,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18,
+        "max": 18.079999999999984,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "shared",
+      "workload": "telemetry",
+      "frames": 60,
+      "isolated": true,
+      "startup": 51.28,
+      "elapsed": 982.8,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.240000000000009,
+        "p95": 7.199999999999932,
+        "max": 11.579999999999984,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.4600000000000364,
+        "p95": 1.0399999999999636,
+        "max": 1.0600000000000023,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.66015625,
+        "p95": 7.699951171875,
+        "max": 12.580078125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.6201171875,
+        "p95": 20.280029296875,
+        "max": 23.360107421875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000025,
+        "p95": 18.24000000000001,
+        "max": 19.139999999999986,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "worker",
+      "workload": "telemetry",
+      "frames": 60,
+      "isolated": true,
+      "startup": 70.68,
+      "elapsed": 983.5999999999999,
+      "framesDrawn": 57,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.05999999999994543,
+        "max": 0.07999999999998408,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 3.319999999999993,
+        "p95": 10.039999999999992,
+        "max": 20.959999999999994,
+        "n": 57
+      },
+      "inputToSubmit": {
+        "p50": 3.840087890625,
+        "p95": 24.97998046875,
+        "max": 32.400146484375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.81982421875,
+        "p95": 23.280029296875,
+        "max": 25.7998046875,
+        "n": 56
+      },
+      "pageInterval": {
+        "p50": 16.67999999999995,
+        "p95": 18.360000000000014,
+        "max": 18.59999999999991,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "page",
+      "workload": "telemetry",
+      "frames": 60,
+      "isolated": true,
+      "startup": 24.72,
+      "elapsed": 994.46,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.3999999999999773,
+        "p95": 6.579999999999927,
+        "max": 16.75999999999999,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.39990234375,
+        "p95": 6.56005859375,
+        "max": 16.719970703125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.719970703125,
+        "p95": 19.47998046875,
+        "max": 20.5400390625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.67999999999995,
+        "p95": 18.19999999999999,
+        "max": 18.840000000000003,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "replay",
+      "workload": "scroll",
+      "frames": 60,
+      "isolated": true,
+      "startup": 57.879999999999995,
+      "elapsed": 975.2399999999999,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.6200000000000045,
+        "p95": 1.4000000000000057,
+        "max": 2.1200000000000045,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.23999999999995225,
+        "p95": 0.519999999999996,
+        "max": 0.8799999999999955,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.800048828125,
+        "p95": 2.179931640625,
+        "max": 4.64013671875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.619873046875,
+        "p95": 18.5,
+        "max": 18.780029296875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.639999999999986,
+        "p95": 18.56000000000006,
+        "max": 18.75999999999999,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "shared",
+      "workload": "scroll",
+      "frames": 60,
+      "isolated": true,
+      "startup": 50.860000000000014,
+      "elapsed": 977.14,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.5200000000000955,
+        "p95": 0.9200000000000159,
+        "max": 1.6999999999999886,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.2400000000000091,
+        "p95": 0.47999999999996135,
+        "max": 0.5,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.7197265625,
+        "p95": 1.179931640625,
+        "max": 4.260009765625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.64013671875,
+        "p95": 17.739990234375,
+        "max": 18.699951171875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.659999999999968,
+        "p95": 17.74000000000001,
+        "max": 18.560000000000002,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "worker",
+      "workload": "scroll",
+      "frames": 60,
+      "isolated": true,
+      "startup": 63.119999999999976,
+      "elapsed": 969.02,
+      "framesDrawn": 59,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.040000000000020464,
+        "max": 0.04000000000007731,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.6999999999999886,
+        "p95": 1.0600000000000023,
+        "max": 3.3999999999999986,
+        "n": 59
+      },
+      "inputToSubmit": {
+        "p50": 0.800048828125,
+        "p95": 17.300048828125,
+        "max": 17.780029296875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.699951171875,
+        "p95": 18.219970703125,
+        "max": 18.83984375,
+        "n": 58
+      },
+      "pageInterval": {
+        "p50": 16.700000000000045,
+        "p95": 17.74000000000001,
+        "max": 18.420000000000016,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "page",
+      "workload": "scroll",
+      "frames": 60,
+      "isolated": true,
+      "startup": 21.440000000000026,
+      "elapsed": 991.92,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.6200000000000045,
+        "p95": 1.0999999999999943,
+        "max": 15.920000000000016,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.60009765625,
+        "p95": 1.099853515625,
+        "max": 15.89990234375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.679931640625,
+        "p95": 18.10009765625,
+        "max": 18.599853515625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.19999999999999,
+        "max": 18.620000000000005,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "quiet"
+    },
+    {
+      "mode": "replay",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 47.900000000000006,
+      "elapsed": 1046.78,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.0599999999999454,
+        "p95": 5.560000000000059,
+        "max": 10.52000000000001,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.45999999999997954,
+        "p95": 1.1400000000000148,
+        "max": 1.259999999999991,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.5400390625,
+        "p95": 6.10009765625,
+        "max": 11.4599609375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.5,
+        "p95": 45.760009765625,
+        "max": 48.760009765625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.220000000000027,
+        "p95": 46.42000000000007,
+        "max": 46.98000000000002,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "shared",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 49.72,
+      "elapsed": 1159.62,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 2.9600000000000364,
+        "p95": 6.140000000000043,
+        "max": 9.240000000000009,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.47999999999998977,
+        "p95": 0.8399999999999181,
+        "max": 1.740000000000002,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.52001953125,
+        "p95": 6.8798828125,
+        "max": 10.8798828125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.699951171875,
+        "p95": 56.900146484375,
+        "max": 57.4599609375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.45999999999981,
+        "p95": 56.919999999999845,
+        "max": 60.2800000000002,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "worker",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 58.599999999999994,
+      "elapsed": 983.66,
+      "framesDrawn": 50,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.04000000000007731,
+        "max": 0.06000000000005912,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 3.0599999999999454,
+        "p95": 5.640000000000001,
+        "max": 10.859999999999992,
+        "n": 50
+      },
+      "inputToSubmit": {
+        "p50": 11.35986328125,
+        "p95": 21.820068359375,
+        "max": 22.0400390625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 17.419921875,
+        "p95": 36.7001953125,
+        "max": 49.3798828125,
+        "n": 49
+      },
+      "pageInterval": {
+        "p50": 16.360000000000014,
+        "p95": 42.5,
+        "max": 58.32000000000005,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "page",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 21.72,
+      "elapsed": 1177.56,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 2.7999999999999545,
+        "p95": 6.1200000000000045,
+        "max": 16,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 2.800048828125,
+        "p95": 6.1201171875,
+        "max": 15.9599609375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.280029296875,
+        "p95": 50.02001953125,
+        "max": 57.47998046875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.539999999999964,
+        "p95": 50.460000000000036,
+        "max": 57.22000000000003,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "replay",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 52.72,
+      "elapsed": 1077.68,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.6599999999999682,
+        "p95": 0.9599999999999795,
+        "max": 2.0600000000000023,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.2400000000000091,
+        "p95": 0.5999999999999659,
+        "max": 0.8199999999999932,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.93994140625,
+        "p95": 2.85986328125,
+        "max": 4.3798828125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.239990234375,
+        "p95": 55.360107421875,
+        "max": 56.659912109375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.279999999999973,
+        "p95": 55.25999999999999,
+        "max": 56.66000000000008,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "shared",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 51.32000000000002,
+      "elapsed": 1064.68,
+      "framesDrawn": 59,
+      "pageMs": {
+        "p50": 0.5800000000001546,
+        "p95": 1.1800000000000068,
+        "max": 2.180000000000007,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.2599999999999909,
+        "p95": 0.47999999999998977,
+        "max": 0.6399999999999864,
+        "n": 59
+      },
+      "inputToSubmit": {
+        "p50": 0.880126953125,
+        "p95": 2.66015625,
+        "max": 4.080078125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.300048828125,
+        "p95": 50.8798828125,
+        "max": 53.679931640625,
+        "n": 58
+      },
+      "pageInterval": {
+        "p50": 16.30000000000001,
+        "p95": 50.84000000000003,
+        "max": 53.87999999999988,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "worker",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 63,
+      "elapsed": 1080.6,
+      "framesDrawn": 48,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.040000000000020464,
+        "max": 0.06000000000005912,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.7599999999999909,
+        "p95": 1.259999999999991,
+        "max": 3.5600000000000023,
+        "n": 48
+      },
+      "inputToSubmit": {
+        "p50": 6.439697265625,
+        "p95": 19.35986328125,
+        "max": 21.780029296875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.679931640625,
+        "p95": 53.16015625,
+        "max": 56.059814453125,
+        "n": 47
+      },
+      "pageInterval": {
+        "p50": 16.639999999999986,
+        "p95": 55.16000000000008,
+        "max": 57.61999999999989,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "page",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "isolated": true,
+      "startup": 20.939999999999998,
+      "elapsed": 1106.3600000000001,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.7799999999999727,
+        "p95": 1.3199999999999363,
+        "max": 15.659999999999997,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.780029296875,
+        "p95": 1.320068359375,
+        "max": 15.619873046875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.5400390625,
+        "p95": 55.099853515625,
+        "max": 57.340087890625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.620000000000005,
+        "p95": 55.200000000000045,
+        "max": 57.360000000000014,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "replay",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 48.51999999999998,
+      "elapsed": 1159.7399999999998,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.0599999999999454,
+        "p95": 5.639999999999986,
+        "max": 10.819999999999993,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.39999999999997726,
+        "p95": 0.7200000000000273,
+        "max": 1.1200000000000045,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.56005859375,
+        "p95": 6.1201171875,
+        "max": 11.560302734375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.93994140625,
+        "p95": 54.1201171875,
+        "max": 58.5400390625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.620000000000005,
+        "p95": 54.54000000000008,
+        "max": 58.460000000000036,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "shared",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 46.27999999999997,
+      "elapsed": 1114.3999999999999,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.019999999999982,
+        "p95": 6.160000000000025,
+        "max": 9.620000000000005,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.4399999999999977,
+        "p95": 0.9200000000000017,
+        "max": 1.039999999999992,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.4599609375,
+        "p95": 7.02001953125,
+        "max": 10.360107421875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.280029296875,
+        "p95": 53.919921875,
+        "max": 56.820068359375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.659999999999968,
+        "p95": 53.17999999999995,
+        "max": 56.680000000000064,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "worker",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 71.91999999999999,
+      "elapsed": 1059.68,
+      "framesDrawn": 60,
+      "drawMs": {
+        "p50": 3.1800000000000637,
+        "p95": 9.88000000000001,
+        "max": 15.139999999999986,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 18.179931640625,
+        "p95": 20.77978515625,
+        "max": 23.8798828125,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "page",
+      "workload": "telemetry",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 31.439999999999998,
+      "elapsed": 1158.04,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 3.3799999999999955,
+        "p95": 7.019999999999982,
+        "max": 12.439999999999998,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 3.35986328125,
+        "p95": 7,
+        "max": 12.419921875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 15.940185546875,
+        "p95": 54.199951171875,
+        "max": 56.47998046875,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.200000000000045,
+        "p95": 54.799999999999955,
+        "max": 56.879999999999995,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "replay",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 52.25999999999999,
+      "elapsed": 996.4000000000001,
+      "framesDrawn": 59,
+      "pageMs": {
+        "p50": 0.6000000000000227,
+        "p95": 1.1000000000000227,
+        "max": 2.5,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.20000000000004547,
+        "p95": 0.7799999999999727,
+        "max": 1.6599999999999682,
+        "n": 59
+      },
+      "inputToSubmit": {
+        "p50": 0.9599609375,
+        "p95": 3.02001953125,
+        "max": 3.31982421875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.340087890625,
+        "p95": 48.5,
+        "max": 51.400146484375,
+        "n": 58
+      },
+      "pageInterval": {
+        "p50": 16.539999999999964,
+        "p95": 48.39999999999998,
+        "max": 51.5,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "shared",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 50.98000000000002,
+      "elapsed": 1070.56,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.599999999999909,
+        "p95": 0.9799999999999613,
+        "max": 1.799999999999983,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.2400000000000091,
+        "p95": 0.4200000000000017,
+        "max": 0.5399999999999991,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.85986328125,
+        "p95": 1.840087890625,
+        "max": 2.400146484375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.47998046875,
+        "p95": 55.300048828125,
+        "max": 57.579833984375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.620000000000005,
+        "p95": 55.299999999999955,
+        "max": 57.77999999999997,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "worker",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 62.66,
+      "elapsed": 1071.12,
+      "framesDrawn": 60,
+      "drawMs": {
+        "p50": 0.6800000000000068,
+        "p95": 1.259999999999991,
+        "max": 3.539999999999992,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 18.179931640625,
+        "p95": 21.579833984375,
+        "max": 21.580078125,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "page",
+      "workload": "scroll",
+      "frames": 60,
+      "block": {
+        "ms": 40,
+        "every": 100
+      },
+      "animate": true,
+      "isolated": true,
+      "startup": 21.539999999999992,
+      "elapsed": 1000.0799999999999,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.6200000000000045,
+        "p95": 1.0200000000000102,
+        "max": 16.359999999999985,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.6201171875,
+        "p95": 1.02001953125,
+        "max": 16.320068359375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.259765625,
+        "p95": 44.47998046875,
+        "max": 58.739990234375,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.559999999999945,
+        "p95": 44.299999999999955,
+        "max": 58.65999999999997,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "animating, page blocked 40 of every 100 ms"
+    },
+    {
+      "mode": "replay",
+      "workload": "telemetry",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 177.22000000000003,
+      "elapsed": 993.2,
+      "framesDrawn": 20,
+      "pageMs": {
+        "p50": 2.9200000000000728,
+        "p95": 6.740000000000009,
+        "max": 8.699999999999989,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.7000000000000455,
+        "p95": 6.340000000000032,
+        "max": 6.340000000000032,
+        "n": 20
+      },
+      "inputToSubmit": {
+        "p50": 32.019775390625,
+        "p95": 89.97998046875,
+        "max": 122.5,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 51.580078125,
+        "p95": 120.780029296875,
+        "max": 120.780029296875,
+        "n": 19
+      },
+      "pageInterval": {
+        "p50": 16.67999999999995,
+        "p95": 18.620000000000005,
+        "max": 24.32000000000005,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "shared",
+      "workload": "telemetry",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 328.22,
+      "elapsed": 979.8000000000001,
+      "framesDrawn": 24,
+      "pageMs": {
+        "p50": 2.839999999999918,
+        "p95": 8.5,
+        "max": 12.799999999999955,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.6800000000000637,
+        "p95": 2.2000000000000455,
+        "max": 3.1200000000000045,
+        "n": 24
+      },
+      "inputToSubmit": {
+        "p50": 29.280029296875,
+        "p95": 80.5,
+        "max": 102.320068359375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 38.06005859375,
+        "p95": 94.039794921875,
+        "max": 99.52001953125,
+        "n": 23
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.360000000000127,
+        "max": 18.519999999999982,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "worker",
+      "workload": "telemetry",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 266.17999999999995,
+      "elapsed": 973.82,
+      "framesDrawn": 34,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.04000000000007731,
+        "max": 0.05999999999994543,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 7.320000000000164,
+        "p95": 13.900000000000034,
+        "max": 18.25999999999999,
+        "n": 34
+      },
+      "inputToSubmit": {
+        "p50": 20.719970703125,
+        "p95": 93.66015625,
+        "max": 113.18017578125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 19.97998046875,
+        "p95": 103.460205078125,
+        "max": 111.4599609375,
+        "n": 33
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.519999999999982,
+        "max": 19.160000000000082,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "page",
+      "workload": "telemetry",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 107.86000000000001,
+      "elapsed": 1429.04,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 2.7200000000000273,
+        "p95": 8.359999999999957,
+        "max": 31.900000000000034,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 2.719970703125,
+        "p95": 8.360107421875,
+        "max": 31.820068359375,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.719970703125,
+        "p95": 52.6201171875,
+        "max": 83.02001953125,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.680000000000064,
+        "p95": 52.66000000000008,
+        "max": 84.07999999999993,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "replay",
+      "workload": "scroll",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 170.88,
+      "elapsed": 973.7800000000001,
+      "framesDrawn": 40,
+      "pageMs": {
+        "p50": 0.6200000000000045,
+        "p95": 1.0200000000000955,
+        "max": 2.840000000000032,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.32000000000005,
+        "p95": 1.0200000000000102,
+        "max": 1.580000000000041,
+        "n": 40
+      },
+      "inputToSubmit": {
+        "p50": 11.099853515625,
+        "p95": 67.56005859375,
+        "max": 94.5400390625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.66015625,
+        "p95": 83,
+        "max": 94.52001953125,
+        "n": 39
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 18.61999999999989,
+        "max": 18.719999999999914,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "shared",
+      "workload": "scroll",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 174.82,
+      "elapsed": 973.54,
+      "framesDrawn": 51,
+      "pageMs": {
+        "p50": 0.5400000000000773,
+        "p95": 0.9199999999999591,
+        "max": 1.740000000000009,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 0.31999999999993634,
+        "p95": 0.6800000000000637,
+        "max": 1.0199999999999818,
+        "n": 51
+      },
+      "inputToSubmit": {
+        "p50": 2.1201171875,
+        "p95": 25.5400390625,
+        "max": 42.300048828125,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.66015625,
+        "p95": 39.739990234375,
+        "max": 56.47998046875,
+        "n": 50
+      },
+      "pageInterval": {
+        "p50": 16.660000000000025,
+        "p95": 18.41999999999996,
+        "max": 18.620000000000005,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "worker",
+      "workload": "scroll",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 153.98,
+      "elapsed": 972.76,
+      "framesDrawn": 52,
+      "pageMs": {
+        "p50": 0.01999999999998181,
+        "p95": 0.03999999999996362,
+        "max": 0.060000000000002274,
+        "n": 60
+      },
+      "drawMs": {
+        "p50": 1.4400000000000546,
+        "p95": 2.319999999999993,
+        "max": 4.700000000000017,
+        "n": 52
+      },
+      "inputToSubmit": {
+        "p50": 9.0400390625,
+        "p95": 23.480224609375,
+        "max": 34.66015625,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.900146484375,
+        "p95": 34.93994140625,
+        "max": 39.340087890625,
+        "n": 51
+      },
+      "pageInterval": {
+        "p50": 16.660000000000025,
+        "p95": 16.82000000000005,
+        "max": 17.460000000000036,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    },
+    {
+      "mode": "page",
+      "workload": "scroll",
+      "frames": 60,
+      "burn": 8,
+      "isolated": true,
+      "startup": 675.86,
+      "elapsed": 1419.1,
+      "framesDrawn": 60,
+      "pageMs": {
+        "p50": 0.6799999999998363,
+        "p95": 1.300000000000182,
+        "max": 18.67999999999995,
+        "n": 60
+      },
+      "inputToSubmit": {
+        "p50": 0.679931640625,
+        "p95": 1.280029296875,
+        "max": 18.64013671875,
+        "n": 60
+      },
+      "drawGap": {
+        "p50": 16.659912109375,
+        "p95": 74.10009765625,
+        "max": 87.5400390625,
+        "n": 59
+      },
+      "pageInterval": {
+        "p50": 16.660000000000082,
+        "p95": 73.51999999999998,
+        "max": 87.53999999999996,
+        "n": 59
+      },
+      "size": [2000, 1400],
+      "condition": "every core busy"
+    }
+  ]
+}

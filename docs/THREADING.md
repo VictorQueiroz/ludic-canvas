@@ -1,0 +1,438 @@
+# Threaded rendering: a retained compositor in C++23
+
+**Status: proposed. Nothing here is implemented in the package, and no phase
+starts before the maintainer approves this document.** Tracker:
+[#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
+
+## Recommendation
+
+**Build one retained compositor in C++23 and run it off the main thread, on
+macOS, Linux, Windows and the web.** The main thread keeps React, Yoga, text
+measurement, text fields and accessibility. It sends layers and the motion that
+starts with them. The compositor keeps the layers, runs springs and scrolling on
+its own clock, and draws.
+
+The prototype supports this:
+
+1. **Motion survives a blocked main thread.** During a block of one second,
+   today's renderer stopped for 1014 ms in Chrome. The compositor's longest gap
+   was 19 ms. In WebKit it was 40 ms, or 24 ms with a timer of its own.
+2. **The same code draws everywhere.** The native build on macOS matched
+   Chrome's pixels exactly at four moments of a moving scene.
+3. **Shared memory is not needed.** Transferred buffers were as smooth in every
+   test. It stays an optional transport.
+4. **Text fields can stay exactly in place,** if the browser moves the field and
+   the pixels under it together. Every other method we tried was sometimes one
+   or two frames off.
+
+It also has limits that no design can remove:
+
+- **Browsers deliver input to the page's thread.** While that thread is blocked,
+  running motion continues, but a new press, key or drag waits. Only the
+  browser's own scrolling still responds, so scrolling keeps using it.
+- **It is not faster for ordinary updates.** React, layout and text cost the
+  same as before. A typed character reaches the canvas about 3 ms later at the
+  median, and up to one frame later at worst.
+
+## Architecture
+
+```text
+Main thread                               Compositor thread
+React → Yoga → text → layers + motion ──▶ retained layers
+Text fields, accessibility, input         springs and scrolling, own clock
+       ▲                                  batching → GLES 3 / WebGL 2
+       └── settled and interrupted ───────┘
+```
+
+| Part                 | Web                                        | Native                                                 |
+| -------------------- | ------------------------------------------ | ------------------------------------------------------ |
+| Compositor core      | C++23 as WebAssembly in a dedicated worker | The same C++23 on a `std::thread`                      |
+| Graphics             | WebGL 2 on an `OffscreenCanvas`            | OpenGL ES 3: ANGLE on macOS and Windows, Mesa on Linux |
+| Shaders              | The ones the package ships today           | The same source                                        |
+| Transport            | Transferred buffers, or shared memory      | An ordered queue in memory                             |
+| Clock                | The worker's animation frames, or a timer  | The display, with a timer as fallback                  |
+| Without a compositor | Today's renderer on the page's thread      | The same core, called inline                           |
+
+**What crosses.** The layer format already exists: version 2 of the
+[retained layer protocol](PORTABILITY.md#retained-layer-protocol), with motion.
+Each commit builds on the one before, so either transport delivers every commit, in
+order. An unchanged layer is a reference, so a commit during motion was 4.7 KB here,
+against 931 KB for the first frame.
+
+**Motion is exact, not streamed.** Springs and decay are closed formulas. Given
+the same start time, the compositor, the main thread and a browser animation
+compute the same position at any moment. Even the bounce at the end of a list
+starts at a calculated time, not at the first frame that notices it. So the main
+thread always knows where a layer is, for hit testing and accessibility, without
+asking.
+
+**One thread per graphics context.** Only the compositor touches it. There is no
+global active root: each root owns its compositor.
+
+## What was measured
+
+The [prototype](../tests/benchmarks/threading/compositor) is outside the
+published package. A 300-row list coasts while 24 cards and a text field follow
+springs, on a 2000 × 1400 canvas. `Today` is the current renderer on the page's
+thread. The [raw results](qualification/threading) hold these figures, except
+where a line says that a check was made by hand.
+
+Measured on an Apple M3 with 8 cores and 8 GB, in headless Chrome 159 and
+Playwright's WebKit 27.2, three runs each. Linux and Windows ran on GitHub's
+machines, which have no graphics card.
+
+### Motion with the main thread blocked
+
+Time between submitted frames over two seconds, in milliseconds. 60 Hz is 16.7.
+"Longest" is the worst gap in three runs.
+
+| Browser | Main thread                | Renderer           | 95th percentile | Longest |
+| ------- | -------------------------- | ------------------ | --------------: | ------: |
+| Chrome  | Free                       | Today              |            18.2 |      19 |
+|         |                            | Compositor         |            18.1 |      19 |
+|         | Blocked 40 of every 100 ms | Today              |            53.0 |      58 |
+|         |                            | Compositor         |            18.1 |      19 |
+|         | Blocked once for 1000 ms   | Today              |            18.0 |    1014 |
+|         |                            | Compositor         |            18.4 |      19 |
+|         |                            | With shared memory |            17.9 |      19 |
+| WebKit  | Free                       | Today              |            18.1 |      27 |
+|         |                            | Compositor         |            21.6 |      84 |
+|         | Blocked 40 of every 100 ms | Today              |            52.7 |      58 |
+|         |                            | Compositor         |            21.7 |      27 |
+|         | Blocked once for 1000 ms   | Today              |            17.8 |    1018 |
+|         |                            | Compositor         |            21.7 |      40 |
+|         |                            | With shared memory |            21.8 |      22 |
+|         |                            | With a timer       |            22.0 |      24 |
+
+- **One WebKit run with a free page had an 84 ms gap** in the compositor. The
+  other two stayed at 22 ms. The cause is unknown. Other checks were running on
+  the same Mac.
+- **WebKit gives workers about 51 animation frames a second,** not 60. A timer
+  brought it to 60 submissions. Whether each one reaches the screen needs a real
+  display.
+- The page committed new frames about ten times a second during the motion. That
+  did not disturb it.
+
+### The same code as a native program
+
+The main thread was busy for 40 of every 100 ms, then for one second. A separate
+input thread sent scroll events straight to the compositor.
+
+| Machine                | Graphics                          | Median gap | 95th percentile |   Longest | Input to drawn, median |
+| ---------------------- | --------------------------------- | ---------: | --------------: | --------: | ---------------------: |
+| Apple M3, macOS 27.2   | ANGLE on Metal                    |    16.7 ms |         22.3 ms |   24.0 ms |                11.9 ms |
+| GitHub, Ubuntu 24.04   | Mesa, in software                 |    15.1 ms |         17.4 ms |   22.7 ms |                20.6 ms |
+| GitHub, Windows Server | ANGLE on Direct3D 11, in software |  No result |       No result | No result |              No result |
+
+- **Pixels.** macOS matched Chrome on the same machine exactly: none of 11.2
+  million color values differed, at rest or at three moments of the motion. On
+  Linux the two sides use different software renderers. They differed by at most
+  12 of 255.
+- **Windows** drew the same scene as macOS, with at most 2 of 255 between them.
+  That check was made by hand, with identical input files.
+  Against Chromium on the same machine, three moments differed by at most 9. The
+  last had larger differences, up to 242, and the cause is not known.
+  Microsoft's software renderer drew only 3 frames in 4 seconds, so there is no
+  timing result for Windows.
+- **Not every copy of ANGLE works.** The one inside Firefox accepted every call on
+  Windows and returned an empty picture. The result above uses Electron's.
+- **Against today's renderer,** 195 of 11.2 million values differ, leaving out a
+  scrollbar that the prototype does not draw.
+- The thread, address and undefined-behavior sanitizers found nothing on
+  macOS, in runs made by hand.
+- macOS used the copy of ANGLE inside the system's WebKit. That is fine for an
+  experiment, but a product must ship its own.
+- These programs draw offscreen. There is no window, display timing or platform
+  text field in this evidence.
+
+### Text fields over moving content
+
+A text field is a real DOM element above the canvas. Recordings compared a
+marker drawn by the compositor with one in the element, in the same image. The
+field moves at up to about 2000 pixels a second, so one frame is up to 32 pixels.
+
+Distance between the two at the 95th percentile, in CSS pixels. The range covers
+all runs, three in Chrome and two in WebKit.
+
+| How the field follows                                   | Chrome, free | Chrome, blocked | WebKit, free | WebKit, blocked |
+| ------------------------------------------------------- | -----------: | --------------: | -----------: | --------------: |
+| The compositor reports positions                        |         4–20 |         374–382 |        35–42 |         353–387 |
+| The page computes the same motion every frame           |         1–32 |         373–376 |        12–37 |         360–365 |
+| A browser animation of the same motion                  |        31–32 |              32 |        31–74 |           40–47 |
+| **The browser moves the field and its pixels together** |            1 |               1 |            1 |               1 |
+
+- The first two stop when the page stops.
+- A browser animation keeps moving, but it and the worker's canvas reach the
+  screen through different paths. They were zero to two frames apart, and it
+  changed between runs. Predicting ahead by one frame fixed some runs and
+  doubled the error in others, so it is not a solution.
+- Giving the field's layer a surface of its own removes the question. Its pixels
+  and the element share one parent, and the browser moves that parent.
+
+WebKit was read from 25-per-second video, which is less sharp than Chrome's
+recorder. The prototype sets up the separate surface before the motion starts;
+doing that at the moment a spring begins is not tested.
+
+### Editing and accessibility
+
+In both browsers, the compositor gave the same results as today's renderer:
+
+- Typing into the field while it moved kept the text, the caret position and the
+  focus.
+- Keys pressed during a 600 ms block arrived in order afterwards.
+- Composition input into the moving field worked in Chrome. WebKit's was not
+  tested, because the test tool cannot send it.
+- All 326 accessibility nodes were present, with an identical tree. After a
+  coast, a row's position matched to 0.02 pixels.
+
+| Key press to…                          | Today, median / worst | Compositor, median / worst |
+| -------------------------------------- | --------------------: | -------------------------: |
+| The character in the field             |          0.1 / 0.9 ms |               0.1 / 0.1 ms |
+| Canvas text that depends on it, Chrome |             9 / 27 ms |                 18 / 37 ms |
+| The same, WebKit                       |            11 / 21 ms |                 15 / 38 ms |
+
+Each has nine key presses, so read them as an indication. While content moves,
+the page refreshes accessibility positions ten times a second. During a block
+they are out of date until it ends. No screen reader was tested.
+
+### The browser's own scrolling
+
+The browser scrolled ordinary elements holding tiles that a worker had drawn,
+with a text field among them. A smooth scroll of 1800 pixels began just before a
+one-second block, in Chrome:
+
+| Tiles drawn ahead | Memory | Page    | Longest gap | Empty area seen      |
+| ----------------- | -----: | ------- | ----------: | -------------------- |
+| 6, of 300 pixels  |  13 MB | Free    |       17 ms | None                 |
+| 6                 |  13 MB | Blocked |       50 ms | All of it, at 250 ms |
+| 12                |  25 MB | Blocked |       33 ms | None                 |
+
+The field stayed within 0.2 pixels of the tiles throughout. So native scrolling
+works during a block exactly as far as tiles are ready. Today's limit for them is
+16 MB per region.
+
+This used a scroll that the page started. Chrome's test interface sends wheel
+events through the page's thread, even over a plain list, so a person's wheel or
+finger during a block is **not measured here**.
+
+### Cost
+
+- **Download:** 37 KB for the WebAssembly and 2 KB for the worker, compressed.
+  The prototype does not draw images, lines, glows or backdrop effects yet, so
+  the real module will be larger. Today's renderer must stay as the fallback, so
+  this is added, not exchanged.
+- **Startup:** 59 ms against 46 ms today in Chrome, and 60 ms against 54 ms in
+  WebKit, with a free page. Across all conditions it added 4 to 18 ms.
+- **Memory:** not measured in total.
+
+### On machines without a graphics card
+
+GitHub's machines draw in software, a few frames a second. That is no guide to
+real hardware, but the comparison still holds. Chromium 156, 95th percentile:
+
+| Machine | Main thread              |   Today | Compositor |
+| ------- | ------------------------ | ------: | ---------: |
+| Linux   | Free                     |  270 ms |     316 ms |
+|         | Blocked once for 1000 ms | 1232 ms |     302 ms |
+| Windows | Free                     |  159 ms |     172 ms |
+|         | Blocked once for 1000 ms | 1159 ms |     174 ms |
+
+- A field and its pixels moved together stayed within 1.1 pixels on both.
+- Input suffers when drawing is this slow. On Linux, a key took at least 257 ms at
+  worst to reach the canvas through the compositor, against 15 ms today. The Linux
+  and Windows runs could count a frame drawn just before the edit arrived, so their
+  figures for this are lower limits. The Mac figures above were measured again
+  after that was fixed. Phase 2 must
+  decide whether to prefer today's renderer when there is no graphics card.
+- **Firefox on Windows** needed about 1.3 seconds for each frame, with either
+  renderer. Typing, accessibility and pixels matched, but motion says nothing.
+- **Firefox on Linux** gave the page no WebGL, and **WebKit on Linux** gave the
+  worker none. So neither has a result, and WebKit shows that a page can have
+  WebGL when a worker does not. The fallback must ask the worker, not the page.
+- The scrolling recording saw no motion on Windows. That test has results for
+  macOS and Linux only.
+
+### Limits of this evidence
+
+One Mac, headless browsers, no phone, no high-refresh screen and no window. Frame
+gaps are submissions, not light leaving a display. That comparison stays in
+[#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275). The scene has
+text, rectangles, borders, clips and springs on position and opacity. The
+prototype fades a layer by fading each shape in it, which is wrong where shapes
+overlap.
+
+## Answers
+
+### Is it faster?
+
+Smoother, not faster. It removes stalls from motion. It adds 4 to 18 ms to
+startup and up to a frame between an edit and the canvas. Page work is the same.
+
+An earlier experiment measured the alternatives. A worker that only replays
+drawing took no time off the page: about 3.3 ms per frame remained, because
+React, layout and text are the cost. A whole application in a worker stayed
+smooth, but lost text fields, accessibility and native scrolling. Those results
+are still in the [raw data](qualification/threading), in the files without
+`compositor` in their names. Run 1's `shared` rows there are invalid, because a
+frame could be overwritten while it was read. With every core busy, a drawing
+worker's gaps rose from 19 to 23 ms in Chrome. The compositor was not tested
+under that load.
+
+### What stays on the main thread, and how does it stay in step?
+
+React, Yoga, text, text fields, accessibility and input. Three rules keep them in
+step with the compositor:
+
+1. **Motion has one description.** Both sides compute positions from the same
+   formula and start time. Interrupting a spring starts the next one from the
+   computed position and speed.
+2. **A layer with a text field gets its own surface** while it moves, and the
+   browser moves both. Content drawn above the field has the same limit as
+   today: the element is on top.
+3. **Scroll regions use the browser's scroller** over tiles that the compositor
+   draws. Without that, a region scrolls in the canvas: a coast continues during
+   a block, but dragging waits for the page.
+
+`preventDefault`, focus and pointer capture do not change, because input stays on
+the page's thread.
+
+### Who owns Yoga and text measurement?
+
+The thread that runs React. `measureText`, `onLayout` and Yoga's callbacks need
+answers at once.
+
+### What if the application supplies its own WebGL context?
+
+That root keeps today's renderer. A context cannot move between threads, and the
+interface must draw between the application's own passes. Asking for the
+compositor together with a context is an error, not a silent fallback.
+
+### One worker per page or per application? What about a crash?
+
+One compositor per root. A worker that fails or stops answering is replaced, with
+a fresh canvas, because a transferred one cannot be taken back. All state is on
+the main thread, so the next commit restores the picture with full layers. After
+two failures the root uses today's renderer and reports why. A lost context is
+handled the same way, without a new worker. The prototype does not test recovery.
+
+A slow or failing application cannot stop another one's motion, but workers do
+share the graphics card. Sharing one context between roots stays useful for pages
+with many roots, where browsers drop contexts beyond 16. It moves later, as
+[#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309).
+
+### How are workers and WebAssembly packaged under strict security policies?
+
+As files next to the module that uses them, loaded by URL, never from a blob. A
+page needs `worker-src` and `script-src` for its own origin, `connect-src` for
+the module, and `'wasm-unsafe-eval'`, which layout already needs. The module is
+not threaded, so it never needs isolation headers. Phase 2 tests a strict policy.
+
+### Which browsers support each mode?
+
+First versions, from
+[MDN's compatibility data](https://github.com/mdn/browser-compat-data):
+
+| Need                                      | Chrome | Firefox | Safari and iOS |
+| ----------------------------------------- | -----: | ------: | -------------: |
+| WebGL on `OffscreenCanvas` in a worker    |     69 |     105 |             17 |
+| Animation frames in a worker              |     69 |      99 |           16.4 |
+| Module workers                            |     80 |     114 |             15 |
+| **Compositor**, all of the above          | **80** | **114** |         **17** |
+| Shared memory, with isolation             |     74 |      78 |           15.2 |
+| Isolation with `credentialless` embedding |     96 |     119 |  Not supported |
+
+Older browsers keep today's renderer. The root reports the mode it chose and why.
+Smooth motion was measured in Chrome and WebKit. Firefox ran the compositor, but
+only on a machine too slow to judge it.
+
+### What must move from TypeScript to C++, and in what order?
+
+1. Layer decoding, springs, scrolling and batching: the compositor core. Spring
+   sampling is already C++ and is used unchanged.
+2. The remaining drawing: images, lines, glows, backdrop effects and group
+   opacity.
+3. Nothing else is required. The painter stays in TypeScript on React's thread
+   unless [#134](https://github.com/VictorQueiroz/ludic-canvas/issues/134) finds
+   a gain in moving it.
+
+## Native hosts
+
+Today's experimental host is macOS only. It runs JavaScript on the thread that
+owns the window and draws with Skia. To meet the goal, it changes in two ways:
+
+- **JavaScript leaves the window's thread.** That thread then stays free for
+  platform text fields, accessibility and input, which it can send straight to
+  the compositor. This is what makes native better than the web here: dragging
+  also works while the application is busy.
+- **The compositor replaces Skia** for what the shared shaders cover. Skia
+  remains until images and effects match.
+
+Linux and Windows need a window, input, text fields and accessibility of their
+own. The compositor is the small part of that work. Keeping a platform text field
+in step with moving content on a native host is **not measured**. It needs a
+real window, and it is the first thing phase 4 must prove.
+
+## Phases
+
+Each ships alone and can be reverted alone. Today's renderer stays the default
+through phase 4.
+
+| Phase | Work                                                              | Default                          | Issue                                                                                                                              |
+| ----- | ----------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | The compositor core in C++23, tested on macOS, Linux and Windows  | Not used by the package          | [#310](https://github.com/VictorQueiroz/ludic-canvas/issues/310)                                                                   |
+| 2     | The web compositor in a worker, for layers without text fields    | Opt-in                           | [#317](https://github.com/VictorQueiroz/ludic-canvas/issues/317)                                                                   |
+| 3     | Text fields and native scrolling with the compositor              | Part of the same option          | [#318](https://github.com/VictorQueiroz/ludic-canvas/issues/318)                                                                   |
+| 4     | Native hosts: macOS first, then Linux and Windows                 | Experimental, as today           | [#319](https://github.com/VictorQueiroz/ludic-canvas/issues/319)                                                                   |
+| 5     | Make it the default on the web, with today's renderer as fallback | Needs evidence from real devices | [#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275), [#137](https://github.com/VictorQueiroz/ludic-canvas/issues/137) |
+| Later | Several roots share one context                                   | Opt-in                           | [#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309)                                                                   |
+
+Phases 2 and 4 need phase 1. Phase 3 needs phase 2. Shared memory is an optional
+step inside phase 2.
+
+## Rejected alternatives
+
+| Alternative                              | Why not                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| A worker that only replays drawing       | Takes no work off the page, and stops when the page stops                               |
+| The whole application in a worker (#311) | Loses text fields, accessibility and native scrolling, which #312 would have to rebuild |
+| Skia everywhere                          | Its web build is a 3 MB download, compressed, and the pictures would change             |
+| WebGPU everywhere                        | Missing or new in many browsers. The core can gain it later behind the same small layer |
+| A different renderer on each platform    | Today's situation. Every effect is written twice and drifts apart                       |
+| Shared memory as the base                | No smoother here, and needs headers that break embedded content                         |
+| Threaded WebAssembly                     | Needs shared memory, and nothing here waits for more cores                              |
+| Browser animations for all layers        | One surface per layer costs memory, and native hosts would need a second implementation |
+
+## Risks
+
+- **Two renderers on the web** until the default changes. Phase 1 starts with
+  tests that compare pixels between them.
+- **A field's own surface** costs memory and a handover at the start of motion.
+  A visible flash there would be worse than a one-frame lag.
+- **WebKit** gives workers uneven frames, and its CI already runs out of
+  graphics memory ([#306](https://github.com/VictorQueiroz/ludic-canvas/issues/306)).
+- **ANGLE** adds a large dependency to macOS and Windows builds.
+- **Silent fallback** hides problems, so every root reports its mode and reason.
+
+## Decisions needed
+
+| #   | Decision                                                     | Recommendation                                              |
+| --- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| 1   | Build the retained C++ compositor as described?              | Yes, starting with phase 1                                  |
+| 2   | OpenGL ES through ANGLE and Mesa as the one graphics layer?  | Yes. It keeps today's shaders and matched pixels exactly    |
+| 3   | Move text fields and their pixels together, on own surfaces? | Yes. It was the only method that stayed in place every time |
+| 4   | Accept that a blocked web page cannot take new canvas input? | Yes. Use the browser's scrolling where that matters         |
+| 5   | When may it become the web default?                          | After phase 3, with evidence from real phones and displays  |
+| 6   | Replace Skia in the native host?                             | Yes, once images and effects match                          |
+
+## Repeat the measurements
+
+```sh
+node tests/benchmarks/threading/compositor/measure.ts chrome results.json 3 motion
+node tests/benchmarks/threading/compositor/measure.ts chrome results.json 3 fields
+node tests/benchmarks/threading/compositor/measure.ts chrome results.json 3 rest
+```
+
+Each takes about a minute, adds to the same file and needs a quiet machine. The
+build needs LLVM and a WASI library; [build.ts](../tests/benchmarks/threading/compositor/build.ts)
+names the variables. Set `EGL` to an OpenGL ES library to include the native
+program.
