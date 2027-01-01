@@ -2,8 +2,8 @@
 
 This is the first portability milestone: a shared React UI runs in the browser
 and in a standalone macOS application using Hermes, native Yoga and Skia/Metal.
-The native entry point is experimental. [A Linux host](#the-linux-host) followed. Android, iOS and
-Windows hosts are future work; this milestone does not claim support for them.
+The native entry point is experimental. [Linux](#the-linux-host) and
+[Windows](#the-windows-host) hosts followed. Android and iOS hosts are future work; this milestone does not claim support for them.
 
 [PLATFORM.md](PLATFORM.md) describes where this is going: shared C++23 services with
 thin adapters for each platform.
@@ -141,6 +141,29 @@ display, or anything about Wayland or a fractional scale.
 
 `npm run native:build:desktop -- --headless` builds a host without windows, which runs the same contract on any
 system.
+
+### The Windows host
+
+It shares everything but the window with the Linux host, and draws through ANGLE over Direct3D 11.
+
+```sh
+npm run native:angle
+npm run native:build:desktop
+build/native/desktop/application/ludic-desktop.exe
+```
+
+The build needs Visual Studio with C++, Clang, CMake, Ninja and Python. Its directory holds the program and ANGLE's
+three libraries, which take 10.2 MB. Programs need Microsoft's Visual C++ runtime on the computer.
+
+- Text fields are Windows' own edit controls, painted over the compositor's picture. A half-transparent text color
+  shows opaque in them, and a field does not take the opacity of its node.
+- Accessibility tools see the semantic nodes through UI Automation. Text fields describe themselves, and come after
+  the other nodes of the window.
+- Pictures are copied through memory, and `nativeText` is not available, as on Linux.
+
+`npm run native:test:desktop` needs a logged-in session. The `native-windows` CI job runs it, with real input events
+and a UI Automation client. It does not show that an input method or a screen reader works, how smooth motion is on a
+real display, or what happens on displays with different scales.
 
 `examples/portable/App.tsx` is used unchanged by every host. The browser entry
 is available at `/examples/portable/` with `npm run test:browser:serve`.
