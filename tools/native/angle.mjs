@@ -126,7 +126,11 @@ async function unpack(name, { url, sha256 }, directory) {
   // The tar of macOS and Windows reads zip files too. Git for Windows has another, which does not, and which takes
   // the letter of a drive for the name of a computer.
   const { SystemRoot = 'C:\\Windows' } = process.env;
-  run(process.platform === 'win32' ? join(SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xf', archive, '-C', directory], toolchain);
+  run(
+    process.platform === 'win32' ? join(SystemRoot, 'System32', 'tar.exe') : 'tar',
+    ['-xf', archive, '-C', directory],
+    toolchain,
+  );
 }
 
 /** Licenses of what is in the libraries. Zlib's and Abseil's are also in them. */
@@ -146,6 +150,25 @@ async function licenses() {
   }
 }
 
+/** What only the build files for Windows ask for. */
+async function windows() {
+  const { sdk, sources } = pins.windows;
+  for (const [path, pin] of Object.entries(sources)) await checkout(join(source, path), pin);
+  // They name the newest SDK, which Visual Studio need not have.
+  for (const [file, named, own] of /** @type {const} */ ([
+    ['build/vs_toolchain.py', /^SDK_VERSION = '.*'$/m, `SDK_VERSION = '${sdk.version}'`],
+    ['build/toolchain/win/setup_toolchain.py', /^SDK_VERSION = '.*'$/m, `SDK_VERSION = '${sdk.version}'`],
+    ['build/config/win/BUILD.gn', /NTDDI_VERSION=NTDDI_\w+/, `NTDDI_VERSION=${sdk.name}`],
+  ])) {
+    const text = await readFile(join(source, file), 'utf8');
+    if (!named.test(text)) throw new Error(`${file} names no SDK`);
+    await writeFile(join(source, file), text.replace(named, own));
+  }
+  // The date of the build is that of the sources and this number.
+  await mkdir(join(source, 'chrome'), { recursive: true });
+  await writeFile(join(source, 'chrome/VERSION'), 'MAJOR=0\nMINOR=0\nBUILD=0\nPATCH=0\n');
+}
+
 /** The folder of the libraries, built if need be. */
 export async function angle() {
   const { platform } = process;
@@ -163,6 +186,7 @@ export async function angle() {
   const { angle: main, ...rest } = pins.sources;
   await checkout(source, main);
   for (const [path, pin] of Object.entries(rest)) await checkout(join(source, path), pin);
+  if (platform === 'win32') await windows();
   await unpack('clang.tar.xz', tools.clang, join(source, 'third_party/llvm-build/Release+Asserts'));
   if ('objdump' in tools)
     await unpack('objdump.tar.xz', tools.objdump, join(source, 'third_party/llvm-build/Release+Asserts'));

@@ -70,5 +70,14 @@
         "sha256": "636be64b81a72cb3ea7d8fe4639daef12522b70ef350c1a8eb5d25363a40cfa6"
       }
     }
+  },
+  "windows": {
+    "sdk": { "version": "10.0.26100.0", "name": "NTDDI_WIN11_GE" },
+    "sources": {
+      "tools/win": {
+        "url": "https://chromium.googlesource.com/chromium/src/tools/win",
+        "revision": "d72db9e3040567a7589e00c0ad7ddf25c3b070bc"
+      }
+    }
   }
 }
