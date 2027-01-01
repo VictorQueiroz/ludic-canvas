@@ -170,6 +170,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+      # Chrome and Edge link theirs in statically.
+      - name: Install Chromium for its OpenGL ES library
+        if: runner.os == 'Windows'
+        run: npx --no-install playwright install chromium
       - name: Execute the C++23 compositor contract
         shell: bash
         env:

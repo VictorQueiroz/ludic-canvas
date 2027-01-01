@@ -5,7 +5,7 @@
 //   npm run compositor:test -- --sanitize    also with the address, undefined and thread sanitizers
 //
 // CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE of WebKit on macOS and
-// of Chrome or Edge on Windows, and Mesa on Linux. EGL names another library, and GLES its second file if it
+// of Playwright's Chromium on Windows, and Mesa on Linux. EGL names another library, and GLES its second file if it
 // has one.
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
