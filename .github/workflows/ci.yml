@@ -89,7 +89,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- portable 2>&1 | tee build/native/ci/lint.log
+          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- portable compositor-macos 2>&1 | tee build/native/ci/lint.log
       - name: Check native rendering and Hermes/WASM behavior
         shell: bash
         run: |
