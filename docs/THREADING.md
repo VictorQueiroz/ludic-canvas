@@ -517,7 +517,8 @@ submitted pictures:
 - **Input during motion starts from what shows.** A page that was busy is behind the
   picture. A touch, wheel or key now takes the content from where the worker has it.
 - **Some motion stays on the page:** regions and layers with text fields, until phase 3,
-  native scrolling, regions with rows that are leaving, and coasts over 6000 pixels.
+  native scrolling, regions with rows that are leaving, regions with `scrollContent`, whose
+  rows only the application can choose, and coasts over 6000 pixels.
 - **A virtual list prepares every row that a coast will pass,** up to 6000 pixels, when
   the coast starts. Rows that are expensive to mount cost that frame more than today.
 - **Shared memory was left out.** Messages kept pictures as even as a free page does, so
