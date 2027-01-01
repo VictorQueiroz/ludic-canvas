@@ -588,31 +588,39 @@ No screen reader and no phone was tested.
 With `scrollMode: 'native'` or `'auto'` the browser scrolls a region, and the worker draws
 its tiles. A list of 1,800 pixels scrolled smoothly to its end in about 0.7 seconds, on a
 free page and on one blocked for a second. Each recording has 42 pictures. Chrome on the
-same Mac, one run each, headless:
+same Mac, headless. Three runs with 128 pixels differed by one picture at most. One run with 256:
 
 | Region and budget      | Tile height | Free page: pictures with a gap, largest gap | Blocked page: first gap |
 | ---------------------- | ----------: | ------------------------------------------: | ----------------------: |
 | 390 × 700 at 3x, 16 MB |         256 |                          38 or 39, 59% high |                 At once |
-|                        |         128 |                                 4, 21% high |            After 117 ms |
+|                        |         128 |                                 4, 21% high |     After 117 to 133 ms |
 | 900 × 600 at 2x, 16 MB |         256 |                          26 or 27, 52% high |                 At once |
-|                        |         128 |                                  1, 8% high |            After 150 ms |
+|                        |         128 |                                  1, 8% high |     After 133 to 150 ms |
 | The same, 32 MB        |         256 |                                        None |     After 183 to 250 ms |
 |                        |         128 |                                        None |     After 183 to 267 ms |
 
-TILES_WEBKIT
+**WebKit could not be measured well.** Its recordings have only four to six pictures of the
+same scroll, about 200 ms apart. On a free page one to three of them had a gap with 16 MB in
+most runs. While the page was blocked most recordings show nothing for about a second, so they do not
+say whether WebKit scrolls then.
 
 - **16 MB does not last for a second of fast scrolling.** It holds less than one more screen.
-  Once it is used up, every later picture is empty until the page is free. 32 MB only
-  doubles the time. So the limit stays, and `nativeScrollBudgetBytes` raises it.
+  Once it is used up, every later picture is empty until the page is free. 32 MB also
+  lasts for a quarter of a second at most. So the limit stays, and `nativeScrollBudgetBytes` raises it.
 - **Tiles are 128 pixels high instead of 256,** because a small tile wastes less of the
   budget above and below the screen. All of the budget is used. Once a region has moved,
   a quarter of what is not visible stays behind it and the rest is ahead.
 - **Where tiles run out, the region's background shows,** with the text fields and without
   the rest. The missing tiles are drawn when the page is free.
-- **Fields and pixels do not drift apart,** because both are in the scrolled element. The 95th
-  percentile was 0 pixels in every run. The largest values, 12 and 80 pixels in single
-  pictures, are fields over a gap or at the edge, where there is no row to compare with.
+- **Fields and pixels stay together,** because both are in the scrolled element: 0 pixels apart in
+  every picture of 36 recordings in Chrome, and at most 1 in 35 of 36 in WebKit. One had a
+  picture with 36. WebKit often shows rows before their fields, in up to five of the
+  six pictures. Chrome did so for one picture in 3 of 36 recordings.
 - **New content is a frame or two late.** A tile keeps its old pixels until then.
+- **Open: black tiles in Chromium with software rendering.** On GitHub's Linux machines, 12 of
+  580 pages opened with every tile but the first one black, and it stayed so until the content
+  changed. It did not happen in 700 openings on a Mac, also with software rendering. The cause is not
+  known. The compositor does not run without a graphics card unless it is told to.
 - **A layer that passes over a region makes it scroll in the canvas.** If the page is blocked
   before it can arrange that, the layer passes under the tiles.
 
