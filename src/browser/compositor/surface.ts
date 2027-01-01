@@ -225,11 +225,13 @@ export class CompositorSurface {
     if (!this.#motion.size) return undefined;
     this.#sample();
     const transforms: Record<number, LayerTransform> = {};
-    for (const { id, layerMatrix, paintedLayer } of nodes) {
-      if (!layerMatrix || !paintedLayer) continue;
-      const { props, dpr, parent } = paintedLayer;
-      transforms[id] = layerTransform(this.#presented(id, props), dpr, parent && transforms[parent.id]);
-    }
+    for (const { layerMatrix, paintedLayer, scrollLayer } of nodes)
+      for (const layer of [layerMatrix && paintedLayer, scrollLayer]) {
+        if (!layer) continue;
+        const { id, props, dpr, parent } = layer;
+        const shown = { ...this.#presented(id, props), ...(layer === scrollLayer && scrollLayer.held) };
+        transforms[id] = layerTransform(shown, dpr, parent && transforms[parent.id]);
+      }
     return transforms;
   }
   close() {

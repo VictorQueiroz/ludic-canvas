@@ -2,7 +2,7 @@ import { present } from '../present.ts';
 import type { Recording, RenderContext, TextureResource } from '../platform/contracts.ts';
 import { intersect, layerBounds } from '../platform/layer-geometry.ts';
 import type { Box, HostNode } from './nodes.ts';
-import type { PaintedLayer } from './presence/origin.ts';
+import { sameContent, type PaintedLayer } from './presence/origin.ts';
 import type { PaintFrame } from './paint.ts';
 
 interface Position {
@@ -387,12 +387,26 @@ export class PaintCache {
     return texture;
   }
 
+  /** The layer of a region that the host scrolls moves every frame. Its content stays the same. */
+  #slides({ space: old, length }: Span, next: Space, from: Position) {
+    const { layer } = next;
+    if (!old.layer || !layer?.scrolls || !sameContent(old.layer, layer) || old.x !== next.x || old.y !== next.y)
+      return false;
+    for (let i = from.visible; i < from.visible + length.visible; i++) {
+      const node = this.#source?.visible[i];
+      // A clip inside was cut by the region's, so it cannot be moved.
+      if (!node || node.hitLayer !== layer.id || !sameClip(node.clip, layer.clip)) return false;
+    }
+    return true;
+  }
+
   #copy(span: Span, next: Space, from: Position) {
     const { space: old, length } = span;
+    const slides = old.layer !== next.layer && this.#slides(span, next, from);
     if (
       // A freshly placed layer may have identical local coordinates but new world geometry.
       old.armed !== next.armed ||
-      old.layer !== next.layer ||
+      (old.layer !== next.layer && !slides) ||
       old.opacity !== next.opacity ||
       old.scale !== next.scale ||
       old.input !== next.input
@@ -464,6 +478,13 @@ export class PaintCache {
       return false;
     for (let i = from.visible; i < from.visible + length.visible; i++) {
       const node = present(last.visible[i], 'recorded node');
+      if (slides && layer) {
+        node.abs = layerBounds(layer.matrix, node.layerBox ?? node.abs);
+        if (node.shownOrigin) {
+          if (node.shownLayout) this.#surface.stage(node);
+          node.shownOrigin.space = layer;
+        }
+      }
       if (moved) {
         const box = node.layerBox ?? node.abs;
         const next = { ...box, x: box.x + dx, y: box.y + dy };

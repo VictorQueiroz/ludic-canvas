@@ -67,6 +67,7 @@ export interface RuntimeContext {
   pendingBranches?: Set<HostNode>;
   nativeScrollSupported?: boolean;
   hostPlacesLayers?: boolean;
+  hostedScrolls?: import('./motion/hosted-scrolls.ts').HostedScrolls | undefined;
   scrollPlaced?: (node: HostNode) => boolean;
 }
 

@@ -1,3 +1,4 @@
+import { HostedScrolls } from './motion/hosted-scrolls.ts';
 import type { HostedTransitions } from './motion/hosted-transitions.ts';
 import { HostedValues } from './motion/hosted-values.ts';
 import { commitMirror, type MirroredLayout } from './engine/mirror.ts';
@@ -338,6 +339,7 @@ export class UiRuntime {
       selectionColor: this.selectionColor,
       reducedMotion: this.reducedMotion,
     };
+    const scrolls = HostedScrolls.plays(batch) ? this.ctx.hostedScrolls : undefined;
     let measured = false;
     const changed = new Set<HostNode>();
     let layoutMs = 0,
@@ -394,6 +396,7 @@ export class UiRuntime {
       }
       this.ctx.touchGlide?.step(now);
       if (this.#destroyed) return;
+      if (scrolls) for (const n of this.#scrollNodes) if (!n.overscrollY) scrolls.prepare(n, now);
       // Sample before measuring, not during traversal: an earlier sibling or
       // native tile may read a derived value from a later scroll region.
       if (followers) for (const [value, node] of followers) value.follow(node.scrollY, now);
@@ -469,13 +472,17 @@ export class UiRuntime {
         // not write to the logical scroll position or the native driver.
         n.elastic = undefined;
         n.overscrollY = 0;
-      } else if (n.overscrollY !== 0) stepOverscroll(n, now);
+      } else if (n.overscrollY !== 0) {
+        stepOverscroll(n, now);
+        scrolls?.prepare(n, now);
+      }
     }
     this.#presentation?.capture(paintFrame, size);
     let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
     this.blends?.begin();
     this.transitions?.begin(paintFrame);
+    scrolls?.begin(this.#scrollNodes);
     const paintStart = observer ? this.#scheduler.now() : 0;
     let accepted: (() => void) | undefined;
     try {
@@ -489,10 +496,11 @@ export class UiRuntime {
         }
         this.#painter.paint(
           root,
-          { ...paintFrame, dt: measured ? 0 : dt, nativeScrolling: this.#presentation?.active },
+          { ...paintFrame, dt: measured ? 0 : dt, scrolls, nativeScrolling: this.#presentation?.active },
           true,
         );
         this.transitions?.submit(batch);
+        scrolls?.submit(batch, now, this.#scheduler.now());
         accepted = this.ctx.timelines?.stage(batch, now);
       } finally {
         if (observer) paintEnd = this.#scheduler.now();
@@ -509,6 +517,7 @@ export class UiRuntime {
     this.#presentedSize = this.#size;
     this.#painter.surface.finish(true);
     this.transitions?.accepted();
+    scrolls?.accepted();
     this.blends?.finish(true);
     hosted?.finish(true);
     accepted?.();

@@ -30,6 +30,7 @@ import { backingLimit, managedBacking } from './browser/backing.ts';
 import { KeyboardInset } from './browser/keyboard.ts';
 import { YogaLayout } from './wasm/layout.ts';
 import type { CompositorSurface } from './browser/compositor/surface.ts';
+import { HostedScrolls } from './runtime/motion/hosted-scrolls.ts';
 import { HostedTransitions } from './runtime/motion/hosted-transitions.ts';
 import type { LayerAnimationEvent, RenderContext } from './platform/contracts.ts';
 import { watchSurface } from './browser/surface-activity.ts';
@@ -447,6 +448,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           if (runtime) {
             runtime.ctx.hostPlacesLayers = false;
             runtime.transitions = undefined;
+            runtime.ctx.hostedScrolls = undefined;
           }
         }
         textures?.invalidate();
@@ -564,6 +566,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     if (compositor) {
       runtime.ctx.hostPlacesLayers = true;
       runtime.transitions = new HostedTransitions();
+      runtime.ctx.hostedScrolls = new HostedScrolls();
     }
     const { frames } = runtime;
     Object.assign(runtime.theme, options.theme);

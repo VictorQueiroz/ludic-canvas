@@ -23,6 +23,10 @@ export interface PaintedLayer extends LayerSpace {
   clip: Box | undefined;
   cull: Box | undefined;
   omitIfEmpty: boolean;
+  /** The host scrolls a region by moving this layer. */
+  scrolls?: boolean;
+  /** Where input stopped the host's scroll. The host moves on until it gets the next frame. */
+  held?: Partial<LayerProperties>;
 }
 const sameBox = (a: Box | undefined, b: Box | undefined) =>
   a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
@@ -34,8 +38,6 @@ const placement = [
   'anchorX',
   'anchorY',
   'opacity',
-  'translateX',
-  'translateY',
   'scaleX',
   'scaleY',
   'rotation',
@@ -44,6 +46,15 @@ const placement = [
 ] as const satisfies readonly (keyof LayerProperties)[];
 /** Whether everything in the layer would be painted alike. A parent that stayed the same is the same object. */
 export function samePaintedLayer(a: PaintedLayer, b: PaintedLayer) {
+  return (
+    sameContent(a, b) &&
+    a.matrix.every((value, i) => value === b.matrix[i]) &&
+    a.props.translateX === b.props.translateX &&
+    a.props.translateY === b.props.translateY
+  );
+}
+/** Whether the layers hold the same commands, wherever each one has been moved to. */
+export function sameContent(a: PaintedLayer, b: PaintedLayer) {
   return (
     a.id === b.id &&
     a.group === b.group &&
@@ -55,7 +66,6 @@ export function samePaintedLayer(a: PaintedLayer, b: PaintedLayer) {
     a.omitIfEmpty === b.omitIfEmpty &&
     sameBox(a.clip, b.clip) &&
     sameBox(a.cull, b.cull) &&
-    a.matrix.every((value, i) => value === b.matrix[i]) &&
     placement.every((key) => a.props[key] === b.props[key])
   );
 }

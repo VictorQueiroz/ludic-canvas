@@ -83,11 +83,13 @@ import {
   type AnimatableProperty,
   type Transition,
 } from './motion/transition-spec.ts';
+import type { ScrollRun } from './motion/hosted-scrolls.ts';
 import { blendSpec, type StateBlend } from './motion/state-blend.ts';
 import { retarget, settledTween, sampleTween, type Tween } from './motion/channel.ts';
 
 type StatePaint = (key: 'background' | 'borderColor' | 'color' | 'tint', c: Rgba, alpha?: number) => Rgba;
 export interface PaintFrame {
+  scrolls?: import('./motion/hosted-scrolls.ts').HostedScrolls | undefined;
   transitions?: import('./motion/hosted-transitions.ts').HostedTransitions | undefined;
   /** Differential checks only: preserve scissors but submit every primitive. */
   disableCulling?: boolean;
@@ -207,7 +209,10 @@ export class Painter {
     if (this.#surface && !staged) this.surface.finish(true);
     this.transforms = undefined;
     if (frame.batch.openLayer)
-      for (const node of this.visible) if (node.layerMatrix) (this.transforms ??= {})[node.id] = node.layerMatrix;
+      for (const { id, layerMatrix, scrollLayer } of this.visible) {
+        if (layerMatrix) (this.transforms ??= {})[id] = layerMatrix;
+        if (scrollLayer) (this.transforms ??= {})[scrollLayer.id] = scrollLayer.matrix;
+      }
   }
 
   #measured?: HostNode[];
@@ -1282,9 +1287,14 @@ export class Painter {
       this.#f = { ...this.#f, batch: emptyRenderer };
       if (this.#recording) this.#cache.detach();
     }
+    const run = this.#surface && scrolls && childClip ? f.scrolls?.get(node) : undefined;
+    if (scrolls || node.scrollLayer) node.scrollLayer = undefined;
     try {
-      for (const child of children)
-        this.#node(child, ax + ox * scale, ay + oy * scale, opacity, childClip, scale, inputEnabled && pe !== 'none');
+      if (run && childClip)
+        this.#scrolled(node, run, ax, ay, w, h, opacity, childClip, scale, inputEnabled && pe !== 'none');
+      else
+        for (const child of children)
+          this.#node(child, ax + ox * scale, ay + oy * scale, opacity, childClip, scale, inputEnabled && pe !== 'none');
     } finally {
       this.#f = previousFrame;
     }
@@ -1303,23 +1313,90 @@ export class Painter {
       const shown = showThumb(node, f.now, this.#defaults, this.#scale);
       if (shown > 0) {
         if (node.thumb) this.#indicators.push(node.thumb);
-        const { length, start, track, width, inset } = geometry(node);
+        const { length, start, track, travel, extent, width, inset } = geometry(node);
         const edge = (track + width) / 2;
         const left = across ? ax + start + inset : ax + w - edge;
         const top = across ? ay + h - edge : ay + start + inset;
         const thumbW = across ? length - 2 * inset : width;
         const thumbH = across ? width : length - 2 * inset;
-        if (this.#overlaps(clip, left, top, left + thumbW, top + thumbH))
+        if (this.#overlaps(clip, left, top, left + thumbW, top + thumbH)) {
+          // The host moves the thumb along with the content.
+          const moved = run?.placed && f.batch.openLayer ? start * d : 0;
+          if (run?.placed && f.batch.openLayer) {
+            run.placed.thumb = (travel / extent) * d;
+            f.batch.openLayer(run.thumb, this.#shift(w * d, h * d, across ? moved : 0, across ? 0 : moved));
+          }
           b.rect(
-            left * d,
-            top * d,
+            left * d - (across ? moved : 0),
+            top * d - (across ? 0 : moved),
             thumbW * d,
             thumbH * d,
             fade(this.#color('#80808073'), opacity * shown),
             (width * d) / 2,
           );
+          if (run?.placed) f.batch.closeLayer?.();
+        }
       }
     } else node.thumb = undefined;
+  }
+
+  #shift(w: number, h: number, translateX: number, translateY: number) {
+    return {
+      ...{ x: 0, y: 0, w, h, anchorX: 0, anchorY: 0, opacity: 1, translateX, translateY },
+      ...{ scaleX: 1, scaleY: 1, rotation: 0, cornerRadius: 0, clip: false },
+    };
+  }
+  /** The content of a region that the host is scrolling: all that it will pass, in a layer that it moves. */
+  #scrolled(
+    node: HostNode,
+    run: ScrollRun,
+    ax: number,
+    ay: number,
+    w: number,
+    h: number,
+    opacity: number,
+    clip: Box,
+    scale: number,
+    inputEnabled: boolean,
+  ) {
+    const { batch, dpr } = this.#f;
+    const parent = this.#layer;
+    const across = horizontal(node);
+    const moved = -node.paintedScrollY * scale * dpr;
+    const props = this.#shift(w * dpr, h * dpr, across ? moved : 0, across ? 0 : moved);
+    const shown = parent?.cull ? intersect(clip, parent.cull) : clip;
+    const before = run.range.start * scale;
+    const along = (run.range.end - run.range.start) * scale - viewportOf(node) * scale;
+    const bounds = parent ? layerBounds(parent.matrix, clip) : clip;
+    const layer: PaintedLayer = {
+      parent,
+      group: false,
+      units: scale,
+      props,
+      dpr,
+      id: run.content,
+      scrolls: true,
+      cull: across
+        ? { ...shown, x: shown.x + before, w: shown.w + along }
+        : { ...shown, y: shown.y + before, h: shown.h + along },
+      omitIfEmpty: false,
+      matrix: layerTransform(props, dpr, parent?.matrix),
+      clip: parent?.clip ? intersect(parent.clip, bounds) : bounds,
+      alpha: parent?.alpha ?? 1,
+      scale: parent?.scale ?? 1,
+    };
+    if (!run.layer || !samePaintedLayer(run.layer, layer)) run.layer = layer;
+    node.scrollLayer = this.#layer = run.layer;
+    run.placed = { content: scale * dpr, thumb: 0, across };
+    batch.openLayer?.(run.content, props);
+    try {
+      const top = across ? ay : ay + (node.props.scrollContent?.origin ?? 0) * scale;
+      for (const child of node.paintOrder()) this.#node(child, ax, top, opacity, undefined, scale, inputEnabled);
+    } finally {
+      this.#layer = parent;
+      batch.closeLayer?.();
+    }
+    this.#markChanging();
   }
 
   /** TextBatch: its rectangles, then its texts, each on whole device pixels as layout would put a node. */

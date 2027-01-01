@@ -1,4 +1,5 @@
 import { present } from '../present.ts';
+import type { ScrollPath } from '../runtime/motion/hosted-scrolls.ts';
 import type { HostNode } from '../runtime/nodes.ts';
 import { maxScroll, viewportOf } from '../runtime/scroll-axis.ts';
 import { scrollRouteVisible } from './scroll-visibility.ts';
@@ -10,11 +11,15 @@ type Running = { target: number; time: number };
 export type ScrollSeek = Running | { target: number; running: Running | undefined };
 
 const running = (seek: ScrollSeek | undefined) => seek && ('running' in seek ? seek.running : seek);
+const approach = 55;
 const clamp = (n: HostNode, offset: number) => Math.max(0, Math.min(offset, maxScroll(n)));
 
 // Native scrolling may advance between frames. Never substitute a canvas target for its live offset.
 export const stepTarget = (node: HostNode) =>
-  clamp(node, node.scrollDriver?.getOffset() ?? node.scrollSeek?.target ?? node.scrollY);
+  clamp(
+    node,
+    node.scrollDriver?.getOffset() ?? node.scrollSeek?.target ?? node.ctx.hostedScrolls?.shown(node) ?? node.scrollY,
+  );
 
 function visible(node: HostNode) {
   if (node.ctx.hostPlacesLayers && node.hitLayer !== undefined && node.ctx.scrollPlaced?.(node) === false) return false;
@@ -38,7 +43,7 @@ function sample(node: HostNode, seek: Running | undefined, now: number) {
   const elapsed = Math.max(0, now - seek.time);
   seek.time += elapsed;
   // Exponential approach: after 55 ms the remaining distance has fallen by 1/e.
-  const remaining = (seek.target - node.scrollY) * Math.exp(-elapsed / 55);
+  const remaining = (seek.target - node.scrollY) * Math.exp(-elapsed / approach);
   if (node.ctx.motionPreferences?.reducedMotion || Math.abs(remaining) < 0.5) {
     // A frame inside the clock callback may settle the old motion before
     // the new destination has a start time. Keep that reservation alive.
@@ -47,11 +52,24 @@ function sample(node: HostNode, seek: Running | undefined, now: number) {
   } else node.scrollY = seek.target - remaining;
 }
 
+/** The rest of a region's way to its destination. */
+export function seekPath(node: HostNode): ScrollPath | undefined {
+  const seek = running(node.scrollSeek);
+  if (!seek) return;
+  const target = clamp(node, seek.target);
+  const distance = target - node.scrollY;
+  const duration = approach * Math.log(2 * Math.abs(distance));
+  const left = (t: number) => (t < duration ? distance * Math.exp(-t / approach) : 0);
+  return { duration, step: approach / 4, at: (t) => target - left(t), slope: (t) => left(t) / approach };
+}
+
 /** Keep an inner viewport stationary under the gesture. Do not reset its
  * own accumulating destination or cross a modal boundary. */
 export function interruptAncestorSeeks(node: HostNode) {
   for (let current = node; current.parent && !current.props.modal; current = current.parent) {
-    if (current.parent.scrollSeek) current.parent.scrollSeek = undefined;
+    if (!current.parent.scrollSeek) continue;
+    current.parent.ctx.hostedScrolls?.catchUp(current.parent);
+    current.parent.scrollSeek = undefined;
   }
 }
 
