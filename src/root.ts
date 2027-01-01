@@ -63,7 +63,7 @@ export interface UIOptions {
   /** Set false to disable canvas text selection without disabling native editing. */
   textSelection?: boolean | TextSelectionOptions;
   canvas: HTMLCanvasElement;
-  /** Default scroll presentation. auto uses supported browser-native surfaces, otherwise canvas. */
+  /** How regions scroll unless they say otherwise. Default: canvas. auto uses the browser's own scrolling where it can. */
   scrollMode?: ScrollMode;
   /**
    * Trackpad scrolling past the end of a canvas-scrolled region stretches it and springs back, as the system's
@@ -91,7 +91,10 @@ export interface UIOptions {
   fonts?: readonly FontSource[];
   assets?: ImageAssets | AssetResolver;
   theme?: Partial<UITheme>;
-  /** Defaults to true. Set false and call frame() from the game's loop. */
+  /**
+   * Draw whenever something changed, or every frame when sharing `context`. Defaults to true. Set false and call
+   * frame() from the game's loop. After a change the root cannot see, call `frames.request()`.
+   */
   autoStart?: boolean;
   /** Collect runtime stage timings and counts. Default: false. Adds measurement overhead. */
   profile?: boolean;
@@ -229,6 +232,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
     generation = 0,
     liveImages = 0,
     raf = 0,
+    unsubscribe: (() => void) | undefined,
     running = false,
     last = 0,
     resting = false;
@@ -508,7 +512,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       drawing &&
       new NativeScrollManager(canvas, a11y, drawing, {
         edge: options.nativeElasticScroll ? () => !!runtime && !runtime.reducedMotion : undefined,
-        mode: options.scrollMode ?? 'auto',
+        mode: options.scrollMode ?? 'canvas',
         budget: options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET,
         ownedContext: !options.context,
         clear: () => {
@@ -563,6 +567,8 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         microtask: (callback) => queueMicrotask(callback),
       },
     });
+    // A page's lists coast, so these do too.
+    runtime.ctx.touchMomentum = true;
     if (compositor) {
       runtime.ctx.hostPlacesLayers = true;
       runtime.transitions = new HostedTransitions();
@@ -718,7 +724,13 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         if (running) return;
         running = true;
         last = 0;
+        // An engine that shares its context draws over the interface each frame, so that one is always drawn again.
+        const always = Boolean(options.context);
+        const schedule = () => {
+          raf ||= requestAnimationFrame(tick);
+        };
         const tick = (now: number) => {
+          raf = 0;
           if (!running || destroyed) return;
           try {
             root.frame(now);
@@ -727,12 +739,15 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             report(error);
             return;
           }
-          raf = requestAnimationFrame(tick);
+          if (always) schedule();
         };
-        raf = requestAnimationFrame(tick);
+        schedule();
+        unsubscribe = frames.subscribe(schedule);
       },
       stop() {
         running = false;
+        unsubscribe?.();
+        unsubscribe = undefined;
         cancelAnimationFrame(raf);
         raf = 0;
         last = 0;

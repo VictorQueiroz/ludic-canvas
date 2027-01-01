@@ -23,10 +23,14 @@ async function settled(page: Page) {
 }
 const act = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).dispatchEvent('click');
 
-for (const scroll of ['canvas', 'native']) {
-  test.describe(`${scroll} scrolling`, () => {
+for (const [name, query] of [
+  ['canvas scrolling', 'scroll=canvas'],
+  ['native scrolling', 'scroll=native'],
+  ['the automatic loop', 'scroll=canvas&automatic'],
+]) {
+  test.describe(`${name}`, () => {
     test.beforeEach(async ({ page }) => {
-      await page.goto(`/tests/browser/frames/?scroll=${scroll}`);
+      await page.goto(`/tests/browser/frames/?${query}`);
       await expect(page.getByRole('button', { name: 'Target' })).toBeAttached();
       await settled(page);
     });

@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { createScrollHandle, createUI, Image, Text, useAnimatedValue, View } from '../../../src/index.ts';
 import { present } from '../../../src/present.ts';
 
-const mode = new URLSearchParams(location.search).get('scroll') === 'native' ? 'native' : 'canvas';
+const query = new URLSearchParams(location.search);
+const mode = query.get('scroll') === 'native' ? 'native' : 'canvas';
+const automatic = query.has('automatic');
 const canvas = present(document.querySelector('canvas'), 'canvas');
 const output = present(document.querySelector('output'), 'output');
 const picture = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#f0f"/></svg>')}`;
@@ -85,13 +87,19 @@ ui.render(<Scene />);
 let queued = 0;
 let drawn = 0;
 const frames = present(ui.frames, 'frame requests');
-frames.subscribe(() => {
-  queued ||= requestAnimationFrame((now) => {
-    queued = 0;
-    ui.frame(now);
-    drawn++;
+const frame = ui.frame.bind(ui);
+ui.frame = (now) => {
+  drawn++;
+  return frame(now);
+};
+if (automatic) ui.start();
+else
+  frames.subscribe(() => {
+    queued ||= requestAnimationFrame((now) => {
+      queued = 0;
+      ui.frame(now);
+    });
   });
-});
 for (const name of [...Object.keys(actions), 'update', 'exit', 'image', 'value', 'snap']) {
   const button = document.createElement('button');
   button.textContent = name;

@@ -100,6 +100,7 @@
     "test:package": "node tools/test-package.mjs",
     "test:types": "attw --pack . --profile esm-only --exclude-entrypoints engine.wasm layout.wasm compositor.wasm default-font.png",
     "test:browser": "playwright test",
+    "compare:dom": "node tests/compare/measure.ts",
     "test:browser:serve": "vite --config vite.browser.config.ts",
     "test:performance": "playwright test --config playwright.performance.config.ts",
     "test:consumer": "playwright test --config playwright.consumer.config.ts",

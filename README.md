@@ -170,7 +170,7 @@ WebGL or WebGPU batches + MSDF font atlases
 
 The library owns layout, rendering, animation and input. Your application owns game state, simulation, persistence, audio and assets. Supply image URLs or a resolver, register font atlases, and customize theme tokens. No game schema, asset catalog or ECS is bundled.
 
-Automatic drawing starts by default. For a game-owned loop, pass `autoStart: false` and call `ui.frame(now)` after the game renders. A page that is mostly still can draw only when `ui.frames` asks for it. A transparent overlay canvas works independently of the game's renderer. Set `renderer: 'auto'` to prefer WebGL 2 with WebGL 1 fallback. An explicit `'webgl2'` or `'webgl1'` requires that version. Omit the option to keep WebGL 1 or to use the supplied context. Both versions support shared contexts; the UI changes GL state and the engine must reset its state cache before its next pass.
+Automatic drawing starts by default, and draws only when something changed. For a game-owned loop, pass `autoStart: false` and call `ui.frame(now)` after the game renders. A transparent overlay canvas works independently of the game's renderer. Set `renderer: 'auto'` to prefer WebGL 2 with WebGL 1 fallback. An explicit `'webgl2'` or `'webgl1'` requires that version. Omit the option to keep WebGL 1 or to use the supplied context. Both versions support shared contexts; the UI changes GL state and the engine must reset its state cache before its next pass.
 
 For a dedicated WebGPU surface in a secure context, pass `renderer: 'webgpu'`. The root loads its instanced pipeline on demand and selects half-precision color interpolation if the adapter exposes `shader-f16`. This mode uses canvas scrolling; shared WebGL contexts and forced native scrolling are not supported. If initialization fails, retry with `renderer: 'auto'` on a **fresh** canvas. After WebGPU device loss, destroy and recreate the root.
 
@@ -288,10 +288,9 @@ overscan, controlled selection and logical keyboard/gamepad focus. Ordinary
 The [performance lab](https://libraries.ludic-canvas.victorqueiroz.dev/performance/)
 compares matched retained/windowed workloads and preserves raw measurements.
 
-Browser roots automatically use native overflow containing rendered canvas tiles
-for supported scrolling panels. The browser supplies momentum while React, Yoga
-and the application's frame loop retain their existing ownership. Use
-`scrollMode="canvas"` per region or `scrollMode: 'canvas'` in `createUI` to select
-canvas presentation. Shared contexts, custom gestures and unsupported layouts
-fall back automatically. See the [scrolling contract](docs/SCROLLING.md) for
-the support boundary, tile budget and snapshot timing.
+Regions scroll on the canvas and coast after a touch drag. Use `scrollMode="auto"`
+per region or `scrollMode: 'auto'` in `createUI` to let the browser scroll copied
+canvas tiles instead, which keeps moving while the page is busy. Shared contexts,
+custom gestures and unsupported layouts then fall back to the canvas. See the
+[scrolling contract](docs/SCROLLING.md) for the support boundary, tile budget and
+snapshot timing.

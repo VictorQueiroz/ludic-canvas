@@ -397,7 +397,7 @@ export interface ViewProps extends Omit<CommonProps, 'role' | 'onPress'> {
   scrollAxis?: 'vertical' | 'horizontal';
   /** Mirror this region's clamped offset in CSS pixels before paint. Use one value per region. */
   scrollValue?: import('./motion/animated-value.ts').AnimatedValue;
-  /** Coast after a canvas touch drag, handing residual travel to participating ancestors. Off by default. */
+  /** Coast after a canvas touch drag, handing residual travel to participating ancestors. On in browsers, off elsewhere. */
   touchMomentum?: boolean;
   /** Canvas window: total logical height and the logical Y corresponding to child layout Y zero. */
   scrollContent?: { height: number; origin: number };

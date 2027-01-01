@@ -32,9 +32,20 @@ export function watchSurface(
   for (const type of ['pointerdown', 'focusin', 'selectionchange', 'visibilitychange'])
     document.addEventListener(type, changed, options);
   window.addEventListener('blur', changed, options);
+  // Editors and the compositor's canvas lie over this one, so its borders and its place in the parent matter too.
   const sizes = new ResizeObserver(changed);
   sizes.observe(canvas);
-  signal.addEventListener('abort', () => sizes.disconnect(), { once: true });
+  if (canvas.parentElement) sizes.observe(canvas.parentElement);
+  const edges = new ResizeObserver(changed);
+  edges.observe(canvas, { box: 'border-box' });
+  signal.addEventListener(
+    'abort',
+    () => {
+      sizes.disconnect();
+      edges.disconnect();
+    },
+    { once: true },
+  );
   // Zoom and moving to another display change the backing scale without resizing the canvas.
   const density = () => {
     const media = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
