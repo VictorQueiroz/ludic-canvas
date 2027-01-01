@@ -175,7 +175,10 @@ layout. Both versions allow **8 — TextRun** only on hosts with native text.
 Fields 1–4 hold a positive 24-bit run ID, x, y and positive draw scale. Fields
 5–12 carry premultiplied RGBA for the base and emphasis colors. Run IDs are
 not texture slots. Do not reassign an ID while a displayed or retained frame
-can still reference it. Version 2 adds these records:
+can still reference it. Fields 13–14 are zero for a whole run. With draw and
+text version 2 they can instead hold 2 and a one-based fragment index. The
+origin is still the paragraph origin. Reject other formats and invalid indices.
+Version 2 adds these records:
 
 - **9 — LayerOpen.** Fields 1–15 are id, x, y, width, height, anchorX, anchorY,
   opacity, translateX, translateY, scaleX, scaleY, rotation, corner radius and
@@ -619,7 +622,7 @@ offset for each UTF-16 boundary. Atlas roots include trailing spaces; reuse resu
 for unchanged strings. A portable root can instead supply a `nativeText`
 provider with `shape`, `carets`, `range` and `release`, paired with a renderer
 that supports `textRun`. The native entry accepts `nativeText: true` only
-when the bridge advertises `textVersion: 1`, provides all four methods
+when the bridge advertises text version 1 or 2, provides all four methods
 and has a renderer supporting opcode 8.
 Independently of shaping, a host can receive focused caret changes via
 `textCaret(surface, x, y, width, height)` in logical surface coordinates.
@@ -647,7 +650,13 @@ width probes cannot evict that run while command replay still needs it.
 `reusePaint` borrows only the live paint slot and never a measurement-only
 run. A native selection uses UTF-16 offsets into plain, unwrapped
 text. Keep rich markup and uppercase transformation off for that text.
-`Text` spans need atlas text. A host with native text reports an error for them.
+Native spans require `shapeSpans` and `textFragment`. The bridge advertises
+`textVersion: 2` with `shapeTextSpans` and draw version 2. Shape one paragraph
+with sorted UTF-16 ranges. The first unit of a composed character sets its
+style. Return visual fragments in draw order, including unstyled gaps (span
+index −1). All fragments share one handle, line breaks and selection geometry.
+The painter uses their bounds for backgrounds and decorations. Older hosts
+still support plain text and reject spans.
 
 On a shaping host, pass a dedicated `TextBatchHandle` to each `TextBatch`
 from the core entry. Give the node an explicit size, then call

@@ -1,13 +1,17 @@
-import type { TextStyle } from '../gfx/font.ts';
+import type { ShapedRun, TextStyle } from '../gfx/font.ts';
 export interface NativeTextRun {
   /** Positive 24-bit run ID. Do not recycle it while a frame may still reference it. */
   id: number;
   width: number;
   height: number;
+  /** Visual fragments in draw order. A span of -1 uses the paragraph style. */
+  runs?: ShapedRun[];
 }
 
 export interface NativeTextProvider {
   shape(text: string, style: TextStyle, width: number, weight: number, selection: boolean): NativeTextRun;
+  /** Shape the full string once, including style.spans. Fragments share the returned handle. */
+  shapeSpans?(...args: Parameters<NativeTextProvider['shape']>): NativeTextRun & { runs: ShapedRun[] };
   release(id: number): void;
   range(id: number, start: number, end: number): readonly (readonly [number, number, number, number])[];
   /** The x of the caret before each UTF-16 unit of a run shaped for a selection, and after the last. */
@@ -199,6 +203,8 @@ export interface LayerAnimationEvent {
 
 /** Premultiplied RGBA, top-left origin, device-pixel draw coordinates. */
 export interface RenderContext {
+  /** Draw just one zero-based fragment at the paragraph origin. */
+  textFragment?(id: number, fragment: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba): void;
   textRun?(id: number, x: number, y: number, scale: number, color: Rgba, emphasis: Rgba): void;
   readonly recording?: Recording;
   /** Gaussian tint. Light contains the local center, sigma in pixels and floor fraction. */

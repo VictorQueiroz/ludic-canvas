@@ -110,6 +110,11 @@ public:
         const auto entry = table.find(static_cast<uint32_t>(id));
         if (entry == table.end() || !entry->second)
           throw std::runtime_error("Unknown native text run in frame");
+        const auto format = record[13], fragment = record[14];
+        if ((format != 0 || fragment != 0) &&
+            (version != 2 || format != 2 || fragment < 1 || fragment > 0xffffff ||
+             std::floor(fragment) != fragment || static_cast<size_t>(fragment) > entry->second->fragments.size()))
+          throw std::runtime_error("Invalid native text fragment or version");
         const auto [slot, inserted] = next.text.emplace(entry->first, entry->second);
         if (!inserted && slot->second != entry->second)
           throw std::runtime_error("Conflicting native text handles");

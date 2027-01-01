@@ -6,7 +6,10 @@ import type { NativeTextProvider } from '../../src/platform/contracts.ts';
 import type { ImageBridge } from '../../src/platform/native-images.ts';
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
-  textVersion?: number;
+  shapeTextSpans?(
+    surface: number,
+    ...args: Parameters<NativeTextProvider['shape']>
+  ): ReturnType<NonNullable<NativeTextProvider['shapeSpans']>>;
   textCaret?(surface: number, x?: number, y?: number, width?: number, height?: number): void;
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
   releaseText(surface: number, id: number): void;

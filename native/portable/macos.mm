@@ -920,7 +920,7 @@ int main(int argc, const char **argv) {
         bridge.setProperty(rt, "version", 1);
         bridge.setProperty(rt, "surfaceVersion", 1);
         bridge.setProperty(rt, "drawVersion", 2);
-        bridge.setProperty(rt, "textVersion", 1);
+        bridge.setProperty(rt, "textVersion", 2);
         uint32_t nextSurface = 0;
         auto view = [&](const jsi::Value &id) -> LCView * {
           auto v = surfaces[@(id.asNumber())];
