@@ -373,18 +373,21 @@ test('optional reactor from the installed tarball mirrors one root without isola
     filter: (path) => !path.split(/[\\/]/).some((part) => part === 'node_modules' || part === 'dist'),
   });
   await useArtifact(project);
+  // The guide's own opt-in code, compiled against the packed declarations.
+  await cp(join(root, 'docs/mirror.ts'), join(project, 'src/mirror.ts'));
   await writeFile(
     join(project, 'src/main.tsx'),
     `
 import {useLayoutEffect} from 'react';
 import {createHeadlessHost,createPortableUI,RecordingRenderer,FontBook,View} from 'ludic-canvas/core';
 import {prepareEngine,YogaLayout} from 'ludic-canvas/engine';
-import engine from 'ludic-canvas/engine.wasm?url';
+import {start} from './mirror';
 import yoga from 'ludic-canvas/layout.wasm?url';
 
 async function run(){
  const mode=location.search;
- const runtime=await prepareEngine(mode==='?off'?undefined:()=>WebAssembly.compileStreaming(fetch(mode==='?missing'?'/missing.wasm':mode==='?abi'?yoga:engine)));
+ const broken=mode==='?missing'?'/missing.wasm':mode==='?abi'?yoga:undefined;
+ const runtime=broken?await prepareEngine(()=>WebAssembly.compileStreaming(fetch(broken))):await start(mode==='?on');
  const layout=await YogaLayout.load(yoga);
  const mirror=runtime.attach(layout);
  const host=createHeadlessHost({width:100,height:100});
@@ -466,22 +469,20 @@ test('packed shaping is absent from atlas builds and fetched only on demand', as
     join(project, 'node_modules/ludic-canvas/cli/templates/shared/fonts/Interface.ttf'),
     join(project, 'src/Interface.ttf'),
   );
+  await cp(join(root, 'docs/shaping.ts'), join(project, 'src/shaping.ts'));
   await writeFile(
     join(project, 'src/main.tsx'),
     `
+import {loadShaper} from './shaping';
 import font from './Interface.ttf?url';
 async function run(){
  if(!location.search)return 'atlas';
- try{
-  const response=await fetch(font);
-  if(!response.ok)throw new Error('Font unavailable');
-  const {createShaper}=await import('ludic-canvas/shaping');
-  const shaper=await createShaper(await response.arrayBuffer());
-  const run=shaper.shape('AV',{size:20,font:'ui'},Infinity,0);
-  const count=shaper.glyphs(run.id).length;
-  shaper.release(run.id);
-  return 'glyphs:'+count;
- }catch{return 'atlas-fallback';}
+ const shaper=await loadShaper(font);
+ if(!shaper)return 'atlas-fallback';
+ const run=shaper.shape('AV',{size:20,font:'ui'},Infinity,0);
+ const count=shaper.glyphs(run.id).length;
+ shaper.release(run.id);
+ return 'glyphs:'+count;
 }
 run().then(mode=>document.body.dataset.mode=mode);
 `,

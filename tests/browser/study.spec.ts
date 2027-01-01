@@ -39,17 +39,23 @@ test('failed local setup leaves a readable landing page without motion controls'
   await expect(page.getByRole('link', { name: /Start building/ })).toHaveAttribute('href', '/guide/');
 });
 
-test('runtime guide exposes keyboard-copyable recovery code and rollback', async ({ page, browserName }) => {
+test('runtime guide exposes keyboard-copyable opt-in code and rollback', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Clipboard permissions for installed Chromium');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('http://127.0.0.1:6174/guide/#runtime-choice');
   const section = page.locator('#runtime-choice');
-  await expect(section).toContainText('offline atlases');
-  const copy = section.locator('[data-copy-code]');
-  await copy.focus();
-  await copy.press('Enter');
-  await expect(copy).toHaveText('Copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('recoverCanvas(previous)');
+  await expect(section).toContainText('Returning to an earlier version');
+  for (const [title, code] of [
+    ['Recovering a canvas', 'recoverCanvas(previous)'],
+    ['Opting in to the engine', 'prepareEngine('],
+    ['Opting in to shaping', 'createShaper('],
+  ] as const) {
+    const copy = section.getByRole('button', { name: `Copy ${title} code` });
+    await copy.focus();
+    await copy.press('Enter');
+    await expect(copy).toHaveText('Copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(code);
+  }
   await section.locator('a[href="#motion-study"]').click();
   await expect(page).toHaveURL(/#motion-study$/);
 });

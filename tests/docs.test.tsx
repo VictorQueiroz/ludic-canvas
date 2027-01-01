@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -76,6 +77,53 @@ describe('documentation pages', () => {
         expect(html, id).toContain(`<section id="${id}"`);
       }
     }
+  });
+
+  it('links only to pages and anchors that exist', () => {
+    const anchors = new Map([...pages].map(([path, html]) => [path, new Set(all(html, /\sid="([^"]+)"/g))]));
+    const files = renderFiles();
+    const broken: string[] = [];
+    let checked = 0;
+    for (const [path, html] of pages)
+      for (const href of all(html, /<a [^>]*?href="([^"]+)"/g).map(decode)) {
+        const url = new URL(href, `https://site.test/${path}`);
+        if (url.host !== 'site.test') continue;
+        const target = url.pathname.slice(1);
+        // Measurements and other files are served as they are, outside the rendered pages.
+        if (!anchors.has(target) && (files.has(target) || existsSync(join('docs/public', target)))) continue;
+        checked++;
+        if (!anchors.has(target) || (url.hash && !anchors.get(target)?.has(decodeURIComponent(url.hash.slice(1)))))
+          broken.push(`/${path} → ${href}`);
+      }
+    expect(broken).toEqual([]);
+    expect(checked).toBeGreaterThan(100);
+  });
+
+  it('imports only what the package exports in its examples', async () => {
+    const entries: Record<string, object> = {
+      'ludic-canvas': await import('../src/index.ts'),
+      'ludic-canvas/core': await import('../src/core.ts'),
+      'ludic-canvas/engine': await import('../src/engine.ts'),
+      'ludic-canvas/motion': await import('../src/motion/index.ts'),
+      'ludic-canvas/native': await import('../src/native.ts'),
+      'ludic-canvas/shaping': await import('../src/shaping.ts'),
+    };
+    const types = new Set(readReference().map(({ name }) => name));
+    const code = [...pages.values()].flatMap((html) =>
+      all(html, /<code(>[\s\S]*?<)\/code>/g).map((block) => decode(all(block, />([^<]*)</g).join(''))),
+    );
+    const unknown: string[] = [];
+    let checked = 0;
+    for (const source of code)
+      for (const [, names, module] of source.matchAll(/import\s*\{([^}]*)\}\s*from '(ludic-canvas[^'?]*)'/g))
+        for (const entry of (names ?? '').split(',').map((name) => name.trim())) {
+          if (!entry) continue;
+          const name = nth(entry.replace(/^type /, '').split(' as '), 0);
+          checked++;
+          if (!(name in (entries[module ?? ''] ?? {})) && !types.has(name)) unknown.push(`${name} from ${module}`);
+        }
+    expect(unknown).toEqual([]);
+    expect(checked).toBeGreaterThan(20);
   });
 
   it('publishes the schema as packaged and maps the listed pages', () => {

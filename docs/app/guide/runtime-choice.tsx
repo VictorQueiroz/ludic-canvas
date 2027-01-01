@@ -1,15 +1,91 @@
 import { Code } from '../code.tsx';
+import mirror from '../../../docs/mirror.ts?raw';
 import recovery from '../../../docs/recovery.ts?raw';
+import shaping from '../../../docs/shaping.ts?raw';
 
 export function RuntimeChoice() {
   return (
     <>
       <p>
-        Keep the default TypeScript renderer, Yoga layout and offline atlases unless you are running a controlled
-        comparison. A worker for a motion scene does not move your React tree, input handlers or game loop. Check{' '}
-        <code>player.threaded</code> after startup and recovery. It describes canvas ownership, not display latency.
+        Keep the defaults: the TypeScript renderer, Yoga layout and font atlases made ahead of time. No approved
+        comparison supports replacing them. Everything below is off until you ask for it, and each part can be removed
+        on its own.
       </p>
 
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Option</th>
+              <th>Consider it when</th>
+              <th>See what you got</th>
+              <th>Go back</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <a href="#motion-compositor">Motion scene</a> in a worker
+              </td>
+              <td>A decorative animation must keep moving while the page is busy</td>
+              <td>
+                <code>player.threaded</code>, after startup and after recovery
+              </td>
+              <td>
+                Pass your own canvas without <code>recoverCanvas</code>
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <a href="#compositor-worker">Interface drawn in a worker</a>
+              </td>
+              <td>Springs and touch coasts must survive long tasks</td>
+              <td>
+                <code>ui.rendererInfo</code>: <code>backend</code>, and <code>skipped</code> for the reason it was not
+                used
+              </td>
+              <td>
+                Remove <code>compositor</code> from <code>createUI</code>
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <a href="#webgpu">WebGPU</a> or WebGL 2
+              </td>
+              <td>You have compared it with WebGL 1 on your own devices</td>
+              <td>
+                <code>ui.rendererInfo</code>
+              </td>
+              <td>
+                Remove <code>renderer</code>
+              </td>
+            </tr>
+            <tr>
+              <td>C++ engine mirror</td>
+              <td>You want to check commits against the engine. It makes nothing faster</td>
+              <td>
+                <code>runtime.mode</code> and <code>runtime.reason</code>
+              </td>
+              <td>
+                Pass no loader to <code>prepareEngine</code>
+              </td>
+            </tr>
+            <tr>
+              <td>Shaped text</td>
+              <td>You need kerned Latin glyph positions for your own renderer</td>
+              <td>Whether the shaper loaded</td>
+              <td>Remove the import and the HarfBuzz peer</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>
+        A worker does not move your React tree, input handlers or game loop. These values describe which path runs, not
+        how soon a frame reaches the display. After any change, destroy the root and create it again on a fresh canvas.
+      </p>
+
+      <h3>Who owns the canvas</h3>
       <p>
         Give a dedicated container and its canvas a CSS size. For a library-owned surface, recovery replaces the
         transferred canvas and teardown removes it. For an application canvas, the callback must return a fresh element.
@@ -22,24 +98,50 @@ export function RuntimeChoice() {
         {recovery}
       </Code>
 
-      <h3>Optional experiments</h3>
-
+      <h3>Engine mirror</h3>
       <p>
-        In packages exposing <code>ludic-canvas/engine</code>, call <code>prepareEngine</code> once per thread with a
-        loader that compiles the matching <code>ludic-canvas/engine.wasm</code>. Inspect <code>mode</code> and{' '}
-        <code>reason</code> before attaching to each owned portable layout. The mirror repeats committed changes; it is
-        not a production renderer. Destroy the UI before disposing its attachment. Pass no loader on restart to return
-        to TypeScript alone.
+        The mirror repeats committed changes in <code>engine.wasm</code> (about 82 KB compressed). It is not a
+        production renderer: TypeScript still does layout, input and drawing. Use JavaScript and Wasm from the same
+        installation. Call <code>attach</code> on each portable layout you own, and destroy that UI before disposing its
+        attachment.
       </p>
 
+      <Code lang="typescript" title="Opting in to the engine">
+        {mirror}
+      </Code>
+
+      <h3>Shaped text</h3>
       <p>
-        Shaping is unavailable in the published 0.12.0 package. Use only an experimental tarball that exports{' '}
-        <code>./shaping</code> and declares the HarfBuzz peer. For single-face horizontal LTR experiments only, install
-        the optional <code>harfbuzzjs@1.6.4</code> peer and dynamically import <code>createShaper</code> from{' '}
-        <code>ludic-canvas/shaping</code>. Supply a licensed font as an ArrayBuffer. Preserve font, binding and HarfBuzz
-        notices. The measured example adds a 444,394-byte module plus JavaScript and a 109,428-byte font. One Chrome 159
-        desktop probe took 47.3 ms to initialize; that is not a budget. This does not provide complete bidi, fallback or
-        glyph rasterization. Remove the opt-in and use packaged offline atlases to revert.
+        Install the optional peer <code>harfbuzzjs@1.6.4</code> and supply a font file. Projects that do not import{' '}
+        <code>ludic-canvas/shaping</code> never download either. It returns glyph positions; it does not draw them, and
+        text in your interface keeps using atlases.
+      </p>
+
+      <Code lang="typescript" title="Opting in to shaping">
+        {shaping}
+      </Code>
+
+      <ul>
+        <li>
+          <b>Cost.</b> The HarfBuzz module is 444,394 bytes before compression, plus its JavaScript and your font. The
+          example font is 109,428 bytes. In one desktop Chrome, starting took 47.3 ms. That is one observation, not a
+          budget.
+        </li>
+        <li>
+          <b>License.</b> You need the right to serve the font file itself, not only an atlas made from it. Keep the
+          notices of the font, harfbuzzjs (MIT) and HarfBuzz.
+        </li>
+        <li>
+          <b>Limits.</b> One font face and horizontal Latin text. Other scripts, right-to-left text and a fallback font
+          throw an error. Keep the atlas path for them.
+        </li>
+      </ul>
+
+      <h3>Returning to an earlier version</h3>
+      <p>
+        Pin the exact <code>ludic-canvas</code> version and commit your lockfile. To go back, restore the previous
+        manifest and lockfile together, run <code>npm ci</code> and rebuild, so that the JavaScript, Wasm and fonts
+        match. If you host those files yourself, restore them in the same deployment.
       </p>
     </>
   );
