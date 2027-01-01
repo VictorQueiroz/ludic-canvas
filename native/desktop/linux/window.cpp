@@ -94,7 +94,7 @@ Modifiers modifiers(GdkModifierType state) {
   return {.shift = (state & GDK_SHIFT_MASK) != 0,
           .control = (state & GDK_CONTROL_MASK) != 0,
           .alt = (state & GDK_ALT_MASK) != 0,
-          .meta = (state & (GDK_META_MASK | GDK_SUPER_MASK)) != 0};
+          .meta = (state & GDK_META_MASK) != 0 || (state & GDK_SUPER_MASK) != 0};
 }
 
 /** GTK counts the middle button as the second. Browsers count from zero, and give the right one the second bit. */
@@ -384,7 +384,7 @@ GtkHostWindow::Item GtkHostWindow::makeField(const Node &node) {
                            g_signal_stop_emission_by_name(buffer, "insert-text");
                      }),
                      this);
-  g_signal_connect(item.text, "preedit-changed", G_CALLBACK(+[](GtkWidget *text, char *written, gpointer data) {
+  g_signal_connect(item.text, "preedit-changed", G_CALLBACK(+[](GtkWidget *text, const char *written, gpointer data) {
                      if (const auto found = self(data).items_.find(self(data).keyOf(text));
                          found != self(data).items_.end())
                        found->second.composing = written != nullptr && *written != '\0';

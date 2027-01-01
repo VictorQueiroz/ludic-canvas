@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 3.28)
 project(LudicDesktop LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# There are no modules, and clang-tidy cannot read what Ninja would prepare for them.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET 26.0)
 endif()

@@ -69,6 +69,7 @@ jobs:
           path: .toolchain/native
           key: native-linux-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/native/dependencies.json', 'tools/native/parts.mjs') }}
       - name: Build Hermes, Yoga and the Linux host
+        id: build
         shell: bash
         run: |
           set -euo pipefail
@@ -81,6 +82,8 @@ jobs:
           node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- desktop desktop-linux 2>&1 | tee build/native/ci/linux-lint.log
       # Software drawing on a display that nobody sees. It proves no timing.
       - name: Check windows, input, text fields and accessibility
+        # What the analysis finds does not hide what the tests find.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
