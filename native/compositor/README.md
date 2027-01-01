@@ -66,7 +66,7 @@ npm run compositor:test -- --sanitize
 
 ## Compare pixels
 
-The same 11 scenes go through the renderer the package ships, the WebAssembly module and the native program.
+The same 13 scenes go through the renderer the package ships, the WebAssembly module and the native program.
 Two more, a spring and a scroll that bounces, go through the last two.
 
 ```sh
