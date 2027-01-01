@@ -151,7 +151,7 @@ try {
   };
   console.log(npm(['ci', '--no-audit', '--no-fund'], project));
   let main = await readFile(join(project, 'src/main.tsx'), 'utf8');
-  const marker = 'const info = ui!.frame(now);';
+  const marker = 'const info = hud.frame(now);';
   if (!main.includes(marker)) throw new Error('Qualification instrumentation marker changed');
   main = main.replace(
     marker,
