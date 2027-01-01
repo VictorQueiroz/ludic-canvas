@@ -8,7 +8,8 @@ import { present } from '../../src/present.ts';
 import { createReport, servePage, wait, type State } from './page.ts';
 
 const output = process.argv[2] ?? 'build/devices';
-const adb = (...args: string[]) => execFileSync('adb', args, { encoding: 'utf8', timeout: 30_000 }).trim();
+const adb = (...args: string[]) =>
+  execFileSync('adb', args, { encoding: 'utf8', timeout: 30_000, maxBuffer: 2 ** 26 }).trim();
 const shell = (command: string) => adb('shell', command);
 const page = await servePage();
 const report = createReport(output);
@@ -103,7 +104,18 @@ const passed = await report.run(async () => {
     after: visible,
   });
   // Press the keyboard's own keys, so that text arrives from the input method.
-  const windows = shell('uiautomator dump --windows /sdcard/windows.xml > /dev/null; cat /sdcard/windows.xml');
+  const dump = () => shell('uiautomator dump --windows /sdcard/windows.xml > /dev/null; cat /sdcard/windows.xml');
+  let windows = dump();
+  // While it is still setting itself up, the keyboard has closed on its own with the field still focused. A person
+  // taps again. Count it, and keep the device's log below.
+  let reopened = 0;
+  while (!/content-desc="b"/i.test(windows) && (await page.read()).focus === 'Camp name' && reopened < 3) {
+    reopened++;
+    await tap('Camp name');
+    await wait(3000);
+    windows = dump();
+  }
+  environment.keyboardReopened = reopened;
   writeFileSync(join(output, 'windows.xml'), windows);
   for (const letter of 'base') {
     const bounds = new RegExp(`content-desc="${letter}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i').exec(
@@ -150,4 +162,5 @@ const passed = await report.run(async () => {
   environment.screen = [width, height];
 });
 screenshot('end');
+writeFileSync(join(output, 'logcat.txt'), shell('logcat -d -v time'));
 process.exit(passed ? 0 : 1);
