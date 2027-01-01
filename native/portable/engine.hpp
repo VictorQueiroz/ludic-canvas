@@ -2,9 +2,11 @@
 #include "layout.hpp"
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <hermes/hermes.h>
 #include <jsi/jsi.h>
 #include <map>
+#include <optional>
 #include <thread>
 
 namespace lc {
@@ -23,8 +25,14 @@ public:
   void evaluate(const std::string &source, const std::string &name);
   void load(const std::filesystem::path &path);
   void pump();
+  /** Milliseconds until the next timer, if there is one. */
+  [[nodiscard]] std::optional<double> untilTimer() const;
   void shutdown();
   [[nodiscard]] double now() const;
+  /** The same clock, for any thread, also after the engine. */
+  [[nodiscard]] std::function<double()> clock() const;
+  /** From any thread: makes the script throw, now or when it next runs. */
+  void interrupt();
   std::vector<std::string> errors;
   [[nodiscard]] size_t layoutCount() const { return layouts_.size(); }
   [[nodiscard]] size_t nodeCount() const;

@@ -126,7 +126,7 @@ await run('cmake', [
 ]);
 await run('cmake', [
   ...['--build', join(output, 'app'), '-j', jobs],
-  ...(skia ? [] : ['--target', product, 'ludic-contract']),
+  ...(skia ? [] : ['--target', product, 'ludic-contract', 'ludic-script-test']),
 ]);
 const bundle = join(output, 'bundle');
 await mkdir(bundle, { recursive: true });
@@ -159,6 +159,8 @@ await run(join(hermesBuild, 'bin/hermes'), [
   '-O',
   // Or closures of a loop would all see its last turn.
   '-Xes6-block-scoping',
+  // So that a busy application can be ended.
+  ...(skia ? [] : ['-emit-async-break-check']),
   '-emit-binary',
   '-out',
   join(bundle, 'app.hbc'),

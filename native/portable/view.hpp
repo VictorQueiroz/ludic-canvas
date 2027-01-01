@@ -25,13 +25,23 @@ using namespace lc;
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual;
 @property(nonatomic) NSInteger focusedKey;
 @property(nonatomic) BOOL syncing;
+@property(nonatomic) BOOL replaying;
 - (BOOL)emit:(NSDictionary *)event;
+// Whether the event is settled: the application took it, or `fallback` runs once it has declined it.
+- (BOOL)emit:(NSDictionary *)event otherwise:(dispatch_block_t)fallback;
+- (BOOL)listens;
+// The user has typed what the application has yet to see, so its value for this editor is out of date.
+- (BOOL)isAhead:(NSNumber *)key;
 // For hosts that place their editors another way.
 - (void)mountEditor:(NSView *)editor key:(NSNumber *)key;
 - (void)unmountEditor:(NSView *)editor key:(NSNumber *)key;
 - (void)placeEditor:(NSView *)editor node:(NSDictionary *)node frame:(NSRect)frame;
 - (void)sync:(NSArray *)nodes;
 - (BOOL)focusKey:(NSInteger)key;
+// As focusKey:, without telling the application.
+- (BOOL)moveFocus:(NSInteger)key;
+- (void)announceFocus:(NSInteger)key;
+- (BOOL)selectText:(NSInteger)key;
 - (BOOL)selectEditor:(NSInteger)key;
 - (void)observeEditorPress:(NSPoint)windowPoint;
 - (void)editChanged:(id)sender;
@@ -48,4 +58,5 @@ using namespace lc;
 @property(nonatomic) BOOL terminating;
 @end
 
+jsi::Object inputEvent(jsi::Runtime &rt, NSDictionary *event);
 NSArray *applySemanticDelta(NSArray *prior, std::span<const uint8_t> packet);
