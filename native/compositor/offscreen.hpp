@@ -27,7 +27,7 @@ public:
 
 private:
   using Name = void *;
-  void *egl_ = nullptr, *gles_ = nullptr;
+  void *egl_ = nullptr, *gles_ = nullptr, *device_ = nullptr;
   Name display_ = nullptr, config_ = nullptr, context_ = nullptr, surface_ = nullptr;
   bool ownDisplay_ = false;
   int width_ = 0, height_ = 0;
@@ -35,6 +35,7 @@ private:
 
   Offscreen() = default;
   [[nodiscard]] bool start();
+  void stop();
   template <class Function> Function *entry(const std::string &name) const;
 };
 } // namespace lc::compositor

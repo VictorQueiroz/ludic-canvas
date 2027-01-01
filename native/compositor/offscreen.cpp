@@ -15,6 +15,17 @@
 namespace lc::compositor {
 namespace {
 #ifdef _WIN32
+/** ANGLE has a display for each device context, which must be a window's. This one is never shown. */
+void *openDevice() {
+  return GetDC(CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, nullptr, nullptr));
+}
+void closeDevice(void *device) {
+  const auto context = static_cast<HDC>(device);
+  const HWND window = WindowFromDC(context);
+  ReleaseDC(window, context);
+  DestroyWindow(window);
+}
+constexpr bool deviceForEach = true;
 // The other libraries of ANGLE lie beside the one named, not beside this program.
 void *load(const std::string &path) {
   return reinterpret_cast<void *>(LoadLibraryExA(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH));
@@ -23,6 +34,9 @@ void *symbol(void *library, const std::string &name) {
   return reinterpret_cast<void *>(GetProcAddress(static_cast<HMODULE>(library), name.c_str()));
 }
 #else
+void *openDevice() { return nullptr; }
+void closeDevice(void * /*device*/) {}
+constexpr bool deviceForEach = false;
 void *load(const std::string &path) { return dlopen(path.c_str(), RTLD_NOW); }
 void *symbol(void *library, const std::string &name) { return dlsym(library, name.c_str()); }
 #endif
@@ -38,6 +52,9 @@ template <class Function> Function *Offscreen::entry(const std::string &name) co
     for (const char *prefix : {"egl", "EGL_"})
       if (void *found = symbol(library, prefix + name); found != nullptr)
         return reinterpret_cast<Function *>(found);
+  // Extensions and newer functions need not be exported.
+  if (void *get = symbol(egl_, "eglGetProcAddress"); get != nullptr)
+    return reinterpret_cast<Function *>(reinterpret_cast<void *(*)(const char *)>(get)(("egl" + name).c_str()));
   return nullptr;
 }
 
@@ -62,35 +79,51 @@ bool Offscreen::start() {
   const auto initialize = entry<int(void *, int *, int *)>("Initialize");
   const auto choose = entry<int(void *, const int *, void **, int, int *)>("ChooseConfig");
   const auto create = entry<void *(void *, void *, void *, const int *)>("CreateContext");
-  if (getDisplay == nullptr || initialize == nullptr || choose == nullptr || create == nullptr)
+  const auto error = entry<int()>("GetError");
+  if (error == nullptr || getDisplay == nullptr || initialize == nullptr || choose == nullptr || create == nullptr) {
+    std::fputs("The EGL library lacks functions of version 1.5\n", stderr);
     return false;
+  }
   // ANGLE where the library is ANGLE, otherwise Mesa without a window system. With ANGLE, every surface
-  // needs a display of its own. Two threads that draw through one Metal display wait for each other's
-  // commands forever, or read wrong pixels.
-  const std::array<std::intptr_t, 3> own{angleDisplayKey, reinterpret_cast<std::intptr_t>(this), none};
+  // needs a display of its own. Two threads that draw through one read wrong pixels with Direct3D. With
+  // Metal they also wait for each other's commands forever. Older copies for Windows do not know
+  // the key, so the device context tells the displays apart there.
+  device_ = openDevice();
+  const std::array<std::intptr_t, 3> key{angleDisplayKey, reinterpret_cast<std::intptr_t>(this), none};
   for (const unsigned platform : {angle, surfaceless}) {
     ownDisplay_ = platform == angle;
-    display_ = getDisplay(platform, nullptr, ownDisplay_ ? own.data() : nullptr);
+    display_ = ownDisplay_ ? getDisplay(platform, device_, deviceForEach ? nullptr : key.data())
+                           : getDisplay(platform, nullptr, nullptr);
     if (display_ != nullptr && initialize(display_, nullptr, nullptr) != 0)
       break;
     display_ = nullptr;
   }
-  if (display_ == nullptr)
+  if (display_ == nullptr) {
+    std::fprintf(stderr, "No EGL display starts, error 0x%x\n", error());
     return false;
+  }
   // Off-screen buffers with 8 bits each of red, green, blue and alpha, for OpenGL ES 3.
   constexpr std::array wanted{0x3033, 1, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, none};
   int count = 0;
-  if (choose(display_, wanted.data(), &config_, 1, &count) == 0 || count == 0)
+  if (choose(display_, wanted.data(), &config_, 1, &count) == 0 || count == 0) {
+    std::fprintf(stderr, "No EGL configuration fits, error 0x%x\n", error());
     return false;
+  }
   constexpr std::array version{majorVersion, 3, none};
   context_ = create(display_, config_, nullptr, version.data());
-  if (context_ == nullptr)
-    return false;
-  resize(1, 1);
+  if (context_ != nullptr)
+    resize(1, 1);
+  if (surface_ == nullptr)
+    std::fprintf(stderr, "No EGL context or surface, error 0x%x\n", error());
   return surface_ != nullptr;
 }
 
 Offscreen::~Offscreen() {
+  stop();
+  closeDevice(device_);
+}
+
+void Offscreen::stop() {
   if (display_ == nullptr)
     return;
   entry<int(void *, void *, void *, void *)>("MakeCurrent")(display_, nullptr, nullptr, nullptr);
