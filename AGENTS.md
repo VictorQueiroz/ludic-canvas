@@ -39,7 +39,7 @@ dated starting point; refresh its mutable state before relying on it.
   metadata/documentation-only edits. Keep the CI image version aligned with the
   Playwright dependency.
 - Report source revision, published artifact and deployed revision separately.
-  CPU frame-call timing, software-GPU CI, mobile emulation and mirror cleanup
+  CPU frame-call timing, software-GPU CI, mobile emulation and teardown checks
   have the limits documented in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
   [docs/QUALIFICATION_RESULTS.md](docs/QUALIFICATION_RESULTS.md).
 - Add a changeset for changes to published behavior. Repository-only guidance

@@ -647,12 +647,35 @@ is copied to the root's own canvas.
 - **A slow root still delays the others.** `onSlowFrame` names it.
 
 Browser tests show 20 roots on one context, in Chromium, WebKit and Firefox.
-**The speed of the packaged version is not measured yet.** The prototype started 20
-roots in 27 to 71 ms, against 312 to 456 ms with separate contexts, where four
-canvases were blank. In WebKit its copies cost 1.3 to 2.3 ms per root and frame,
-which made frames slower than with separate contexts. It copied through image
-bitmaps; the packaged version draws one canvas on the other. Whether that removes the
-cost is open, so do not expect faster frames from a host.
+
+**A host starts several roots much faster, and its copies cost almost nothing on the main
+thread. It does not make frames cheaper.** Measured at revision `b0d4e36` on an Apple M3
+with a 60 Hz display, in headless Chrome and WebKit, as the median of five runs:
+
+| Roots and canvas pixels | Start, separate (ms) | Start, shared (ms) | Frame for each root, separate (ms) | Frame for each root, shared (ms) | Of that, the copy (ms) |
+| ----------------------- | -------------------: | -----------------: | ---------------------------------: | -------------------------------: | ---------------------: |
+| 1, 480×336              |              30 / 25 |            29 / 24 |                        0.41 / 1.20 |                      0.42 / 1.28 |          0.027 / 0.038 |
+| 8, 480×336              |            119 / 124 |            33 / 33 |                        0.22 / 0.30 |                      0.24 / 0.30 |          0.014 / 0.005 |
+| 20, 480×336             |            261 / 340 |            36 / 53 |                        0.16 / 0.21 |                      0.23 / 0.25 |          0.013 / 0.004 |
+| 1, 2000×1400            |              29 / 29 |            29 / 28 |                        0.40 / 0.64 |                      0.44 / 0.70 |          0.028 / 0.028 |
+| 4, 2000×1400            |              68 / 80 |            31 / 33 |                        0.26 / 0.40 |                      0.30 / 0.39 |          0.020 / 0.011 |
+
+Each cell is Chrome / WebKit.
+
+- **With separate contexts, 4 of the 20 canvases were blank** in both browsers. With a
+  host, none were. The frame times for 20 separate roots include the blank ones, which
+  draw nothing, so they look lower than they are.
+- **Every other case kept 60 frames a second.** The 20 separate roots in WebKit took 17.1 ms
+  for each frame.
+- **The prototype's 1.3 to 2.3 ms for each copy in WebKit is gone.** It copied through image
+  bitmaps. The packaged version draws one canvas on the other.
+- **These are times on the main thread.** What a copy costs the graphics card was not
+  measured. Phones, faster displays and Firefox were not measured either.
+
+The raw results, for [Chrome](qualification/threading/shared-host-macos-chrome.json) and
+[WebKit](qualification/threading/shared-host-macos-webkit.json), also have the cost of unchanged
+roots. Since then, separate roots stopped drawing while nothing changes, so that
+difference no longer applies.
 
 ## Repeat the measurements
 

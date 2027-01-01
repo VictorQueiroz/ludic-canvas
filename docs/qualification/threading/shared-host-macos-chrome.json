@@ -1,0 +1,608 @@
+{
+  "recordedAt": "2027-01-01T20:54:49.114Z",
+  "environment": {
+    "browser": "chrome 159.0.8154.113",
+    "headless": true,
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memory": 8589934592,
+    "os": "darwin 27.2.0",
+    "load": [
+      [2.958984375, 4.69873046875, 8.9541015625],
+      [3.00439453125, 4.12060546875, 8.0302734375]
+    ]
+  },
+  "repeats": 5,
+  "rows": [
+    {
+      "roots": 1,
+      "canvas": "480x336",
+      "mode": "separate",
+      "startup": 29.5,
+      "frameMsPerRoot": 0.408,
+      "copyMsPerRoot": 0,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 0.295,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 87.55500000715256,
+          "frameMsPerRoot": 0.4136249989271164,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.31899998982747396,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.069999992847443,
+          "frameMsPerRoot": 0.4077083354194959,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 0.2949999988079071,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.5,
+          "frameMsPerRoot": 0.41008333762486776,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.30533333619435626,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 30.924999952316284,
+          "frameMsPerRoot": 0.3739999974767367,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.66596638655462,
+          "idleMsPerFrame": 0.2773333410422007,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.460000038146973,
+          "frameMsPerRoot": 0.3743750015894572,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666050420168066,
+          "idleMsPerFrame": 0.2786666750907898,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    },
+    {
+      "roots": 1,
+      "canvas": "480x336",
+      "mode": "shared",
+      "startup": 28.805,
+      "frameMsPerRoot": 0.422,
+      "copyMsPerRoot": 0.027,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 0,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 30.055000007152557,
+          "frameMsPerRoot": 0.42208333561817807,
+          "copyMsPerRoot": 0.027458333472410838,
+          "frameInterval": 16.66596638655462,
+          "idleMsPerFrame": 0.0003333330154418945,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 32.22500002384186,
+          "frameMsPerRoot": 0.4342083364725113,
+          "copyMsPerRoot": 0.02670833816130956,
+          "frameInterval": 16.666050420168066,
+          "idleMsPerFrame": 0.0005000015099843343,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 28.714999973773956,
+          "frameMsPerRoot": 0.4157083342472712,
+          "copyMsPerRoot": 0.025874999165534974,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.0008333325386047363,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 28.805000007152557,
+          "frameMsPerRoot": 0.41520833025376,
+          "copyMsPerRoot": 0.026708328723907472,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.0003333330154418945,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 28.255000054836273,
+          "frameMsPerRoot": 0.43108333498239515,
+          "copyMsPerRoot": 0.0263750026623408,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 0.00016666650772094725,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    },
+    {
+      "roots": 8,
+      "canvas": "480x336",
+      "mode": "separate",
+      "startup": 118.89,
+      "frameMsPerRoot": 0.216,
+      "copyMsPerRoot": 0,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 1.276,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 118.89000004529953,
+          "frameMsPerRoot": 0.21625520835320156,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 1.252666680018107,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 115.32500004768372,
+          "frameMsPerRoot": 0.21366145790865024,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 1.2566666642824809,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 119.8400000333786,
+          "frameMsPerRoot": 0.21822395821412405,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 1.294166660308838,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 118.625,
+          "frameMsPerRoot": 0.21810937486588955,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 1.2880000034968058,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 120.5900000333786,
+          "frameMsPerRoot": 0.2153541668628653,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 1.2761666695276896,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    },
+    {
+      "roots": 8,
+      "canvas": "480x336",
+      "mode": "shared",
+      "startup": 32.95,
+      "frameMsPerRoot": 0.24,
+      "copyMsPerRoot": 0.014,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 0,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 32.94999998807907,
+          "frameMsPerRoot": 0.24501041639596224,
+          "copyMsPerRoot": 0.01403645823399226,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.00016666650772094725,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 35.0349999666214,
+          "frameMsPerRoot": 0.24049479185293118,
+          "copyMsPerRoot": 0.014411458186805249,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.0003333330154418945,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 32.405000030994415,
+          "frameMsPerRoot": 0.2394687496125698,
+          "copyMsPerRoot": 0.014375000074505807,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 0.00033333500226338705,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 32.16500002145767,
+          "frameMsPerRoot": 0.23903645823399225,
+          "copyMsPerRoot": 0.014406250044703483,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 0.0003333330154418945,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 33.125,
+          "frameMsPerRoot": 0.23997395783662795,
+          "copyMsPerRoot": 0.014510416984558105,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 0.0008333325386047363,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    },
+    {
+      "roots": 20,
+      "canvas": "480x336",
+      "mode": "separate",
+      "startup": 260.59,
+      "frameMsPerRoot": 0.16,
+      "copyMsPerRoot": 0,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 2.336,
+      "contextsLost": 4,
+      "blank": 4,
+      "runs": [
+        {
+          "startup": 261.9399999976158,
+          "frameMsPerRoot": 0.159606249978145,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 2.3495000064373017,
+          "contextsLost": 4,
+          "blank": 4
+        },
+        {
+          "startup": 260.3949999809265,
+          "frameMsPerRoot": 0.1635624998807908,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 2.30066664814949,
+          "contextsLost": 4,
+          "blank": 4
+        },
+        {
+          "startup": 260.1449999809265,
+          "frameMsPerRoot": 0.16129166675110654,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 2.3428333342075347,
+          "contextsLost": 4,
+          "blank": 4
+        },
+        {
+          "startup": 260.58999997377396,
+          "frameMsPerRoot": 0.15834583344558875,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.66605042016807,
+          "idleMsPerFrame": 2.3315000077088675,
+          "contextsLost": 4,
+          "blank": 4
+        },
+        {
+          "startup": 260.88499999046326,
+          "frameMsPerRoot": 0.15913541664679848,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.66596638655462,
+          "idleMsPerFrame": 2.336166658004125,
+          "contextsLost": 4,
+          "blank": 4
+        }
+      ]
+    },
+    {
+      "roots": 20,
+      "canvas": "480x336",
+      "mode": "shared",
+      "startup": 35.895,
+      "frameMsPerRoot": 0.23,
+      "copyMsPerRoot": 0.013,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 0.001,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 35.95999997854233,
+          "frameMsPerRoot": 0.2304854166507721,
+          "copyMsPerRoot": 0.013327082519729925,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 35.7950000166893,
+          "frameMsPerRoot": 0.23027499993642175,
+          "copyMsPerRoot": 0.012985416352748875,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.000666666030883789,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 36.375,
+          "frameMsPerRoot": 0.2301750000069539,
+          "copyMsPerRoot": 0.013014582966764766,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.00016666650772094725,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 35.58499997854233,
+          "frameMsPerRoot": 0.23163749987880394,
+          "copyMsPerRoot": 0.012995833133657774,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 0.0006666680177052816,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 35.89500004053116,
+          "frameMsPerRoot": 0.2321854167183241,
+          "copyMsPerRoot": 0.0133208342641592,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.0008333325386047363,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    },
+    {
+      "roots": 1,
+      "canvas": "2000x1400",
+      "mode": "separate",
+      "startup": 29.22,
+      "frameMsPerRoot": 0.397,
+      "copyMsPerRoot": 0,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 0.3,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 29.764999985694885,
+          "frameMsPerRoot": 0.4036249935626984,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.299833341439565,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.025000035762787,
+          "frameMsPerRoot": 0.38841666728258134,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.29466667771339417,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.1149999499321,
+          "frameMsPerRoot": 0.41583333412806195,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.32549999753634135,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 30.469999969005585,
+          "frameMsPerRoot": 0.39733333537975946,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.29950000445048014,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.219999969005585,
+          "frameMsPerRoot": 0.39120833526055016,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.29750000437100727,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    },
+    {
+      "roots": 1,
+      "canvas": "2000x1400",
+      "mode": "shared",
+      "startup": 29.09,
+      "frameMsPerRoot": 0.442,
+      "copyMsPerRoot": 0.028,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 0.001,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 29.089999973773956,
+          "frameMsPerRoot": 0.44216666370630264,
+          "copyMsPerRoot": 0.02854166676600774,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.000666666030883789,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.5900000333786,
+          "frameMsPerRoot": 0.44412499765555064,
+          "copyMsPerRoot": 0.02887499928474426,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 0,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.115000009536743,
+          "frameMsPerRoot": 0.4309166645010312,
+          "copyMsPerRoot": 0.028333334624767302,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.0008333325386047363,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 28.985000014305115,
+          "frameMsPerRoot": 0.4463333338499069,
+          "copyMsPerRoot": 0.02729166696468989,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.000666666030883789,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 28.759999990463257,
+          "frameMsPerRoot": 0.4346249997615814,
+          "copyMsPerRoot": 0.025875001152356466,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.000666666030883789,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    },
+    {
+      "roots": 4,
+      "canvas": "2000x1400",
+      "mode": "separate",
+      "startup": 68.23,
+      "frameMsPerRoot": 0.26,
+      "copyMsPerRoot": 0,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 0.762,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 68.23000001907349,
+          "frameMsPerRoot": 0.26012500040233133,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.66596638655462,
+          "idleMsPerFrame": 0.7518333276112874,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 68.64499998092651,
+          "frameMsPerRoot": 0.2593854170292616,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.7623333295186361,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 67.02999997138977,
+          "frameMsPerRoot": 0.26790625005960467,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.7801666676998138,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 69.34500002861023,
+          "frameMsPerRoot": 0.2500520830353101,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.7545000036557515,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 64.125,
+          "frameMsPerRoot": 0.46614583184321723,
+          "copyMsPerRoot": 0,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 2.8351666748523714,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    },
+    {
+      "roots": 4,
+      "canvas": "2000x1400",
+      "mode": "shared",
+      "startup": 31.22,
+      "frameMsPerRoot": 0.301,
+      "copyMsPerRoot": 0.02,
+      "frameInterval": 16.666,
+      "idleMsPerFrame": 0.001,
+      "contextsLost": 0,
+      "blank": 0,
+      "runs": [
+        {
+          "startup": 31.219999969005585,
+          "frameMsPerRoot": 0.3007083337754011,
+          "copyMsPerRoot": 0.01875000074505806,
+          "frameInterval": 16.666008403361346,
+          "idleMsPerFrame": 0.0003333330154418945,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 31.259999990463257,
+          "frameMsPerRoot": 0.29578124930461247,
+          "copyMsPerRoot": 0.019802082826693854,
+          "frameInterval": 16.665966386554622,
+          "idleMsPerFrame": 0.001166665554046631,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 31.349999964237213,
+          "frameMsPerRoot": 0.29565624992052714,
+          "copyMsPerRoot": 0.019552083189288774,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.0004999995231628418,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 31.014999985694885,
+          "frameMsPerRoot": 0.5072500004122654,
+          "copyMsPerRoot": 0.026125002031524975,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.0016666690508524576,
+          "contextsLost": 0,
+          "blank": 0
+        },
+        {
+          "startup": 29.334999978542328,
+          "frameMsPerRoot": 0.5758020833134652,
+          "copyMsPerRoot": 0.03161458174387614,
+          "frameInterval": 16.666008403361342,
+          "idleMsPerFrame": 0.0020000000794728598,
+          "contextsLost": 0,
+          "blank": 0
+        }
+      ]
+    }
+  ]
+}

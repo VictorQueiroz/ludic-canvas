@@ -1,9 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 import { present } from '../../src/present.ts';
 import { decodeScreenshot } from './rendered-pixels.ts';
 
 const view = { x: 0, y: 0, width: 360, height: 240 };
-const mover = (page: Page) => page.getByRole('button', { name: 'Mover' });
+const mover = (page: Page) => control(page, 'button', { name: 'Mover' });
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/tests/browser/compositor-root/');
@@ -151,14 +151,20 @@ test('a new target and a new color take over without a jump', async ({ page }) =
   await open(page);
   await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
   const path = await page.evaluate(async () => {
-    const button = document.querySelector('button');
+    const canvas = document.querySelector('canvas');
+    const at = () => {
+      const painted: { label: string; x: number }[] = [];
+      canvas?.dispatchEvent(new CustomEvent('ludic-controls', { detail: painted }));
+      return painted.find(({ label }) => label === 'Mover')?.x ?? NaN;
+    };
+    const origin = canvas?.getBoundingClientRect().x ?? NaN;
     const path: { x: number; time: number }[] = [];
     const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
     const watch = async (ms: number) => {
       const end = performance.now() + ms;
       while (performance.now() < end) {
         await frame();
-        path.push({ x: button?.getBoundingClientRect().x ?? NaN, time: performance.now() });
+        path.push({ x: origin + at(), time: performance.now() });
       }
     };
     window.scene.act('right');

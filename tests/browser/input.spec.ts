@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 declare global {
@@ -365,7 +365,7 @@ test('real textarea wheel scroll stays native and never zooms external controls'
 
 test('exiting controls reject stale DOM and keyboard events before the next frame', async ({ page }) => {
   await scene(page, 'departing');
-  await page.getByRole('button', { name: 'Leaving' }).focus();
+  await control(page, 'button', { name: 'Leaving' }).focus();
   await page.evaluate(() => {
     window.routing.retired.calls = 0;
   });
@@ -379,8 +379,8 @@ test('exiting controls reject stale DOM and keyboard events before the next fram
 
 test('a fading label leaves the button name and selectable text', async ({ page }) => {
   await scene(page, 'Start');
-  const button = page.getByRole('button');
-  expect(await button.getAttribute('aria-label')).toBe('Start');
+  const button = control(page, 'button');
+  expect((await button.info()).label).toBe('Start');
   const selected = () =>
     page.evaluate(() => {
       const { selection } = window.routing.root;
@@ -390,7 +390,7 @@ test('a fading label leaves the button name and selectable text', async ({ page 
     });
   expect(await selected()).toBe('Start');
   await scene(page, 'Stop');
-  expect(await button.getAttribute('aria-label')).toBe('Stop');
+  expect((await button.info()).label).toBe('Stop');
   expect(await page.evaluate(() => window.routing.labels)).toEqual({ previousSelection: '', beforePaint: '' });
   expect(await selected()).toBe('Stop');
 });
@@ -410,6 +410,7 @@ for (const moveOutside of [false, true]) {
       });
     await scene(page, moveOutside ? 'editor-external' : 'editor-removed');
     await expect(editor).toHaveCount(0);
-    await expect(moveOutside ? external : page.getByRole('button', { name: 'Done' })).toBeFocused();
+    if (moveOutside) await expect(external).toBeFocused();
+    else await expect(control(page, 'button', { name: 'Done' })).toBeFocused();
   });
 }
