@@ -80,7 +80,11 @@ test('release outside cancels and a modal removes the background destination', a
   await expect(page.locator('#stage a[href]')).toHaveCount(0);
 });
 
-test('canvas clipping and later blockers bound the anchor without swallowing wheel input', async ({ page }) => {
+test('canvas clipping and later blockers bound the anchor without swallowing wheel input', async ({
+  page,
+  browserName,
+  isMobile,
+}) => {
   await page.evaluate(() => window.routing.render('links-scroll'));
   await expect(page.locator('output')).toHaveText('links-scroll');
   const link = page.getByRole('link', { name: 'Page' });
@@ -93,6 +97,8 @@ test('canvas clipping and later blockers bound the anchor without swallowing whe
     ].map(([x = 0, y = 0]) => document.elementFromPoint(left + x, top + y) === anchor);
   });
   expect(hits).toEqual([false, true, false]);
+  // Playwright has no wheel for mobile WebKit, and neither does a phone.
+  if (browserName === 'webkit' && isMobile) return;
   await link.hover({ position: { x: 60, y: 10 } });
   await page.mouse.wheel(0, 150);
   await expect.poll(() => page.evaluate(() => window.routing.outer.getSnapshot().offset)).toBeGreaterThan(0);
