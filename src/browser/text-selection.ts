@@ -136,7 +136,7 @@ export class TextSelectionManager {
           const point = this.#text ? undefined : this.#at(x, y);
           if (!this.#text && !point) return this.#hideMenu();
           // Keep keyboard dismissal scoped to this root even if the browser
-          // leaves secondary-click focus on the page or a control mirror.
+          // leaves secondary-click focus on the page.
           canvas.focus({ preventScroll: true });
           this.#showMenu(x, y);
           if (point)
@@ -444,7 +444,6 @@ export class TextSelectionManager {
           !this.#runs.some((run) => run.node === point.node)
         )
           return;
-        // A label may have focused its accessibility mirror on pointer down.
         this.canvas.focus({ preventScroll: true });
         if (!this.#touch || point.node.unmounted) return;
         // A wheel step may have started since the initial touch.

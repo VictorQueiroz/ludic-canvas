@@ -30,7 +30,7 @@ semantics change, and compare only matching versions/configurations.
 
 ## Measurements and limits
 
-- `cpuFrameMs` wraps `ui.frame()`: Yoga, host-tree traversal, painting, input mirror
+- `cpuFrameMs` wraps `ui.frame()`: Yoga, host-tree traversal, painting, text field
   synchronization and WebGL submission. React commits occur outside this timer.
 - `renderToCommitMs` spans `render()` to a layout effect. It includes scheduler
   latency; it is not isolated React execution time. The initial commit is included.
@@ -38,7 +38,7 @@ semantics change, and compare only matching versions/configurations.
   differences. It includes intervening work and browser scheduling. For N frame
   samples, there are N-1 intervals. It does not confirm that frames were presented.
 - No GPU timer, `gl.finish()`, heap profiler or process-memory acquisition is used.
-  CPU timing does not measure asynchronous GPU execution. Zero remaining mirrors
+  CPU timing does not measure asynchronous GPU execution. Zero remaining surfaces
   proves the checked surface was removed, not that every resource was reclaimed.
 - `initializationMs` measures root creation with the current browser cache state.
   It excludes initial module download/evaluation and is not a cold-start metric.
@@ -88,18 +88,22 @@ frame, and the list mounting every ten frames.
 - `interval` is the time between frames. It does not confirm that they were presented.
 
 On 2027-01-01, with Chromium's SwiftShader in a four-processor Linux container, three runs of 100 frames
-at 1280 × 720 gave these medians in milliseconds per frame. "Before" is one run of 0.18.1's drawing loop:
+at 1280 × 720 gave these medians in milliseconds per frame. "Mirrored" is the same measurement while each
+control still had an invisible DOM button:
 
-| Scene  | `main`, DOM | `main`, WebGL 1 | `all`, DOM | `all`, WebGL 1 | `all`, WebGL 1 before |
-| ------ | ----------: | --------------: | ---------: | -------------: | --------------------: |
-| idle   |         0.2 |             0.2 |        0.5 |            0.6 |                  37.2 |
-| update |         3.6 |             7.1 |       42.5 |           41.3 |                  38.5 |
-| scroll |         0.5 |            15.8 |       21.7 |           45.5 |                  48.2 |
+| Scene  | `main`, DOM | `main`, WebGL 1 | `main`, mirrored | `all`, DOM | `all`, WebGL 1 | `all`, mirrored |
+| ------ | ----------: | --------------: | ---------------: | ---------: | -------------: | --------------: |
+| idle   |         0.2 |             0.3 |              0.2 |        0.5 |            0.6 |             0.6 |
+| update |         3.2 |             5.4 |              7.1 |       37.2 |           34.2 |            41.3 |
+| scroll |         0.3 |             1.6 |             15.8 |       17.9 |           28.8 |            45.5 |
+| resize |         1.6 |            10.8 |                – |       43.7 |           41.7 |               – |
+| mount  |         1.9 |             2.8 |                – |        6.9 |           20.5 |               – |
 
-An unchanged interface now costs what the DOM's does, because the automatic loop draws only on
-request. Scrolling does not yet meet the goal. A processor profile of it found 9.1 of 10.8 ms of script
-in each frame updating the hidden elements that mirror controls for assistive
-technology, and about 1 ms painting. Runs on this shared machine varied by up to a third between acquisitions.
+Idle, updates and resizing now cost no more processor time in total than the DOM, or within 0.1 ms of it. Scrolling
+and mounting still cost more, nearly all of it in the `gpu` process, which here is the processor drawing pixels; a
+graphics card may rank them differently and has not been measured. On the main thread the canvas is behind in
+every scene, and furthest behind when resizing. WebGL 2 was within 1.4 ms of WebGL 1 everywhere. Runs on this shared machine
+varied by up to a third between acquisitions.
 Programmatic scrolling of the DOM measures the page's work, not the browser's own
 threaded scrolling, which a busy page does not hold up.
 
@@ -123,6 +127,24 @@ Without both, a frame shades 0.43 to 0.58 of the viewport.
 The machine had no GPU, so these times rank costs and do not predict a real device. About 22 ms of each
 frame is the software compositor, which remains even when the page draws nothing. The canvas is still
 redrawn for every scrolled frame: with a CPU slowed four times, script alone took about 20 ms.
+
+## Drawing on the page or in the worker
+
+The lab can also run with the [compositor](THREADING.md) drawing in its worker. It refuses to run if the worker
+is not available, so a fallback is never measured by mistake. On a quiet machine with the display on:
+
+```sh
+LUDIC_BENCHMARK_LABEL='verified hardware / OS model' LUDIC_BENCHMARK_SUITE=hud-v1 \
+LUDIC_BENCHMARK_PAIRED=1 LUDIC_BENCHMARK_RUNS=5 npm run test:performance
+node tools/qualification/paired-drawing.ts build/benchmarks/DIRECTORY 60
+```
+
+Each block holds one run of WebGL 2 on the page and one of the worker, and the order alternates. React, layout
+and painting stay on the page in both. So this compares the page's work per frame, not the smoothness of motion
+while the page is busy.
+
+[Two attempts on an Apple M3](public/performance/paired-hud-m3-chrome-2027-01-01/README.md) were inconclusive. Frames
+came later than the rules allow for a 60 Hz display, for both ways, so neither was shown to be faster.
 
 ## Opt-in frame profiles
 

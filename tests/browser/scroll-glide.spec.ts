@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { control, expect, test } from '../controls.ts';
 import { panTouch } from './touch-pan.ts';
 
 for (const kind of [
@@ -21,7 +21,7 @@ for (const kind of [
     if (kind.startsWith('focus-on-')) params.set(kind, '');
     if (kind === 'reduced') params.set('reduced', '');
     await page.goto('/tests/browser/native-scrolling/?' + params);
-    await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
     if (native) {
       const viewport = page.locator('[data-ludic-scroll]');
       await panTouch(page, viewport, 160);
@@ -59,7 +59,7 @@ for (const kind of [
     }
     if (kind.startsWith('focus')) {
       // The live offset is 100, so this row needs no corrective scroll.
-      const item = page.getByRole('button', { name: 'Row 4', exact: true });
+      const item = control(page, 'button', { name: 'Row 4', exact: true });
       if (kind === 'focus') await item.focus();
       await expect(item).toBeFocused();
     }
@@ -73,6 +73,6 @@ for (const kind of [
     expect(result.errors).toEqual([]);
     if (kind === 'release') expect(result.offset).toBeGreaterThan(200);
     else expect(result.offset).toBeCloseTo(100);
-    await expect(page.getByRole('button', { name: /selected/ })).toHaveCount(0);
+    await expect(control(page, 'button', { name: /selected/ })).toHaveCount(0);
   });
 }

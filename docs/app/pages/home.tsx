@@ -86,7 +86,7 @@ export function Home() {
           <b>MSDF</b> crisp text
         </span>
         <span>
-          <b>DOM</b> keyboard mirror
+          <b>One</b> keyboard Tab stop
         </span>
       </div>
       <section className="game-showcase" id="game">
@@ -199,9 +199,8 @@ ui.render(
           Version {version} targets browser games with React 19.3.1 and WebGL 1 or 2. It supports menus, HUDs and
           inventories. Text uses pre-baked glyph atlases and greedy wrapping; complex-script shaping, editable canvas
           text and native engine bindings remain outside the current renderer. Controller adapters can use the root’s
-          focus navigation methods. The accessibility mirror covers pressable controls and live announcements, not full
-          document semantics. Read the <a href="/guide/#production">production support matrix</a> before choosing it for
-          a project.
+          focus navigation methods. Screen readers cannot see what the canvas draws. Read the{' '}
+          <a href="/guide/#production">production support matrix</a> before choosing it for a project.
         </p>
       </section>
     </>

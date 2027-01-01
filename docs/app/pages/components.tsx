@@ -147,7 +147,7 @@ function Settings() {
           The dialog manages UI input. Your application decides whether opening it also pauses simulation, audio or
           networking. Set comfortable touch targets, provide labels, and test your finished interface with real
           assistive technology. Static text still has the{' '}
-          <a href="/guide/#production">documented accessibility and typography limits</a>.
+          <a href="/guide/#production">documented input and typography limits</a>.
         </p>
         <div className="controls-next">
           <div>

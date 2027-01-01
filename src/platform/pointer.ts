@@ -375,7 +375,7 @@ export class PointerRouter {
     );
     for (let n = top; n && inside(n, this.modal); n = n.parent) {
       if (n.props.cursor !== undefined) return n.props.cursor;
-      if (n.props.onPress && !n.props.disabled) return 'pointer';
+      if ((n.props.onPress || n.props.role === 'link') && !n.props.disabled) return 'pointer';
       if (n.props.role === 'textbox') return 'text';
     }
     return 'default';

@@ -34,7 +34,8 @@ public:
   bool post(Task task);
   /** Ends the thread after the tasks that are waiting. */
   void stop();
-  /** Makes a script that does not return throw. It needs bytecode with `-emit-async-break-check`. */
+  /** Makes a script that does not return throw, also one that is still to start. It needs bytecode with
+   * `-emit-async-break-check`. */
   void interrupt();
 
 private:
@@ -45,7 +46,7 @@ private:
   std::mutex mutex_;
   std::condition_variable changed_;
   std::deque<Task> tasks_;
-  bool stopped_ = false;
+  bool stopped_ = false, interrupted_ = false;
   /** Set while there is an engine. */
   Engine *engine_ = nullptr;
   std::thread thread_;
