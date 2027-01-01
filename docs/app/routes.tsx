@@ -74,7 +74,7 @@ export const routes: Route[] = [
     area: 'performance',
     main: 'performance-document',
     styles: ['/performance/style.css'],
-    script: '/performance/main.ts',
+    script: '/performance/main.tsx',
   },
   {
     path: 'native-scroll/',
@@ -93,7 +93,7 @@ export const routes: Route[] = [
     area: 'play',
     main: 'play-document',
     styles: ['/play/gallery.css'],
-    script: '/play/gallery.ts',
+    script: '/play/gallery.tsx',
   },
   {
     path: 'play/orbital-relay/',

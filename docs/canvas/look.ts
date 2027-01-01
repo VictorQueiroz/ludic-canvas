@@ -531,7 +531,7 @@ const rules: Rule[] = [
       },
     }),
   ],
-  ['.controls-toolbar span', () => ({ type: type(14, 20, color.muted) })],
+  ['.controls-toolbar > span', () => ({ type: type(14, 20, color.muted) })],
   ['.controls-previews', (room) => ({ box: columns(room, 900, 24) })],
   ['.control-preview', (room) => ({ box: { ...card, ...cell(room, 900), marginTop: 0, overflow: 'hidden' } })],
   ['.control-preview-heading', () => ({ box: { padding: 22, paddingBottom: 6 } })],

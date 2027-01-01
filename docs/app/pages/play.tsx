@@ -1,4 +1,5 @@
 import { Code } from '../code.tsx';
+import { Gallery } from '../interactive/gallery.tsx';
 
 export function Play() {
   return (
@@ -14,72 +15,7 @@ export function Play() {
       </div>
 
       <div className="play-layout">
-        <nav className="game-picker" aria-label="Choose a playable example">
-          <button
-            className="game-card"
-            type="button"
-            data-game="orbital-relay"
-            data-src="/play/orbital-relay/?embed=1"
-            data-page="/play/orbital-relay/"
-            data-title="Orbital Relay"
-            data-renderer="Canvas 2D world + WebGL UI"
-            aria-pressed="true"
-            aria-controls="selected-example"
-          >
-            <span className="game-thumbnail">
-              <img src="/examples/orbital-relay.png" alt="" width="1710" height="834" />
-              <span className="game-kind">2D / SPACE COURIER</span>
-            </span>
-            <span className="game-card-copy">
-              <strong>Orbital Relay</strong>
-              <span>Collect cargo. Cross the debris belt. Find your way home.</span>
-              <span className="game-card-action">
-                Select example <span aria-hidden="true">→</span>
-              </span>
-            </span>
-          </button>{' '}
-          <button
-            className="game-card"
-            type="button"
-            data-game="kestrel-survey"
-            data-src="/3d/?embed=1"
-            data-page="/3d/"
-            data-title="Kestrel Survey"
-            data-renderer="Three.js world + WebGL UI"
-            aria-pressed="false"
-            aria-controls="selected-example"
-          >
-            <span className="game-thumbnail">
-              <img src="/examples/kestrel-survey.png" alt="" width="1214" height="760" />
-              <span className="game-kind">3D / FIELD EXPLORATION</span>
-            </span>
-            <span className="game-card-copy">
-              <strong>Kestrel Survey</strong>
-              <span>Pilot a rover. Read the terrain. Bring three samples back.</span>
-              <span className="game-card-action">
-                Select example <span aria-hidden="true">→</span>
-              </span>
-            </span>
-          </button>
-          <p className="game-picker-note">Switching examples starts a new session.</p>
-        </nav>
-        <section className="example-viewer" aria-labelledby="selected-example">
-          <div className="example-viewer-heading">
-            <div>
-              <p id="selected-renderer" className="eyebrow">
-                Canvas 2D world + WebGL UI
-              </p>
-              <h2 id="selected-example">Orbital Relay</h2>
-            </div>
-            <a id="open-example" className="text-link" href="/play/orbital-relay/" target="_blank" rel="noopener">
-              Open separately <span aria-hidden="true">↗</span>
-            </a>
-          </div>
-          <iframe id="example-player" title="Play Orbital Relay" allow="fullscreen" allowFullScreen />
-          <p id="example-announcement" className="example-announcement" role="status" aria-live="polite">
-            Orbital Relay selected.
-          </p>
-        </section>
+        <Gallery />
       </div>
 
       <noscript>

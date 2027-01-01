@@ -38,7 +38,7 @@
 .controls-toolbar input {
   accent-color: #a6d8c7;
 }
-.controls-toolbar span {
+.controls-toolbar > span {
   margin-left: auto;
   color: var(--muted);
 }
@@ -154,7 +154,7 @@
   .controls-previews {
     grid-template-columns: 1fr;
   }
-  .controls-toolbar span {
+  .controls-toolbar > span {
     width: 100%;
     margin-left: 0;
   }

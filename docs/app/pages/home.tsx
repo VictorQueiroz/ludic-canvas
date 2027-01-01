@@ -1,3 +1,6 @@
+import { DemoShell } from '../interactive/demo-shell.tsx';
+import { GameFrame } from '../interactive/game-frame.tsx';
+import { relay } from '../interactive/games.ts';
 import { MotionStudy } from '../motion-study.tsx';
 import { Code } from '../code.tsx';
 import { version } from '../version.ts';
@@ -99,11 +102,7 @@ export function Home() {
           </p>
         </div>
         <div className="game-embed">
-          <iframe
-            data-src="/play/orbital-relay/?embed=1"
-            title="Orbital Relay: a playable Ludic Canvas mini game"
-            loading="lazy"
-          />
+          <GameFrame {...relay} />
         </div>
         <div className="game-showcase-foot">
           <p>Canvas 2D world + WebGL UI. Two font families. Responsive panels.</p>
@@ -135,35 +134,7 @@ export function Home() {
           </p>
         </div>
         <div className="demo-shell">
-          <div className="demo-toolbar">
-            <div role="group" aria-label="Example">
-              <button className="example-tab active" data-example="hud" aria-pressed="true">
-                Tactical HUD
-              </button>
-              <button className="example-tab" data-example="menu" aria-pressed="false">
-                Pause menu
-              </button>
-              <button className="example-tab" data-example="inventory" aria-pressed="false">
-                Inventory
-              </button>
-            </div>
-            <span className="demo-indicator">
-              <span className="status-dot" /> LIVE WEBGL
-            </span>
-          </div>
-          <div className="canvas-wrap">
-            <canvas id="demo" aria-label="Interactive UI example" />
-            <p id="demo-status" role="status">
-              Loading the renderer…
-            </p>
-          </div>
-          <div className="demo-bottom">
-            <span>React → Yoga → WebGL</span>
-            <label>
-              <input id="motion" type="checkbox" /> Reduce motion
-            </label>
-            <span id="frame-stats">Initializing</span>
-          </div>
+          <DemoShell />
         </div>
       </section>
       <section className="principles">

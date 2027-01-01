@@ -1,3 +1,4 @@
+import { PerformanceLab } from '../interactive/performance-lab.tsx';
 export function Performance() {
   return (
     <>
@@ -10,65 +11,9 @@ export function Performance() {
         piece of qualification evidence.
       </p>
 
-      <form id="performance-options">
-        <label>
-          Workload suite
-          <select name="suite" defaultValue="collections-v1">
-            <option value="hud-v1">Original HUD baseline / v1</option>
-            <option value="collections-v1">Virtual collections / v1</option>
-          </select>
-        </label>
-        <label>
-          Workload order
-          <select name="order">
-            <option value="forward">Forward</option>
-            <option value="reverse">Reverse</option>
-          </select>
-        </label>
-        <label className="profile-option">
-          <input name="profile" type="checkbox" /> Include frame-stage profiles (adds overhead)
-        </label>
-        <label>
-          Hardware model (operator supplied)
-          <input name="hardware" placeholder="e.g. iPhone model / desktop GPU" maxLength={160} />
-        </label>
-        <label>
-          Samples per workload
-          <input name="frames" type="number" defaultValue="120" min="2" max="3600" required />
-        </label>
-        <label>
-          CPU frame p95 budget (ms)
-          <input name="cpu" type="number" min="0.001" step="any" placeholder="Optional" />
-        </label>
-        <label>
-          Frame interval p95 budget (ms)
-          <input name="interval" type="number" min="0.001" step="any" placeholder="Optional" />
-        </label>
-        <button id="performance-start" type="submit">
-          Run workloads
-        </button>
-        <button id="performance-stop" type="button" disabled>
-          Stop
-        </button>
-      </form>
-
-      <output id="performance-status" data-island="" aria-live="polite">
-        Ready. Keep this tab visible while acquiring results.
-      </output>
-
-      <div className="performance-stage" data-island="">
-        <canvas id="performance-canvas" aria-label="Performance workload preview" />
+      <div className="performance-lab">
+        <PerformanceLab />
       </div>
-
-      <div id="performance-results" aria-label="Measurement summaries" />
-      <a id="performance-download" hidden>
-        Download JSON evidence
-      </a>
-
-      <details>
-        <summary>Raw report</summary>
-        <pre id="performance-json" data-island="" tabIndex={0} />
-      </details>
 
       <section className="method">
         <h2>Virtual collections</h2>
