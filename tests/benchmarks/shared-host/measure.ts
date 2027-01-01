@@ -2,7 +2,7 @@
 //
 //   node tests/benchmarks/shared-host/measure.ts [chrome|webkit|firefox] [output.json] [repeats]
 import { writeFileSync } from 'node:fs';
-import { cpus, platform, release, totalmem } from 'node:os';
+import { cpus, loadavg, platform, release, totalmem } from 'node:os';
 import { resolve } from 'node:path';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { buildPage, serve } from '../threading/serve.ts';
@@ -18,6 +18,8 @@ const browser = await engine.launch(name === 'chrome' ? { channel: 'chrome' } : 
 const middle = (values: number[]) => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;
 
 const rows = [];
+// Other work on the machine slows both modes. Keep what it was with the results.
+const load = [loadavg()];
 try {
   for (const { count, width, height } of [
     { count: 1, width: 240, height: 168 },
@@ -59,6 +61,7 @@ try {
     }
   }
 } finally {
+  load.push(loadavg());
   await browser.close();
   close();
 }
@@ -69,6 +72,7 @@ const environment = {
   cores: cpus().length,
   memory: totalmem(),
   os: `${platform()} ${release()}`,
+  load,
 };
 if (output)
   writeFileSync(

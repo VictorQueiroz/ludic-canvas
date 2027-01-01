@@ -58,17 +58,18 @@ export async function measure({ count, width, height, shared, renderer, frames }
   });
   const started = performance.now();
   const host = shared ? await createUIHost({ renderer }) : undefined;
-  const roots: UIRoot[] = await Promise.all(
-    canvases.map((canvas) =>
-      createUI({
+  // One after another. Created all at once, some of 20 roots fail when the browser takes their context.
+  const roots: UIRoot[] = [];
+  for (const canvas of canvases)
+    roots.push(
+      await createUI({
         canvas,
         ...(host ? { host } : { renderer }),
         autoStart: false,
         scrollMode: 'canvas',
         onContextLost: () => lost++,
       }),
-    ),
-  );
+    );
   for (const root of roots) root.render(<Panel step={0} />);
   await new Promise((done) => setTimeout(done, 0));
   for (const root of roots) root.frame();
