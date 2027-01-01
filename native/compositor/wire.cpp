@@ -232,9 +232,8 @@ private:
 };
 } // namespace
 
-std::optional<Message> decode(Packet &&packet) {
-  const auto owned = std::move(packet.fields);
-  Fields fields(owned);
+std::optional<Message> decode(Packet packet) {
+  Fields fields(packet.fields);
   auto decoded = message(fields, std::move(packet.commands), std::move(packet.pixels));
   if (!fields.complete())
     return {};

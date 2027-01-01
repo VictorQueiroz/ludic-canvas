@@ -18,7 +18,7 @@ struct Packet {
   std::vector<std::uint8_t> pixels;
 };
 /** Nothing if the fields are not exactly one message. */
-std::optional<Message> decode(Packet &&packet);
+std::optional<Message> decode(Packet packet);
 /** Appends results: each is its kind, then its fields. */
 void encode(std::span<const Result> results, std::vector<double> &fields);
 } // namespace lc::compositor
