@@ -109,13 +109,24 @@ if ["tree", "focused", "raise", "focus", "act"].contains(arguments[0]) {
     let parts = argument.split(separator: ",")
     guard let code = CGKeyCode(parts[0]) else { fail("Not a key code: \(argument)") }
     var flags: CGEventFlags = []
-    if parts.contains("shift") { flags.insert(.maskShift) }
-    if parts.contains("command") { flags.insert(.maskCommand) }
-    for down in [true, false] {
-      guard let event = CGEvent(keyboardEventSource: system, virtualKey: code, keyDown: down) else { fail("No event") }
+    func post(_ key: CGKeyCode, _ down: Bool) {
+      guard let event = CGEvent(keyboardEventSource: system, virtualKey: key, keyDown: down) else { fail("No event") }
       event.flags = flags
       event.post(tap: .cghidEventTap)
       usleep(40_000)
+    }
+    // Press and release the modifiers as keys too. With the flag alone, Command could still count for the next key.
+    let modifiers: [(CGKeyCode, CGEventFlags)] =
+      (parts.contains("shift") ? [(56, .maskShift)] : []) + (parts.contains("command") ? [(55, .maskCommand)] : [])
+    for (key, flag) in modifiers {
+      flags.insert(flag)
+      post(key, true)
+    }
+    post(code, true)
+    post(code, false)
+    for (key, flag) in modifiers.reversed() {
+      flags.remove(flag)
+      post(key, false)
     }
     usleep(120_000)
   }
