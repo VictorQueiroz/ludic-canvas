@@ -8,7 +8,8 @@ export interface NativeTilePlan {
   bytes: number;
 }
 
-/** Pure planning: full visible coverage plus bounded compositor overscan. */
+/** Pure planning: full visible coverage plus bounded compositor overscan. That is one tile on either side, or
+ * with a `heading` the whole budget, most of it where the region is going. */
 export function planNativeTiles(
   width: number,
   viewport: number,
@@ -17,6 +18,7 @@ export function planNativeTiles(
   dpr: number,
   tileHeight: number,
   budget: number,
+  heading?: -1 | 0 | 1,
 ): NativeTilePlan | undefined {
   if (
     ![width, viewport, content, offset, dpr, tileHeight, budget].every(Number.isFinite) ||
@@ -34,9 +36,21 @@ export function planNativeTiles(
   const count = Math.ceil(content / tileHeight);
   let first = Math.floor(at / tileHeight);
   let last = Math.min(count - 1, Math.ceil((at + viewport) / tileHeight) - 1);
-  if (capacity < Math.min(count, last - first + 2)) return;
-  if (first > 0 && last - first + 1 < capacity) first--;
-  if (last < count - 1 && last - first + 1 < capacity) last++;
+  // With a heading, whether the region fits does not depend on where it is: it must not stop in the middle.
+  const needed = heading === undefined ? last - first + 2 : Math.ceil(viewport / tileHeight) + 1;
+  if (capacity < Math.min(count, needed)) return;
+  if (heading === undefined) {
+    if (first > 0 && last - first + 1 < capacity) first--;
+    if (last < count - 1 && last - first + 1 < capacity) last++;
+  } else {
+    const spare = Math.min(capacity, count) - (last - first + 1);
+    const less = Math.max(1, Math.floor(spare / 4));
+    const wanted = heading ? (heading > 0 ? less : spare - less) : Math.floor(spare / 2);
+    // What one side has no room for goes to the other.
+    const before = Math.min(first, Math.max(wanted, spare - (count - 1 - last)));
+    first -= before;
+    last += spare - before;
+  }
   return {
     indices: Array.from({ length: last - first + 1 }, (_, i) => first + i),
     start: first * tileHeight,

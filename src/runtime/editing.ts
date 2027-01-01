@@ -202,7 +202,14 @@ export class EditorManager {
     const entry = this.#entries.get(node);
     return entry?.host?.frame ?? entry?.element;
   }
-  sync(node: HostNode, eligible: boolean, visible: boolean, carrier?: FieldCarrier): EditorElement {
+  /** `scrolled` is where the node is in content that the browser scrolls. */
+  sync(
+    node: HostNode,
+    eligible: boolean,
+    visible: boolean,
+    carrier?: FieldCarrier,
+    scrolled?: { x: number; y: number },
+  ): EditorElement {
     const entry = this.#entries.get(node) ?? this.#create(node);
     const props = present(node.props.editor, 'editor props');
     const el = entry.element;
@@ -250,7 +257,9 @@ export class EditorManager {
     this.#reconcile(node, entry);
     const place = entry.host && carrier?.place(node, entry.host);
     if (entry.host && !place) restEditorHost(entry.host);
-    const { box: a, clip: c, opacity } = place ?? { box: node.abs, clip: node.clip, opacity: node.paintedOpacity };
+    const at = place ?? { box: node.abs, clip: node.clip, opacity: node.paintedOpacity };
+    // The browser clips what it scrolls.
+    const { box: a, clip: c, opacity } = scrolled ? { ...at, box: { ...node.abs, ...scrolled }, clip: undefined } : at;
     const scale = a.w / node.box.w || 1;
     const text = props.textStyle ?? {},
       textScale = node.ctx.textScale;

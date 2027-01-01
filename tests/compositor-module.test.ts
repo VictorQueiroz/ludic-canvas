@@ -226,6 +226,31 @@ it('draws a layer alone, and leaves it out of the picture', async () => {
   compositor.close();
 });
 
+it('draws a tile once, and keeps the retained picture', async () => {
+  const { gl, canvas, drawElements } = context();
+  const presented = vi.fn();
+  const compositor = await openCompositor(module, gl, presented);
+  const { commands } = commit(1);
+  const picture = { time: 0, width: 60, height: 150, physicalWidth: 120, physicalHeight: 300, images: [], commands };
+  compositor.receive(commit(1));
+  compositor.receive({ type: 'sketch', picture });
+  expect(presented).toHaveBeenCalledOnce();
+  expect(canvas).toEqual({ width: 120, height: 300 });
+  expect(compositor.due()).toBe(true);
+  compositor.receive({ type: 'present', time: 0 });
+  expect(canvas).toEqual({ width: 200, height: 100 });
+  expect(drawElements).toHaveBeenCalledTimes(2);
+  // The next commit builds on the first one, as if nothing had come between.
+  compositor.receive(commit(2, { base: 1 }));
+  compositor.receive({ type: 'sketch', picture: { ...picture, commands: commands.subarray(1) } });
+  expect(compositor.results()).toEqual([
+    { type: 'accepted', sequence: 1 },
+    { type: 'accepted', sequence: 2 },
+    { type: 'refused', sequence: 0, reason: expect.any(Number) },
+  ]);
+  compositor.close();
+});
+
 it('rejects what it cannot encode or read', () => {
   const animate = (change: LayerAnimation) => () => encode(commit(1, { animations: [change] }));
   expect(animate({ layer: 7, property: 'background', target: [0, 0, 0, 1] })).toThrow('background');

@@ -580,7 +580,9 @@ export class Painter {
     const values = node.ctx.animatedValues;
     if (this.#surface && !node.retained && values instanceof HostedValues) values.handoff(node, style, this.#f.now);
     if (node.phase?.recovery) this.#f.blends?.recover(node, this.#f.now);
-    this.#delegate = this.#surface && !!this.#f.transitions?.prepare(node, parentOpacity, parentScale);
+    this.#delegate =
+      this.#surface &&
+      !!this.#f.transitions?.prepare(node, parentOpacity, parentScale, this.#f.batch !== emptyRenderer);
     const candidate = !this.#delegate && node.props.reusePaint && parentOpacity === 1 && parentScale === 1;
     const saved = candidate ? reusablePaint(node, this.#f) : undefined;
     if (!saved) {
@@ -915,7 +917,7 @@ export class Painter {
       // the renderer's scissor. A moving group or independent host transform
       // can expose different content without repainting the display list.
       let bounds: Box | undefined;
-      if (!group && !node.ctx.hostPlacesLayers)
+      if (!group && (this.#tile || !node.ctx.hostPlacesLayers))
         bounds = clip && parent?.cull ? intersect(clip, parent.cull) : (clip ?? parent?.cull);
       const layer: PaintedLayer = {
         parent,

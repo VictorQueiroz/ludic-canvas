@@ -71,12 +71,19 @@ export interface Capture extends Part {
   layer: number;
   time: number;
 }
+/** Draws a picture once, at the top left of the surface, for a host that keeps its pixels elsewhere. It takes the
+ * place of the retained picture as a `Capture` does, and nothing builds on it. A result refuses sequence zero if
+ * it cannot be read. */
+export interface Sketch {
+  type: 'sketch';
+  picture: Pick<Commit, 'time' | 'images' | 'commands' | 'width' | 'height' | 'physicalWidth' | 'physicalHeight'>;
+}
 /** Show the state at a time. */
 export interface Present {
   type: 'present';
   time: number;
 }
-export type Message = Commit | AddImage | ReleaseImage | Input | Omit | Capture | Present;
+export type Message = Commit | AddImage | ReleaseImage | Input | Omit | Capture | Sketch | Present;
 
 export type Result =
   | { type: 'accepted'; sequence: number }

@@ -1,5 +1,5 @@
 import type { LiveImageSource, TextureUploader } from '../../gfx/textures.ts';
-import { CommandRenderer, type DrawFrame } from '../../platform/commands.ts';
+import type { DrawFrame } from '../../platform/commands.ts';
 import type {
   LayerAnimationEvent,
   LayerProperties,
@@ -16,6 +16,7 @@ import { connectCompositor, type Link, type LinkOptions } from './link.ts';
 import type { Result } from './messages.ts';
 import { readLayers, type Layers } from './picture.ts';
 import type { Unsupported } from './protocol.ts';
+import { CompositorTiles, PictureRenderer } from './tiles.ts';
 
 export interface SurfaceEvents {
   /** Everything uploaded is gone. */
@@ -49,9 +50,8 @@ function copyPixels(source: LiveImageSource) {
   return copy.transferToImageBitmap();
 }
 
-class LayerRenderer extends CommandRenderer {
+class LayerRenderer extends PictureRenderer {
   readonly #background: Rgba | undefined;
-  readonly #missing: (feature: string) => void;
   readonly carriesEditors: (layer: number) => boolean;
   constructor(
     submit: (frame: DrawFrame) => void,
@@ -59,20 +59,13 @@ class LayerRenderer extends CommandRenderer {
     missing: (feature: string) => void,
     carriesEditors: (layer: number) => boolean,
   ) {
-    super(submit, { version: 2, motion: 'layers', surfaceTreatments: true, arcs: true });
+    super(submit, missing, { motion: 'layers' });
     this.#background = background;
-    this.#missing = missing;
     this.carriesEditors = carriesEditors;
   }
-  override begin(...size: Parameters<CommandRenderer['begin']>) {
+  override begin(...size: Parameters<PictureRenderer['begin']>) {
     super.begin(...size);
     if (this.#background) this.rect(0, 0, size[0], size[1], this.#background);
-  }
-  innerGlow() {
-    this.#missing('innerGlow');
-  }
-  backdrop() {
-    this.#missing('backdropBlur');
   }
 }
 
@@ -84,6 +77,8 @@ class LayerRenderer extends CommandRenderer {
 export class CompositorSurface {
   readonly uploader: TextureUploader;
   readonly fields: CompositorFields;
+  /** What the browser scrolls itself. */
+  readonly tiles: CompositorTiles;
   readonly #link: Link;
   readonly #canvas: HTMLCanvasElement;
   readonly #anchor: HTMLCanvasElement;
@@ -126,6 +121,13 @@ export class CompositorSurface {
         surface?.fields.dropped(id);
         events.changed();
       },
+      tiled: ({ turn, tiles, refused }) => {
+        // Those that were sent before a lost context name images that are gone.
+        if (!surface || turn !== surface.tiles.generation) return;
+        if (refused === undefined) surface.tiles.drawn(tiles);
+        else events.failed(new Error(`The compositor refused a tile: reason ${refused}`), 'worker-failed');
+      },
+      tilesDropped: (token) => surface?.tiles.dropped(token),
     });
     surface = new CompositorSurface(link, canvas, anchor, options.background, events);
     return surface;
@@ -143,6 +145,12 @@ export class CompositorSurface {
     this.#background = background;
     this.#events = events;
     this.fields = new CompositorFields(this.#motion, link.send);
+    this.tiles = new CompositorTiles({
+      send: link.send,
+      imageIds: (resources) => this.#imageIds(resources),
+      missing: this.#warn,
+      changed: events.changed,
+    });
     anchor.after(canvas);
     document.addEventListener('visibilitychange', this.#visibility);
     this.#visibility();
@@ -157,6 +165,7 @@ export class CompositorSurface {
   reset() {
     this.#motion.clear();
     this.fields.reset();
+    this.tiles.reset();
     this.#reports.push(...this.#motion.takeEvents());
     this.#shown = undefined;
     this.#renewed = this.#sequence;
@@ -166,11 +175,7 @@ export class CompositorSurface {
     return new LayerRenderer(
       (frame) => this.#submit(frame),
       this.#background,
-      (feature) => {
-        if (this.#missing.has(feature)) return;
-        this.#missing.add(feature);
-        console.warn(`[ludic-canvas] The compositor does not draw ${feature}`);
-      },
+      this.#warn,
       (layer) => this.fields.carries(layer),
     );
   }
@@ -230,11 +235,17 @@ export class CompositorSurface {
   }
   close() {
     this.fields.reset();
+    this.tiles.reset();
     document.removeEventListener('visibilitychange', this.#visibility);
     this.#link.close();
     this.#canvas.remove();
   }
 
+  readonly #warn = (feature: string) => {
+    if (this.#missing.has(feature)) return;
+    this.#missing.add(feature);
+    console.warn(`[ludic-canvas] The compositor does not draw ${feature}`);
+  };
   readonly #visibility = () => this.#link.send({ type: 'visible', visible: document.visibilityState === 'visible' });
   #sample() {
     this.#motion.sample(performance.now());
@@ -269,14 +280,15 @@ export class CompositorSurface {
   #imageId(handle: unknown) {
     return typeof handle === 'object' && handle ? this.#ids.get(handle) : undefined;
   }
+  #imageIds(resources: readonly TextureResource[]) {
+    return resources.map(({ handle }) => present(this.#imageId(handle), 'image of this renderer'));
+  }
   #release(handle: unknown) {
     const id = this.#imageId(handle);
     if (id !== undefined) this.#released.add(id);
   }
   #submit({ width, height, physicalWidth, physicalHeight, commands, resources, animations = [] }: DrawFrame) {
-    const images = resources.map(({ handle }: TextureResource) =>
-      present(this.#imageId(handle), 'image of this renderer'),
-    );
+    const images = this.#imageIds(resources);
     const before = this.#shown;
     const size = { width, height, physicalWidth, physicalHeight };
     const still =

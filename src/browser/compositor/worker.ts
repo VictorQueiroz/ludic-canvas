@@ -3,7 +3,7 @@ import { createTexture } from '../../gfx/gl.ts';
 import { present } from '../../present.ts';
 import { fetchBytes } from '../../resources.ts';
 import { openCompositor, type Compositor } from './module.ts';
-import type { Part } from './messages.ts';
+import type { Part, ReleaseImage } from './messages.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
 
 type Settings = Extract<ToWorker, { type: 'open' }>;
@@ -43,6 +43,18 @@ const carried = new Map<number, Carried>();
 const dropped = new Map<number, Carried>();
 /** The layers that the picture leaves out. */
 let omitted: number[] = [];
+/** The canvases of tiles. They outlive a lost context. */
+const tiles = new Map<number, ImageBitmapRenderingContext>();
+type TileMessage = Extract<ToWorker, { type: 'tile' }>;
+/** Tiles to draw with the next picture. */
+const sketches = new Map<number, TileMessage>();
+/** Images those may still name. */
+let releases: ReleaseImage[] = [];
+/** Answers that wait for the next picture. */
+let tokens: number[] = [];
+/** Whether pictures can be copied from the surface. Chromium's first copy can spoil the ones after it in the
+ * same task, which then stay black, so that one is thrown away. */
+let copies = false;
 /** Takes the next picture from the surface. */
 let take: (() => void) | undefined;
 let scheduled = false;
@@ -71,6 +83,8 @@ function schedule() {
   if (scheduled || !visible || !surface) return;
   const waits =
     dropped.size > 0 ||
+    sketches.size > 0 ||
+    tokens.length > 0 ||
     [...carried.values()].some(
       ({ layer, seen, stale, ready, shown }) => (seen && (stale || ready)) || (shown && !omitted.includes(layer)),
     );
@@ -92,9 +106,13 @@ function draw(now: number) {
   if (!surface || !visible) return;
   const time = clock(now);
   const empty = exchange();
-  for (const [id, one] of carried) if (one.seen && (one.stale || (one.live && one.shown))) capture(id, one, time);
+  if (copies) {
+    for (const [id, one] of carried) if (one.seen && (one.stale || (one.live && one.shown))) capture(id, one, time);
+    drawTiles();
+  }
   surface.compositor.receive({ type: 'present', time });
   answer();
+  answerTokens();
   for (const id of empty) send({ type: 'dropped', id });
   if (settings?.trace) send({ type: 'presented', time, at: clock(performance.now()) });
   schedule();
@@ -148,20 +166,65 @@ function capture(id: number, one: Carried, time: number) {
     take = undefined;
   }
 }
+/** Draws every tile that waits, and shows them together. The picture of the root covers them again. */
+function drawTiles() {
+  if (!surface || !sketches.size) return;
+  const { compositor, gl } = surface;
+  const drawn: Promise<{ id: number; bitmap: ImageBitmap }>[] = [];
+  let turn = 0;
+  for (const { id, picture, turn: asked } of sketches.values()) {
+    turn = asked;
+    take = () => {
+      const { physicalWidth, physicalHeight } = picture;
+      drawn.push(createImageBitmap(gl.canvas, 0, 0, physicalWidth, physicalHeight).then((bitmap) => ({ id, bitmap })));
+    };
+    try {
+      compositor.receive({ type: 'sketch', picture });
+    } finally {
+      take = undefined;
+    }
+  }
+  sketches.clear();
+  answer(turn);
+  for (const release of releases.splice(0)) compositor.receive(release);
+  Promise.all(drawn)
+    .then((all) => {
+      for (const { id, bitmap } of all) {
+        const context = tiles.get(id);
+        if (context) context.transferFromImageBitmap(bitmap);
+        else bitmap.close();
+      }
+      send({ type: 'tiled', turn, tiles: all.map(({ id }) => id) });
+    })
+    .catch((error: unknown) => {
+      if (!gl.isContextLost()) fail(error);
+    });
+}
+function answerTokens() {
+  for (const token of tokens.splice(0)) send({ type: 'tiles-dropped', token });
+}
 function forget() {
   for (const { ready } of carried.values()) ready?.close();
   carried.clear();
   dropped.clear();
   omitted = [];
+  sketches.clear();
+  releases = [];
+  answerTokens();
 }
-function answer() {
+/** `turn` is that of the tiles just drawn. */
+function answer(turn = 0) {
   if (!surface) return;
   const results = surface.compositor.results();
   // A lost context says so in an event of its own. After any other failure the compositor never draws again.
   if (results.some(({ type }) => type === 'failed') && !surface.gl.isContextLost())
     fail(new Error('The compositor could not draw'));
   // The page computes motion from the same formulas, so it needs no reports of it.
-  const useful = results.filter(({ type }) => type !== 'moved' && type !== 'failed');
+  const useful = results.filter((result) => {
+    if (result.type !== 'refused' || result.sequence) return result.type !== 'moved' && result.type !== 'failed';
+    send({ type: 'tiled', turn, tiles: [], refused: result.reason });
+    return false;
+  });
   if (useful.length) send({ type: 'results', results: useful });
 }
 
@@ -189,12 +252,26 @@ async function support(options: Settings): Promise<FromWorker> {
   }
 }
 
+function prepareCopies(gl: WebGL2RenderingContext) {
+  copies = false;
+  const ready = () => {
+    if (surface?.gl !== gl) return;
+    copies = true;
+    schedule();
+  };
+  // A canvas without a size has nothing to copy.
+  createImageBitmap(gl.canvas).then((bitmap) => {
+    bitmap.close();
+    ready();
+  }, ready);
+}
 async function open(gl: WebGL2RenderingContext) {
   if (!module) throw new Error('The compositor is not loaded');
   const compositor = await openCompositor(module, gl, () => take?.());
   // The context can go while the module starts. The next `webglcontextrestored` tries again.
   if (gl.isContextLost()) return;
   surface = { gl, compositor };
+  prepareCopies(gl);
   send({ type: 'ready' });
 }
 function start(canvas: OffscreenCanvas) {
@@ -259,6 +336,30 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       dropped.set(data.id, one);
       break;
     }
+    case 'tile': {
+      const { id, canvas } = data;
+      const context = canvas?.getContext('bitmaprenderer');
+      if (context) tiles.set(id, context);
+      if (!surface) return;
+      sketches.set(id, data);
+      break;
+    }
+    case 'drop-tiles':
+      for (const id of data.tiles) {
+        tiles.delete(id);
+        sketches.delete(id);
+      }
+      if (data.token) tokens.push(data.token);
+      if (!surface) answerTokens();
+      break;
+    case 'release':
+      if (sketches.size) {
+        releases.push(data);
+        return;
+      }
+      surface?.compositor.receive(data);
+      answer();
+      break;
     case 'bitmap': {
       const { id, bitmap, premultiply } = data;
       if (surface) {

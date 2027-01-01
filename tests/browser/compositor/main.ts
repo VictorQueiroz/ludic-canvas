@@ -48,6 +48,8 @@ const controls = {
           restored: () => log.push('restored'),
           prepared: (id) => log.push(`prepared ${id}`),
           dropped: (id) => log.push(`dropped ${id}`),
+          tiled: ({ tiles }) => log.push(`tiled ${tiles.join()}`),
+          tilesDropped: (token) => log.push(`tiles dropped ${token}`),
           failed: (error) => log.push(`failed: ${error.message}`),
         },
       );

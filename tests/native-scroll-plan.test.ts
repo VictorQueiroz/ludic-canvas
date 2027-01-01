@@ -13,6 +13,31 @@ it('covers fractional offsets and preserves bounded overscan at both ends', () =
   }
 });
 
+it('spends the whole budget on tiles ahead when asked to', () => {
+  const plan = (offset: number, heading: -1 | 0 | 1) =>
+    present(planNativeTiles(400, 600, 20_000, offset, 2, 256, NATIVE_SCROLL_BUDGET, heading), 'tile plan');
+  // 10 tiles of 800 x 512 pixels fit. Three or four of them are visible.
+  for (const offset of [0, 100, 5000, 19_400])
+    for (const heading of [-1, 0, 1] as const) {
+      const { start, end, indices, bytes } = plan(offset, heading);
+      expect(start).toBeLessThanOrEqual(offset);
+      expect(end).toBeGreaterThanOrEqual(Math.min(20_000, offset + 600));
+      expect(indices).toHaveLength(10);
+      expect(bytes).toBeLessThanOrEqual(NATIVE_SCROLL_BUDGET);
+    }
+  expect(plan(5120, 1).indices[0]).toBe(19);
+  expect(plan(5120, -1).indices.at(-1)).toBe(23);
+  expect(plan(5120, 0).indices[0]).toBe(17);
+  // Four tiles fit, and four can be visible. Whether that is enough is the same everywhere.
+  for (let at = 0; at < 1000; at += 50)
+    expect(planNativeTiles(900, 600, 8000, at, 2, 256, NATIVE_SCROLL_BUDGET, 0)?.indices).toHaveLength(4);
+  for (let at = 0; at < 1000; at += 50)
+    expect(planNativeTiles(900, 600, 8000, at, 2, 256, NATIVE_SCROLL_BUDGET / 2, 0)).toBeUndefined();
+  // Content that fits is drawn whole.
+  const small = present(planNativeTiles(400, 600, 1000, 0, 2, 256, NATIVE_SCROLL_BUDGET, 1), 'tile plan');
+  expect(small.indices).toEqual([0, 1, 2, 3]);
+});
+
 it('rejects invalid geometry and surfaces without room for compositor coverage', () => {
   expect(planNativeTiles(320, 240, 8000, 0, 2, 240, 100)).toBeUndefined();
   expect(planNativeTiles(320, 240, 200, 0, 2, 240, NATIVE_SCROLL_BUDGET)).toBeUndefined();

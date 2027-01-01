@@ -345,7 +345,6 @@ test('draws on the page where the compositor cannot run, and says why', async ({
   expect(careful?.skipped).toEqual(['compositor:no-graphics-card']);
 });
 
-test('refuses a supplied context and native scrolling', async ({ page }) => {
-  expect(await page.evaluate(() => window.scene.refuse('context'))).toContain('cannot use a supplied WebGL context');
-  expect(await page.evaluate(() => window.scene.refuse('native'))).toContain('requires canvas scroll presentation');
+test('refuses a supplied context', async ({ page }) => {
+  expect(await page.evaluate(() => window.scene.refuse())).toContain('cannot use a supplied WebGL context');
 });

@@ -14,6 +14,8 @@ import type { ScrollPresentation, PresentationSize } from '../runtime/presentati
 import { isNativeScrollCallback, type ScrollMode } from '../scroll.ts';
 import type { NativeScrollInfo, ScrollDiagnostics } from '../platform/root-types.ts';
 import { planNativeTiles, type NativeTilePlan } from './native-scroll-plan.ts';
+import type { Tile, TileRaster } from './native-tiles.ts';
+import { layerBounds, type PresentedTransforms } from '../platform/layer-geometry.ts';
 import { labelOf } from '../runtime/semantics.ts';
 
 interface PresentationReason {
@@ -34,8 +36,11 @@ interface Entry {
   viewport: HTMLDivElement;
   content: HTMLDivElement;
   edge?: ReturnType<typeof nativeEdge>;
-  tiles: Map<number, HTMLCanvasElement>;
+  tiles: Map<number, Tile>;
   plan: NativeTilePlan;
+  /** Which way it scrolled last. */
+  heading: -1 | 0 | 1;
+  offset: number;
   key: string;
   /** Per node, what its painted pixels depend on beyond the tree (interaction, image version, motion). */
   states: Map<HostNode, RasterSnapshot>;
@@ -74,6 +79,11 @@ export const SCROLL_ADVICE = {
   /** Full re-rasters per second (content changes) before frequent state should move out. */
   fullPerSecond: 2,
 };
+/** The height of a tile that something else than the page draws. Low ones leave less of the budget on rows that
+ * are cut off at the top and the bottom. See "What phase 3 found" in docs/THREADING.md. */
+const APART_TILE = 128;
+/** How many tiles beyond the nearest one to draw in a frame. */
+const LATER = 2;
 /** Pixels around a changed node that may show its effects (glow, focus ring, shadow). */
 const EFFECT_MARGIN = 16;
 const inside = (node: HostNode, ancestor: HostNode) => {
@@ -88,6 +98,8 @@ function overlaps(node: HostNode, bounds: Box, abs = node.abs) {
     Math.max(abs.y, clip.y, bounds.y) < Math.min(abs.y + abs.h, clip.y + clip.h, bounds.y + bounds.h)
   );
 }
+const crosses = (a: Box, b: Box) =>
+  Math.max(a.x, b.x) < Math.min(a.x + a.w, b.x + b.w) && Math.max(a.y, b.y) < Math.min(a.y + a.h, b.y + b.h);
 const contains = (outer: Box, inner: Box) =>
   inner.x >= outer.x - 0.01 &&
   inner.y >= outer.y - 0.01 &&
@@ -95,19 +107,25 @@ const contains = (outer: Box, inner: Box) =>
   inner.y + inner.h <= outer.y + outer.h + 0.01;
 const pointerHandlers = ['onPointerDown', 'onPointerMove', 'onPointerUp', 'onPointerCancel'] as const;
 
-/** Browser-only adapter. Raster replay shares the owning root's context, tree and textures. */
+/** Browser-only adapter. Raster replay shares the owning root's renderer, tree and textures. */
 export class NativeScrollManager implements ScrollPresentation {
-  readonly canvas: HTMLCanvasElement;
   readonly container: HTMLElement;
-  readonly gl: WebGLRenderingContext;
   readonly options: {
+    /** What draws tiles now. Without it every region scrolls in the canvas. */
+    raster: () => TileRaster | undefined;
+    /** Where layers that something else moves are now, which is not where they were painted. */
+    presented?: ((nodes: readonly HostNode[]) => PresentedTransforms | undefined) | undefined;
+    /** Ask for another frame. */
+    request: () => void;
+    /** Let text fields scroll between the tiles wherever native scrolling is required. */
+    editors?: boolean;
     edge?: () => boolean;
-    mode: ScrollMode;
+    mode: () => ScrollMode;
     budget: number;
     ownedContext: boolean;
-    clear: () => void;
   };
   readonly active = new Set<HostNode>();
+  readonly covered = new Set<HostNode>();
   readonly info: NativeScrollInfo = {
     regions: 0,
     tiles: 0,
@@ -119,6 +137,8 @@ export class NativeScrollManager implements ScrollPresentation {
   };
   readonly #entries = new Map<HostNode, Entry>();
   readonly #retired: Entry[] = [];
+  /** Tiles to release after the next paint. */
+  #lingering: { rest: HTMLElement; tiles: Tile[] }[] = [];
   readonly #extentFailures = new WeakMap<
     HostNode,
     { height: number; viewport: number; width: number; measured: number; culprit?: string }
@@ -135,15 +155,11 @@ export class NativeScrollManager implements ScrollPresentation {
   #enabled = true;
   #destroyed = false;
 
-  constructor(
-    canvas: HTMLCanvasElement,
-    container: HTMLElement,
-    gl: WebGLRenderingContext,
-    options: NativeScrollManager['options'],
-  ) {
-    this.canvas = canvas;
+  #raster: TileRaster | undefined;
+  #generation = 0;
+
+  constructor(container: HTMLElement, options: NativeScrollManager['options']) {
     this.container = container;
-    this.gl = gl;
     this.options = options;
   }
 
@@ -164,6 +180,10 @@ export class NativeScrollManager implements ScrollPresentation {
     if (!ancestor) return;
     return { x: node.abs.x - ancestor.abs.x, y: node.abs.y - ancestor.abs.y + ancestor.paintedScrollY };
   }
+  /** Whether there are regions that scroll while the page is busy. */
+  get unattended() {
+    return Boolean(this.#raster?.apart && this.active.size);
+  }
   containsTarget(target: EventTarget | null) {
     return (
       target instanceof Element && Boolean(target.closest('[data-ludic-scroll]')) && this.container.contains(target)
@@ -175,6 +195,8 @@ export class NativeScrollManager implements ScrollPresentation {
     painted: readonly HostNode[],
     hitList: readonly HostNode[],
     pixelSize: number,
+    mode: ScrollMode,
+    transforms: PresentedTransforms | undefined,
   ): string | undefined {
     this.#culprit = undefined;
     this.#extentNote = undefined;
@@ -211,6 +233,7 @@ export class NativeScrollManager implements ScrollPresentation {
       )
         return blame(ancestor, 'browser-owned pointer and wheel gestures');
     }
+    const editors = this.#raster?.apart || (this.options.editors && mode === 'native');
     const visit = (n: HostNode): string | undefined => {
       const blur = n.props.style?.backdropBlur ?? 0;
       if (blur > 0 && Number.isFinite(blur)) return blame(n, 'canvas presentation for backdrop blur');
@@ -220,7 +243,7 @@ export class NativeScrollManager implements ScrollPresentation {
       // Retired content can still require a paint fallback, but it no
       // longer owns an editor, hit surface or native event handlers.
       if (!n.unmounted) {
-        if (n.props.editor) return blame(n, 'canvas presentation for native editors');
+        if (n.props.editor && !editors) return blame(n, 'canvas presentation for native editors');
         if (n !== node && n.props.block) return blame(n, 'canvas presentation for blocking descendants');
         if (n.props.onHover && !n.props.onPress && !n.props.focusable)
           return blame(n, 'canvas presentation for hover-only targets without a native event surface');
@@ -264,28 +287,53 @@ export class NativeScrollManager implements ScrollPresentation {
         (paintsOverContent(other) && overlaps(other, node.abs, paintedBounds(other, pixelSize)))
       )
         return blame(other, 'a topmost, non-overlapping scroll surface');
+      const shown = other.hitLayer === undefined ? undefined : transforms?.[other.hitLayer];
+      if (!shown || !other.layerBox || !(hitList.includes(other) || paintsOverContent(other))) continue;
+      const { x, y, w, h } = layerBounds(shown, other.layerBox);
+      const extent = paintedBounds(other, pixelSize);
+      const box = {
+        x: x + extent.x - other.abs.x,
+        y: y + extent.y - other.abs.y,
+        w: w + extent.w - other.abs.w,
+        h: h + extent.h - other.abs.h,
+      };
+      if (crosses(box, node.abs)) return blame(other, 'a topmost, non-overlapping scroll surface');
     }
   }
 
   #clearTiles(entry: Entry) {
-    for (const tile of entry.tiles.values()) {
-      tile.remove();
-      tile.width = tile.height = 0;
-    }
+    this.#raster?.release(entry.tiles.values());
     entry.tiles.clear();
   }
-  /** Drop the tiles overlapping content rows [top, bottom); returns whether any were dropped. */
-  #clearRange(entry: Entry, top: number, bottom: number) {
-    let cleared = false;
+  /** Draw the tiles over content rows [top, bottom) again; returns whether there were any. */
+  #redraw(entry: Entry, top = -Infinity, bottom = Infinity) {
+    let found = false;
     for (const [index, tile] of entry.tiles) {
       const offset = index * entry.plan.tileHeight;
       if (offset >= bottom || offset + entry.plan.tileHeight <= top) continue;
-      tile.remove();
-      tile.width = tile.height = 0;
-      entry.tiles.delete(index);
-      cleared = true;
+      found = true;
+      if (this.#raster?.apart) tile.stale = true;
+      else {
+        this.#raster?.release([tile]);
+        entry.tiles.delete(index);
+      }
     }
-    return cleared;
+    return found;
+  }
+  /** Follows a root that changes how it draws. Returns whether anything can draw tiles. */
+  #connect() {
+    const raster = this.options.raster();
+    if (raster !== this.#raster) {
+      for (const entry of this.#entries.values()) {
+        this.#clearTiles(entry);
+        entry.key = '';
+      }
+      this.#raster = raster;
+    } else if (raster && raster.generation !== this.#generation) {
+      for (const entry of this.#entries.values()) this.#redraw(entry);
+    }
+    this.#generation = raster?.generation ?? 0;
+    return !!raster;
   }
   #retire(node: HostNode) {
     const entry = this.#entries.get(node);
@@ -295,11 +343,25 @@ export class NativeScrollManager implements ScrollPresentation {
     entry.edge?.dispose();
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
-    this.#clearTiles(entry);
+    if (this.#raster?.apart && this.covered.has(node) && !this.#destroyed) this.#linger(entry);
+    else this.#clearTiles(entry);
     this.#entries.delete(node);
     this.active.delete(node);
+    this.covered.delete(node);
     // Semantic controls move back in InputSystem.afterPaint before the host is removed.
     this.#retired.push(entry);
+  }
+  /** The picture that has this content again is not on the screen yet, so the tiles stay where they are. */
+  #linger({ host, viewport, tiles }: Entry) {
+    const rest = document.createElement('div');
+    rest.setAttribute('aria-hidden', 'true');
+    rest.style.cssText = `${host.style.cssText};pointer-events:none`;
+    const content = document.createElement('div');
+    content.style.cssText = `position:absolute;left:0;top:${-viewport.scrollTop}px;width:100%`;
+    for (const { canvas } of tiles.values()) content.append(canvas);
+    rest.append(content);
+    this.container.prepend(rest);
+    this.#lingering.push({ rest, tiles: [...tiles.values()] });
   }
   #create(node: HostNode, plan: NativeTilePlan): Entry {
     const host = document.createElement('div');
@@ -308,6 +370,8 @@ export class NativeScrollManager implements ScrollPresentation {
     viewport.dataset.ludicScroll = String(node.id);
     viewport.style.cssText =
       'position:relative;width:100%;height:100%;overflow-x:hidden;overflow-y:scroll;overflow-anchor:none;touch-action:pan-y pinch-zoom;overscroll-behavior-y:contain;pointer-events:auto;';
+    // On screens with few pixels Chromium scrolls a transparent element in the page's thread unless asked not to.
+    if (this.#raster?.apart) viewport.style.willChange = 'scroll-position';
     const content = document.createElement('div');
     // The scroll range is the content Ludic measured: contain paint so nothing inside (an invisible control
     // mirror placed from a stale box) can make the browser's range taller and push the region off native.
@@ -334,6 +398,8 @@ export class NativeScrollManager implements ScrollPresentation {
       edge,
       tiles: new Map(),
       plan,
+      heading: 0,
+      offset: node.scrollY,
       key: '',
       states: new Map(),
       hostCss: '',
@@ -384,12 +450,13 @@ export class NativeScrollManager implements ScrollPresentation {
     this.#viewport.w = size.cssWidth ?? size.width / size.dpr;
     this.#viewport.h = size.cssHeight ?? size.height / size.dpr;
     this.#seen.clear();
+    const defaultMode = this.options.mode();
     for (const node of nodes)
       if (node.props.style?.overflow === 'scroll' && !node.unmounted && !node.hidden)
         this.#seen.set(node, {
           reason: node.props.scrollContent
             ? 'a layout extent without scrollContent'
-            : (node.props.scrollMode ?? this.options.mode) === 'canvas'
+            : (node.props.scrollMode ?? defaultMode) === 'canvas'
               ? 'scrollMode "canvas"'
               : undefined,
           budget: false,
@@ -398,13 +465,15 @@ export class NativeScrollManager implements ScrollPresentation {
       (node) =>
         !node.props.scrollContent &&
         node.props.style?.overflow === 'scroll' &&
-        (node.props.scrollMode ?? this.options.mode) !== 'canvas',
+        (node.props.scrollMode ?? defaultMode) !== 'canvas',
     );
-    if (!candidates.length) {
+    const ready = this.#connect();
+    if (!candidates.length || !ready) {
       for (const node of this.#entries.keys()) this.#retire(node);
       return false;
     }
     const painted = painter.measure(root, frame);
+    const transforms = this.options.presented?.(painted);
     const wanted = new Set<HostNode>();
     const modal = painter.visible.findLast((node) => Boolean(node.props.modal));
     let remaining = this.options.budget;
@@ -421,12 +490,26 @@ export class NativeScrollManager implements ScrollPresentation {
         node.contentHeight <= node.box.h
       )
         continue;
-      const mode = node.props.scrollMode ?? this.options.mode;
-      const reason = this.#unsupported(node, painted, painter.hitList, frame.pixelSize ?? 1 / frame.dpr);
-      const tileHeight = Math.min(384, Math.floor(size.height / frame.dpr));
+      const mode = node.props.scrollMode ?? defaultMode;
+      const pixelSize = frame.pixelSize ?? 1 / frame.dpr;
+      const reason = this.#unsupported(node, painted, painter.hitList, pixelSize, mode, transforms);
+      const apart = this.#raster?.apart;
+      const tileHeight = Math.min(apart ? APART_TILE : 384, Math.floor(size.height / frame.dpr));
+      const existing = this.#entries.get(node);
+      const moved = existing ? node.scrollY - existing.offset : 0;
+      const heading = moved ? (moved > 0 ? 1 : -1) : (existing?.heading ?? 0);
       const plan = reason
         ? undefined
-        : planNativeTiles(node.box.w, node.box.h, node.contentHeight, node.scrollY, frame.dpr, tileHeight, remaining);
+        : planNativeTiles(
+            node.box.w,
+            node.box.h,
+            node.contentHeight,
+            node.scrollY,
+            frame.dpr,
+            tileHeight,
+            remaining,
+            apart ? heading : undefined,
+          );
       if (!plan) {
         const seen = this.#seen.get(node);
         if (seen) {
@@ -441,7 +524,6 @@ export class NativeScrollManager implements ScrollPresentation {
       }
       wanted.add(node);
       remaining -= plan.bytes;
-      const existing = this.#entries.get(node);
       const entry = existing ?? this.#create(node, plan);
       // The labelled host is the tab stop. Some engines also tab into overflow containers.
       attribute(entry.viewport, 'tabindex', node.props.keyboardScroll ? '-1' : undefined);
@@ -495,7 +577,8 @@ export class NativeScrollManager implements ScrollPresentation {
       const range = { start: plan.start, end: plan.end };
       if (node.scrollRenderRange?.start !== range.start || node.scrollRenderRange.end !== range.end)
         node.scrollRenderRange = range;
-      entry.plan = plan;
+      if (entry.plan.tileHeight !== plan.tileHeight) this.#clearTiles(entry);
+      Object.assign(entry, { plan, heading, offset: node.scrollY });
       // What the tiles show depends on the region's subtree (its revision), the ancestors' own props (inherited
       // text styles), its size and the frame's look. A change there repaints every tile; anything else repaints
       // only the tiles a changed node covers.
@@ -536,7 +619,7 @@ export class NativeScrollManager implements ScrollPresentation {
             ? 'content'
             : 'size or look';
         if (entry.tiles.size) count(stats, 'full', cause);
-        this.#clearTiles(entry);
+        this.#redraw(entry);
         entry.key = key;
       } else {
         for (const [n, after] of states) {
@@ -549,8 +632,8 @@ export class NativeScrollManager implements ScrollPresentation {
               : state.startsWith('i')
                 ? 'image'
                 : 'interaction';
-          const cleared = before && this.#clearRange(entry, before.top, before.bottom);
-          if (this.#clearRange(entry, after.top, after.bottom) || cleared) count(stats, 'partial', cause);
+          const cleared = before && this.#redraw(entry, before.top, before.bottom);
+          if (this.#redraw(entry, after.top, after.bottom) || cleared) count(stats, 'partial', cause);
         }
       }
       for (const [n, snapshot] of states) if (!snapshot.state) states.delete(n);
@@ -563,83 +646,64 @@ export class NativeScrollManager implements ScrollPresentation {
 
   capture(frame: PaintFrame, size: PresentationSize) {
     this.info.copiedTiles = this.info.copyCallMs = this.info.drawCalls = this.info.submittedQuads = 0;
+    const raster = this.#raster;
     let touched = false;
     try {
       for (const entry of this.#entries.values()) {
         for (const [index, tile] of entry.tiles)
           if (!entry.plan.indices.includes(index)) {
-            tile.remove();
-            tile.width = tile.height = 0;
+            raster?.release([tile]);
             entry.tiles.delete(index);
           }
       }
+      if (!raster) return;
       for (const entry of this.#entries.values()) {
-        for (const index of entry.plan.indices) {
-          if (entry.tiles.has(index)) continue;
-          const tile = document.createElement('canvas');
+        const { node, plan } = entry;
+        const first = Math.floor(node.scrollY / plan.tileHeight);
+        const last = Math.ceil((node.scrollY + node.box.h) / plan.tileHeight) - 1;
+        const away = (index: number) => Math.max(0, first - index, index - last);
+        let later = raster.apart ? LATER : Infinity;
+        for (const index of raster.apart ? plan.indices.toSorted((a, b) => away(a) - away(b)) : plan.indices) {
+          const old = entry.tiles.get(index);
+          if (old && !old.stale) continue;
+          if (away(index) > 1 && later-- <= 0) {
+            this.options.request();
+            break;
+          }
           const offset = index * entry.plan.tileHeight;
           const height = Math.min(entry.plan.tileHeight, entry.node.contentHeight - offset);
-          tile.width = Math.min(size.width, Math.ceil(entry.node.box.w * frame.dpr));
-          tile.height = Math.min(size.height, Math.ceil(height * frame.dpr));
-          tile.dataset.ludicScrollTile = String(index);
-          tile.setAttribute('aria-hidden', 'true');
-          tile.style.cssText = `position:absolute;pointer-events:none;left:0;top:${offset}px;width:${entry.node.box.w}px;height:${height}px`;
-          const context = tile.getContext('2d');
-          if (!context) {
-            tile.width = tile.height = 0;
-            throw new Error('Native scrolling requires Canvas 2D tile presentation');
+          touched = true;
+          const tile = raster.draw(
+            {
+              width: Math.min(size.width, Math.ceil(entry.node.box.w * frame.dpr)),
+              height: Math.min(size.height, Math.ceil(height * frame.dpr)),
+              exact: { width: entry.node.box.w * frame.dpr, height: height * frame.dpr },
+              time: drawTime(frame),
+              batch: frame.batch,
+              paint: (batch) => this.#painter.paintScrollContent(entry.node, { ...frame, batch }, offset, height),
+            },
+            old,
+            this.info,
+          );
+          const { canvas } = tile;
+          canvas.dataset.ludicScrollTile = String(index);
+          canvas.setAttribute('aria-hidden', 'true');
+          canvas.style.cssText = `position:absolute;pointer-events:none;left:0;top:${offset}px;width:${entry.node.box.w}px;height:${height}px`;
+          this.info.copiedTiles++;
+          if (!old) {
+            // Under the fields and the controls.
+            let next = entry.content.firstElementChild;
+            while (next?.hasAttribute('data-ludic-scroll-tile')) next = next.nextElementSibling;
+            entry.content.insertBefore(canvas, next);
           }
-          try {
-            touched = true;
-            this.gl.viewport(0, 0, tile.width, tile.height);
-            this.gl.enable(this.gl.SCISSOR_TEST);
-            this.gl.scissor(0, 0, tile.width, tile.height);
-            this.gl.clearColor(0, 0, 0, 0);
-            this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-            frame.batch.begin(
-              entry.node.box.w * frame.dpr,
-              height * frame.dpr,
-              drawTime(frame),
-              tile.width,
-              tile.height,
-            );
-            try {
-              this.#painter.paintScrollContent(entry.node, frame, offset, height);
-            } finally {
-              frame.batch.end();
-            }
-            this.info.drawCalls += frame.batch.drawCalls;
-            this.info.submittedQuads += frame.batch.submittedQuads;
-            const started = performance.now();
-            // Same-task capture of the bottom-left WebGL viewport, using HTML top-left image coordinates.
-            context.drawImage(
-              this.gl.canvas,
-              0,
-              this.gl.canvas.height - tile.height,
-              tile.width,
-              tile.height,
-              0,
-              0,
-              tile.width,
-              tile.height,
-            );
-            this.info.copyCallMs += performance.now() - started;
-            this.info.copiedTiles++;
-            entry.content.append(tile);
-            entry.tiles.set(index, tile);
-            entry.stats.tiles++;
-          } catch (error) {
-            tile.width = tile.height = 0;
-            throw error;
-          }
+          entry.tiles.set(index, tile);
+          entry.stats.tiles++;
         }
+        // The root's picture holds the content until the tiles do. After that a missing tile stays empty.
+        if (plan.indices.every((index) => away(index) > 0 || entry.tiles.get(index)?.shown)) this.covered.add(node);
       }
     } finally {
-      if (touched) {
-        this.gl.viewport(0, 0, size.width, size.height);
-        this.gl.disable(this.gl.SCISSOR_TEST);
-        this.options.clear();
-      }
+      if (touched) raster?.finish(size);
       this.info.regions = this.#entries.size;
       this.info.tiles = this.info.rasterBytes = 0;
       for (const entry of this.#entries.values())
@@ -667,6 +731,10 @@ export class NativeScrollManager implements ScrollPresentation {
   }
   afterPaint() {
     for (const entry of this.#retired.splice(0)) entry.host.remove();
+    for (const { rest, tiles } of this.#lingering.splice(0)) {
+      if (this.#raster) this.#raster.release(tiles, () => rest.remove());
+      else rest.remove();
+    }
   }
   resetEdges() {
     for (const entry of this.#entries.values()) entry.edge?.reset();

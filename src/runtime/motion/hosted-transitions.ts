@@ -124,7 +124,14 @@ export class HostedTransitions {
     this.#editors.set(node, { revision: node.revision, present });
     return present;
   }
-  prepare(node: HostNode, parentOpacity: number, parentScale: number) {
+  // The browser scrolls these on elements of its own, which stay with the page.
+  #holdsNativeScroll(node: HostNode) {
+    for (const region of this.#frame.nativeScrolling ?? [])
+      for (let at: HostNode | undefined = region; at; at = at.parent) if (at === node) return true;
+    return false;
+  }
+  /** `drawn` is false for a node that this picture leaves out. */
+  prepare(node: HostNode, parentOpacity: number, parentScale: number, drawn = true) {
     const { style, transition, enter, disabled, hoverStyle, pressStyle } = node.props;
     const held = this.#held.get(node.id);
     if (!held && !transition && !node.transactions?.size) return false;
@@ -139,6 +146,7 @@ export class HostedTransitions {
       return false;
     };
     const eligible =
+      drawn &&
       node.type === 'view' &&
       !node.phase &&
       !node.retained &&
@@ -172,6 +180,7 @@ export class HostedTransitions {
       !this.#repeatsInDeviceUnits(node) &&
       this.#safeScale(node, held) &&
       (!held || this.#dpr === this.#frame.dpr) &&
+      !this.#holdsNativeScroll(node) &&
       (!this.#hasEditor(node) || !!this.#frame.batch.carriesEditors?.(node.id));
     if (!eligible && held) {
       // The local painter consumes pending policies and replaces tweens in
@@ -187,7 +196,7 @@ export class HostedTransitions {
       // paint must sample the presentation, not the settled model header.
       for (const { property, target, key, tween } of held.channels.values()) {
         node.tweens.set(key, { ...tween });
-        this.#changes.push({ layer: node.id, property, target });
+        if (drawn) this.#changes.push({ layer: node.id, property, target });
       }
       this.#commit.push(() => this.#held.delete(node.id));
     }
