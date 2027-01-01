@@ -259,6 +259,10 @@ The [roadmap](ROADMAP.md) defines the dedicated typography milestone and the
 [physical-device qualification protocol](docs/DEVICE_QUALIFICATION.md) separates
 automated correctness checks from hardware and assistive-technology evidence.
 
+## Security
+
+Report a vulnerability in private, as the [security policy](SECURITY.md) describes.
+
 ## License
 
 MIT © Victor Queiroz. The bundled font uses the SIL Open Font License. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [licenses/](licenses/).
