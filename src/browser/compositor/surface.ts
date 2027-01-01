@@ -229,7 +229,8 @@ export class CompositorSurface {
       for (const layer of [layerMatrix && paintedLayer, scrollLayer]) {
         if (!layer) continue;
         const { id, props, dpr, parent } = layer;
-        transforms[id] = layerTransform(this.#presented(id, props), dpr, parent && transforms[parent.id]);
+        const shown = { ...this.#presented(id, props), ...(layer === scrollLayer && scrollLayer.held) };
+        transforms[id] = layerTransform(shown, dpr, parent && transforms[parent.id]);
       }
     return transforms;
   }

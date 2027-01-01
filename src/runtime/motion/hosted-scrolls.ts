@@ -214,6 +214,11 @@ export class HostedScrolls {
     if (offset === undefined) return;
     node.scrollY = Math.max(0, Math.min(maxScroll(node), offset));
     node.overscrollY = offset - node.scrollY;
+    const run = this.#runs.get(node);
+    if (run?.playing && run.layer) {
+      const { across, content } = run.playing.placement;
+      run.layer.held = { [across ? 'translateX' : 'translateY']: -offset * content };
+    }
     this.#drop(node);
   }
 }
