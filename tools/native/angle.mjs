@@ -2,9 +2,11 @@
 // Linux has OpenGL ES of its own.
 //
 //   npm run native:angle
+//   npm run native:angle -- --recipe     only names what this platform's build is made of
 //
 // Sources are Git commits, whose names are checksums. Tools are the ones that ANGLE itself builds with. The
-// libraries and their licenses go to .toolchain/native/angle, and stay there until something here changes.
+// libraries and their licenses go to .toolchain/native/angle, and stay there until the pins or the
+// arguments of the platform change.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
@@ -178,14 +180,21 @@ async function windows() {
   await writeFile(join(source, 'chrome/VERSION'), 'MAJOR=0\nMINOR=0\nBUILD=0\nPATCH=0\n');
 }
 
-/** The folder of the libraries, built if need be. */
-export async function angle() {
+/** What this platform's libraries are made of. A change for the other one does not count. */
+function plan() {
   const { platform } = process;
   if (platform !== 'darwin' && platform !== 'win32') throw new Error('ANGLE is only for macOS and Windows');
   const { libraries, python, arguments: own } = platforms[platform];
   const tools = pins.tools[platform];
   const args = [...common, ...own];
-  const recipe = createHash('sha256').update(JSON.stringify({ pins, args })).digest('hex');
+  const made = { sources: pins.sources, tools, args, ...(platform === 'win32' && { windows: pins.windows }) };
+  const recipe = createHash('sha256').update(JSON.stringify(made)).digest('hex');
+  return { platform, libraries, python, tools, args, recipe };
+}
+
+/** The folder of the libraries, built if need be. */
+export async function angle() {
+  const { platform, libraries, python, tools, args, recipe } = plan();
   const record = join(output, 'angle-build.json');
   if (existsSync(record)) {
     /** @type {unknown} */
@@ -224,6 +233,6 @@ export async function angle() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const directory = await angle();
-  console.log(await readFile(join(directory, 'angle-build.json'), 'utf8'));
+  if (process.argv.includes('--recipe')) console.log(plan().recipe);
+  else console.log(await readFile(join(await angle(), 'angle-build.json'), 'utf8'));
 }

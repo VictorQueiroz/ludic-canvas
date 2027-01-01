@@ -70,6 +70,7 @@ jobs:
             ninja --version
             python3 --version
             node --version
+            node tools/native/angle.mjs --recipe
             # CMake's cached paths must match the restoring workspace.
             pwd -P
           } | tee build/native/ci/toolchain.txt
@@ -79,7 +80,7 @@ jobs:
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: .toolchain/native
-          key: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('tools/native/dependencies.json', 'tools/native/build.mjs', 'tools/native/angle.*') }}
+          key: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('tools/native/dependencies.json', 'tools/native/build.mjs') }}
       # A cache hit never skips configuration, application compilation or tests.
       - name: Build Hermes, Yoga, Skia and the macOS host
         shell: bash
