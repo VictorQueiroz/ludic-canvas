@@ -52,6 +52,22 @@ add work, and clock samples cannot bound screencast timestamp error.
 Headless Chrome can miss a worker's canvas on a still page, so every mode also
 changes one page pixel per frame. The page is therefore never idle here.
 
+Chrome 159 on an Apple M3, headless, three runs of about 75 frames each
+([raw results](qualification/presentation-macos-chrome.json), frames rounded):
+
+| Playback                     | Frames never seen | Repeated | Out of order | Draw to picture, median |
+| ---------------------------- | ----------------: | -------: | -----------: | ----------------------: |
+| Page                         |                 1 |        0 |            0 |                   31 ms |
+| Worker, library's canvas     |               2–3 |      0–1 |            0 |             15 or 31 ms |
+| Worker, application's canvas |               3–4 |      0–2 |            0 |             15 or 31 ms |
+| Worker that fails, then page |           4 of 99 |        1 |            0 |                   31 ms |
+| Page changes only            |                 0 |        0 |            0 |                   31 ms |
+
+Cross-origin isolation made no visible difference. Every injected failure ended in
+page playback. Starting a worker took 7–9 ms, and 22 ms once. Its first picture came about 20 ms
+later than with page playback. The median delay moves in whole frames, so 15 against
+31 ms is one frame. The delay is not comparable with a physical display.
+
 ## Consumer integration, 2026-10-29
 
 [Source 7195d99](https://github.com/VictorQueiroz/ludic-canvas/commit/7195d99c7a7317835c0d38dba6efa93807fff3fe)
