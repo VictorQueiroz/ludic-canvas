@@ -412,7 +412,7 @@ int main(int argc, const char **argv) {
                                                   pumpingEngine->errors.emplace_back(error.what());
                                                   std::cerr << error.what() << '\n';
                                                   stopped = true;
-                                                  [NSApp stop:nil];
+                                                  stopApplication();
                                                 }
                                               }];
         [NSApp activateIgnoringOtherApps:YES];

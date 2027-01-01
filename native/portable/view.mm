@@ -1,3 +1,4 @@
+#include "app.hpp"
 #include "view.hpp"
 #import <QuartzCore/CAShapeLayer.h>
 #include <algorithm>
@@ -749,7 +750,7 @@ static NSString *role(NSString *value) {
         [view emit:@{@"type" : @"close"}];
     }
   }
-  [sender stop:nil];
+  lc::stopApplication();
   return NSTerminateCancel;
 }
 - (BOOL)windowShouldClose:(NSWindow *)window {
