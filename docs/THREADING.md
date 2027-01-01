@@ -458,10 +458,14 @@ depend on them.
 - **Some content moves without motion.** Pulsing glows and marching dashes depend on
   the clock alone. A scene that shows one keeps asking for pictures, so it never
   rests.
-- **The pixels match.** On one Mac, 15 scenes drew the same bytes in Chrome, in
-  WebKit and in the native program. Today's renderer differed from them by at most
-  one step of 255, in two scenes. Between two graphics drivers the difference
+- **The pixels match.** On one Mac, 13 scenes drew the same bytes in Chrome, in
+  WebKit and in the native program. Today's renderer drew 11 of them, without the
+  two that move, and differed by at most one step of 255. Between two graphics drivers the difference
   reaches 10 steps at edges, for today's renderer as well.
+- **The download grew.** The module is 54 KB compressed, against 37 KB for the
+  prototype with the same compiler options. It now draws images, lines, glows and
+  treated surfaces. Backdrop blur and inner glow will add more, and today's
+  renderer still ships beside it.
 - **OpenGL functions were global.** Two roots may use different libraries, so each
   painter has its own table.
 

@@ -61,7 +61,7 @@ function wasm(): Buffer | undefined {
   }
   const folder = 'build/compositor/web';
   run('cmake', [
-    ...['--fresh', '-S', 'native/compositor', '-B', folder, '-DCMAKE_BUILD_TYPE=Release'],
+    ...['--fresh', '-S', 'native/compositor', '-B', folder, '-DCMAKE_BUILD_TYPE=MinSizeRel'],
     `-DCMAKE_TOOLCHAIN_FILE=${found.file}`,
   ]);
   run('cmake', ['--build', folder, '--clean-first', '--parallel', '4']);
