@@ -10,15 +10,16 @@ const frames: { time: number; at: number }[] = [];
 let link: Link | undefined;
 let sequence = 0;
 
-/** One 20 by 20 square in a layer, and an image beside it if there is one. */
-function commands(color: Rgba, x: number, image: boolean) {
+/** One 20 by 20 square in a layer, and an image beside it if there is one. A faded layer holds two squares. */
+function commands(color: Rgba, x: number, image: boolean, opacity: number) {
   const renderer = new RecordingRenderer({ version: 2 });
   renderer.begin(200, 100, 0);
   renderer.openLayer?.(7, {
-    ...{ x: 0, y: 0, w: 20, h: 20, anchorX: 0, anchorY: 0, opacity: 1, translateX: x, translateY: 0 },
+    ...{ x: 0, y: 0, w: 20, h: 20, anchorX: 0, anchorY: 0, opacity, translateX: x, translateY: 0 },
     ...{ scaleX: 1, scaleY: 1, rotation: 0, cornerRadius: 0, clip: false },
   });
   renderer.rect(0, 0, 20, 20, color);
+  if (opacity < 1) renderer.rect(0, 0, 20, 20, color);
   renderer.closeLayer?.();
   if (image) renderer.image({ handle: {}, width: 1, height: 1, bytes: 4 }, 0, 50, 20, 20, [0, 0, 1, 1], [1, 1, 1, 1]);
   renderer.end();
@@ -63,11 +64,11 @@ const controls = {
     const bitmap = canvas.transferToImageBitmap();
     link?.send({ type: 'bitmap', id, bitmap, premultiply: true }, [bitmap]);
   },
-  commit({ x = 0, image, animations = [], color = [1, 0, 0, 1] }: CommitOptions = {}) {
+  commit({ x = 0, image, animations = [], color = [1, 0, 0, 1], opacity = 1 }: CommitOptions = {}) {
     const message: Commit = {
       ...{ type: 'commit', sequence: ++sequence, base: 0, time: performance.now() },
       ...{ width: 200, height: 100, physicalWidth: 200, physicalHeight: 100 },
-      commands: commands(color, x, image !== undefined),
+      commands: commands(color, x, image !== undefined, opacity),
       images: image === undefined ? [] : [image],
       animations,
       scrolls: [],
@@ -88,6 +89,7 @@ interface CommitOptions {
   image?: number;
   animations?: LayerAnimation[];
   color?: Rgba;
+  opacity?: number;
 }
 declare global {
   interface Window {

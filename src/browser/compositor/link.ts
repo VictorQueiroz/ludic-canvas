@@ -33,8 +33,10 @@ export class CompositorUnsupported extends Error {
   }
 }
 
-/** How long a worker may take to answer. Loading and building shaders happen in this time too. */
+/** How long a worker may take to answer. */
 const patience = 10_000;
+/** How long it may take to load, to build shaders and to get ready. */
+const startup = 20_000;
 /** After a page was blocked, its timers can run before messages that arrived long ago. */
 const grace = 1000;
 
@@ -66,7 +68,7 @@ export function connectCompositor(
     let open = true;
     let connected = false;
     let maxTextureSize = 0;
-    /** Runs while a question is open. */
+    /** Runs until the worker is ready, and then while a question is open. */
     let waiting: ReturnType<typeof setTimeout> | undefined;
     let unasked = false;
     const abort = () => {
@@ -86,13 +88,16 @@ export function connectCompositor(
       if (connected) events.failed(error);
       else reject(new CompositorUnsupported(reason, error));
     };
+    const expect = (within: number, otherwise: string) => {
+      waiting = setTimeout(() => {
+        waiting = setTimeout(() => fail('no-answer', new Error(otherwise)), grace);
+      }, within);
+    };
     /** Follows what the page sends with a question, one at a time, to learn whether the worker still listens. */
     const ask = () => {
       unasked = false;
       worker.postMessage({ type: 'ping' } satisfies ToWorker);
-      waiting = setTimeout(() => {
-        waiting = setTimeout(() => fail('no-answer', new Error('The compositor stopped answering')), grace);
-      }, patience);
+      expect(patience, 'The compositor stopped answering');
     };
     const answered = () => {
       clearTimeout(waiting);
@@ -102,6 +107,7 @@ export function connectCompositor(
     const post = (message: ToWorker, transfer: Transferable[] = []) => {
       if (!open) return;
       worker.postMessage(message, transfer);
+      if (!connected) return;
       if (waiting === undefined) ask();
       else unasked = true;
     };
@@ -136,6 +142,7 @@ export function connectCompositor(
           if (connected) events.restored();
           else {
             connected = true;
+            answered();
             resolve({ maxTextureSize, send: post, close });
           }
           break;
@@ -150,6 +157,8 @@ export function connectCompositor(
       }
     };
     signal?.addEventListener('abort', abort, { once: true });
+    // An answer to a question would not show that loading goes on, so none is asked before the worker is ready.
+    expect(startup, 'The compositor did not start');
     const url = new URL(module, document.baseURI).href;
     const trace = presented !== undefined;
     post({ type: 'open', module: url, origin: performance.timeOrigin, software, trace });

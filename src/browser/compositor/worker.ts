@@ -61,9 +61,13 @@ function draw(now: number) {
 }
 function answer() {
   if (!surface) return;
+  const results = surface.compositor.results();
+  // A lost context says so in an event of its own. After any other failure the compositor never draws again.
+  if (results.some(({ type }) => type === 'failed') && !surface.gl.isContextLost())
+    fail(new Error('The compositor could not draw'));
   // The page computes motion from the same formulas, so it needs no reports of it.
-  const results = surface.compositor.results().filter(({ type }) => type !== 'moved' && type !== 'failed');
-  if (results.length) send({ type: 'results', results });
+  const useful = results.filter(({ type }) => type !== 'moved' && type !== 'failed');
+  if (useful.length) send({ type: 'results', results: useful });
 }
 
 /** A context without a graphics card behind it, by the browser's own judgment or by the name of the driver. */

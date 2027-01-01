@@ -110,6 +110,34 @@ test('reports a worker that fails, once', async ({ page }) => {
   await expect.poll(() => page.workers().length).toBe(0);
 });
 
+test('reports a worker that can no longer draw although its context is there', async ({ page }) => {
+  await connect(page);
+  await present(page.workers()[0], 'worker').evaluate(() => {
+    WebGL2RenderingContext.prototype.checkFramebufferStatus = () => WebGL2RenderingContext.FRAMEBUFFER_UNSUPPORTED;
+  });
+  await page.evaluate(() => window.worker.commit({ opacity: 0.5 }));
+  await expect
+    .poll(() => page.evaluate(() => window.worker.log))
+    .toEqual(['accepted', expect.stringContaining('could not draw')]);
+});
+
+test('gives up on a module that never finishes loading', async ({ page }) => {
+  await page.clock.install();
+  await page.route('**/stalled.wasm', () => {});
+  const requested = page.waitForRequest('**/stalled.wasm').then(
+    () => true,
+    () => false,
+  );
+  const result = page.evaluate(() => window.worker.connect({ module: '/stalled.wasm' }));
+  const early = result.then(() => false);
+  if (!(await Promise.race([requested, early]))) {
+    expect((await result).reason).toBe('no-webgl2');
+    return;
+  }
+  await page.clock.runFor(22_000);
+  expect(await result).toEqual({ canvases: 0, reason: 'no-answer' });
+});
+
 test('notices a worker that stops answering, but not one that has nothing to do', async ({ page }) => {
   await page.clock.install();
   await connect(page);
