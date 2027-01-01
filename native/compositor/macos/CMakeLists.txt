@@ -3,7 +3,7 @@ enable_language(OBJCXX)
 set(CMAKE_OBJCXX_STANDARD 23)
 set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
 set(CMAKE_OBJCXX_EXTENSIONS OFF)
-add_library(compositor_window STATIC display-executor.mm layer-surface.mm)
+add_library(compositor_window STATIC display-executor.mm layer-surface.mm window-root.mm)
 target_compile_options(compositor_window PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(compositor_window PUBLIC compositor_offscreen compositor_thread "-framework AppKit"
   "-framework CoreGraphics" "-framework IOSurface" "-framework QuartzCore")

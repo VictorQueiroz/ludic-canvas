@@ -227,10 +227,13 @@ test('a layer stays with the page while another one moves its field, or somethin
   await act(page, 'right');
   await expect.poll(() => surfaces(page)).toBe(1);
   await act(page, 'nudge');
-  await page.waitForTimeout(300);
-  const boxes = [await first(page).boundingBox(), await second(page).boundingBox()];
-  expect((boxes[1]?.x ?? 0) - (boxes[0]?.x ?? 0)).toBeGreaterThan(0);
-  expect(await surfaces(page)).toBe(1);
+  const between = () =>
+    page.evaluate(() => {
+      const [first, second] = [...document.querySelectorAll('input')].map((input) => input.getBoundingClientRect().x);
+      return { apart: (second ?? 0) - (first ?? 0), surfaces: window.fields.surfaces() };
+    });
+  await expect.poll(async () => (await between()).apart).toBeGreaterThan(0);
+  expect((await between()).surfaces).toBe(1);
   await expect.poll(() => surfaces(page), { timeout: 8000 }).toBe(0);
   await expect.poll(async () => (await second(page).boundingBox())?.x).toBe(260);
   // It lies over the layer now, so its canvas could not be over the layer's.
@@ -239,8 +242,11 @@ test('a layer stays with the page while another one moves its field, or somethin
   await moving(page, 1);
   await page.waitForTimeout(200);
   expect(await surfaces(page)).toBe(0);
-  const { pixels, field } = await marks(page);
-  expect(Math.abs((field.left ?? 0) - (pixels.right ?? 0))).toBeLessThanOrEqual(1);
+  // The two move separately here, so they only have to meet where the layer rests.
+  await expect.poll(async () => (await first(page).boundingBox())?.x, { timeout: 8000 }).toBe(40);
+  await expect.poll(async () => (await marks(page)).pixels).toEqual({ left: 20, right: 40 });
+  expect((await marks(page)).field.left).toBe(40);
+  expect(await surfaces(page)).toBe(0);
 });
 
 test('nothing is left of a layer that goes away while it moves', async ({ page }) => {

@@ -32,7 +32,7 @@ export interface AddImage {
   id: number;
   width: number;
   height: number;
-  source: Uint8Array | WebGLTexture;
+  source: Uint8Array | object;
 }
 /** No later commit names this image in full. Pictures that already show it keep it. */
 export interface ReleaseImage {

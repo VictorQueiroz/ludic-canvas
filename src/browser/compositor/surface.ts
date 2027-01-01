@@ -9,6 +9,7 @@ import type {
 } from '../../platform/contracts.ts';
 import { LayerAnimations } from '../../platform/layer-animations.ts';
 import { layerTransform, type LayerTransform, type PresentedTransforms } from '../../platform/layer-geometry.ts';
+import { sameNumbers } from '../../platform/layers-in.ts';
 import { present } from '../../present.ts';
 import type { HostNode } from '../../runtime/nodes.ts';
 import { CompositorFields } from './fields.ts';
@@ -38,11 +39,6 @@ const moved = [
   ...(['scaleX', 'scaleY', 'rotation'] as const),
 ];
 
-const equal = (a: ArrayLike<number>, b: ArrayLike<number>) => {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-};
 /** The pixels as they are now, because the source can change before the worker reads them. */
 function copyPixels(source: LiveImageSource) {
   const copy = new OffscreenCanvas(source.width, source.height);
@@ -298,8 +294,8 @@ export class CompositorSurface {
       before.height === height &&
       before.physicalWidth === physicalWidth &&
       before.physicalHeight === physicalHeight &&
-      equal(before.images, images) &&
-      equal(before.commands, commands);
+      sameNumbers(before.images, images) &&
+      sameNumbers(before.commands, commands);
     if (!still) {
       // The renderer writes the next picture over this one.
       const picture = { ...size, images, commands: commands.slice() };

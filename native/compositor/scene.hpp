@@ -5,6 +5,7 @@
 #include "scroll.hpp"
 
 #include <map>
+#include <ranges>
 #include <set>
 #include <utility>
 
@@ -53,6 +54,10 @@ public:
   [[nodiscard]] bool omits(std::uint32_t layer) const { return omitted_.contains(layer); }
   /** Where the records inside a layer of the current picture start. */
   [[nodiscard]] std::size_t start(std::uint32_t layer) const { return picture_.layers.at(layer).start; }
+  /** The sequence of the picture, or zero. */
+  [[nodiscard]] std::uint64_t shown() const { return shown_; }
+  /** Every layer that scrolls. */
+  [[nodiscard]] auto scrolled() const { return scrolls_ | std::views::keys | std::views::keys; }
   /** Where the records of a layer in the current picture end. */
   [[nodiscard]] std::size_t end(std::uint32_t layer) const { return picture_.layers.at(layer).end; }
   /** The value to draw for a layer, given its header. */
