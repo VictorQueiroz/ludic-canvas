@@ -13,7 +13,7 @@ Both attempts are **inconclusive**. Neither shows that one way is faster.
 `attempt-1` and `attempt-2` hold the original files and their checksums. To read them:
 
 ```sh
-node tools/qualification/paired-drawing.ts docs/public/performance/paired-hud-m3-chrome-2027-01-01/attempt-2
+node tools/qualification/paired-drawing.ts docs/public/performance/paired-hud-m3-chrome-2027-01-01/attempt-2 60
 ```
 
 A Radeon 680M, a phone with little memory and a 120 Hz display remain to be measured in

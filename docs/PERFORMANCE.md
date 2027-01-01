@@ -132,7 +132,7 @@ is not available, so a fallback is never measured by mistake. On a quiet machine
 ```sh
 LUDIC_BENCHMARK_LABEL='verified hardware / OS model' LUDIC_BENCHMARK_SUITE=hud-v1 \
 LUDIC_BENCHMARK_PAIRED=1 LUDIC_BENCHMARK_RUNS=5 npm run test:performance
-node tools/qualification/paired-drawing.ts build/benchmarks/DIRECTORY
+node tools/qualification/paired-drawing.ts build/benchmarks/DIRECTORY 60
 ```
 
 Each block holds one run of WebGL 2 on the page and one of the worker, and the order alternates. React, layout

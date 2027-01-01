@@ -1,5 +1,6 @@
 // Compares drawing on the page with drawing in the compositor's worker, from one paired acquisition:
-// node tools/qualification/paired-drawing.ts DIRECTORY
+// node tools/qualification/paired-drawing.ts DIRECTORY 60|120
+// The number is the refresh rate of the display, which the reports cannot know.
 // It uses the rules in docs/COMPARISONS.md for a device without limits of its own.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -44,6 +45,13 @@ function read(directory: string, name: string) {
 
 const directory = process.argv[2];
 if (!directory) throw new Error('Name the directory of a paired acquisition');
+/** The longest p95 between frames in docs/COMPARISONS.md, by refresh rate. */
+const intervals = new Map([
+  ['60', 17.7],
+  ['120', 9.4],
+]);
+const intervalP95Ms = intervals.get(process.argv[3] ?? '');
+if (intervalP95Ms === undefined) throw new Error('Give the refresh rate of the display: 60 or 120');
 const rows = new Map<string, Observation[]>();
 let revision: string | undefined;
 for (let block = 0; block < blocks; block++) {
@@ -80,7 +88,7 @@ for (const [workload, list] of rows) {
   const ceiling = Math.ceil(Math.max(...cpu) * 11) / 10;
   const verdict = compare(list, 'ts-main', 'ts-worker', {
     ...{ blocks, required: 4, gain: 0.1, maxSpread: 0.15 },
-    ceilings: { intervalP95Ms: 17.7, cpuP95Ms: ceiling },
+    ceilings: { intervalP95Ms, cpuP95Ms: ceiling },
   });
   const show = (values: readonly number[]) => values.map((value) => value.toFixed(2)).join(' ');
   console.log(`\n${workload}: ${JSON.stringify(verdict)}`);
