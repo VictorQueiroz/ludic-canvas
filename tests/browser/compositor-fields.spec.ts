@@ -1,9 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { present } from '../../src/present.ts';
 import { decodeScreenshot } from './rendered-pixels.ts';
 
 const view = { x: 0, y: 0, width: 420, height: 240 };
 const first = (page: Page) => page.getByRole('textbox', { name: 'First' });
+/** The End key would scroll the page on a Mac. */
+const toEnd = (field: Locator) =>
+  field.evaluate((input) => {
+    if (input instanceof HTMLInputElement) input.setSelectionRange(input.value.length, input.value.length);
+  });
 const second = (page: Page) => page.getByRole('textbox', { name: 'Second' });
 const surfaces = (page: Page) => page.evaluate(() => window.fields.surfaces());
 const act = (page: Page, ...names: string[]) => page.evaluate((names) => window.fields.act(...names), names);
@@ -90,7 +95,7 @@ test('typing, the caret, the selection and undo go on in a field that moves', as
   await first(page).focus();
   await act(page, 'right');
   await moving(page, 45);
-  await page.keyboard.press('End');
+  await toEnd(first(page));
   await page.keyboard.type('!?');
   await expect(first(page)).toHaveValue('one!?');
   await page.keyboard.press('ArrowLeft');
@@ -133,7 +138,7 @@ test('the clipboard works in a field that moves', async ({ page }) => {
 test('a composition is not disturbed by motion that starts, turns around or ends', async ({ page, browserName }) => {
   await open(page);
   await first(page).focus();
-  await page.keyboard.press('End');
+  await toEnd(first(page));
   const ends = await first(page).evaluateHandle((field) => {
     const ends: string[] = [];
     for (const type of ['compositionend', 'blur']) field.addEventListener(type, () => ends.push(type));
@@ -273,7 +278,7 @@ test('a field keeps its text and can be edited after a worker fails while it mov
   await logged('restored', 1);
   // Nothing can be drawn in between, so a field gives up the focus, as with any lost context.
   await first(page).focus();
-  await page.keyboard.press('End');
+  await toEnd(first(page));
   await page.keyboard.type('?');
   // The page finishes what was under way. The new worker takes the next motion.
   await expect.poll(async () => (await first(page).boundingBox())?.x, { timeout: 8000 }).toBe(240);
@@ -284,7 +289,7 @@ test('a field keeps its text and can be edited after a worker fails while it mov
   await logged('restored', 2);
   await expect.poll(() => surfaces(page)).toBe(0);
   await first(page).focus();
-  await page.keyboard.press('End');
+  await toEnd(first(page));
   await page.keyboard.type('.');
   await expect(first(page)).toHaveValue('one!?.');
   // Its focus ring covers part of the mark.
