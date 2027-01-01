@@ -1,5 +1,29 @@
 # ludic-canvas
 
+## 0.16.0
+
+### Minor Changes
+
+- a046d1d: Frames that change little cost less:
+
+  - Rows with text, images and clips are copied while they scroll by whole device pixels, and unchanged content inside layers is copied when a sibling changes.
+  - Scroll regions at rest, and everything around a natively scrolled region, are copied. A moving pointer repaints only the glows that follow it.
+  - Native text, text batches and lines outside their clip are not drawn.
+  - Native hosts can implement `readChangedLayouts` in their layout binding to report only the boxes that moved. The bundled host does.
+  - Settled styles and unchanged layers allocate less on each frame.
+
+  Scroll snapshots have `region` while a host scrolls the region natively: the id the host received with its geometry.
+
+  Commands submitted with unchanged layers now reuse a buffer, as other submissions did already. A renderer that keeps them past the next frame must copy them.
+
+- acad7db: Add createDocument for storing UTF-8 rows, reading text on demand and mapping byte positions across edits.
+- dc41e37: Add DocText, which shows a row of a document and does not render again for edits to other rows.
+- c55a1a8: Add VirtualFlow and createVirtualFlowHandle for vertical reading lists with Yoga-measured rows, stable-key anchoring and measured jumps. VirtualList remains a fixed-height listbox. Automatic reveals preserve a viewport covered by a tall row, respect live native offsets and yield to later pixel commands. Dragging stays aligned when the collection shrinks.
+
+### Patch Changes
+
+- 381bea3: Reduce the memory used by plain views.
+
 ## 0.15.0
 
 ### Minor Changes

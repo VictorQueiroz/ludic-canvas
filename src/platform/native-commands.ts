@@ -4,6 +4,7 @@ import type { TimelineCommand } from '../motion/timeline.ts';
 import { CommandRenderer } from './commands.ts';
 
 export interface DrawBridge {
+  textVersion?: number;
   drawVersion?: number;
   surfaceVersion?: number;
   motionVersion?: number;
@@ -48,6 +49,7 @@ export function nativeCommands(bridge: DrawBridge, surface: number) {
       blends: motion && bridge.blendVersion === 1,
       decorations: motion && bridge.effectsVersion === 1,
       timelines: motion && bridge.timelineVersion === 1,
+      textSpans: bridge.textVersion === 2,
       arcs: version === 2 && bridge.arcVersion === 1,
       ...(motion && typeof bridge.animatedValues === 'function'
         ? { values: (commands) => bridge.animatedValues?.(surface, commands) }

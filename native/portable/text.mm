@@ -5,7 +5,9 @@
 #import <AppKit/AppKit.h>
 #import <CoreFoundation/CFStringTokenizer.h>
 #import <CoreText/CoreText.h>
+#include <algorithm>
 #include <cmath>
+#include <map>
 #include <type_traits>
 #include <utility>
 
@@ -23,7 +25,7 @@ NSString *string(const std::string &input) {
   return text;
 }
 
-NSFont *face(const TextRequest &request, bool emphasized) {
+NSFont *face(const TextFace &request, bool emphasized) {
   CTFontSymbolicTraits traits = emphasized || request.weight >= 0.13 ? kCTFontBoldTrait : 0;
   if (!request.families.empty() && request.families.front().starts_with("italic:"))
     traits |= kCTFontItalicTrait;
@@ -33,7 +35,7 @@ NSFont *face(const TextRequest &request, bool emphasized) {
       return font;
     NSFont *copy = (__bridge_transfer NSFont *)CTFontCreateCopyWithSymbolicTraits(
         (__bridge CTFontRef)font, 0, nullptr, traits, traits);
-    return copy ?: font;
+    return copy ? copy : font;
   };
   NSFont *primary = nil;
   NSMutableArray<NSFontDescriptor *> *fallbacks = [NSMutableArray array];
@@ -66,11 +68,120 @@ NSFont *face(const TextRequest &request, bool emphasized) {
 }
 
 NSAttributedStringKey const emphasisKey = @"LudicEmphasis";
+NSAttributedStringKey const spanKey = @"LudicSpan";
+NSAttributedStringKey const heightKey = @"LudicHeight";
+NSAttributedStringKey const leadKey = @"LudicLead";
+NSAttributedStringKey const tailKey = @"LudicTail";
+
+bool undrawn(unichar code) {
+  return code == '\n' || code == '\r' || code == 0xAD || (code >= 0x200B && code <= 0x200D) ||
+         (code >= 0xFE00 && code <= 0xFE0F);
+}
+
+// Resolve source offsets before removing markers or expanding capitals. A
+// composed character takes the style of its first UTF-16 unit.
+NSAttributedString *styledText(const TextRequest &request, NSString *text) {
+  uint32_t previous = 0;
+  for (const auto &span : request.spans) {
+    if (span.start < previous || span.end < span.start || !(span.size > 0 && span.size <= 16384) ||
+        !(span.lineHeight >= 0 && span.lineHeight * span.size <= 1e6) ||
+        !(std::abs(span.tracking * span.size) <= 1e6) || !std::isfinite(span.weight))
+      throw std::runtime_error("Invalid native text span");
+    previous = span.end;
+  }
+  const auto marker = [&](NSUInteger at) {
+    return request.rich && at + 1 < text.length && [text characterAtIndex:at] == '*' &&
+           [text characterAtIndex:at + 1] == '*';
+  };
+  // Room goes beside the first and last characters that are drawn, as in the
+  // atlas: not beside emphasis markers, line breaks and wrapping controls.
+  std::map<NSUInteger, double> leads, tails;
+  if (std::ranges::any_of(request.padding, [](const TextPadding &pad) { return pad.room != 0; })) {
+    std::vector<NSUInteger> drawn;
+    for (NSUInteger at = 0; at < text.length;) {
+      if (marker(at)) {
+        at += 2;
+        continue;
+      }
+      if (!undrawn([text characterAtIndex:at]))
+        drawn.push_back(at);
+      at = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:at]);
+    }
+    auto pads = request.padding;
+    std::ranges::stable_sort(pads, {}, &TextPadding::order);
+    for (const auto &pad : pads) {
+      if (!(pad.room >= 0 && pad.room <= 1e6) || pad.end < pad.start)
+        throw std::runtime_error("Invalid native text padding");
+      const auto first = std::ranges::lower_bound(drawn, pad.start), end = std::ranges::lower_bound(drawn, pad.end);
+      if (first >= end)
+        continue;
+      // A later span replaces what earlier ones left at the characters it covers.
+      for (auto *side : {&leads, &tails})
+        side->erase(side->lower_bound(*first), side->upper_bound(*std::prev(end)));
+      leads[*first] = pad.room;
+      tails[*std::prev(end)] = pad.room;
+    }
+  }
+  const auto edged = [&](NSUInteger at) { return leads.contains(at) || tails.contains(at); };
+  const auto room = [](const std::map<NSUInteger, double> &side, NSUInteger at) {
+    const auto found = side.find(at);
+    return found == side.end() ? 0 : found->second;
+  };
+
+  auto result = [[NSMutableAttributedString alloc] init];
+  size_t index = 0;
+  bool bold = false;
+  NSFont *font = nil;
+  int current = -2;
+  for (NSUInteger start = 0; start < text.length;) {
+    if (marker(start)) {
+      bold = !bold;
+      font = nil;
+      start += 2;
+      continue;
+    }
+    while (index < request.spans.size() && request.spans[index].end <= start)
+      ++index;
+    const int slot = index < request.spans.size() && request.spans[index].start <= start
+                         ? static_cast<int>(index) : -1;
+    const TextFace &style = slot < 0 ? static_cast<const TextFace &>(request) : request.spans[index];
+    if (!font || current != slot) {
+      font = face(style, bold);
+      current = slot;
+    }
+    auto end = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:start]);
+    // Append a stretch at once, not an attributed string per character.
+    if (!edged(start)) {
+      const auto limit = index == request.spans.size() ? text.length
+                         : slot < 0 ? request.spans[index].start : request.spans[index].end;
+      while (end < limit && end < text.length && !marker(end) && !edged(end))
+        end = NSMaxRange([text rangeOfComposedCharacterSequenceAtIndex:end]);
+    }
+    const double lead = room(leads, start), tail = room(tails, start);
+    // Kern participates in the typesetter's width probes. Reserve both
+    // edges in the advance, then inset the leading glyph at draw time.
+    const double kern = style.tracking * style.size + lead + tail;
+    NSMutableDictionary *attrs = [@{NSFontAttributeName : font, emphasisKey : @(bold), spanKey : @(slot),
+                                    heightKey : @(style.size * style.lineHeight),
+                                    leadKey : @(lead), tailKey : @(tail)} mutableCopy];
+    if (kern != 0 || !request.kerning)
+      attrs[NSKernAttributeName] = @(kern);
+    NSString *part = [text substringWithRange:NSMakeRange(start, end - start)];
+    if (request.upper)
+      part = part.uppercaseString;
+    [result appendAttributedString:[[NSAttributedString alloc] initWithString:part attributes:attrs]];
+    start = end;
+  }
+  return result;
+}
+
 NSAttributedString *attributed(const TextRequest &request) {
   const unichar zero = 0;
   NSString *text = [string(request.text)
       stringByReplacingOccurrencesOfString:[NSString stringWithCharacters:&zero length:1]
                                 withString:@"\uFFFD"];
+  if (!request.spans.empty())
+    return styledText(request, text);
   // Preserve the UTF-16 length of CRLF for selection offsets. CoreText
   // recognizes the pair as a single hard break.
   if (request.upper)
@@ -197,7 +308,7 @@ Measure measureLine(CTLineRef line, const std::vector<size_t> &clusters) {
 }
 
 void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
-                  const std::vector<size_t> &clusters, double spacing, ClusterOrder &order) {
+                  const std::vector<size_t> &clusters, double spacing, ClusterOrder &order, uint32_t row) {
   const auto *const runs = CTLineGetGlyphRuns(line);
   for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
     const auto *run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
@@ -223,6 +334,14 @@ void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
     CTRunGetGlyphs(run, CFRangeMake(0, count), span.ids.data());
     std::vector<CGPoint> positions(count);
     CTRunGetPositions(run, CFRangeMake(0, count), positions.data());
+    const double lead = [attributes[leadKey] doubleValue];
+    if (attributes[spanKey]) {
+      CGFloat ascent = 0, descent = 0;
+      const auto advance = CTRunGetTypographicBounds(run, CFRangeMake(0, count), &ascent, &descent, nullptr);
+      const auto left = x + positions.front().x;
+      out.fragments.push_back({[attributes[spanKey] intValue], row, left, left + advance, baseline,
+                               CTFontGetSize(font), -ascent, descent, lead, [attributes[tailKey] doubleValue]});
+    }
     span.positions.reserve(count);
     const auto tokenOffset = marker ? order.marker() : 0;
     std::vector<CFIndex> indices;
@@ -233,7 +352,7 @@ void appendGlyphs(ShapedRun &out, CTLineRef line, float x, float baseline,
     for (CFIndex j = 0; j < count; ++j) {
       const auto visual = indices.empty() ? tokenOffset : order.offset(clusters.at(indices[j]));
       span.positions.push_back(
-          SkPoint::Make(static_cast<float>(x + positions[j].x + spacing * static_cast<double>(visual)),
+          SkPoint::Make(static_cast<float>(x + positions[j].x + lead + spacing * static_cast<double>(visual)),
                         static_cast<float>(baseline - positions[j].y)));
     }
     out.glyphs.push_back(std::move(span));
@@ -259,10 +378,11 @@ RunPtr shapeText(const TextRequest &request) {
       throw std::runtime_error("Cannot create text typesetter");
 
     const auto length = static_cast<CFIndex>(text.length);
-    const auto height = static_cast<float>(request.size * request.lineHeight);
+    const auto baseHeight = static_cast<float>(request.size * request.lineHeight);
+    const bool styled = !request.spans.empty();
     const bool bounded = std::isfinite(request.width);
-    const auto spacing = request.tracking * request.size;
-    const auto clusters = spacing != 0 ? clusterMap(text.string) : std::vector<size_t>{};
+    const auto spacing = styled ? 0 : request.tracking * request.size;
+    const auto clusters = spacing != 0 || (styled && request.selection) ? clusterMap(text.string) : std::vector<size_t>{};
     TrackingIndex index;
     CFIndex start = 0;
     for (uint32_t row = 0;; ++row) {
@@ -324,6 +444,11 @@ RunPtr shapeText(const TextRequest &request) {
           NSMutableAttributedString *tail =
               [[text attributedSubstringFromRange:NSMakeRange(start, stop - start)] mutableCopy];
           NSMutableDictionary *attrs = [[text attributesAtIndex:start effectiveRange:nullptr] mutableCopy];
+          if (styled) {
+            attrs[leadKey] = @0;
+            attrs[tailKey] = @0;
+            [attrs removeObjectForKey:NSKernAttributeName];
+          }
           attrs[tokenKey] = @1;
           auto token = [[NSAttributedString alloc] initWithString:@"…" attributes:attrs];
           [tail appendAttributedString:token];
@@ -371,6 +496,15 @@ RunPtr shapeText(const TextRequest &request) {
         }
         CGFloat ascent = 0, descent = 0;
         const auto &map = fromTail ? tailClusters : clusters;
+        float height = baseHeight;
+        if (styled && line) {
+          const auto *const runs = CTLineGetGlyphRuns(line.get());
+          for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
+            const auto *run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
+            auto *attrs = (__bridge NSDictionary *)CTRunGetAttributes(run);
+            height = std::max(height, [attrs[heightKey] floatValue]);
+          }
+        }
         float width = 0;
         if (line) {
           // For a contiguous line the source range is authoritative, even
@@ -388,7 +522,7 @@ RunPtr shapeText(const TextRequest &request) {
         ClusterOrder order(spacing != 0 ? map.at(fromTail ? 0 : start) : 0);
         if (line)
           appendGlyphs(*result, line.get(), x,
-                       static_cast<float>(result->height + (height + ascent - descent) / 2), map, spacing, order);
+                       static_cast<float>(result->height + (height + ascent - descent) / 2), map, spacing, order, row);
         if (request.selection) {
           TextLine metrics{static_cast<uint32_t>(start), result->height, height, {}};
           metrics.positions.reserve(count + 1);
@@ -396,7 +530,7 @@ RunPtr shapeText(const TextRequest &request) {
             // A surrogate pair has one caret. With tracking, the whole
             // composed character shares its leading insertion position.
             if (index > start && index < stop &&
-                ((spacing != 0 && clusters[index] == clusters[index - 1]) ||
+                ((!clusters.empty() && clusters[index] == clusters[index - 1]) ||
                  CFStringIsSurrogateLowCharacter([text.string characterAtIndex:index]))) {
               metrics.positions.push_back(metrics.positions.back());
               continue;
