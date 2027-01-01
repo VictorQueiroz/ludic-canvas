@@ -160,9 +160,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CXX: clang++-18
         run: node tools/ci/gate.ts 'C++23 engine, warnings as errors' -- bash native/engine/check.sh
-      - name: Rebuild packaged layout and font compiler twice
+      - name: Rebuild the packaged layout, font compiler and compositor twice
         if: runner.os == 'Linux' && needs.plan.outputs.wasm != 'false'
-        run: node tools/ci/gate.ts 'Reproducible layout.wasm and fontgen.wasm' -- bash tools/ci/check-wasm.sh
+        run: node tools/ci/gate.ts 'Reproducible layout.wasm, fontgen.wasm and compositor.wasm' -- bash tools/ci/check-wasm.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && runner.os == 'Linux' && hashFiles('build/wasm-reference/*.wasm') != ''
         with:
@@ -195,10 +195,10 @@ jobs:
         env:
           CXX: ${{ runner.os == 'Linux' && 'clang++-18' || 'clang++' }}
         run: node tools/ci/gate.ts 'C++23 compositor, warnings as errors' -- npm run compositor:test -- ${{ runner.os == 'Linux' && '--sanitize' || '' }}
-      # Linux reuses the WASI SDK the engine's step verified. Chrome is part of each runner's image.
+      # Takes the packaged module, which Linux has just rebuilt. Chrome is part of each runner's image.
       - name: Compare the compositor's pixels with today's renderer
         shell: bash
-        run: node tools/ci/gate.ts 'Compositor pixels, web and native' -- npm run compositor:compare -- ${{ runner.os == 'Linux' && '--require-wasm' || '' }}
+        run: node tools/ci/gate.ts 'Compositor pixels, web and native' -- npm run compositor:compare
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: failure()
         with:

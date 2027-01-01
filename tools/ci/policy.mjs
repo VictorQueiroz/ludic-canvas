@@ -9,14 +9,16 @@ export const groups = ['verify', 'native-macos', 'browser-tests', 'browser-webki
 const wasmInputs = [
   'native/layout/',
   'native/runtime/',
-  'native/engine/check.sh',
-  'native/engine/quiet.hpp',
+  // Its module takes the engine's motion code and wire header.
+  'native/compositor/',
+  'native/engine/',
   'tools/fontgen/',
   'tools/toolchain/',
   'tools/ci/',
   'cmake/',
   'CMakeLists.txt',
   'CMakePresets.json',
+  'assets/compositor.wasm',
   'assets/layout.wasm',
   'assets/fontgen',
   '.github/workflows/',

@@ -5,9 +5,8 @@
 //   npm run compositor:compare                 in Chrome
 //   npm run compositor:compare -- webkit       in another Playwright browser: chromium, firefox or webkit
 //
-// Run `npm run compositor:test` first: it builds the native program. The WebAssembly module needs a WASI
-// toolchain. Without one, that part is left out with a warning, and --require-wasm makes it an error.
-// COMPOSITOR_WASM names a module that is already built.
+// Run `npm run compositor:test` first: it builds the native program. The WebAssembly module is the one in
+// assets/, unless COMPOSITOR_WASM names another.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -16,9 +15,8 @@ import { chromium, firefox, webkit } from '@playwright/test';
 import { build } from 'vite';
 // Declares window.comparison.
 import type {} from '../../tests/compositor/page.ts';
-import { record } from '../../tests/compositor/recording.ts';
+import { pack, record } from '../../tests/compositor/recording.ts';
 import { scenes, size } from '../../tests/compositor/scenes.ts';
-import { wasmToolchain } from '../cpp/wasi.ts';
 import { graphics } from './graphics.ts';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -55,7 +53,7 @@ function complete<Picture extends Uint8Array | null>(
 function native(): Uint8Array[] {
   const recording = join(out, 'recording.bin');
   const pictures = join(out, 'native.bin');
-  writeFileSync(recording, record());
+  writeFileSync(recording, Buffer.concat(pack(record())));
   const { egl, gles } = graphics();
   const program = join(root, 'build/compositor/release', process.platform === 'win32' ? 'capture.exe' : 'capture');
   run(program, [recording, pictures, egl, gles]);
@@ -64,24 +62,6 @@ function native(): Uint8Array[] {
   const count = Math.ceil(bytes.length / length);
   const drawn = Array.from({ length: count }, (_, index) => bytes.subarray(index * length, (index + 1) * length));
   return complete('The native compositor', drawn);
-}
-
-function wasm(): Buffer | undefined {
-  if (process.env.COMPOSITOR_WASM) return readFileSync(process.env.COMPOSITOR_WASM);
-  const found = wasmToolchain('wasm32-wasip1.cmake');
-  if (!found) {
-    const message = 'No WASI toolchain: run `npm run toolchain`, or native/engine/check.sh on Linux';
-    if (process.argv.includes('--require-wasm')) throw new Error(message);
-    console.warn(`${message}. The WebAssembly compositor is not compared.`);
-    return undefined;
-  }
-  const folder = 'build/compositor/web';
-  run('cmake', [
-    ...['--fresh', '-S', 'native/compositor', '-B', folder, '-DCMAKE_BUILD_TYPE=MinSizeRel'],
-    `-DCMAKE_TOOLCHAIN_FILE=${found.file}`,
-  ]);
-  run('cmake', ['--build', folder, '--clean-first', '--parallel', '4']);
-  return readFileSync(join(root, folder, 'compositor.wasm'));
 }
 
 async function bundle(): Promise<string> {
@@ -101,7 +81,7 @@ async function bundle(): Promise<string> {
   throw new Error('Vite built no page');
 }
 
-async function web(module: Buffer | undefined) {
+async function web(module: Buffer) {
   const name = process.argv.slice(2).find((argument) => !argument.startsWith('--')) ?? 'chrome';
   const engines = { chrome: chromium, chromium, firefox, webkit };
   const engine = Object.entries(engines).find(([key]) => key === name)?.[1];
@@ -115,8 +95,7 @@ async function web(module: Buffer | undefined) {
     await page.addScriptTag({ content: await bundle() });
     const decode = (text: string) => Buffer.from(text, 'base64');
     const today = await page.evaluate(() => window.comparison.today());
-    const compositor =
-      module && (await page.evaluate((code) => window.comparison.compositor(code), module.toString('base64')));
+    const compositor = await page.evaluate((code) => window.comparison.compositor(code), module.toString('base64'));
     console.log(`${name} ${browser.version()}: ${await page.evaluate(() => window.comparison.renderer())}`);
     return {
       today: complete(
@@ -125,7 +104,7 @@ async function web(module: Buffer | undefined) {
         // It has no motion of its own.
         ({ motion }) => !motion,
       ),
-      compositor: compositor && complete('The WebAssembly compositor', compositor.map(decode)),
+      compositor: complete('The WebAssembly compositor', compositor.map(decode)),
     };
   } finally {
     await browser.close();
@@ -198,12 +177,12 @@ function compare(
   writeFileSync(join(out, `${file}-b.png`), png(right));
 }
 
-const module = wasm();
+const module = readFileSync(process.env.COMPOSITOR_WASM ?? join(root, 'assets/compositor.wasm'));
 const machine = native();
 const { today, compositor } = await web(module);
 for (const [index, { name }] of scenes.entries()) {
-  compare('today and web', today[index], compositor?.[index], name, sameDriver);
-  compare('web and native', compositor?.[index], machine[index], name, acrossPrograms);
+  compare('today and web', today[index], compositor[index], name, sameDriver);
+  compare('web and native', compositor[index], machine[index], name, acrossPrograms);
   compare('today and native', today[index], machine[index], name, acrossPrograms);
 }
 console.table(report);

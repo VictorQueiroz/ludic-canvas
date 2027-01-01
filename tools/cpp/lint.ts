@@ -79,7 +79,7 @@ const projects: Record<string, Project> = {
   },
   'compositor-web': {
     source: 'native/compositor',
-    sources: ['native/compositor/web.cpp', 'native/compositor/painter.cpp', 'native/compositor/recording.cpp'],
+    sources: ['native/compositor/web.cpp', 'native/compositor/painter.cpp', 'native/compositor/wire.cpp'],
     configure: wasm('wasm32-wasip1.cmake'),
   },
   layout: {

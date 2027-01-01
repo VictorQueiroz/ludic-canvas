@@ -1,9 +1,9 @@
 // Draws the scenes in a browser: with the renderer the package ships, and with the compositor as WebAssembly.
+import { openCompositor } from '../../src/browser/compositor/module.ts';
 import { UiBatch } from '../../src/gfx/batch.ts';
 import { createTexture, type Texture } from '../../src/gfx/gl.ts';
 import { createAssets, record } from './recording.ts';
 import { pen, scenes, size } from './scenes.ts';
-import { webgl } from './webgl.ts';
 
 function context() {
   const canvas = document.createElement('canvas');
@@ -49,48 +49,23 @@ function today() {
   });
 }
 
-type Exports = {
-  memory: WebAssembly.Memory;
-  _initialize(): void;
-  lc_open(): number;
-  lc_words(count: number): number;
-  lc_play(): number;
-  lc_close(): void;
-};
-function check(exports: WebAssembly.Exports): asserts exports is WebAssembly.Exports & Exports {
-  if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error('The module exports no memory');
-  for (const name of ['_initialize', 'lc_open', 'lc_words', 'lc_play', 'lc_close'])
-    if (typeof exports[name] !== 'function') throw new Error(`The module exports no ${name}`);
-}
-
 async function compositor(module: string) {
   const gl = context();
   const pictures: string[] = [];
-  const memory: { current?: WebAssembly.Memory } = {};
-  const { calls, live } = webgl(gl, () => {
-    if (!memory.current) throw new Error('The module is not ready');
-    return memory.current;
-  });
-  const surface = {
-    resize(width: number, height: number) {
-      if (gl.canvas.width !== width) gl.canvas.width = width;
-      if (gl.canvas.height !== height) gl.canvas.height = height;
-    },
-    present: () => pictures.push(capture(gl)),
-  };
   const bytes = Uint8Array.from(atob(module), (character) => character.charCodeAt(0));
-  const { instance } = await WebAssembly.instantiate(bytes, { gl: calls, surface });
-  const { exports } = instance;
-  check(exports);
-  memory.current = exports.memory;
-  exports._initialize();
-  if (!exports.lc_open()) throw new Error('The compositor could not use the context');
-  const recording = record();
-  const at = exports.lc_words(recording.length);
-  new Float32Array(exports.memory.buffer, at, recording.length).set(recording);
-  if (!exports.lc_play()) throw new Error('The compositor refused the recording');
-  exports.lc_close();
-  if (live()) throw new Error(`The compositor left ${live()} WebGL objects`);
+  const player = await openCompositor(await WebAssembly.compile(bytes), gl, () => pictures.push(capture(gl)));
+  for (const message of record()) {
+    if (message.type === 'image' && message.source instanceof Uint8Array) {
+      // As the package does, which uploads a decoded image without a copy in WebAssembly.
+      const { id, width, height, source } = message;
+      const { handle } = createTexture(gl, { width, height, data: source }, { premultiply: false });
+      player.receive({ type: 'image', id, width, height, source: handle });
+    } else player.receive(message);
+    const problem = player.results().find(({ type }) => type === 'refused' || type === 'failed');
+    if (problem) throw new Error(`The compositor reported ${JSON.stringify(problem)}`);
+  }
+  player.close();
+  if (player.live()) throw new Error(`The compositor left ${player.live()} WebGL objects`);
   return pictures;
 }
 

@@ -41,6 +41,7 @@ try {
     'dist/runtime/editing.js',
     'assets/fontgen.wasm',
     'assets/engine.wasm',
+    'assets/compositor.wasm',
     'dist/engine.d.ts',
     'dist/engine.js',
     'font-atlas.schema.json',

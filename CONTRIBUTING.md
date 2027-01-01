@@ -91,7 +91,7 @@ and a check disabled in `.clang-tidy` is explained there. The Linux `verify` job
 gates the engine, layout, font compiler and shaping sources; `native-macos` gates
 `native/portable`.
 
-Edits to `native/engine`, `native/layout` or `native/runtime` can change the
+Edits to `native/engine`, `native/layout`, `native/runtime` or `native/compositor` can change the
 shipped modules even when behavior is the same. `native/engine/check.sh` compares
 `assets/engine.wasm` byte for byte. The engine sets `-ffp-contract=off` because its
 motion samples must round as the TypeScript reference does on every architecture.
@@ -100,8 +100,8 @@ On Linux x86-64, run `bash tools/ci/check-wasm.sh` after the engine check. It us
 the same verified WASI SDK for Clang, wasm-ld and the sysroot. On relevant PRs
 and every release, CI compares two clean builds before checking the packaged
 bytes. If the package differs, review the run's `wasm-reference` artifact, copy
-`layout.wasm`, `fontgen.wasm` and `fontgen-provenance.json` together into `assets/`
-and rerun verification.
+`layout.wasm`, `fontgen.wasm`, `compositor.wasm` and `fontgen-provenance.json`
+together into `assets/` and rerun verification.
 
 ## Documentation changes
 

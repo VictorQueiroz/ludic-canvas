@@ -1,6 +1,7 @@
 // What the compositor's shared parts promise, without a thread, a window or a graphics card.
 #include "check.hpp"
 #include "motion/channels-impl.hpp"
+#include "wire.hpp"
 
 #include <array>
 #include <limits>
@@ -103,6 +104,58 @@ void motionFollowsAnyOwner() {
   channels.sample(5001);
   expect(channels.size() == 0 && !channels.commit({&change, 1}, 5002));
 }
+
+/** What JavaScript sends arrives whole, or not at all. */
+void wireRefusesWhatItCannotRead() {
+  using namespace lc::compositor;
+  const double none = std::numeric_limits<double>::quiet_NaN();
+  const std::vector<double> commit{1, 7,    6, 250.5, 320, 200, 640, 400, 2,   1,    5, 1,   3, 9, 100, none, 12,
+                                   1, 42,   2, 0,     0,   0,   2,   300, 0.8, 1,    3, 1,   900};
+  const auto read = [&](std::vector<double> fields) {
+    return decode({.fields = std::move(fields), .commands = {1, 2}, .pixels = {}});
+  };
+  const auto message = read(commit);
+  const auto *decoded = message ? std::get_if<Commit>(&*message) : nullptr;
+  expect(decoded != nullptr);
+  if (decoded == nullptr)
+    return;
+  expect(decoded->sequence == 7 && decoded->base == 6 && decoded->time == 250.5 && decoded->commands.size() == 2);
+  expect(decoded->size.width == 320 && decoded->size.pixelHeight == 400 && decoded->images.front() == 5);
+  const auto &animation = decoded->animations.front();
+  expect(animation.layer == 3 && animation.property == Property::translateX && animation.target == 100);
+  expect(!animation.from && animation.velocity == 12 && animation.instantWhenReduced && animation.id == 42);
+  using namespace lc::engine::motion;
+  expect(animation.spec == Spec{.kind = SpringSpec{.response = 300, .dampingFraction = 0.8},
+                                .modifiers = {.delay = 0, .repeat = 0, .forever = false, .autoreverse = false, .speed = 2}});
+  expect(decoded->scrolls.front().axis == Axis::y && decoded->scrolls.front().limit == 900);
+  // Too short at every length, and too long.
+  for (std::size_t length = 0; length < commit.size(); length++)
+    expect(!read({commit.begin(), commit.begin() + static_cast<std::ptrdiff_t>(length)}));
+  auto longer = commit;
+  longer.push_back(0);
+  expect(!read(longer));
+  const auto with = [&](std::size_t at, double value) {
+    auto changed = commit;
+    changed[at] = value;
+    return read(changed).has_value();
+  };
+  expect(!with(0, 9) && !with(1, -1) && !with(1, 1.5) && !with(1, none) && !with(9, 1e12));
+  expect(!with(13, 5) && !with(13, 15) && !with(17, 2) && !with(19, 6) && !with(6, 4e9));
+}
+
+void wireWritesEveryResult() {
+  using namespace lc::compositor;
+  const std::vector<Result> results{
+      Accepted{3}, Refused{4, Refusal::base},
+      Moved{lc::engine::motion::Event::completed, 5, Property::opacity, 6, 0.5, -1},
+      Scrolled{.layer = 7, .axis = Axis::y, .offset = 8, .velocity = 9, .time = 10, .moving = true}, Failed{}};
+  std::vector<double> fields;
+  encode(results, fields);
+  const std::vector<double> expected{1, 3, 2, 4, static_cast<double>(Refusal::base),
+                                     3, static_cast<double>(lc::engine::motion::Event::completed), 5, 8, 6, 0.5, -1,
+                                     4, 7, 1, 8, 9, 10, 1, 5};
+  expect(fields == expected);
+}
 } // namespace
 
 int main() {
@@ -110,6 +163,8 @@ int main() {
   framesOwnTheirImages();
   textNamesAFragment();
   motionFollowsAnyOwner();
+  wireRefusesWhatItCannotRead();
+  wireWritesEveryResult();
   if (lc::test::failures == 0)
     std::puts("Compositor contract passed.");
   return lc::test::failures == 0 ? 0 : 1;

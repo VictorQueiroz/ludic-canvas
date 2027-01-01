@@ -1,4 +1,6 @@
-// Writes the scenes as messages for native/compositor/recording.cpp.
+// The scenes as messages for native/compositor.
+import type { Message } from '../../src/browser/compositor/messages.ts';
+import { encode } from '../../src/browser/compositor/wire.ts';
 import { Font } from '../../src/gfx/font.ts';
 import { RecordingRenderer } from '../../src/platform/commands.ts';
 import type { TextureResource } from '../../src/platform/contracts.ts';
@@ -21,17 +23,16 @@ export function createAssets<Texture extends TextureResource>(texture: (pixels: 
 }
 
 const still = { x: 0, y: 0, scale: 1, opacity: 1 };
-const code = { image: 1, commit: 2, fling: 3, present: 4 };
-const property = { translateX: 9 };
 
-export function record(): Float32Array {
-  const words: number[] = [];
+/** Every scene as messages, and a commit's sequence tells which. */
+export function record(): Message[] {
+  const messages: Message[] = [];
   const ids = new Map<unknown, number>();
-  const assets = createAssets((pixels) => {
+  const assets = createAssets(({ width, height, data }) => {
     const handle = {};
     ids.set(handle, ids.size + 1);
-    words.push(code.image, ids.size, pixels.width, pixels.height, ...pixels.data);
-    return { handle, width: pixels.width, height: pixels.height, bytes: pixels.data.length };
+    messages.push({ type: 'image', id: ids.size, width, height, source: data });
+    return { handle, width, height, bytes: data.length };
   });
   const layer = 1;
   for (const [index, { time = 0, place = still, paint, motion }] of scenes.entries()) {
@@ -47,17 +48,36 @@ export function record(): Float32Array {
     renderer.end();
     const { commands, resources } = renderer.frame;
     const spring = motion?.x;
-    words.push(code.commit, index + 1, 0, size, size, resources.length);
-    for (const resource of resources) words.push(ids.get(resource.handle) ?? 0);
-    words.push(spring ? 1 : 0);
-    if (spring)
-      words.push(layer, property.translateX, spring.from, spring.target, spring.response, spring.dampingFraction);
-    words.push(motion?.scroll ? 1 : 0);
-    if (motion?.scroll) words.push(layer, motion.scroll.limit);
-    words.push(commands.length, ...commands);
-    if (motion?.scroll) words.push(code.fling, layer, motion.scroll.velocity, 0);
-    words.push(code.present, time);
+    messages.push({
+      ...{ type: 'commit', sequence: index + 1, base: 0, time: 0, commands: commands.slice() },
+      ...{ width: size, height: size, physicalWidth: size, physicalHeight: size },
+      images: resources.map(({ handle }) => ids.get(handle) ?? 0),
+      animations: spring
+        ? [
+            {
+              ...{ layer, property: 'translateX', from: spring.from, target: spring.target, id: 1 },
+              spec: { type: 'spring', response: spring.response, dampingFraction: spring.dampingFraction },
+            },
+          ]
+        : [],
+      scrolls: motion?.scroll ? [{ layer, axis: 'y', limit: motion.scroll.limit }] : [],
+    });
+    if (motion?.scroll) messages.push({ type: 'fling', layer, axis: 'y', velocity: motion.scroll.velocity, time: 0 });
+    messages.push({ type: 'present', time });
     renderer.dispose();
   }
-  return Float32Array.from(words);
+  return messages;
+}
+
+/** The file that native/compositor/capture.cpp reads. */
+export function pack(messages: readonly Message[]): Uint8Array[] {
+  return messages.flatMap((message) => {
+    const { fields, commands = new Float32Array(), pixels = new Uint8Array() } = encode(message);
+    return [
+      new Uint8Array(Uint32Array.of(fields.length, commands.length, pixels.length).buffer),
+      new Uint8Array(Float64Array.from(fields).buffer),
+      new Uint8Array(Float32Array.from(commands).buffer),
+      pixels,
+    ];
+  });
 }

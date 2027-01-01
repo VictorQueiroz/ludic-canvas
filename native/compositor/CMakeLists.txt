@@ -20,10 +20,10 @@ add_library(compositor_core STATIC compositor.cpp painter.cpp scene.cpp scroll.c
 target_link_libraries(compositor_core PUBLIC compositor_motion)
 # WebAssembly has no exceptions, so the compiler refuses them everywhere.
 target_compile_options(compositor_core PUBLIC -fno-exceptions)
-# The tests that compare platforms hand both the same recording.
-add_library(compositor_recording STATIC recording.cpp)
-target_link_libraries(compositor_recording PUBLIC compositor_core)
-lc_strict_warnings(compositor_motion compositor_core compositor_recording)
+# Messages from JavaScript. The tests that compare platforms hand them to the native program too.
+add_library(compositor_wire STATIC wire.cpp)
+target_link_libraries(compositor_wire PUBLIC compositor_core)
+lc_strict_warnings(compositor_motion compositor_core compositor_wire)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   target_compile_options(compositor_motion PUBLIC -fno-exceptions)
@@ -33,7 +33,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
   # As the engine's module: a trap without the text formatting runtime.
   add_executable(compositor-web web.cpp ../engine/diagnostics.cpp)
   set_target_properties(compositor-web PROPERTIES OUTPUT_NAME compositor SUFFIX ".wasm")
-  target_link_libraries(compositor-web PRIVATE compositor_recording)
+  target_link_libraries(compositor-web PRIVATE compositor_wire)
   lc_strict_warnings(compositor-web)
   target_link_options(compositor-web PRIVATE --no-wasm-opt -mexec-model=reactor -Wl,--strip-all
     -Wl,--wrap=_ZSt9terminatev)
@@ -45,7 +45,7 @@ add_library(compositor_thread STATIC executor.cpp)
 target_link_libraries(compositor_thread PUBLIC compositor_core Threads::Threads)
 
 add_executable(compositor-contract contract.cpp)
-target_link_libraries(compositor-contract PRIVATE compositor_core)
+target_link_libraries(compositor-contract PRIVATE compositor_wire)
 add_executable(executor-contract executor-contract.cpp)
 target_link_libraries(executor-contract PRIVATE compositor_thread)
 add_library(compositor_offscreen STATIC offscreen.cpp)
@@ -53,7 +53,7 @@ target_link_libraries(compositor_offscreen PUBLIC compositor_core ${CMAKE_DL_LIB
 add_executable(gl-contract gl-contract.cpp)
 target_link_libraries(gl-contract PRIVATE compositor_offscreen compositor_thread)
 add_executable(capture capture.cpp)
-target_link_libraries(capture PRIVATE compositor_offscreen compositor_recording)
+target_link_libraries(capture PRIVATE compositor_offscreen compositor_wire)
 if(WIN32)
   # Microsoft's library marks the standard fopen as deprecated.
   target_compile_definitions(capture PRIVATE _CRT_SECURE_NO_WARNINGS)
