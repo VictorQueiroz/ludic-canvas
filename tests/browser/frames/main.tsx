@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createScrollHandle, createUI, Image, Text, useAnimatedValue, View } from '../../../src/index.ts';
+import { createScrollHandle, createUI, Image, Text, TextInput, useAnimatedValue, View } from '../../../src/index.ts';
 import { present } from '../../../src/present.ts';
 
 const query = new URLSearchParams(location.search);
@@ -36,6 +36,9 @@ const actions: Record<string, () => void> = {
   scale: () => ui.setTextScale(1.5),
   scroll: () => scroll.scrollTo(130),
   focus: () => ui.focus('target'),
+  move() {
+    canvas.style.cssText += 'position: absolute; left: 30px; top: 50px';
+  },
   resize() {
     canvas.style.width = '320px';
   },
@@ -70,6 +73,7 @@ function Scene() {
         {loaded && <Image src="picture" style={{ width: 20, height: 20 }} />}
         <Text style={{ fontSize: 14 }}>Label</Text>
       </View>
+      <TextInput label="Field" value="Text" onValueChange={() => {}} style={{ width: 100, height: 24 }} />
       <View
         label="Rows"
         scrollHandle={scroll}

@@ -292,6 +292,20 @@ test.describe('under a strict content security policy', () => {
   });
 });
 
+/** How far the worker's canvas is from the content area it covers. */
+// Borders and padding are only used without a transform, so plain boxes are enough.
+const distance = (page: Page) =>
+  page.evaluate(() => {
+    const [anchor, worker] = [...document.querySelectorAll('canvas')].map((canvas) => {
+      const css = getComputedStyle(canvas);
+      const inset = (side: string) =>
+        parseFloat(css.getPropertyValue(`border-${side}-width`)) + parseFloat(css.getPropertyValue(`padding-${side}`));
+      const { left, top, right, bottom } = canvas.getBoundingClientRect();
+      return [left + inset('left'), top + inset('top'), right - inset('right'), bottom - inset('bottom')];
+    });
+    return Math.max(...(anchor ?? []).map((at, i) => Math.abs(at - (worker?.[i] ?? NaN))));
+  });
+
 for (const style of [
   'transform: translate(40px, 20px)',
   'translate: -50% -50%; margin: 130px 0 0 200px',
@@ -306,20 +320,25 @@ for (const style of [
       const canvas = document.querySelector('canvas');
       if (canvas) canvas.style.cssText += style;
     }, style);
-    // Borders and padding are only used without a transform, so plain boxes are enough.
-    const distance = () =>
-      page.evaluate(() => {
-        const [anchor, worker] = [...document.querySelectorAll('canvas')].map((canvas) => {
-          const css = getComputedStyle(canvas);
-          const inset = (side: string) =>
-            parseFloat(css.getPropertyValue(`border-${side}-width`)) +
-            parseFloat(css.getPropertyValue(`padding-${side}`));
-          const { left, top, right, bottom } = canvas.getBoundingClientRect();
-          return [left + inset('left'), top + inset('top'), right - inset('right'), bottom - inset('bottom')];
-        });
-        return Math.max(...(anchor ?? []).map((at, i) => Math.abs(at - (worker?.[i] ?? NaN))));
-      });
-    await expect.poll(distance).toBeLessThan(0.1);
+    await expect.poll(() => distance(page)).toBeLessThan(0.1);
+  });
+
+for (const [what, style] of [
+  ['a transform', 'transform: translate(40px, 20px)'],
+  ['a position', 'position: absolute; left: 30px; top: 50px'],
+  ['a transition', 'transition: translate 300ms; translate: 60px 30px'],
+])
+  test(`follows a canvas at rest through ${what}`, async ({ page }) => {
+    await open(page);
+    await still(page);
+    await page.evaluate((style) => {
+      const canvas = document.querySelector('canvas');
+      if (!canvas) return;
+      canvas.getBoundingClientRect();
+      canvas.style.cssText += style;
+    }, style);
+    await page.waitForTimeout(400);
+    await expect.poll(() => distance(page)).toBeLessThan(0.1);
   });
 
 test('leaves the page as it was', async ({ page }) => {

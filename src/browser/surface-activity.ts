@@ -19,6 +19,21 @@ const inputs = [
   'contextmenu',
 ];
 
+/**
+ * Where the page shows a canvas, and how. No event says that an element moved, so an interface with elements
+ * over its canvas compares this between frames.
+ */
+export function surfacePlacement(canvas: HTMLCanvasElement) {
+  const { x, y, width, height } = canvas.getBoundingClientRect();
+  const parent = canvas.offsetParent?.getBoundingClientRect();
+  const css = getComputedStyle(canvas);
+  const { zIndex, opacity, visibility, borderRadius, transform, transformOrigin, translate, rotate, scale } = css;
+  return [
+    ...[x - (parent?.x ?? 0), y - (parent?.y ?? 0), width, height, canvas.offsetLeft, canvas.offsetTop],
+    ...[zIndex, opacity, visibility, borderRadius, transform, transformOrigin, translate, rotate, scale],
+  ].join();
+}
+
 /** Calls `changed` when input, focus, selection or the canvas's size could change what a root shows. */
 export function watchSurface(
   canvas: HTMLCanvasElement,

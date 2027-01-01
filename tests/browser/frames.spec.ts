@@ -27,7 +27,7 @@ for (const [name, query] of [
   ['canvas scrolling', 'scroll=canvas'],
   ['native scrolling', 'scroll=native'],
   ['the automatic loop', 'scroll=canvas&automatic'],
-]) {
+] as const) {
   test.describe(`${name}`, () => {
     test.beforeEach(async ({ page }) => {
       await page.goto(`/tests/browser/frames/?${query}`);
@@ -48,6 +48,21 @@ for (const [name, query] of [
         await expect.poll(async () => (await shot(page)).equals(before)).toBe(false);
         await settled(page);
       });
+
+    test('a text field follows a canvas that moves', async ({ page }) => {
+      test.skip(!query.includes('automatic'), 'The application asks for this frame itself');
+      const offset = () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector('canvas')?.getBoundingClientRect();
+          const field = document.querySelector('input')?.getBoundingClientRect();
+          return [(field?.x ?? NaN) - (canvas?.x ?? 0), (field?.y ?? NaN) - (canvas?.y ?? 0)].map(Math.round);
+        });
+      const before = await offset();
+      await act(page, 'move');
+      await page.waitForTimeout(100);
+      await expect.poll(offset).toEqual(before);
+      await settled(page);
+    });
 
     test('hover and wheel input are drawn until they rest', async ({ page, isMobile }) => {
       test.skip(isMobile, 'Uses a mouse');

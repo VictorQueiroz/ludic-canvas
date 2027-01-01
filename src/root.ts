@@ -33,7 +33,7 @@ import type { CompositorSurface } from './browser/compositor/surface.ts';
 import { HostedScrolls } from './runtime/motion/hosted-scrolls.ts';
 import { HostedTransitions } from './runtime/motion/hosted-transitions.ts';
 import type { LayerAnimationEvent, RenderContext } from './platform/contracts.ts';
-import { watchSurface } from './browser/surface-activity.ts';
+import { surfacePlacement, watchSurface } from './browser/surface-activity.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
 import type { ScrollMode } from './scroll.ts';
@@ -726,20 +726,33 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         last = 0;
         // An engine that shares its context draws over the interface each frame, so that one is always drawn again.
         const always = Boolean(options.context);
-        const schedule = () => {
+        // Elements over the canvas have to follow it, even when the picture stays the same.
+        const overlaid = () => Boolean(compositor || nativeScrolling || ui.input.editing);
+        let wanted = false;
+        let placement = '';
+        const wait = () => {
           raf ||= requestAnimationFrame(tick);
+        };
+        const schedule = () => {
+          wanted = true;
+          wait();
         };
         const tick = (now: number) => {
           raf = 0;
           if (!running || destroyed) return;
+          const placed = overlaid() ? surfacePlacement(canvas) : '';
+          const draw = wanted || placed !== placement;
+          wanted = false;
+          placement = placed;
           try {
-            root.frame(now);
+            if (draw) root.frame(now);
           } catch (error) {
             root.stop();
             report(error);
             return;
           }
           if (always) schedule();
+          else if (overlaid()) wait();
         };
         schedule();
         unsubscribe = frames.subscribe(schedule);
