@@ -6,6 +6,10 @@ import { present } from '../../src/present.ts';
 const covered = 260;
 const visible = (page: Page) => page.evaluate((height) => innerHeight - height, covered);
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
+// A plain focus() also asks the browser to scroll an off-screen field into view, and it may move the page to do so.
+// Without that request, any movement these tests see is the runtime's.
+const focus = (page: Page, name: string) =>
+  field(page, name).evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
 const bottom = async (page: Page, name: string) => {
   const box = present(await field(page, name).boundingBox(), name);
   return box.y + box.height;
@@ -21,7 +25,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a keyboard lifts the focused field above it through both regions, once', async ({ page }) => {
-  await field(page, 'Second').focus();
+  await focus(page, 'Second');
   const before = await state(page);
   expect(await bottom(page, 'Second')).toBeGreaterThan(await visible(page));
   await page.evaluate((height) => {
@@ -46,7 +50,7 @@ test('a keyboard lifts the focused field above it through both regions, once', a
 });
 
 test('a taller keyboard lifts the field again, and closing it leaves the offsets alone', async ({ page }) => {
-  await field(page, 'Second').focus();
+  await focus(page, 'Second');
   await page.evaluate((height) => window.keyboard.cover(height), covered);
   await expect.poll(() => bottom(page, 'Second')).toBeLessThanOrEqual((await visible(page)) - 7);
   await page.evaluate((height) => window.keyboard.cover(height + 60), covered);
@@ -59,10 +63,10 @@ test('a taller keyboard lifts the field again, and closing it leaves the offsets
 });
 
 test('focus moved while the keyboard is open reveals the next field above it', async ({ page }) => {
-  await field(page, 'First').focus();
+  await focus(page, 'First');
   await page.evaluate((height) => window.keyboard.cover(height), covered);
   await expect.poll(() => bottom(page, 'First')).toBeLessThanOrEqual((await visible(page)) - 7);
-  await field(page, 'Last').focus();
+  await focus(page, 'Last');
   await expect.poll(() => bottom(page, 'Last')).toBeLessThanOrEqual((await visible(page)) - 7);
   await expect(field(page, 'Last')).toBeFocused();
   expect(await page.evaluate(() => [window.keyboard.presses(), scrollY])).toEqual([0, 0]);
