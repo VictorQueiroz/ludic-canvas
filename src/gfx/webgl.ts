@@ -38,6 +38,14 @@ interface VertexArrays {
   release(array: WebGLVertexArrayObjectOES): void;
 }
 
+/** What the batcher uses beyond plain WebGL 1, as `rendererInfo` lists it. */
+export function glFeatures(gl: GL): string[] {
+  return [
+    ...(isWebGL2(gl) || gl.getExtension('OES_vertex_array_object') ? ['vertex-arrays'] : []),
+    ...(isWebGL2(gl) || gl.getExtension('ANGLE_instanced_arrays') ? ['instancing'] : []),
+  ];
+}
+
 /** The buffer, texture or vertex array at a binding point, or null when nothing is bound. */
 export function boundObject(gl: GL, point: number): object | null {
   const bound: unknown = gl.getParameter(point);

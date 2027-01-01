@@ -341,6 +341,7 @@ export async function createNativeScrollExperiment(scope: HTMLElement & { [owner
   try {
     stage.style.width = `${viewport.clientWidth}px`;
     stagingRoot = await createUI({
+      scrollMode: 'auto',
       canvas: stage,
       signal,
       autoStart: false,

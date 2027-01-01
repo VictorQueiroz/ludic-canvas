@@ -71,11 +71,27 @@ const projects: Record<string, Project> = {
     prepare: fetchYoga,
     configure: wasm('wasm32-wasip1.cmake'),
   },
+  platform: {
+    source: 'native/platform',
+    sources: ['native/platform/*.cpp'],
+    except: { 'native/platform/web.cpp': 'WASI only; covered by platform-wasm' },
+    configure: () => ({ args: [] }),
+  },
+  'platform-wasm': {
+    source: 'native/platform',
+    sources: ['native/platform/web.cpp', 'native/platform/lane.cpp', 'native/platform/services/*.cpp'],
+    configure: wasm('wasm32-wasip1.cmake'),
+  },
   compositor: {
     source: 'native/compositor',
     sources: ['native/compositor/*.cpp'],
     except: { 'native/compositor/web.cpp': 'WASI only; the compositor-web project covers it' },
     configure: () => ({ args: [] }),
+  },
+  'compositor-macos': {
+    source: 'native/compositor',
+    sources: ['native/compositor/macos/*.mm'],
+    configure: () => (process.platform === 'darwin' ? { args: [] } : { missing: 'needs macOS' }),
   },
   'compositor-web': {
     source: 'native/compositor',
@@ -164,7 +180,7 @@ function clangTidy(): string {
   const actual = /version ([\d.]+)/.exec(execFileSync(binary, ['--version'], { encoding: 'utf8' }))?.[1];
   if (actual !== version) throw new Error(`${binary} is ${actual ?? 'unknown'}; this gate is pinned to ${version}`);
   // Exits nonzero for unknown checks and options, which clang-tidy otherwise ignores.
-  for (const config of ['.clang-tidy', 'native/portable/.clang-tidy'])
+  for (const config of ['.clang-tidy', 'native/compositor/macos/.clang-tidy', 'native/portable/.clang-tidy'])
     execFileSync(binary, ['--verify-config', `--config-file=${join(root, config)}`], { stdio: 'inherit' });
   return binary;
 }

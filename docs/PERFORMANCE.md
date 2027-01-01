@@ -71,6 +71,38 @@ Unchanged batches still reuse their buffers. The upload and pixel contracts
 are tested in `tests/render-cache.test.ts` and `tests/browser/webgl.spec.ts`;
 the historical workloads above do not measure this path.
 
+## Compared with the DOM
+
+The goal is an interface at least as fast as the same one in native elements.
+`npm run compare:dom` measures that. It draws one interface twice, as React DOM elements and
+with this library, builds both for production, and gives each run a browser of its own. Both use the same
+boxes, font, text and updates. Each scene runs 120 frames: nothing changing, 96 cards changing every
+frame, a list of 400 rows scrolling 12 pixels a frame, the surface changing width every
+frame, and the list mounting every ten frames.
+
+- `main` is all work on the page's main thread, from Chromium's `TaskDuration`. It counts
+  style and layout against the DOM, and everything the library does against the canvas.
+- `page` and `gpu` are processor time of those two processes, and `all` adds the rest.
+  In software rendering, `gpu` is mostly the processor drawing pixels, so it says
+  nothing about a graphics card.
+- `interval` is the time between frames. It does not confirm that they were presented.
+
+On 2027-01-01, with Chromium's SwiftShader in a four-processor Linux container, three runs of 100 frames
+at 1280 × 720 gave these medians in milliseconds per frame. "Before" is one run of 0.18.1's drawing loop:
+
+| Scene  | `main`, DOM | `main`, WebGL 1 | `all`, DOM | `all`, WebGL 1 | `all`, WebGL 1 before |
+| ------ | ----------: | --------------: | ---------: | -------------: | --------------------: |
+| idle   |         0.2 |             0.2 |        0.5 |            0.6 |                  37.2 |
+| update |         3.6 |             7.1 |       42.5 |           41.3 |                  38.5 |
+| scroll |         0.5 |            15.8 |       21.7 |           45.5 |                  48.2 |
+
+An unchanged interface now costs what the DOM's does, because the automatic loop draws only on
+request. Scrolling does not yet meet the goal. A processor profile of it found 9.1 of 10.8 ms of script
+in each frame updating the hidden elements that mirror controls for assistive
+technology, and about 1 ms painting. Runs on this shared machine varied by up to a third between acquisitions.
+Programmatic scrolling of the DOM measures the page's work, not the browser's own
+threaded scrolling, which a busy page does not hold up.
+
 ## Scrolling the painted guide
 
 On 2027-01-01 `/guide/` was profiled at `38ab9b2`, the revision then in production, on Linux with

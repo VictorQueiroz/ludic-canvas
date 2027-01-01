@@ -48,7 +48,7 @@ add_executable(compositor-contract contract.cpp)
 target_link_libraries(compositor-contract PRIVATE compositor_wire)
 add_executable(executor-contract executor-contract.cpp)
 target_link_libraries(executor-contract PRIVATE compositor_thread)
-add_library(compositor_offscreen STATIC offscreen.cpp)
+add_library(compositor_offscreen STATIC egl.cpp offscreen.cpp)
 target_link_libraries(compositor_offscreen PUBLIC compositor_core ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Windows>:user32>)
 add_executable(gl-contract gl-contract.cpp)
 target_link_libraries(gl-contract PRIVATE compositor_offscreen compositor_thread)
@@ -57,6 +57,9 @@ target_link_libraries(capture PRIVATE compositor_offscreen compositor_wire)
 if(WIN32)
   # Microsoft's library marks the standard fopen as deprecated.
   target_compile_definitions(capture PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+if(APPLE)
+  add_subdirectory(macos)
 endif()
 # The macOS host's own contract for the shared frame reader.
 add_executable(display-list-contract ../portable/layer-test.cpp)
@@ -75,4 +78,9 @@ if(LC_EGL)
   # A driver that waits for itself must not hold up the build. What a driver leaks is not ours; the
   # contract counts the painter's own objects.
   set_tests_properties(gl-contract PROPERTIES TIMEOUT 60 ENVIRONMENT ASAN_OPTIONS=detect_leaks=0)
+endif()
+if(APPLE)
+  # Its first part needs no graphics library.
+  add_test(NAME window-contract COMMAND window-contract "${LC_EGL}" "${LC_GLES}")
+  set_tests_properties(window-contract PROPERTIES TIMEOUT 120 ENVIRONMENT ASAN_OPTIONS=detect_leaks=0)
 endif()
