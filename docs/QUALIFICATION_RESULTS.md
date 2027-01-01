@@ -36,6 +36,38 @@ than a context-loss state. The test now waits for the compact
 site picker and removal of the desktop tabs before pressing Collection. This
 changes the test's readiness contract, not SDK rendering or startup deadlines.
 
+## Manual motion presentation comparison
+
+With Chrome installed, run `node tests/benchmarks/presentation/measure.ts presentation.json`
+from the repository root. Allow about two minutes for three rotated passes.
+The production page compares local playback, both canvas owners and worker
+failures with and without isolation. Fallback causes come from the harness,
+not the public API. Handoff runs from creation to worker receipt of the scene.
+
+Submission is the last instrumented draw. Presentation is the first matching
+Chrome screencast picture, not physical display or GPU completion (unavailable).
+Depth counts submissions still unseen at each draw, including misses. The DOM
+control estimates recorder loss but also includes coalesced updates. Probes
+add work, and clock samples cannot bound screencast timestamp error.
+Headless Chrome can miss a worker's canvas on a still page, so every mode also
+changes one page pixel per frame. The page is therefore never idle here.
+
+Chrome 159 on an Apple M3, headless, three runs of about 75 frames each
+([raw results](qualification/presentation-macos-chrome.json), frames rounded):
+
+| Playback                     | Frames never seen | Repeated | Out of order | Draw to picture, median |
+| ---------------------------- | ----------------: | -------: | -----------: | ----------------------: |
+| Page                         |                 1 |        0 |            0 |                   31 ms |
+| Worker, library's canvas     |               2–3 |      0–1 |            0 |             15 or 31 ms |
+| Worker, application's canvas |               3–4 |      0–2 |            0 |             15 or 31 ms |
+| Worker that fails, then page |           4 of 99 |        1 |            0 |                   31 ms |
+| Page changes only            |                 0 |        0 |            0 |                   31 ms |
+
+Cross-origin isolation made no visible difference. Every injected failure ended in
+page playback. Starting a worker took 7–9 ms, and 22 ms once. Its first picture came about 20 ms
+later than with page playback. The median delay moves in whole frames, so 15 against
+31 ms is one frame. The delay is not comparable with a physical display.
+
 ## Consumer integration, 2026-10-29
 
 [Source 7195d99](https://github.com/VictorQueiroz/ludic-canvas/commit/7195d99c7a7317835c0d38dba6efa93807fff3fe)
