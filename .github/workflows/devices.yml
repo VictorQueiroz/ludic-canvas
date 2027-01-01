@@ -43,6 +43,13 @@ jobs:
       # Changes this runner's privacy database.
       - name: Let the check send keys
         run: npx --no-install guidepup setup --ci
+      # macOS asks a person before it first opens the image's own Chrome. Ask it whether Apple approved that copy
+      # instead, and only then open it without the question.
+      - name: Let the system open Chrome
+        if: matrix.browser == 'Google Chrome'
+        run: |
+          spctl --assess --type execute --verbose "/Applications/Google Chrome.app"
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
       - name: Check the input method and clipboard
         run: node tests/devices/desktop.ts "$BROWSER"
         env:
