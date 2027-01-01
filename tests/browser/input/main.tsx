@@ -140,6 +140,14 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
         <View block style={{ ...box, left: 210, top: 80, opacity: 0 }} />
       </View>
     );
+  if (name === 'scaled-grip')
+    return (
+      <View layer style={{ width: 140, height: 100, scale: 2, anchorX: 0, anchorY: 0 }}>
+        <ScrollArea label="Scaled" scrollHandle={inner} style={{ width: 140, height: 100 }}>
+          <View style={{ height: 400, flexShrink: 0 }} />
+        </ScrollArea>
+      </View>
+    );
   if (name === 'scroll' || name === 'prevent' || name === 'stop' || name === 'editor')
     return (
       <ScrollArea label="Outer" scrollHandle={outer} onWheel={record('outer')} style={{ width: 250, height: 240 }}>

@@ -2546,7 +2546,7 @@ describe('canvas scroll thumb', () => {
       expect(scroll.getSnapshot().offset).toBe(0);
     },
   );
-  it('maps a thumb grip through a rotated layer and cancels on presentation loss', async ({ onTestFinished }) => {
+  it.for([1, 2])('maps a rotated thumb at scale %i and releases on loss', async (scale, { onTestFinished }) => {
     const owned = await services();
     const { host } = owned;
     const renderer = new RecordingRenderer({ version: 2 });
@@ -2567,7 +2567,7 @@ describe('canvas scroll thumb', () => {
       expect(scroll.getSnapshot().connected).toBe(true);
     });
     const id = nth(renderer.frame.commands, 1);
-    transforms[id] = [0, 1, -1, 0, 170, 0];
+    transforms[id] = [0, 1, -scale, 0, 170, 0];
     ui.frame(1);
     const drag = (type: 'pointerdown' | 'pointermove', x: number) =>
       host.dispatch({
@@ -2581,12 +2581,13 @@ describe('canvas scroll thumb', () => {
         x,
         y: 193,
       });
-    drag('pointerdown', 107.5);
+    const start = 170 - 62.5 * scale;
+    drag('pointerdown', start);
     ui.frame(2);
-    expect(scroll.getSnapshot().offset).toBeCloseTo(200);
-    drag('pointermove', 132.5);
+    expect(scroll.getSnapshot().offset).toBe(200);
+    drag('pointermove', start + 25);
     ui.frame(3);
-    expect(scroll.getSnapshot().offset).toBeCloseTo(100);
+    expect(scroll.getSnapshot().offset).toBe(scale === 1 ? 100 : 150);
     expect(host.hasPointerCapture(3)).toBe(true);
     delete transforms[id];
     ui.frame(4);
