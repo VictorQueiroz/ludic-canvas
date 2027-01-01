@@ -69,7 +69,7 @@ export function OrbitalRelay() {
           <p>
             Try Compact layout or resize your window. Nested flex rows, progress bars and tabbed cargo panels become a
             narrow HUD with an on-demand manifest. <code>ResizeObserver</code> gives the game camera and UI the same
-            dimensions. Pause menus block background controls, and Tab/Enter use the library's accessibility mirror.
+            dimensions. Pause menus block background controls, and Tab/Enter use the library's keyboard focus.
           </p>
         </article>
       </section>

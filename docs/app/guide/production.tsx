@@ -28,7 +28,7 @@ export function Production() {
           <tr>
             <td>Mouse, touch, keyboard and controllers</td>
             <td>
-              Pointer capture and bubbling events; press actions, hotkeys, modal focus scopes, DOM control semantics and
+              Pointer capture and bubbling events; press actions, hotkeys, modal focus scopes, keyboard focus and
               spatial focus navigation. Your game polls its controller and maps actions to the root.
             </td>
           </tr>

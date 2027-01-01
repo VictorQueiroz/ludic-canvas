@@ -1,7 +1,7 @@
-// DOM writes the runtime makes every frame (semantic mirrors, editors) go through here: only a change is written.
+// DOM writes the runtime makes every frame (editors) go through here: only a change is written.
 
 /**
- * Set (or with undefined, remove) an attribute only when it differs. The mirrors are synced every frame; an
+ * Set (or with undefined, remove) an attribute only when it differs. Editors are synced every frame; an
  * unchanged write still queues mutation records and style invalidation, which competes with the browser's own
  * scrolling (momentum, iOS bounce) on the main thread.
  */

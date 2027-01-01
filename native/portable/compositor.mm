@@ -694,19 +694,7 @@ int run(int argc, const char **argv) {
           [&](std::vector<std::string> all) {
             errors = std::move(all);
             dispatch_async(dispatch_get_main_queue(), ^{
-              [NSApp stop:nil];
-              // It looks only after the next event.
-              NSEvent *last = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
-                                                 location:NSZeroPoint
-                                            modifierFlags:0
-                                                timestamp:0
-                                             windowNumber:0
-                                                  context:nil
-                                                  subtype:0
-                                                    data1:0
-                                                    data2:0];
-              if (last != nil)
-                [NSApp postEvent:last atStart:YES];
+              stopApplication();
             });
           }});
   running = thread;

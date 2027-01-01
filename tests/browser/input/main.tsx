@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import {
   createUI,
   createScrollHandle,
@@ -67,6 +67,29 @@ const retired = { calls: 0, activated: false, focused: false };
 const invoked = () => {
   retired.calls++;
 };
+/** Rows that the browser scrolls. One opens a dialog. */
+function NativeRows() {
+  const [open, setOpen] = useState(false);
+  const press = (name: string) => () => {
+    stage.dataset.rows = `${stage.dataset.rows ?? ''} ${name}`.trim();
+    setOpen(name === 'open');
+  };
+  const row = { width: 150, height: 40, flexShrink: 0 };
+  return (
+    <View>
+      <ScrollArea label="Rows" scrollMode="native" style={{ width: 160, height: 100 }}>
+        <View role="button" label="First" style={row} onPress={press('first')} />
+        <View role="button" label="Open" style={row} onPress={press('open')} />
+        <View style={row} />
+      </ScrollArea>
+      {open && (
+        <View modal role="dialog" label="Opened">
+          <View role="button" label="Close" style={row} onPress={press('close')} />
+        </View>
+      )}
+    </View>
+  );
+}
 function Scene({ name, behavior }: { name: string; behavior: string }) {
   useLayoutEffect(() => {
     if (name === 'Stop') {
@@ -84,12 +107,29 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
     }
     committed = name + (behavior ? ':' + behavior : '');
   }, [name, behavior]);
-  if (name === 'links-scroll')
+  if (name === 'native-rows') return <NativeRows />;
+  if (name === 'tab-order')
     return (
-      <ScrollArea label="Pages" scrollMode="canvas" scrollHandle={outer} style={{ width: 160, height: 80 }}>
+      <View>
+        {['One', 'Two', 'Three', 'Four'].map((label, i) => (
+          <View key={label} role="button" label={label} id={label} focusable tabIndex={i === 2 ? -1 : 0} style={box} />
+        ))}
+      </View>
+    );
+  if (name === 'links-scroll' || name === 'links-native')
+    return (
+      <ScrollArea
+        key={name}
+        label="Pages"
+        scrollMode={name === 'links-native' ? 'native' : 'canvas'}
+        scrollHandle={outer}
+        style={{ width: 160, height: 80 }}
+      >
         <View role="link" href="#page" label="Page" style={{ height: 120, flexShrink: 0 }} />
         <View style={{ height: 200, flexShrink: 0 }} />
-        <View block style={{ position: 'absolute', top: 0, left: 0, width: 30, height: 30 }} />
+        {name === 'links-scroll' && (
+          <View block style={{ position: 'absolute', top: 0, left: 0, width: 30, height: 30 }} />
+        )}
       </ScrollArea>
     );
   if (name === 'links' || name === 'links-modal')

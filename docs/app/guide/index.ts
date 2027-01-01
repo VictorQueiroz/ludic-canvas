@@ -53,7 +53,7 @@ export const sections: GuideSection[] = [
   { id: 'motion-compositor', title: 'Composing a motion scene', Body: MotionCompositor },
   { id: 'presence', title: 'Entering and leaving', Body: Presence },
   { id: 'text-entry', title: 'Native text entry', Body: TextEntry },
-  { id: 'input', title: 'Input & accessibility', Body: Input },
+  { id: 'input', title: 'Input & links', Body: Input },
   { id: 'controls', title: 'Controls, modals & controllers', Body: Controls },
   { id: 'world-input', title: 'Wheel & world input', Body: WorldInput },
   { id: 'virtualization', title: 'Large collections & performance', Body: Virtualization },

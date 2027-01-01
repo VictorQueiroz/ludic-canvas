@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 import { present } from '../../src/present.ts';
 import { decodeScreenshot } from './rendered-pixels.ts';
 
@@ -23,12 +23,8 @@ async function corners(page: Page, names: readonly string[], inset = 4) {
 }
 const palette = ['ff0000', '00ff00', '0000ff', 'ffff00', 'ff00ff'];
 const log = (page: Page) => page.evaluate(() => window.hosting.log);
-const press = (page: Page, name: string) => page.getByRole('button', { name: `Press ${name}`, exact: true });
-/** Through the canvas: the accessible button itself lets pointers pass. */
-async function click(page: Page, name: string) {
-  const box = present((await press(page, name).boundingBox()) ?? undefined, name);
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-}
+const press = (page: Page, name: string) => control(page, 'button', { name: `Press ${name}`, exact: true });
+const click = (page: Page, name: string) => press(page, name).click();
 
 test('20 roots stay visible on one context, and share shaders, fonts and layout code', async ({ page }) => {
   await page.evaluate(async () => window.hosting.many(20, await window.hosting.host()));

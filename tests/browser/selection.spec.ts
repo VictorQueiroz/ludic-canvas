@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 import type { ScrollHandle, UIRoot } from '../../src/index.ts';
 import { present } from '../../src/present.ts';
 
@@ -246,9 +246,7 @@ test('replacing selected content cancels stale ranges and context menus', async 
   await page.mouse.dblclick(p.x, p.y);
   await page.mouse.click(p.x, p.y, { button: 'right' });
   await expect(page.getByRole('menu', { name: 'Text selection' })).toBeVisible();
-  await page
-    .getByRole('button', { name: 'one replace text', exact: true })
-    .evaluate((element: HTMLButtonElement) => element.click());
+  await control(page, 'button', { name: 'one replace text', exact: true }).press('Enter');
   await expect.poll(() => selected(page)).toBe('');
   await expect(page.getByRole('menu', { name: 'Text selection' })).toHaveCount(0);
 });
@@ -592,11 +590,12 @@ test('native buttons allow explicit label selection and preserve ordinary activa
   await page.goto('/tests/browser/selection/?scroll=native');
   await page.waitForFunction(() => window.selectionDemo?.ready);
   await page.evaluate(() => window.nativeLabels(window.demoRoot()));
-  const target = page.locator('[data-ludic-scroll]').getByRole('button', { name: 'Selectable' });
-  await target.dblclick({ position: { x: 12, y: 10 } });
+  const target = control(page, 'button', { name: 'Selectable' });
+  const box = await target.boundingBox();
+  await page.mouse.dblclick(box.x + 12, box.y + 10);
   await expect.poll(() => selected(page)).toBe('Target');
   expect(await page.evaluate(() => window.presses ?? 0)).toBe(0);
-  await page.getByRole('button', { name: 'Default', exact: true }).click();
+  await control(page, 'button', { name: 'Default', exact: true }).click();
   expect(await page.evaluate(() => window.presses)).toBe(1);
 });
 
@@ -659,9 +658,8 @@ for (const mode of ['canvas', 'native'] as const)
   touchTest(mode + ' long press selects a label without activating its control', async ({ page, browserName }) => {
     touchTest.skip(browserName !== 'chromium', 'Trusted touch injection uses Chromium CDP.');
     await page.evaluate((mode) => window.nativeLabels(window.demoRoot(), mode), mode);
-    await expect(page.getByRole('button', { name: 'Selectable' })).toBeAttached();
-    if (mode === 'native')
-      await page.locator('[data-ludic-scroll]').getByRole('button', { name: 'Selectable' }).focus();
+    await expect(control(page, 'button', { name: 'Selectable' })).toBeAttached();
+    if (mode === 'native') await control(page, 'button', { name: 'Selectable' }).focus();
     await checkMenuTaps(page, await point(page, 'one', 12, 10), 'Target', async () => {
       expect(await page.evaluate(() => window.presses ?? 0)).toBe(0);
       await expect(page.locator('#one')).toBeFocused();
@@ -795,7 +793,7 @@ test('entering the selection menu clears the underlying tooltip through repaint'
 test('selection handles occlude hints even inside the owner', async ({ page, browserName, isMobile }) => {
   test.skip(browserName !== 'chromium' || isMobile, 'Hybrid touch and mouse input uses Chromium CDP.');
   await page.evaluate(() => window.nativeLabels(window.demoRoot()));
-  await expect(page.locator('[data-ludic-scroll]').getByRole('button', { name: 'Selectable' })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Selectable' })).toBeAttached();
   const hint = () => page.evaluate(() => window.demoRoot().tooltips.getSnapshot()?.text);
   const cdp = await page.context().newCDPSession(page);
   try {

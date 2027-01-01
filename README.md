@@ -225,7 +225,7 @@ No npm token is stored in GitHub secrets.
 
 Ludic Canvas targets desktop and mobile browser games. React 19.3.1 is the tested peer version; react-reconciler 0.34.0 is pinned because its host API is unstable. The browser needs WebGL 1, WebGL 2 or WebGPU, WebAssembly SIMD/bulk-memory, createImageBitmap and Pointer Events.
 
-The runtime supports captured pointer/key events, vertical wheel/touch scrolling, scoped hotkeys, modal focus scopes, spatial focus navigation, DOM control/group semantics, polite live announcements, text scaling and reduced motion. The mirror is a limited accessibility aid rather than a complete semantic document.
+The runtime supports captured pointer/key events, vertical wheel/touch scrolling, scoped hotkeys, modal focus scopes, spatial focus navigation, text scaling and reduced motion. Screen readers cannot see what the canvas draws: the browser build creates no elements for it. Accessibility support is planned as separate work.
 
 Text uses pre-baked glyphs, atlas pair kerning and greedy wrapping. A string or
 ordered array in `fontFamily` selects registered faces; each glyph uses the first

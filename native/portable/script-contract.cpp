@@ -121,6 +121,19 @@ static void stuck() {
   check(end.wait() && end.errors.size() == 1, "an interrupted script ends, and that is an error");
 }
 
+/** Destroying it at once is usually before there is an engine, and the script still must not hold it up. */
+static void stuckAtStart() {
+  for (int turn = 0; turn < 10; turn++) {
+    End end;
+    {
+      const ScriptThread script({.open = [](Engine &engine) { engine.evaluate("while (true) {}", "start.js"); },
+                                 .close = nullptr,
+                                 .ended = end.handler()});
+    }
+    check(end.done && end.errors.size() == 1, "a script that is stuck at its start ends with its owner");
+  }
+}
+
 static void teardown() {
   for (int turn = 0; turn < 30; turn++) {
     End end;
@@ -140,6 +153,7 @@ int main() {
     order();
     failure();
     stuck();
+    stuckAtStart();
     teardown();
   } catch (const std::exception &error) {
     check(false, error.what());
