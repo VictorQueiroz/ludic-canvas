@@ -78,7 +78,7 @@ jobs:
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: .toolchain/native
-          key: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('tools/native/dependencies.json', 'tools/native/build.mjs') }}
+          key: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('tools/native/dependencies.json', 'tools/native/build.mjs', 'tools/native/angle.*') }}
       # A cache hit never skips configuration, application compilation or tests.
       - name: Build Hermes, Yoga, Skia and the macOS host
         shell: bash
@@ -101,8 +101,6 @@ jobs:
         run: |
           set -euo pipefail
           node tools/ci/gate.ts 'AppKit controls and recovery' -- npm run native:test:host 2>&1 | tee build/native/ci/host-test.log
-      - name: Install WebKit, whose ANGLE the compositor's host uses
-        run: npx playwright install webkit
       - name: Build and check the host that draws with the compositor
         shell: bash
         run: |
