@@ -1,5 +1,14 @@
 # ludic-canvas
 
+## 0.18.0
+
+### Minor Changes
+
+- 4785391: Add an experimental `compositor` option to `createUI`. It draws in a worker, where layers that animate opacity, position, scale or rotation keep moving while the page is busy. It is off by default. A worker that fails is replaced once, and then the page draws. `rendererInfo` reports whether it runs, and why if it does not. Backdrop blur and inner glow are not drawn there yet.
+- e537e90: With the `compositor` option, a touch coast, a smooth scroll step and the spring back from an end keep moving while the
+  page is busy. Input takes the content from where it shows. A region with a text field in it, a region with native
+  scrolling and a region with rows that are leaving scroll on the page, as before.
+
 ## 0.17.0
 
 ### Minor Changes
