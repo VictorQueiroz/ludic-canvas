@@ -51,10 +51,19 @@ test('a root of a host shows the same pixels as one with its own context', async
     await window.hosting.open('A', host);
   });
   await expect.poll(() => corners(page, ['Big', 'A'])).toEqual(['ff0000', 'ff0000']);
-  const shot = async () => {
-    const { pixels } = decodeScreenshot(await page.locator('canvas[aria-label="A"]').screenshot());
-    return pixels;
-  };
+  // The canvas's own pixels. On screen, Chromium scales a 2D canvas and a WebGL canvas to a fractional pixel
+  // ratio with roundings that can differ by 1/255.
+  const shot = () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="A"]');
+      const copy = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      if (!canvas || !copy) throw new Error('Nothing to read');
+      const { width, height } = Object.assign(copy.canvas, { width: canvas.width, height: canvas.height });
+      // WebGL keeps its picture only until the end of the task that drew it.
+      window.hosting.frame('A');
+      copy.drawImage(canvas, 0, 0);
+      return { width, height, pixels: [...copy.getImageData(0, 0, width, height).data] };
+    });
   const shared = await shot();
   await page.reload();
   await page.waitForFunction(() => 'hosting' in window);
@@ -63,7 +72,8 @@ test('a root of a host shows the same pixels as one with its own context', async
     await window.hosting.open('A');
   });
   await expect.poll(() => corners(page, ['Big', 'A'])).toEqual(['ff0000', 'ff0000']);
-  expect((await shot()).equals(shared)).toBe(true);
+  expect(shared.pixels.some((value, i) => i % 4 === 0 && value !== 255)).toBe(true);
+  expect(await shot()).toEqual(shared);
 });
 
 test('an idle root is not drawn or copied again', async ({ page }) => {
