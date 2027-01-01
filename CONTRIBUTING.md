@@ -2,7 +2,7 @@
 
 Start in this repository's Git root and verify that `origin` points to
 `VictorQueiroz/ludic-canvas`. Use `.nvmrc` and the Node support in `package.json`.
-Development and CI default to the latest Node.js LTS. Native compilation is optional for ordinary TypeScript work:
+Development and CI default to Node.js 26 LTS; the package supports Node.js 24 and newer. Native compilation is optional for ordinary TypeScript work:
 the repository includes the layout reactor and portable font compiler.
 
 ```sh

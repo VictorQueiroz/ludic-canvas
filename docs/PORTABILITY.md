@@ -38,7 +38,7 @@ command-copy pass.
 
 ## Build and run the proof
 
-From this repository checkout, use Node 24, macOS 26 or later, Xcode with its command-line tools, CMake, Ninja
+From this repository checkout, use Node 26, macOS 26 or later, Xcode with its command-line tools, CMake, Ninja
 and Python 3. The acquired build is Apple silicon; Intel Macs and older macOS
 versions have not been qualified. Initial dependency compilation takes several
 minutes. Sources are cached under `.toolchain/native`, and outputs under
