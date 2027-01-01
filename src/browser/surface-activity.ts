@@ -28,9 +28,14 @@ export function surfacePlacement(canvas: HTMLCanvasElement) {
   const parent = canvas.offsetParent?.getBoundingClientRect();
   const css = getComputedStyle(canvas);
   const { zIndex, opacity, visibility, borderRadius, transform, transformOrigin, translate, rotate, scale } = css;
+  // The content area can move inside a canvas that keeps its size.
+  const { borderLeftWidth, borderTopWidth, borderRightWidth, borderBottomWidth } = css;
+  const { paddingLeft, paddingTop, paddingRight, paddingBottom, boxSizing } = css;
   return [
     ...[x - (parent?.x ?? 0), y - (parent?.y ?? 0), width, height, canvas.offsetLeft, canvas.offsetTop],
     ...[zIndex, opacity, visibility, borderRadius, transform, transformOrigin, translate, rotate, scale],
+    ...[borderLeftWidth, borderTopWidth, borderRightWidth, borderBottomWidth],
+    ...[paddingLeft, paddingTop, paddingRight, paddingBottom, boxSizing],
   ].join();
 }
 

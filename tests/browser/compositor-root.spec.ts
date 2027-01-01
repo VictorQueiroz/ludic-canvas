@@ -327,9 +327,15 @@ for (const [what, style] of [
   ['a transform', 'transform: translate(40px, 20px)'],
   ['a position', 'position: absolute; left: 30px; top: 50px'],
   ['a transition', 'transition: translate 300ms; translate: 60px 30px'],
+  // The same size with the content area elsewhere.
+  ['uneven padding', 'padding-left: 0; padding-right: 12px'],
 ])
   test(`follows a canvas at rest through ${what}`, async ({ page }) => {
     await open(page);
+    await page.evaluate(() => {
+      const canvas = document.querySelector('canvas');
+      if (canvas) canvas.style.paddingLeft = '12px';
+    });
     await still(page);
     await page.evaluate((style) => {
       const canvas = document.querySelector('canvas');
