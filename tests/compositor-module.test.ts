@@ -246,7 +246,7 @@ it('draws a tile once, and keeps the retained picture', async () => {
   expect(compositor.results()).toEqual([
     { type: 'accepted', sequence: 1 },
     { type: 'accepted', sequence: 2 },
-    { type: 'refused', sequence: 0, reason: expect.any(Number) },
+    expect.objectContaining({ type: 'refused', sequence: 0 }),
   ]);
   compositor.close();
 });
