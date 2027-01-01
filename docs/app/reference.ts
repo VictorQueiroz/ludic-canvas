@@ -10,6 +10,7 @@ export interface Entry {
 // Declarations appear in this order.
 const files = [
   'root',
+  'browser/shared-host',
   'platform/root-types',
   'platform/tooltip',
   'platform/contracts',

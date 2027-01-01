@@ -613,9 +613,9 @@ export class NativeScrollManager implements ScrollPresentation {
             const started = performance.now();
             // Same-task capture of the bottom-left WebGL viewport, using HTML top-left image coordinates.
             context.drawImage(
-              this.canvas,
+              this.gl.canvas,
               0,
-              this.canvas.height - tile.height,
+              this.gl.canvas.height - tile.height,
               tile.width,
               tile.height,
               0,
