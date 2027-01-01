@@ -143,12 +143,14 @@ def user(top):
     heard('notes "a\\nb"')
     # It is full now.
     xdotool("type", "c")
-    # A control that the canvas shows takes keys too.
     click("Wind")
     heard("wind false")
     check([line for line in said if line.startswith("notes ")][-1] == 'notes "a\\nb"', "no more than three characters")
+    # A press leaves the focus with the canvas. Tab goes to the first control from there, which takes keys too.
+    xdotool("key", "Tab")
+    wait("the button's focus", lambda: has(named(top, "Press", Atspi.Role.PUSH_BUTTON), Atspi.StateType.FOCUSED))
     xdotool("key", "space")
-    heard("wind true", 2)
+    heard("pressed", 3)
     # One notch.
     xdotool("mousemove", "--window", window, *middle("Rows"))
     xdotool("click", 5)
