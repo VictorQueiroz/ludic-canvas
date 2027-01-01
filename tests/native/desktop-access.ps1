@@ -131,12 +131,14 @@ try {
   Heard 'notes "a\nb"'
   # It is full now.
   Keys 'c'
-  # A control that the canvas shows takes keys too.
   Click 'Wind'
   Heard 'wind false'
   Check (@((Said) | Where-Object { $_.StartsWith('notes ') })[-1] -ceq 'notes "a\nb"') 'no more than three characters'
+  # A press leaves the focus with the canvas. Tab goes to the first control from there, which takes keys too.
+  [Input]::Key(9)
+  [void](Wait "the button's focus" { (Find 'Press').Current.HasKeyboardFocus })
   Keys ' '
-  Heard 'wind true' 2
+  Heard 'pressed' 3
   $box = (Find 'Rows').Current.BoundingRectangle
   [Input]::Move([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
   [Input]::Wheel(-1)
