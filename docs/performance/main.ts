@@ -89,9 +89,9 @@ async function run(overrides: Omit<Partial<BenchmarkOptions>, 'signal'> = {}) {
   } catch (error) {
     // Fetch may reject with a generic AbortError instead of the visibility
     // or stop reason supplied by the benchmark controller.
-    if (lifetime.signal.aborted) error = lifetime.signal.reason ?? error;
-    status.textContent = `Incomplete: ${error instanceof Error ? error.message : String(error)}. No completed report was produced.`;
-    throw error;
+    const reason: unknown = lifetime.signal.aborted ? (lifetime.signal.reason ?? error) : error;
+    status.textContent = `Incomplete: ${reason instanceof Error ? reason.message : String(reason)}. No completed report was produced.`;
+    throw reason;
   } finally {
     document.removeEventListener('visibilitychange', hidden);
     active = undefined;

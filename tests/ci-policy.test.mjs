@@ -66,7 +66,7 @@ describe('CI applicability', () => {
     '.github/workflows/check.yml',
     'tools/ci/policy.mjs',
     'docs/main.tsx',
-    'docs/index.html',
+    'docs/app/routes.tsx',
     'docs/public/performance/report.json',
     'new-unknown-file',
   ])('requires the full matrix for %s even alongside prose', (path) => {

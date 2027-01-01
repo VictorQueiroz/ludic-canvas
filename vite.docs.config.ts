@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { docsPages } from './docs/app/plugin.ts';
 import hosting from './vercel.json' with { type: 'json' };
 
 let revision = process.env.VERCEL_GIT_COMMIT_SHA ?? 'unrecorded';
@@ -20,6 +21,7 @@ const headers = Object.fromEntries(
 
 export default defineConfig({
   root: 'docs',
+  plugins: [docsPages()],
   define: { __LUDIC_REVISION__: JSON.stringify(revision) },
   oxc: { jsx: { runtime: 'automatic', importSource: 'react' } },
   resolve: {
@@ -32,21 +34,6 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2023',
     assetsInlineLimit: 0,
-    rolldownOptions: {
-      input: {
-        home: resolve(import.meta.dirname, 'docs/index.html'),
-        guide: resolve(import.meta.dirname, 'docs/guide/index.html'),
-        api: resolve(import.meta.dirname, 'docs/api/index.html'),
-        input: resolve(import.meta.dirname, 'docs/input/index.html'),
-        selection: resolve(import.meta.dirname, 'docs/selection/index.html'),
-        components: resolve(import.meta.dirname, 'docs/components/index.html'),
-        performance: resolve(import.meta.dirname, 'docs/performance/index.html'),
-        nativeScroll: resolve(import.meta.dirname, 'docs/native-scroll/index.html'),
-        play: resolve(import.meta.dirname, 'docs/play/index.html'),
-        orbital: resolve(import.meta.dirname, 'docs/play/orbital-relay/index.html'),
-        survey: resolve(import.meta.dirname, 'docs/3d/index.html'),
-      },
-    },
   },
   server: { host: '127.0.0.1' },
   // Browser tests run under the deployed site's security policy.

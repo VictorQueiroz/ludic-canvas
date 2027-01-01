@@ -7,6 +7,9 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
 import type { Page } from '@playwright/test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { runnerImport } from 'vite';
 import { present } from '../../src/present.ts';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -320,8 +323,11 @@ for (const kind of ['first-interface', 'canvas2d', 'three', 'kestrel-survey']) {
     if (kind === 'first-interface' && identity.kind === 'packed') {
       for (const name of ['study', 'recovery'])
         await cp(join(root, 'docs', name + '.ts'), join(project, 'src', name + '.ts'));
-      const html = await readFile(join(root, 'docs/index.html'), 'utf8');
-      const figure = present(html.match(/<figure class="motion-study"[^>]*>.*?<\/figure>/s)?.[0], 'study markup');
+      const { module } = await runnerImport<typeof import('../../docs/app/motion-study.tsx')>(
+        join(root, 'docs/app/motion-study.tsx'),
+        { configFile: false },
+      );
+      const figure = renderToStaticMarkup(createElement(module.MotionStudy));
       await appendFile(
         join(project, 'src', 'main.tsx'),
         `

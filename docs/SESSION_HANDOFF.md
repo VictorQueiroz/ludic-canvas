@@ -16,8 +16,8 @@ site has not been checked against 0.16.0.
 
 ## 2026-12-31 UTF-8 documents
 
-`createDocument` owns long text as UTF-8 rows ([guide](guide/index.html#virtualization),
-[API](api/index.html#createDocument), [tests](../tests/document.test.ts), including 4,000 seeded
+`createDocument` owns long text as UTF-8 rows ([guide](app/guide/virtualization.tsx),
+[API](https://libraries.ludic-canvas.victorqueiroz.dev/api/#createDocument), [tests](../tests/document.test.ts), including 4,000 seeded
 edits against an array of strings). Browser workers and native hosts remain unqualified.
 
 Node 24.22.1, seven alternating trials after two warmups, 30,000 distinct rows of about 120 bytes.

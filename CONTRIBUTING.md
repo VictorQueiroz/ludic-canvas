@@ -47,17 +47,17 @@ created for your task when cleaning up.
 
 ## Source map
 
-| Area                          | Maintained source                                                        |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| Public API and renderer       | `src/`, with exports in `src/index.ts`                                   |
-| Yoga bridge and binary builds | `src/wasm/`, `native/`, `tools/toolchain/`, `CMakeLists.txt`             |
-| Font and initializer CLI      | `cli/`, `tools/fontgen/`, `font-atlas.schema.json`                       |
-| Guide and page generation     | `tools/docs*.mjs`                                                        |
-| API reference                 | Emitted `dist/*.d.ts`, consumed by `tools/docs.mjs`                      |
-| Interactive website           | `docs/`, including the play gallery and performance lab                  |
-| Documentation rendering       | `docs/canvas/`: reads each generated page and paints it with the library |
-| Independent 3D consumer       | `examples/kestrel-survey/`                                               |
-| Release verification          | `tools/release/verify.mjs`, [release procedure](docs/RELEASING.md)       |
+| Area                          | Maintained source                                                       |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| Public API and renderer       | `src/`, with exports in `src/index.ts`                                  |
+| Yoga bridge and binary builds | `src/wasm/`, `native/`, `tools/toolchain/`, `CMakeLists.txt`            |
+| Font and initializer CLI      | `cli/`, `tools/fontgen/`, `font-atlas.schema.json`                      |
+| Guide and other pages         | `docs/app/`: React components that Vite renders to HTML                 |
+| API reference                 | Emitted `dist/*.d.ts`, read by `docs/app/reference.ts`                  |
+| Interactive website           | `docs/`, including the play gallery and performance lab                 |
+| Documentation rendering       | `docs/canvas/`: reads each rendered page and paints it with the library |
+| Independent 3D consumer       | `examples/kestrel-survey/`                                              |
+| Release verification          | `tools/release/verify.mjs`, [release procedure](docs/RELEASING.md)      |
 
 The library owns composition, layout, rendering and interaction. Application
 models, engine adapters, art and persistence stay outside it. Examples consume
@@ -105,16 +105,23 @@ together into `assets/` and rerun verification.
 
 ## Documentation changes
 
-Edit `tools/docs*.mjs` for guide/page content and `src/` for public API comments or
-types. Then regenerate and inspect the resulting tracked HTML:
+The website is a React and TypeScript application in `docs/app/`. Each guide section
+is a component in `guide/`, every other page is one in `pages/`, and `routes.tsx`
+lists them. `<Code>` highlights an example and gives it a copy control. Public API
+comments and types in `src/` become the API reference. Vite renders the pages while
+it builds or serves the site, so no HTML is committed:
 
 ```sh
-npm run build
-npm run docs:generate
+npm run dev
 npm run docs:build
 ```
 
-The website is painted by Ludic Canvas. `docs/canvas/source.ts` reads the generated
+`npm run dev` shows an edited page at once. After an edit in `src/`, run `npm run
+build` to refresh the API reference. `npm run lint:docs` runs ESLint over the
+website: React's rules, accessible markup and common mistakes. `tests/docs.test.tsx`
+covers the rendered pages.
+
+The website is painted by Ludic Canvas. `docs/canvas/source.ts` reads the rendered
 HTML, `look.ts` holds its appearance and `page.tsx` lays it out. The HTML stays in
 place, transparent, for links, controls, selection, find-in-page, scrolling and
 assistive technology, and is the visible page for print, forced colors and browsers

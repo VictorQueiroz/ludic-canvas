@@ -7,12 +7,14 @@ let renderCount = 0;
 const scrolls: Record<string, ReturnType<typeof createScrollHandle>> = {};
 function App({ name }: { name: string }) {
   const [scroll] = useState(createScrollHandle);
-  scrolls[name] = scroll;
   const [value, setValue] = useState('Native editing keeps its own selection');
   const [revision, setRevision] = useState(0);
   useLayoutEffect(() => {
     renderCount++;
   }, []);
+  useLayoutEffect(() => {
+    scrolls[name] = scroll;
+  }, [name, scroll]);
   return (
     <View style={{ width: '100%', height: '100%', padding: 22, gap: 16, background: '#111827' }}>
       <Text
