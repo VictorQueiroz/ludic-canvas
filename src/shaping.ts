@@ -80,6 +80,10 @@ export async function createShaper(bytes: ArrayBuffer) {
   }
   return {
     shape(text, style, width, weight) {
+      // Monotone clusters alone cannot detect mixed scripts or a single RTL glyph.
+      if (/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]|\p{Bidi_Control}/u.test(text))
+        throw new Error('Unsupported shaping script or direction');
+      if (typeof style.font !== 'string' && style.font.length > 1) throw new Error('Unsupported shaping font chain');
       if (
         style.tracking ||
         style.kerning === false ||

@@ -1,3 +1,4 @@
+import { blankPage, comparison } from '../support/shaping-comparison.ts';
 import { test, expect } from '@playwright/test';
 test('only an explicit shaping request loads extra code and a font', async ({ page }) => {
   const traffic: string[] = [];
@@ -105,4 +106,31 @@ test('only an explicit shaping request loads extra code and a font', async ({ pa
   expect(report.calls).toBeGreaterThan(0);
   expect(traffic.some((url) => url.includes('harfbuzz'))).toBe(true);
   await expect(page.locator('#status')).toContainText('"textWidth":40');
+});
+
+test('matched Barlow layout and UTF-16 output at two scales', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium');
+  for (const mode of ['atlas', 'shaping'] as const) {
+    await blankPage(page);
+    const handle = await comparison(page, mode);
+    const output = await handle.evaluate((result) => result.output);
+    await handle.dispose();
+    const atlas = mode === 'atlas';
+    for (const [index, run] of output.entries()) {
+      const scale = index + 1;
+      expect(run.clusters).toEqual([0, 1, 2]);
+      expect(run.offsets).toHaveLength(5);
+      expect(run.offsets[2]).toBe(run.offsets[3]);
+      const pair = (atlas ? 18.54 : 17.16) * scale;
+      const missing = (atlas ? 8.26 : 7.62) * scale;
+      expect(run.offsets[2]).toBeCloseTo(pair);
+      expect(run.offsets[4]).toBeCloseTo(pair + missing);
+      expect(run.intrinsic).toBeCloseTo(pair + missing);
+      expect(run.width).toBeCloseTo(atlas ? Math.ceil(pair) : pair);
+      expect(run.height).toBeCloseTo(48 * scale);
+      expect(run.ranges).toHaveLength(3);
+      expect(run.ranges[1]?.[0]).toBeCloseTo((atlas ? 9.12 : 7.74) * scale);
+      expect(run.ranges[2]).toEqual([0, 24 * scale, expect.closeTo(missing), 24 * scale]);
+    }
+  }
 });

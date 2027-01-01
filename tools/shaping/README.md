@@ -30,3 +30,19 @@ An explicit dynamic import in the second build emits a 444,394-byte module
 and the example 109,428-byte font but requests neither before use. Handle
 missing assets and unsupported styles at the call site and keep the atlas
 path available. This experimental API is not an automatic text renderer.
+
+## Matched Chrome layout probe
+
+Run the matched test in `tests/browser/shaping.spec.ts` with the chromium
+project. For costs, start `npm run test:browser:serve` separately and run
+`node tests/benchmarks/shaping.ts` with Chrome installed. Read the timestamped
+JSON in `build/benchmarks/`. Use a clean checkout for attributable results.
+
+Both paths measure and wrap Barlow `AV😀` at 20 and 40 px with a one-em
+limit. Compare clusters and UTF-16 geometry, not pixels. Atlas metrics
+use a question mark; shaping returns glyph zero. No texture or rasterizer
+is loaded. Each fresh page records module and asset load, first pair of
+layouts, then warm batches of repeated pairs (atlas cache enabled).
+Browser and Vite processes stay warm. Resource Timing transfer sizes
+include development modules. CDP heap samples are not process memory,
+GPU memory or evidence of reclamation.

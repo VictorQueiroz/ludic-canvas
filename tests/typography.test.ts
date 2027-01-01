@@ -41,6 +41,36 @@ function fixture(onDiagnostic?: (diagnostic: FontDiagnostic) => void) {
 }
 
 describe('kerning and explicit fallback', () => {
+  it('keeps fallback ink and UTF-16 cells together as the chain and scale change', () => {
+    const book = fixture();
+    for (const [font, omega] of [
+      [['ui', 'symbols'], 16],
+      [['ui'], 12],
+    ] as const) {
+      for (const scale of [1, 2]) {
+        const style = { font, size: 20 * scale };
+        const text = 'AVΩ😀';
+        const run = book.shape(text, style, 30 * scale);
+        expect(run.width).toBe((omega + 12) * scale);
+        expect(run.lines).toBe(2);
+        expect(run.glyphs.map((g) => [g.font, g.start, g.x0, g.y0])).toEqual([
+          ['ui', 0, 0, 0],
+          ['ui', 1, 10 * scale, 0],
+          [font[1] ?? 'ui', 2, 0, 20 * scale],
+          ['ui', 3, omega * scale, 20 * scale],
+        ]);
+        expect(run.selection.cells.map((c) => [c.start, c.end, c.line, c.x1])).toEqual([
+          [0, 1, 0, 12 * scale],
+          [1, 2, 0, 22 * scale],
+          [2, 3, 1, omega * scale],
+          [3, 5, 1, (omega + 12) * scale],
+        ]);
+        const intrinsic = book.measureLine(text, style);
+        expect(intrinsic.width).toBe(run.selection.lines.reduce((n, l) => n + l.width, 0));
+        expect(intrinsic.offsets).toEqual([0, 12, 22, 22 + omega, 22 + omega, 34 + omega].map((x) => x * scale));
+      }
+    }
+  });
   it('uses pair adjustments in measurement, painting positions, tracking and rich text', () => {
     const book = fixture();
     const shaped = book.shape('AV', { font: 'ui', size: 20 });
