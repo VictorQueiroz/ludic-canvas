@@ -55,10 +55,10 @@ public:
   Bitmap decode(const std::string &bytes) override {
     constexpr std::size_t widthAt = 16, heightAt = 20;
     const auto size = [&](std::size_t at) {
-      int value = 0;
+      unsigned value = 0;
       for (std::size_t i = at; i < at + 4; i++)
         value = (value << 8) | static_cast<unsigned char>(bytes.at(i));
-      return value;
+      return static_cast<int>(value);
     };
     Bitmap result{.width = size(widthAt), .height = size(heightAt), .pixels = {}};
     if (result.width <= 0 || result.height <= 0 || result.width > 8192 || result.height > 8192)
@@ -67,8 +67,8 @@ public:
                          static_cast<std::size_t>(result.height));
     return result;
   }
-  std::pair<std::string, std::string> graphics() const override { return {egl_, gles_}; }
-  void after(std::chrono::milliseconds time, std::function<void()> work) override {
+  [[nodiscard]] std::pair<std::string, std::string> graphics() const override { return {egl_, gles_}; }
+  void schedule(std::chrono::milliseconds time, std::function<void()> work) override {
     {
       const std::scoped_lock lock(mutex_);
       later_.emplace(Clock::now() + time, std::move(work));
@@ -121,17 +121,15 @@ private:
 };
 } // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
   const std::vector<std::string> arguments(argv + 1, argv + argc);
   if (arguments.size() < 3) {
     std::cerr << "Use: ludic-headless <EGL library> <OpenGL ES library> <bundle> [--test]\n";
     return 2;
   }
-  try {
-    Headless desktop(arguments[0], arguments[1]);
-    return lc::desktop::run(desktop, argv[0], std::span(arguments).subspan(2));
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
-    return 1;
-  }
+  Headless desktop(arguments[0], arguments[1]);
+  return lc::desktop::run(desktop, argv[0], std::span(arguments).subspan(2));
+} catch (const std::exception &error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }

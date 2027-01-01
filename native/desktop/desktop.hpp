@@ -34,7 +34,7 @@ public:
   [[nodiscard]] virtual std::pair<std::string, std::string> graphics() const = 0;
 
   // For the main thread.
-  virtual void after(std::chrono::milliseconds time, std::function<void()> work) = 0;
+  void after(std::chrono::milliseconds time, std::function<void()> work);
   /** Runs the main thread's loop until `stop`. */
   virtual void run() = 0;
   virtual void stop() = 0;
@@ -52,6 +52,8 @@ public:
 protected:
   /** From any thread. */
   virtual void queue(std::function<void()> work) = 0;
+  /** From the main thread. */
+  virtual void schedule(std::chrono::milliseconds time, std::function<void()> work) = 0;
   virtual std::unique_ptr<Window> make(const Window::Options &options) = 0;
 
 private:

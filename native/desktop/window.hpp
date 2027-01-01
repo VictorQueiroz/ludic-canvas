@@ -109,7 +109,7 @@ protected:
   void navigated();
   /** Whether the window has come to the front. */
   void activated(bool active);
-  void activate(std::uint32_t key) { emit({{"type", "activate"}, {"key", double(key)}}); }
+  void activate(std::uint32_t key) { emit({{"type", "activate"}, {"key", nodeKey(key)}}); }
   /** The application decides, if it listens. */
   void closeRequested();
   /** As the user would move a slider to this value: one step towards it. False if it is there. */

@@ -44,7 +44,7 @@ public:
   [[nodiscard]] std::pair<std::string, std::string> graphics() const override {
     return {"libEGL.so.1", "libGLESv2.so.2"};
   }
-  void after(std::chrono::milliseconds time, std::function<void()> work) override {
+  void schedule(std::chrono::milliseconds time, std::function<void()> work) override {
     g_timeout_add_full(G_PRIORITY_DEFAULT, static_cast<guint>(time.count()), perform, keep(std::move(work)), discard);
   }
   void run() override { g_main_loop_run(loop_); }
@@ -72,17 +72,15 @@ private:
 };
 } // namespace
 
-int main(int argc, char **argv) {
-  try {
-    if (gtk_init_check() == FALSE) {
-      std::cerr << "GTK cannot open a display\n";
-      return 1;
-    }
-    const std::vector<std::string> arguments(argv + 1, argv + argc);
-    GtkDesktop desktop;
-    return run(desktop, std::filesystem::read_symlink("/proc/self/exe"), arguments);
-  } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
+int main(int argc, char **argv) try {
+  if (gtk_init_check() == FALSE) {
+    std::cerr << "GTK cannot open a display\n";
     return 1;
   }
+  const std::vector<std::string> arguments(argv + 1, argv + argc);
+  GtkDesktop desktop;
+  return run(desktop, std::filesystem::read_symlink("/proc/self/exe"), arguments);
+} catch (const std::exception &error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }

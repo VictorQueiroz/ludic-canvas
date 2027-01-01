@@ -4,15 +4,25 @@
 #include <iostream>
 
 namespace lc::desktop {
-void Desktop::post(std::function<void()> work) {
-  // Nothing above it could handle an exception: the caller is the platform's loop.
-  queue([work = std::move(work)] {
+namespace {
+/** Nothing above the work could handle an exception: the caller is the platform's loop. */
+std::function<void()> guarded(std::function<void()> work) {
+  // The analyzer does not follow std::function, which owns what it holds.
+  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
+  return [work = std::move(work)] {
     try {
       work();
     } catch (const std::exception &error) {
       std::cerr << error.what() << '\n';
     }
-  });
+  };
+}
+} // namespace
+
+void Desktop::post(std::function<void()> work) { queue(guarded(std::move(work))); }
+
+void Desktop::after(std::chrono::milliseconds time, std::function<void()> work) {
+  schedule(time, guarded(std::move(work)));
 }
 
 void Desktop::call(const std::function<void()> &work) {

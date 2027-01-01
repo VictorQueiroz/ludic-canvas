@@ -66,7 +66,7 @@ template <class Find> void bindMessages(Engine &engine, Find find) {
       return jsi::Value::undefined();
     std::vector<double> fields;
     compositor::encode(results, fields);
-    auto array = rt.global().getPropertyAsFunction(rt, "Float64Array").callAsConstructor(rt, double(fields.size()));
+    auto array = rt.global().getPropertyAsFunction(rt, "Float64Array").callAsConstructor(rt, static_cast<double>(fields.size()));
     auto buffer = array.asObject(rt).getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
     std::memcpy(buffer.data(rt), fields.data(), fields.size() * sizeof(double));
     return array;

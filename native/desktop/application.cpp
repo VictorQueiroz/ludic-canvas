@@ -66,7 +66,7 @@ private:
       throw std::runtime_error("Surface destroyed or unknown");
     return found->second;
   }
-  std::string asset(const std::string &name) const;
+  [[nodiscard]] std::string asset(const std::string &name) const;
   bool deliver(Engine &engine, std::uint32_t id, const Event &event);
   void receive(Engine &engine, std::uint32_t id, const Event &event, std::uint64_t edit,
                const std::function<void()> &declined);
@@ -139,7 +139,7 @@ bool Application::focus(Engine &engine, const jsi::Value &target, const jsi::Val
     return false;
   const auto number = id(target);
   desktop_.with(number, [key, select](Window &window) { window.moveFocus(key, select); });
-  deliver(engine, number, {{"type", "focus"}, {"key", key == 0 ? Value(nullptr) : Value(double(key))}});
+  deliver(engine, number, {{"type", "focus"}, {"key", nodeKey(key)}});
   return !select || editor;
 }
 
@@ -169,7 +169,7 @@ void Application::bindWindow(Engine &engine) {
       made.extent = window.extent();
     });
     surfaces_.emplace(id, std::move(made));
-    return jsi::Value(double(id));
+    return jsi::Value(static_cast<double>(id));
   });
   bind(engine, "destroySurface", 1, [this](auto &, const auto *args) {
     surface(args[0]);
@@ -230,10 +230,10 @@ void Application::bindContent(Engine &engine) {
     auto bitmap = desktop_.decode(asset(args[1].asString(rt).utf8(rt)));
     const auto handle = ++target.images;
     jsi::Object result(rt);
-    result.setProperty(rt, "handle", double(handle));
+    result.setProperty(rt, "handle", static_cast<double>(handle));
     result.setProperty(rt, "width", bitmap.width);
     result.setProperty(rt, "height", bitmap.height);
-    result.setProperty(rt, "bytes", double(bitmap.width) * bitmap.height * 4);
+    result.setProperty(rt, "bytes", static_cast<double>(bitmap.width) * bitmap.height * 4);
     target.root->send(compositor::AddImage{handle, bitmap.width, bitmap.height, std::move(bitmap.pixels)});
     return jsi::Value(std::move(result));
   });
@@ -260,28 +260,27 @@ void Application::bindContent(Engine &engine) {
 void Application::bindTest(Engine &engine) {
   bind(engine, "inspectNative", 0, [this, &engine](auto &rt, const auto *) {
     jsi::Object info(rt);
-    info.setProperty(rt, "layouts", double(engine.layoutCount()));
-    info.setProperty(rt, "nodes", double(engine.nodeCount()));
-    info.setProperty(rt, "surfaces", double(surfaces_.size()));
+    info.setProperty(rt, "layouts", static_cast<double>(engine.layoutCount()));
+    info.setProperty(rt, "nodes", static_cast<double>(engine.nodeCount()));
+    info.setProperty(rt, "surfaces", static_cast<double>(surfaces_.size()));
     return jsi::Value(std::move(info));
   });
   bind(engine, "testInput", 6, [this](auto &rt, const auto *args) {
     surface(args[0]);
     const auto number = id(args[0]);
-    const auto name = args[1].asString(rt).utf8(rt);
     const compositor::Point at{args[2].asNumber(), args[3].asNumber()};
     const double value = args[4].asNumber(), delay = args[5].asNumber();
     bool taken = true;
-    const auto act = [this, number, name, at, value] {
+    const auto act = std::make_shared<std::function<bool()>>([this, number, name = args[1].asString(rt).utf8(rt), at, value] {
       auto *const window = desktop_.find(number);
       return window != nullptr && window->act(name, at, value);
-    };
+    });
     if (delay > 0)
       desktop_.post([this, act, delay] {
-        desktop_.after(std::chrono::milliseconds(static_cast<int>(delay)), [act] { act(); });
+        desktop_.after(std::chrono::milliseconds(static_cast<int>(delay)), [act] { (*act)(); });
       });
     else
-      desktop_.call([&] { taken = act(); });
+      desktop_.call([&] { taken = (*act)(); });
     return jsi::Value(taken);
   });
   bind(engine, "testField", 1, [this](auto &rt, const auto *args) {

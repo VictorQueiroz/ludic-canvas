@@ -80,8 +80,8 @@ void Window::pointer(const Pointer &pointer) {
   Event event{{"type", names.at(pointer.kind)},
               {"x", pointer.at.x},
               {"y", pointer.at.y},
-              {"buttons", double(pointer.buttons)},
-              {"button", double(pointer.button)},
+              {"buttons", static_cast<double>(pointer.buttons)},
+              {"button", static_cast<double>(pointer.button)},
               {"pointerId", 1.0},
               {"pointerType", "mouse"},
               {"timeStamp", root_.now()}};
@@ -110,19 +110,19 @@ bool Window::key(const Key &key, std::function<void()> declined) {
 void Window::edited(std::uint32_t key, const std::string &value, bool composing) {
   if (syncing_ || !listens_)
     return;
-  emit({{"type", "edit"}, {"key", double(key)}, {"value", value}, {"composing", composing}}, ++typed_[key]);
+  emit({{"type", "edit"}, {"key", nodeKey(key)}, {"value", value}, {"composing", composing}}, ++typed_[key]);
 }
 
 void Window::focusChanged(std::uint32_t key) {
   if (syncing_ || key == focused_)
     return;
   focused_ = key;
-  emit({{"type", "focus"}, {"key", key == 0 ? Value(nullptr) : Value(double(key))}});
+  emit({{"type", "focus"}, {"key", nodeKey(key)}});
 }
 
 void Window::navigated() {
   if (!syncing_ && focused_ != 0)
-    emit({{"type", "editorNavigation"}, {"key", double(focused_)}});
+    emit({{"type", "editorNavigation"}, {"key", nodeKey(focused_)}});
 }
 
 void Window::activated(bool active) {
@@ -134,7 +134,7 @@ void Window::activated(bool active) {
   const auto *const node = find(focused_);
   if (node == nullptr || node->flag(tag::hidden) || node->flag(tag::disabled))
     focused_ = 0;
-  emit({{"type", "focus"}, {"key", focused_ == 0 ? Value(nullptr) : Value(double(focused_))}});
+  emit({{"type", "focus"}, {"key", nodeKey(focused_)}});
 }
 
 void Window::closeRequested() {
@@ -152,7 +152,7 @@ bool Window::step(const Node &node, double value) {
 
 void Window::focusByTool(std::uint32_t key) {
   moveFocus(key, false);
-  emit({{"type", "focus"}, {"key", double(key)}});
+  emit({{"type", "focus"}, {"key", nodeKey(key)}});
 }
 
 bool Window::act(const std::string &name, const compositor::Point &at, double value) {
