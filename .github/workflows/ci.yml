@@ -194,6 +194,20 @@ jobs:
         env:
           CXX: ${{ runner.os == 'Linux' && 'clang++-18' || 'clang++' }}
         run: node tools/ci/gate.ts 'C++23 compositor, warnings as errors' -- npm run compositor:test -- ${{ runner.os == 'Linux' && '--sanitize' || '' }}
+      # Only Linux has the WASI SDK, from the engine's step.
+      - name: Execute the C++23 platform contract
+        shell: bash
+        env:
+          CXX: ${{ runner.os == 'Linux' && 'clang++-18' || 'clang++' }}
+        run: node tools/ci/gate.ts 'C++23 platform lanes, warnings as errors' -- npm run platform:test -- ${{ runner.os == 'Linux' && '--sanitize' || '--native' }}
+      # The module is not in the package, so the browser jobs do not have it.
+      - name: Run the platform contract in browsers
+        if: runner.os == 'Linux'
+        env:
+          LUDIC_LANES_WASM: build/platform/wasm/lanes.wasm
+        run: |
+          npx playwright install --with-deps chromium firefox webkit
+          node tools/ci/gate.ts 'Platform lanes in browsers' -- npm run test:browser -- lanes.spec.ts --project=chromium --project=firefox --project=webkit
       # Takes the packaged module, which Linux has just rebuilt. Chrome is part of each runner's image.
       - name: Compare the compositor's pixels with today's renderer
         shell: bash
@@ -213,7 +227,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libharfbuzz-dev pkg-config python3-venv
-          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- compositor compositor-web engine engine-wasm layout fontgen shaping
+          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- platform platform-wasm compositor compositor-web engine engine-wasm layout fontgen shaping
       # Runs each command of `npm run check`, stopping at the first failure.
       - run: node tools/ci/gate.ts --script check
       - name: Check the package, generated files and links
