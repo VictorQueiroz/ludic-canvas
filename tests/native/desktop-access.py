@@ -108,7 +108,9 @@ def tools(top):
     check(has(name, Atspi.StateType.EDITABLE), "a field that can be edited")
     name.insert_text(0, "Ada", 3)
     heard("name Ada")
-    check(Atspi.Text.get_text(name, 0, -1) == "Ada", "the field's text")
+    length = Atspi.Text.get_character_count(name)
+    text = Atspi.Text.get_text(name, 0, length)
+    check(text == "Ada", f"the field's text and not {text!r} with {length} characters")
 
 
 def user(top):
