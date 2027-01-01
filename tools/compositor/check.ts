@@ -9,7 +9,6 @@
 // another library, and GLES its second file if it has one.
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { graphics } from './graphics.ts';
 
 import { graphics } from './graphics.ts';
 
