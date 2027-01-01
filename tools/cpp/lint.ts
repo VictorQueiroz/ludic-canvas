@@ -71,6 +71,17 @@ const projects: Record<string, Project> = {
     prepare: fetchYoga,
     configure: wasm('wasm32-wasip1.cmake'),
   },
+  platform: {
+    source: 'native/platform',
+    sources: ['native/platform/*.cpp'],
+    except: { 'native/platform/web.cpp': 'WASI only; covered by platform-wasm' },
+    configure: () => ({ args: [] }),
+  },
+  'platform-wasm': {
+    source: 'native/platform',
+    sources: ['native/platform/web.cpp', 'native/platform/lane.cpp', 'native/platform/services/*.cpp'],
+    configure: wasm('wasm32-wasip1.cmake'),
+  },
   compositor: {
     source: 'native/compositor',
     sources: ['native/compositor/*.cpp'],

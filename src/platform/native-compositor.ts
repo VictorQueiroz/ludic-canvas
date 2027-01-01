@@ -60,6 +60,8 @@ interface Picture extends Pick<DrawFrame, 'width' | 'height' | 'physicalWidth' |
 interface Offset {
   /** In pixels of the layer. */
   value: number;
+  /** Pixels for each point of the region. Another display can change it. */
+  scale: number;
   /** When it was last set from here. What the compositor reports from before then is out of date. */
   time: number;
   waiting?: boolean;
@@ -197,13 +199,15 @@ export class NativeCompositor {
   #offset(key: number) {
     const region = this.#region(key);
     const offset = region && this.#offsets.get(region.layer);
-    return offset && offset.value / region.scale;
+    return offset && offset.value / offset.scale;
   }
   /** It follows the next picture, whose content it may need. */
   #scrollTo(key: number, offset: number) {
     const region = this.#region(key);
     // A region without a picture starts where its first one puts it.
-    if (region) this.#offsets.set(region.layer, { value: offset * region.scale, time: this.#now(), waiting: true });
+    if (!region) return;
+    const { layer, scale } = region;
+    this.#offsets.set(layer, { value: offset * scale, scale, time: this.#now(), waiting: true });
   }
   /** The compositor knows how far it has scrolled a region, so that alone makes no other picture. */
   #settled(painted: Float32Array) {
@@ -251,8 +255,17 @@ export class NativeCompositor {
     for (const layer of this.#offsets.keys()) if (!live.has(layer)) this.#offsets.delete(layer);
     for (const { node, layer, scale } of regions) {
       const offset = this.#offsets.get(layer);
-      if (!offset) this.#offsets.set(layer, { value: node.paintedScrollY * scale, time: 0 });
-      else if (offset.waiting) {
+      if (!offset) {
+        this.#offsets.set(layer, { value: node.paintedScrollY * scale, scale, time: 0 });
+        continue;
+      }
+      if (offset.scale !== scale) {
+        // The compositor counts in pixels and keeps its number. Whole ones, or text would lie between two rows.
+        offset.value = Math.round((offset.value / offset.scale) * scale);
+        offset.scale = scale;
+        offset.waiting = true;
+      }
+      if (offset.waiting) {
         offset.waiting = false;
         offset.time = this.#now();
         this.#send({ type: 'scroll-to', layer, axis: 'y', offset: offset.value, time: offset.time });

@@ -93,7 +93,7 @@ async function root(rows = 20) {
   for (let i = 0; i < 3; i++) frame();
   const layer = present(last(regions)[0], 'layer');
   return {
-    ...{ compositor, fields, frame, layer, regions, render, scroll, sent },
+    ...{ compositor, fields, frame, host, layer, regions, render, scroll, sent },
     now: () => clock,
     of: (kind: number) => sent.filter((message) => message[0] === kind),
     /** What the compositor says about a region that the window has scrolled, in pixels. */
@@ -147,6 +147,27 @@ test('an offset from the application wins over input from before it', async () =
   scrolled(104);
   frame();
   expect(scroll.getSnapshot().offset).toBe(52);
+});
+
+test('a region stays where it is when the window moves to a display with other pixels', async () => {
+  const { frame, host, scroll, scrolled, of, layer, now } = await root();
+  const before = now();
+  scrolled(200);
+  frame();
+  expect(scroll.getSnapshot().offset).toBe(100);
+  host.resize(100, 100, 1);
+  frame();
+  frame();
+  expect(last(of(kinds.scrollTo)).slice(0, 4)).toEqual([5, layer, 1, 100]);
+  expect(scroll.getSnapshot().offset).toBe(100);
+  // What the window reported in the old pixels comes too late.
+  scrolled(210, before);
+  frame();
+  expect(scroll.getSnapshot().offset).toBe(100);
+  scrolled(110);
+  frame();
+  expect(scroll.getSnapshot().offset).toBe(110);
+  expect(of(kinds.scrollTo)).toHaveLength(1);
 });
 
 test('places a field in its layer for the picture that shows it', async () => {

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const surface = { x: 0, y: 0, width: 400, height: 300 };
+const surface = { x: 0, y: 0, width: 360, height: 300 };
 const shot = (page: Page) => page.screenshot({ clip: surface });
 const count = async (page: Page) => Number.parseInt(await page.locator('output').innerText());
 /** Waits until the root asks for nothing more, then checks that it was right: another frame draws the same. */
@@ -23,10 +23,14 @@ async function settled(page: Page) {
 }
 const act = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).dispatchEvent('click');
 
-for (const scroll of ['canvas', 'native']) {
-  test.describe(`${scroll} scrolling`, () => {
+for (const [name, query] of [
+  ['canvas scrolling', 'scroll=canvas'],
+  ['native scrolling', 'scroll=native'],
+  ['the automatic loop', 'scroll=canvas&automatic'],
+] as const) {
+  test.describe(`${name}`, () => {
     test.beforeEach(async ({ page }) => {
-      await page.goto(`/tests/browser/frames/?scroll=${scroll}`);
+      await page.goto(`/tests/browser/frames/?${query}`);
       await expect(page.getByRole('button', { name: 'Target' })).toBeAttached();
       await settled(page);
     });
@@ -45,6 +49,24 @@ for (const scroll of ['canvas', 'native']) {
         await settled(page);
       });
 
+    test('a text field follows a canvas that moves', async ({ page }) => {
+      test.skip(!query.includes('automatic'), 'The application asks for this frame itself');
+      const offset = () =>
+        page.evaluate(() => {
+          const canvas = document.querySelector('canvas')?.getBoundingClientRect();
+          const field = document.querySelector('input')?.getBoundingClientRect();
+          return [(field?.x ?? NaN) - (canvas?.x ?? 0), (field?.y ?? NaN) - (canvas?.y ?? 0)].map(Math.round);
+        });
+      // A canvas that leaves the pointer wakes the root by that alone.
+      await page.mouse.move(700, 290);
+      await settled(page);
+      const before = await offset();
+      await act(page, 'move');
+      await page.waitForTimeout(100);
+      await expect.poll(offset).toEqual(before);
+      await settled(page);
+    });
+
     test('hover and wheel input are drawn until they rest', async ({ page, isMobile }) => {
       test.skip(isMobile, 'Uses a mouse');
       const before = await shot(page);
@@ -61,7 +83,7 @@ for (const scroll of ['canvas', 'native']) {
       await act(page, 'resize');
       await expect.poll(() => page.locator('canvas').first().getAttribute('width')).not.toBeNull();
       const density = await page.evaluate(() => Math.min(2, devicePixelRatio));
-      await expect(page.locator('canvas').first()).toHaveAttribute('width', String(Math.round(320 * density)));
+      await expect(page.locator('canvas').first()).toHaveAttribute('width', String(Math.round(300 * density)));
       await settled(page);
     });
   });

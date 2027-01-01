@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { present } from '../../src/present.ts';
 
 // A MacBook trackpad over a canvas-scrolled region: past an end the content stretches with growing resistance,
 // the wheel stays in the region (as overscroll-behavior: contain keeps it in a native one), and once the input
@@ -107,4 +108,23 @@ test('canvas edge motion follows live browser motion preferences', async ({ page
   expect(await state(page, 'canvas')).toMatchObject({ scrollY: 0, overscrollY: 0 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect.poll(() => wheel(page, 'canvas', -20)).toBe(true);
+});
+
+test('regions scroll on the canvas by default and coast after a touch', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Sends touches through the DevTools protocol');
+  await page.goto('/tests/browser/elastic/?default');
+  await expect(page.locator('output')).toHaveText('ready');
+  await expect.poll(async () => (await state(page, 'native')).max).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.elastic.scroll.getSnapshot().mode)).toBe('canvas');
+  await expect(page.locator('[data-ludic-scroll], [data-ludic-scroll-tile]')).toHaveCount(0);
+  const box = present(await page.locator('canvas').boundingBox(), 'canvas');
+  const x = box.x + box.width * 0.75;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y, id: 1 }] });
+  await touch('touchStart', box.y + 250);
+  for (let y = 230; y >= 110; y -= 20) await touch('touchMove', box.y + y);
+  const held = (await state(page, 'native')).scrollY;
+  await touch('touchEnd');
+  await expect.poll(async () => (await state(page, 'native')).scrollY).toBeGreaterThan(held + 40);
 });

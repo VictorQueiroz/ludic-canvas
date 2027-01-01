@@ -12,7 +12,7 @@ const scale = (node: HostNode) => viewportOf(node, node.layerBox ?? node.abs) / 
 
 function participates(node: HostNode) {
   return (
-    node.props.touchMomentum &&
+    (node.props.touchMomentum ?? node.ctx.touchMomentum) &&
     node.props.style?.overflow === 'scroll' &&
     !node.scrollDriver &&
     (node.props.pointerEvents ?? 'auto') === 'auto' &&
