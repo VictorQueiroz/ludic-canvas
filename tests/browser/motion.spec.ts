@@ -19,6 +19,14 @@ function pixel(page: Page, x: number) {
   }, x);
 }
 
+/** Firefox can hang when a page copies a canvas that a worker is animating (#328).
+ * During playback, read the pixels from a screenshot instead. */
+async function shown(page: Page, x: number) {
+  const { width, height, channels, pixels } = decodeScreenshot(await page.locator('canvas').screenshot());
+  const at = (Math.floor(height / 2) * width + Math.round((x * width) / 120)) * channels;
+  return [...pixels.subarray(at, at + 3)];
+}
+
 for (const threaded of [false, true]) {
   test(`motion compositor seeks, resizes and plays (${threaded ? 'worker' : 'local'})`, async ({ page }) => {
     if (!threaded) await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
@@ -66,8 +74,8 @@ for (const threaded of [false, true]) {
     await expect.poll(() => pixel(page, 20)).toEqual([255, 0, 0, 255]);
     await expect.poll(() => page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBe(480);
     await page.evaluate(() => window.player.play());
-    await expect.poll(() => pixel(page, 100)).toEqual([0, 0, 255, 255]);
-    expect(await pixel(page, 20)).toEqual([0, 0, 0, 0]);
+    await expect.poll(() => shown(page, 100)).toEqual([0, 0, 255]);
+    expect(await shown(page, 20)).toEqual([255, 255, 255]);
     await page.evaluate(() => {
       window.player.destroy();
       window.player.destroy();
