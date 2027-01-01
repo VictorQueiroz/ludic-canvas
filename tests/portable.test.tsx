@@ -1,3 +1,6 @@
+import { Batch, Kind, Record, Value } from '../src/runtime/engine/wire.ts';
+import { nativeSemantics } from '../src/platform/native-semantics.ts';
+import { semantics } from '../tools/engine/schema.ts';
 import { rectsOneByOne } from '../src/platform/commands.ts';
 import { TextBatch, TextBatchHandle, type NativeTextProvider } from '../src/core.ts';
 import { readFile } from 'node:fs/promises';
@@ -38,7 +41,7 @@ import {
 } from '../src/core.ts';
 import { MotionPreferences } from '../src/runtime/motion-preferences.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
-import { exactly, nth } from './support/narrow.ts';
+import { exactly, last, nth } from './support/narrow.ts';
 import { present } from '../src/present.ts';
 import { defaultMetrics } from './support/json.ts';
 
@@ -64,6 +67,143 @@ async function fixture() {
   const owned = await services();
   return { ...owned, ui: createPortableUI(owned) };
 }
+// Decode against the wire schema, independently of the producer's field extractor.
+function semanticReceiver() {
+  const tags = new Map<number, { path: string; name: string }>();
+  for (const [path, start, , names] of semantics)
+    names.split(' ').forEach((name, i) => tags.set(start + i, { path, name }));
+  type Scalar = string | boolean | number;
+  const rows = new Map<number, { index: number; fields: Map<number, Scalar> }>();
+  const receive = vi.fn((packet: ArrayBuffer) => {
+    const view = new DataView(packet);
+    let at = Batch.size;
+    for (let i = 0; i < Batch.count(view, 0); i++) {
+      const kind = Record.kind(view, at),
+        id = Record.id(view, at),
+        tag = Record.key(view, at);
+      const start = at + Record.size,
+        end = at + Record.bytes(view, at);
+      if (kind === Kind.SemanticReset) rows.clear();
+      else if (kind === Kind.Remove) assert.ok(rows.delete(id));
+      else if (kind === Kind.Insert)
+        rows.set(id, { index: tag, fields: rows.get(id)?.fields ?? new Map<number, Scalar>() });
+      else {
+        assert.equal(kind, Kind.Update);
+        const { fields } = present(rows.get(id), 'inserted row');
+        const value = Record.value(view, at);
+        if (value === Value.Clear) fields.delete(tag);
+        else if (value === Value.Boolean) fields.set(tag, Boolean(view.getUint8(start)));
+        else if (value === Value.Number) fields.set(tag, view.getFloat64(start, true));
+        else {
+          assert.equal(value, Value.String);
+          let text = '';
+          for (let j = start; j < end; j += 2) text += String.fromCharCode(view.getUint16(j, true));
+          fields.set(tag, text);
+        }
+      }
+      at = end;
+    }
+    assert.equal(at, packet.byteLength);
+  });
+  const tree = () =>
+    Array.from(rows, ([key, { index, fields }]) => ({ key, index, fields }))
+      .sort((a, b) => a.index - b.index)
+      .map(({ key, index, fields }, i) => {
+        assert.equal(index, i);
+        const entries = Array.from(fields, ([tag, value]) => ({ ...present(tags.get(tag), 'semantic field'), value }));
+        const group = (path: string) =>
+          Object.fromEntries(entries.filter((f) => f.path === path).map((f) => [f.name, f.value]));
+        const clip = group('clip'),
+          editor = group('editor');
+        return {
+          key,
+          ...group(''),
+          clip: Object.keys(clip).length ? clip : undefined,
+          editor: Object.keys(editor).length
+            ? {
+                ...editor,
+                textStyle: group('editor.textStyle'),
+                foreground: Object.values(group('editor.foreground')),
+              }
+            : undefined,
+        };
+      });
+  return { receive, tree, sync: nativeSemantics(receive) };
+}
+
+test('binary semantic mirrors track two independent portable roots through removal and recovery', async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const first = semanticReceiver(),
+    second = semanticReceiver();
+  const editor = (value: string) => (
+    <TextInput key="field" id="field" label="Field" value={value} onValueChange={() => {}} />
+  );
+  const action = (disabled: boolean) => (
+    <Button key="action" id="action" label="Action" disabled={disabled} onPress={() => {}} />
+  );
+  withAnimation(0, () => b.ui.render(editor('other')));
+  b.ui.frame(0);
+  second.sync(b.host.semantics);
+  const other = second.tree();
+  expect(other).toHaveLength(1);
+  expect(other).toEqual(b.host.semantics);
+  const compare = () => {
+    first.sync(a.host.semantics);
+    expect(first.tree()).toEqual(a.host.semantics);
+    second.sync(b.host.semantics);
+    expect(second.tree()).toEqual(b.host.semantics);
+    expect(second.tree()).toEqual(other);
+    expect(second.receive).toHaveBeenCalledTimes(1);
+  };
+  let time = 0;
+  const step = (children: React.ReactNode, width = 300) => {
+    withAnimation(0, () => a.ui.render(<View style={{ width, height: 150, overflow: 'hidden' }}>{children}</View>));
+    a.ui.frame(time++);
+    compare();
+  };
+  const edited = editor('Ada 👩‍💻');
+  step([editor('start'), action(false)]);
+  step([editor('start'), action(false)]);
+  expect(first.receive).toHaveBeenCalledTimes(1);
+  step([edited, action(false)]);
+  const field = nth(a.host.semantics, 0);
+  expect(field.editor?.value).toBe('Ada 👩‍💻');
+  step([action(false), edited]);
+  expect(nth(a.host.semantics, 1).key).toBe(field.key);
+  step([action(false), edited], 180);
+  expect(nth(a.host.semantics, 1).clip?.w).toBe(180);
+  step([action(true), edited], 180);
+  expect(nth(a.host.semantics, 0).disabled).toBe(true);
+  expect(a.ui.focus('field')).toBe(true);
+  expect(a.host.focused).toBe(field.key);
+  compare();
+  step([action(true)], 180);
+  expect(a.host.semantics.some((n) => n.editor)).toBe(false);
+  const reset = () => {
+    const calls = first.receive.mock.calls;
+    const count = calls.length;
+    compare();
+    expect(calls).toHaveLength(count + 1);
+    expect(Record.kind(new DataView(last(calls)[0]), Batch.size)).toBe(Kind.SemanticReset);
+  };
+  first.sync.invalidate();
+  reset();
+  first.receive.mockImplementationOnce(() => {
+    throw new Error('not delivered');
+  });
+  const before = first.tree();
+  expect(() => step([action(false)])).toThrow('not delivered');
+  expect(first.tree()).toEqual(before);
+  expect(second.tree()).toEqual(other);
+  reset();
+  a.ui.destroy();
+  b.ui.frame(time);
+  compare();
+  expect(first.tree()).toEqual([]);
+  b.ui.destroy();
+});
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // A timer can run before React commits the new tree. Wait for that exact

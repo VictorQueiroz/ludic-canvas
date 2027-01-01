@@ -175,8 +175,32 @@ int main() try {
     check(view.events.count == 2 && [view.events.lastObject[@"type"] isEqual:@"editorNavigation"] &&
           [view.events.lastObject[@"key"] isEqual:@1], "press in a text area claims scrolling");
 
+    {
+      using namespace lc::wire;
+      [view sync:@[multiline, @{@"key": @2, @"role": @"button", @"label": @"Action"}]];
+      check(window.firstResponder == area && view.elements[@2], "focused editor and accessibility button mounted");
+      LCRecordingView *other = [[LCRecordingView alloc] initWithFrame:view.bounds];
+      NSMutableDictionary *peer = [multiline mutableCopy];
+      peer[@"editor"] = @{@"multiline": @YES, @"value": @"peer text"};
+      [other sync:@[peer]];
+      NSScrollView *otherViewport = (NSScrollView *)other.editors[@1];
+      NSTextView *otherArea = (NSTextView *)otherViewport.documentView;
+      otherArea.selectedRange = NSMakeRange(2, 4);
+
+      std::array<uint8_t, Batch::size + 2 * Record::size> packet{};
+      Batch::write(packet.data(), version, packet.size(), 2);
+      for (unsigned i = 0; i < 2; ++i)
+        Record::write(packet.data() + Batch::size + i * Record::size, Record::size, Kind::Remove, i + 1, 0, 0);
+      [view sync:applySemanticDelta(view.semantics, packet)];
+      check(!view.editors[@1] && !viewport.superview && !view.elements[@2] && !view.accessibilityChildren.count,
+            "removal detaches the editor and retires the accessibility button");
+      check(other.editors[@1] == otherViewport && otherViewport.documentView == otherArea &&
+            [otherArea.string isEqual:@"peer text"] && NSEqualRanges(otherArea.selectedRange, NSMakeRange(2, 4)),
+            "removal preserves the other surface's editor, text and selection");
+      [other dispose];
+    }
+
     // Start secure too: cover the inverse transition independently of the first.
-    [view sync:@[]];
     [view sync:@[editor(@"password", @"secret")]];
     [view focusKey:0];
     [view sync:@[editor(@"text", @"secret")]];
