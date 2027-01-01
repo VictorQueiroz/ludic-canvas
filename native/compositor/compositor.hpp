@@ -31,12 +31,15 @@ private:
   std::unique_ptr<Painter> painter_;
   Scene scene_;
   Scene::Reader::Images images_;
+  Scene::Reader::Texts texts_;
   std::vector<Result> results_;
   bool changed_ = false;
 
   void handle(const Commit &);
   void handle(const AddImage &);
   void handle(const ReleaseImage &);
+  void handle(const AddText &);
+  void handle(const ReleaseText &);
   void handle(const Present &);
   template <class Input> void handle(const Input &input) {
     scene_.input(input, results_);

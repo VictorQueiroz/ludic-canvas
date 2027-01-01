@@ -7,7 +7,9 @@
 #include "app.hpp"
 #include "compositor/macos/window-root.hpp"
 #include "compositor/wire.hpp"
+#include "compositor-text.hpp"
 #include "script-thread.hpp"
+#include "text-bindings.hpp"
 #include <cstring>
 #include <future>
 #include <iostream>
@@ -216,6 +218,25 @@ void onMain(const std::function<void()> &work) {
 }
 
 /** A surface as the application's thread knows it. */
+/** The runs of a surface. Its compositor hears of each, before any picture that shows it. */
+class SurfaceText {
+public:
+  compositor::WindowRoot *root = nullptr;
+  uint32_t add(const std::shared_ptr<const GlyphRun> &run) {
+    const auto id = runs_.add(run);
+    root->send(compositor::AddText{.id = id, .run = run->glyphs});
+    return id;
+  }
+  [[nodiscard]] RunPtr get(uint32_t id) const { return runs_.get(id); }
+  void release(uint32_t id) {
+    runs_.release(id);
+    root->send(compositor::ReleaseText{id});
+  }
+
+private:
+  TextStore runs_;
+};
+
 struct Surface {
   LCCompositorView *view = nil;
   /** The view's own. The view goes away only after this has. */
@@ -226,6 +247,7 @@ struct Surface {
   /** The edits that the application has been told of. */
   Edits edits;
   uint32_t images = 0;
+  SurfaceText text;
 };
 
 /** Everything of the application's thread. */
@@ -271,6 +293,8 @@ private:
   }
 
   LCDelegate *delegate_;
+  // Only for the application's thread.
+  compositor::CoreTextFonts fonts_;
   std::filesystem::path bundle_;
   std::string egl_, gles_;
   bool test_ = false, started_ = false;
@@ -366,6 +390,7 @@ void Application::bindWindow(Engine &engine) {
       view->extent->scale = window.backingScaleFactor;
       made.view = view;
       made.root = view->root.get();
+      made.text.root = made.root;
       made.extent = view->extent;
       [window center];
       [window makeKeyAndOrderFront:nil];
@@ -530,8 +555,13 @@ void Application::open(Engine &engine) {
   auto bridge = rt.global().getPropertyAsObject(rt, "__ludicNative");
   bridge.setProperty(rt, "version", 1);
   bridge.setProperty(rt, "compositorVersion", 1);
+  bridge.setProperty(rt, "drawVersion", 2);
+  bridge.setProperty(rt, "textVersion", 2);
   bindWindow(engine);
   bindCompositor(engine);
+  bindText(
+      engine, [this](const jsi::Value &id) -> SurfaceText & { return surface(id).text; },
+      [this](const TextRequest &request) { return shapeGlyphs(fonts_, request); });
   // Native test hooks are only installed for explicit qualification runs.
   if (test_)
     bindTest(engine);

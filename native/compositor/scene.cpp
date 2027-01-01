@@ -41,7 +41,8 @@ Scene::Record Scene::header(const Reader::Picture &picture, std::uint32_t layer)
       .first<commandStride>();
 }
 
-Refusal Scene::apply(const Commit &commit, const Reader::Images &images, std::vector<Result> &results) {
+Refusal Scene::apply(const Commit &commit, const Reader::Images &images, const Reader::Texts &texts,
+                     std::vector<Result> &results) {
   if (commit.sequence <= shown_ || (commit.base != 0 && commit.base != shown_))
     return Refusal::base;
   if (!std::isfinite(commit.time) || !std::isfinite(commit.size.width) || !std::isfinite(commit.size.height) ||
@@ -50,7 +51,7 @@ Refusal Scene::apply(const Commit &commit, const Reader::Images &images, std::ve
   Reader::Picture next;
   const Reader::Picture nothing;
   const auto refusal = Reader::read(commit.base == 0 ? nothing : picture_, commit.version, commit.commands,
-                                    commit.images, images, {}, next);
+                                    commit.images, images, texts, next);
   if (refusal != Refusal::none)
     return refusal;
 

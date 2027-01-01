@@ -101,10 +101,11 @@ template <typename Sequence> jsi::Array numbers(jsi::Runtime &rt, const Sequence
 
 // Resolve the surface only after reading JS properties: accessors can reenter
 // the bridge and dispose it. No callback holds a pointer to a surface.
-template <typename Lookup> void bindText(Engine &engine, Lookup store) {
-  const auto shape = [store](bool styled) {
-    return [store, styled](jsi::Runtime &rt, const auto &, const auto *args, size_t) {
-      const auto run = shapeText(textRequest(rt, args, styled));
+template <typename Lookup, typename Shape = decltype(&shapeText)>
+void bindText(Engine &engine, Lookup store, Shape make = &shapeText) {
+  const auto shape = [store, make](bool styled) {
+    return [store, make, styled](jsi::Runtime &rt, const auto &, const auto *args, size_t) {
+      const auto run = make(textRequest(rt, args, styled));
       jsi::Object result(rt);
       result.setProperty(rt, "width", double(run->width));
       result.setProperty(rt, "height", double(run->height));

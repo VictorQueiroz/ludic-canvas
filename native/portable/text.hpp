@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <ranges>
 #include <stdexcept>
@@ -60,7 +61,8 @@ struct TextRun {
   TextRun(const TextRun &) = delete;
   TextRun &operator=(const TextRun &) = delete;
   virtual ~TextRun() = default;
-  virtual void paint(SkCanvas &, const SkPaint &, const SkPaint &, uint32_t fragment = 0) const = 0;
+  /** How the Skia host draws it. The compositor takes the glyphs instead. */
+  virtual void paint(SkCanvas &, const SkPaint &, const SkPaint &, uint32_t /*fragment*/ = 0) const {}
 
   [[nodiscard]] std::vector<float> carets() const {
     std::vector<float> result;
@@ -100,6 +102,19 @@ struct TextRun {
 
 using RunPtr = std::shared_ptr<const TextRun>;
 using RunTable = std::unordered_map<uint32_t, RunPtr>;
+
+/** Glyphs of one face, as the platform's shaper leaves them. */
+struct GlyphSpan {
+  /** The platform's font: a CTFontRef on macOS. */
+  std::shared_ptr<const void> font;
+  float size = 0;
+  bool emphasis = false;
+  std::vector<uint16_t> ids;
+  std::vector<std::array<float, 2>> positions;
+};
+/** Fills in a run's measures and hands over its glyphs, one span for each fragment of a styled run. */
+void shape(const TextRequest &request, TextRun &run, const std::function<void(GlyphSpan &&)> &add);
+/** A run for the Skia host. */
 RunPtr shapeText(const TextRequest &request);
 
 // Per-surface handles fit exactly in Float32 command records. Do not alias a

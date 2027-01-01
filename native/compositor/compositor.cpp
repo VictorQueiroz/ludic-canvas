@@ -16,7 +16,7 @@ void Compositor::receive(Message &&message) {
 }
 
 void Compositor::handle(const Commit &commit) {
-  const auto refusal = scene_.apply(commit, images_, results_);
+  const auto refusal = scene_.apply(commit, images_, texts_, results_);
   if (refusal == Refusal::none)
     changed_ = true;
   else
@@ -32,6 +32,10 @@ void Compositor::handle(const AddImage &image) {
 
 void Compositor::handle(const ReleaseImage &image) { images_.erase(image.id); }
 
+void Compositor::handle(const AddText &text) { texts_.insert_or_assign(text.id, text.run); }
+
+void Compositor::handle(const ReleaseText &text) { texts_.erase(text.id); }
+
 void Compositor::handle(const Present &present) {
   scene_.advance(present.time, results_);
   changed_ = false;
@@ -42,6 +46,7 @@ void Compositor::handle(const Present &present) {
 void Compositor::fail() {
   results_.emplace_back(Failed{});
   images_.clear();
+  texts_.clear();
   scene_.clear();
   painter_.reset();
 }

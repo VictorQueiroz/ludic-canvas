@@ -46,6 +46,9 @@ constexpr int linear = 0x2601, clampToEdge = 0x812F;
   X(void, TexImage2D,                                                                                        \
     (unsigned target, int level, int internal, int width, int height, int border, unsigned format,           \
      unsigned type, const void *pixels))                                                                     \
+  X(void, TexSubImage2D,                                                                                     \
+    (unsigned target, int level, int x, int y, int width, int height, unsigned format, unsigned type,        \
+     const void *pixels))                                                                                    \
   X(void, CopyTexSubImage2D,                                                                                 \
     (unsigned target, int level, int x, int y, int left, int bottom, int width, int height))                 \
   X(void, TexParameteri, (unsigned target, unsigned name, int value))                                        \
