@@ -236,7 +236,21 @@ void pictures(const std::string &egl, const std::string &gles) {
   expect(pixel(first, 4, 7) == red);
   IOSurfaceDecrementUseCount(first);
   CFRelease(first);
-  expect(compositor.drain().size() == 8);
+  // Somebody who falls behind and holds many pictures keeps every one of them.
+  std::vector<IOSurfaceRef> held;
+  for (std::uint64_t sequence = 9; sequence < 17; sequence++) {
+    const auto blueness = static_cast<float>(sequence - 9) / 15;
+    show(sequence, {0, 0, 10, 5, 1, 0, blueness, 1}, 30);
+    held.push_back(shown.back());
+    CFRetain(held.back());
+    IOSurfaceIncrementUseCount(held.back());
+  }
+  for (std::size_t index = 0; index < held.size(); index++) {
+    expect(pixel(held[index], 4, 7) == Color{static_cast<std::uint8_t>(index * 17), 0, 255, 255});
+    IOSurfaceDecrementUseCount(held[index]);
+    CFRelease(held[index]);
+  }
+  expect(compositor.drain().size() == 16);
 }
 /** Waits for the other threads, while this one handles no events. */
 bool soon(const std::function<bool()> &done) {
