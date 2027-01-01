@@ -1,6 +1,7 @@
 // An OpenGL ES 3 context without a window, from any EGL library: ANGLE or Mesa. For tests and captures.
 #pragma once
 
+#include "egl.hpp"
 #include "painter.hpp"
 
 #include <functional>
@@ -21,21 +22,16 @@ public:
   void resize(int width, int height) override;
   bool present() override;
   /** The address of an OpenGL ES function, or null. */
-  [[nodiscard]] void *find(const char *name) const;
+  [[nodiscard]] void *find(const char *name) const { return egl_->find(name); }
   /** The library's name for what draws. */
-  [[nodiscard]] std::string renderer() const;
+  [[nodiscard]] std::string renderer() const { return egl_->renderer(); }
 
 private:
-  using Name = void *;
-  void *egl_ = nullptr, *gles_ = nullptr, *device_ = nullptr;
-  Name display_ = nullptr, config_ = nullptr, context_ = nullptr, surface_ = nullptr;
-  bool ownDisplay_ = false;
+  std::unique_ptr<Egl> egl_;
+  Egl::Name surface_ = nullptr;
   int width_ = 0, height_ = 0;
   Capture capture_;
 
-  Offscreen() = default;
-  [[nodiscard]] bool start();
-  void stop();
-  template <class Function> Function *entry(const std::string &name) const;
+  Offscreen(std::unique_ptr<Egl> egl, Capture capture) : egl_(std::move(egl)), capture_(std::move(capture)) {}
 };
 } // namespace lc::compositor
