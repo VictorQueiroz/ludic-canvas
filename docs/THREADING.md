@@ -636,6 +636,7 @@ of the screen tell what moved:
 
 - **Chrome needs a hint on screens with few pixels.** Without it, it scrolls a transparent
   element in the page's thread. Even a plain list over the page waited.
+  The run in the table set the hint from the test. Ludic sets the same one now, and that was not run again.
 - **No wheel listener may be around the region.** Browsers ask the page before they scroll
   below one that can refuse. Ludic's own are removed while the pointer is over such a region.
 - **An emulator is not a phone.** It shows that touch does not wait for the page, and nothing
