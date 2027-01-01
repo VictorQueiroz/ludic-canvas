@@ -189,8 +189,11 @@ int main() try {
 
       std::array<uint8_t, Batch::size + 2 * Record::size> packet{};
       Batch::write(packet.data(), version, packet.size(), 2);
-      for (unsigned i = 0; i < 2; ++i)
-        Record::write(packet.data() + Batch::size + i * Record::size, Record::size, Kind::Remove, i + 1, 0, 0);
+      auto *removal = packet.data() + Batch::size;
+      for (const unsigned key : {1U, 2U}) {
+        Record::write(removal, Record::size, Kind::Remove, key, 0, 0);
+        removal += Record::size;
+      }
       [view sync:applySemanticDelta(view.semantics, packet)];
       check(!view.editors[@1] && !viewport.superview && !view.elements[@2] && !view.accessibilityChildren.count,
             "removal detaches the editor and retires the accessibility button");
