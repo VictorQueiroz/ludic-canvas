@@ -1,15 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 // The keyboard is simulated: each test shrinks the visual viewport, which is all that the page can observe
 // of a keyboard that overlays it. Opening a real one still needs a physical device.
 const covered = 260;
 const visible = (page: Page) => page.evaluate((height) => innerHeight - height, covered);
-const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
-// A plain focus() also asks the browser to scroll an off-screen field into view, and it may move the page to do so.
-// Without that request, any movement these tests see is the runtime's.
-const focus = (page: Page, name: string) =>
-  field(page, name).evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
+const field = (page: Page, name: string) => control(page, 'textbox', { name, exact: true });
+const focus = (page: Page, name: string) => field(page, name).focus();
 const bottom = async (page: Page, name: string) => {
   const box = present(await field(page, name).boundingBox(), name);
   return box.y + box.height;

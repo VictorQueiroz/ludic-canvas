@@ -371,12 +371,17 @@ export class PointerRouter {
     const top = this.hit(
       x,
       y,
-      (n) => pointerTarget(n) || Boolean(n.props.onHover) || n.props.cursor !== undefined || n.props.role === 'textbox',
+      (n) =>
+        pointerTarget(n) ||
+        Boolean(n.props.onHover) ||
+        n.props.cursor !== undefined ||
+        n.props.role === 'textbox' ||
+        Boolean(n.props.editor),
     );
     for (let n = top; n && inside(n, this.modal); n = n.parent) {
       if (n.props.cursor !== undefined) return n.props.cursor;
       if ((n.props.onPress || n.props.role === 'link') && !n.props.disabled) return 'pointer';
-      if (n.props.role === 'textbox') return 'text';
+      if (n.props.role === 'textbox' || n.props.editor) return 'text';
     }
     return 'default';
   }
@@ -839,10 +844,9 @@ export class PointerRouter {
       if (stopped) break;
     }
     if (prevented || target.unmounted || !this.enabled) return;
-    // Native textarea scrolling precedes the Yoga default, after custom handlers.
+    // A field's own text scrolls before the region around it, after custom handlers.
     if (e.nativeScroll?.()) {
-      // The editor can scroll without a press or focus change. Leave its
-      // wheel default intact, but do not move the region underneath it.
+      // The field can scroll without a press or focus change.
       if (!e.ctrlKey) interruptScrollPath(target);
       return;
     }

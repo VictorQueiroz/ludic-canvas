@@ -20,7 +20,7 @@ flowchart TD
   Layout --> Native[Native: Yoga through JSI]
   Draw --> GL[Browser: direct WebGL batching]
   Draw --> Skia[Native: command buffer to Skia]
-  Host --> DOM[Browser: events, DOM editors and accessibility]
+  Host --> DOM[Browser: events and typing]
   Host --> OS[macOS: AppKit events, editors and accessibility]
 ```
 

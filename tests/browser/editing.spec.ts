@@ -12,10 +12,7 @@ declare global {
       edits: string[];
       editor(): NonNullable<Window['editing']['handles'][string]['current']>;
     };
-    originalEditor: Element;
     detachedEditor: Element;
-    suspendedEditor: Element;
-    hiddenEditor: Element;
   }
 }
 
@@ -36,21 +33,26 @@ test.beforeEach(async ({ page }) => {
       return { root, controls, handle, values, edits, editor };
     };
   });
+  // The browser captures only pointers that exist, and some tests dispatch their own.
+  await page.addInitScript(() => {
+    const capture = HTMLCanvasElement.prototype.setPointerCapture;
+    HTMLCanvasElement.prototype.setPointerCapture = function (id) {
+      if (id !== 7) capture.call(this, id);
+    };
+  });
   await page.goto('/tests/browser/editing/');
-  await expect(page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true })).toBeVisible();
-  await expect(page.locator('#second').getByRole('textbox', { name: 'Player name', exact: true })).toBeVisible();
+  await expect(control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true })).toBeVisible();
+  await expect(control(page.locator('#second'), 'textbox', { name: 'Player name', exact: true })).toBeVisible();
 });
 test.afterEach(async ({ page }) => {
   if (!page || page.isClosed()) return;
   expect(await page.evaluate(() => window.editing.errors)).toEqual([]);
 });
 
-test('native fields preserve caret, node identity and undo across controlled frame updates', async ({ page }) => {
-  const first = page.locator('#first'),
-    name = first.getByRole('textbox', { name: 'Player name', exact: true });
-  await name.evaluate((el) => {
-    window.originalEditor = el;
-  });
+test('typing keeps the caret and undo across controlled frame updates', async ({ page }) => {
+  const first = page.locator('#first');
+  const name = control(first, 'textbox', { name: 'Player name', exact: true });
+  await expect(page.locator('input, textarea')).toHaveCount(0);
   await name.click();
   await name.press('End');
   await name.pressSequentially('x');
@@ -58,18 +60,17 @@ test('native fields preserve caret, node identity and undo across controlled fra
   await name.press('ControlOrMeta+z');
   await expect(name).toHaveValue('Ada');
   // Establish the same caret position independently of platform-specific Home bindings.
-  await name.evaluate((el) => (el as HTMLInputElement).setSelectionRange(1, 1));
+  await (await name.typing()).evaluate((el) => (el as HTMLInputElement).setSelectionRange(1, 1));
   await name.pressSequentially('bc');
-  await expect(name).toHaveValue('Abcda');
-  expect(await name.evaluate((el) => (el as HTMLInputElement).selectionStart)).toBe(3);
-  expect(await name.evaluate((el) => el === window.originalEditor)).toBe(true);
-  await expect(page.locator('#second').getByRole('textbox', { name: 'Player name', exact: true })).toHaveValue('Ada');
+  await expect(name).toHaveInfo({ value: 'Abcda', selection: [3, 3] });
+  await expect(page.locator('input, textarea')).toHaveCount(1);
+  await expect(control(page.locator('#second'), 'textbox', { name: 'Player name', exact: true })).toHaveValue('Ada');
   expect(await page.evaluate(() => window.firstForm().values.hotkeys)).toBe(0);
   expect(await page.evaluate(() => window.editing.bubbledKeys)).toBe(0);
 });
 
 test('external resets, rejected edits, readonly, errors and disabled state follow props', async ({ page }) => {
-  const name = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   await name.fill('Captain');
   await page.evaluate(() => window.firstForm().controls.reset('Reset'));
   await expect(name).toHaveValue('Reset');
@@ -87,10 +88,7 @@ test('external resets, rejected edits, readonly, errors and disabled state follo
     c.readonly(true);
     c.error('Choose a different name');
   });
-  await expect(name).toHaveAttribute('readonly', '');
-  await expect(name).toHaveAttribute('aria-invalid', 'true');
-  const description = await name.getAttribute('aria-describedby');
-  await expect(page.locator(`[id="${description}"]`)).toHaveText('Choose a different name');
+  await expect(name).toHaveInfo({ readOnly: true });
   await name.pressSequentially('q');
   await expect(name).toHaveValue('Reset');
   await page.evaluate(() => window.firstForm().controls.disable(true));
@@ -99,9 +97,9 @@ test('external resets, rejected edits, readonly, errors and disabled state follo
 });
 
 test('synthetic composition preserves drafts, ignores IME Escape and defers external resets', async ({ page }) => {
-  const name = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
-  await name.click();
-  await name.evaluate((el) => {
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
+  const typing = await name.typing();
+  await typing.evaluate((el) => {
     const input = el as HTMLInputElement;
     input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     input.value = 'に';
@@ -111,14 +109,19 @@ test('synthetic composition preserves drafts, ignores IME Escape and defers exte
   await page.evaluate(() => window.firstForm().controls.reset('External'));
   await expect.poll(() => page.evaluate(() => window.firstForm().values.name)).toBe('External');
   // Wait for the frame to observe the new prop; the composing native draft stays untouched.
-  await expect.poll(() => name.evaluate((el) => (el as HTMLInputElement).value)).toBe('に');
-  await name.evaluate((el) => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'に' })));
+  await expect(typing).toHaveValue('に');
+  await expect(name).toHaveValue('に');
+  await typing.evaluate((el) =>
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'に' })),
+  );
   await expect(name).toHaveValue('External');
   await control(page.locator('#first'), 'button', { name: 'Open editor', exact: true }).press('Enter');
   const dialog = control(page.locator('#first'), 'dialog', { name: 'Edit profile', exact: true });
-  const editor = page.locator('#first').getByRole('textbox', { name: 'Dialog name', exact: true });
+  const editor = control(page.locator('#first'), 'textbox', { name: 'Dialog name', exact: true });
   await expect(editor).toBeFocused();
-  await editor.evaluate((el) => {
+  await (
+    await editor.typing()
+  ).evaluate((el) => {
     el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', isComposing: true }));
     el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
@@ -132,10 +135,10 @@ test('native editors join modal Tab order, nested focus return and background is
   const first = page.locator('#first');
   await control(first, 'button', { name: 'Open editor', exact: true }).press('Enter');
   const dialog = control(first, 'dialog', { name: 'Edit profile', exact: true });
-  const editor = first.getByRole('textbox', { name: 'Dialog name', exact: true });
+  const editor = control(first, 'textbox', { name: 'Dialog name', exact: true });
   await expect(editor).toBeFocused();
-  await expect(first.locator('input[aria-label="Player name"]')).toBeHidden();
-  await expect(page.locator('#second').getByRole('textbox', { name: 'Player name', exact: true })).toBeEnabled();
+  await expect(control(first, 'textbox', { name: 'Player name', exact: true })).toHaveCount(0);
+  await expect(control(page.locator('#second'), 'textbox', { name: 'Player name', exact: true })).toBeEnabled();
   await editor.press('Shift+Tab');
   await expect(control(first, 'button', { name: 'Close editor', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -144,7 +147,7 @@ test('native editors join modal Tab order, nested focus return and background is
   const nestedTrigger = control(first, 'button', { name: 'Nested editor', exact: true });
   await expect(nestedTrigger).toBeFocused();
   await nestedTrigger.press('Enter');
-  await expect(first.getByRole('textbox', { name: 'Nested name', exact: true })).toBeFocused();
+  await expect(control(first, 'textbox', { name: 'Nested name', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(nestedTrigger).toBeFocused();
   await page.keyboard.press('Escape');
@@ -156,7 +159,7 @@ test('a dialog opened by clicking the focused control returns focus to it, as Vo
 }) => {
   const first = page.locator('#first');
   const trigger = control(first, 'button', { name: 'Open editor', exact: true });
-  const editor = first.getByRole('textbox', { name: 'Dialog name', exact: true });
+  const editor = control(first, 'textbox', { name: 'Dialog name', exact: true });
   const box = present(await trigger.boundingBox(), 'button');
   const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   // VoiceOver focuses the control, then clicks the mouse there. The click reaches the canvas.
@@ -166,7 +169,7 @@ test('a dialog opened by clicking the focused control returns focus to it, as Vo
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   // A click on a control without focus leaves the canvas as the place to return to, for games that read its keys.
-  await first.getByRole('textbox', { name: 'Player name', exact: true }).focus();
+  await control(first, 'textbox', { name: 'Player name', exact: true }).focus();
   await click();
   await expect(editor).toBeFocused();
   await page.keyboard.press('Escape');
@@ -175,44 +178,44 @@ test('a dialog opened by clicking the focused control returns focus to it, as Vo
 
 test('imperative focus reveals clipped fields and geometry follows transforms and text scale', async ({ page }) => {
   const first = page.locator('#first');
-  const name = first.getByRole('textbox', { name: 'Player name', exact: true });
+  const name = control(first, 'textbox', { name: 'Player name', exact: true });
   await page.evaluate(() => {
     window.firstForm().controls.transform(0.75);
     window.firstForm().root.setTextScale(1.25);
   });
-  await expect(name).toHaveCSS('font-size', '20px');
-  await expect(name).toHaveCSS('transform', 'matrix(0.75, 0, 0, 0.75, 0, 0)');
-  await expect(name).toHaveCSS('opacity', '0.8');
   expect(await page.evaluate(() => window.firstForm().root.focus('last'))).toBe(true);
-  const last = first.getByRole('textbox', { name: 'Last field', exact: true });
+  const last = control(first, 'textbox', { name: 'Last field', exact: true });
   await expect(last).toBeFocused();
-  await expect.poll(() => last.evaluate((el) => getComputedStyle(el).clipPath)).toBe('inset(0px)');
   expect(await page.evaluate(() => window.firstForm().editor().select())).toBe(true);
   await expect(name).toBeFocused();
-  await expect.poll(() => name.evaluate((el) => getComputedStyle(el).clipPath)).toBe('inset(0px)');
-  expect(
-    await name.evaluate((el) => [(el as HTMLInputElement).selectionStart, (el as HTMLInputElement).selectionEnd]),
-  ).toEqual([0, 3]);
+  await expect(name).toHaveInfo({ selection: [0, 3] });
+  // The input method finds the caret through the element, so it lies where the field is painted.
+  const typing = await name.typing();
+  await expect(typing).toHaveCSS('font-size', '20px');
+  await expect.poll(async () => present(await typing.boundingBox(), 'input').height).toBeCloseTo(33, 0);
+  const [element, painted] = [present(await typing.boundingBox(), 'input'), await name.boundingBox()];
+  for (const side of ['x', 'y', 'width', 'height'] as const) expect(element[side]).toBeCloseTo(painted[side], 0);
 });
 
 test('multiline edits stay native, while single-line Enter requests submit once', async ({ page }) => {
   const first = page.locator('#first'),
-    notes = first.getByRole('textbox', { name: 'Notes', exact: true });
+    notes = control(first, 'textbox', { name: 'Notes', exact: true });
   await notes.fill('First');
   await notes.press('End');
   await notes.press('Enter');
   await notes.pressSequentially('Second');
   await expect(notes).toHaveValue('First\nSecond');
   expect(await page.evaluate(() => window.firstForm().values.submits)).toBe(0);
-  await first.getByRole('textbox', { name: 'Player name', exact: true }).press('Enter');
+  await control(first, 'textbox', { name: 'Player name', exact: true }).press('Enter');
   await expect.poll(() => page.evaluate(() => window.firstForm().values.submits)).toBe(1);
 });
 
 test('removing a focused field and destroying one root releases elements, handles and callbacks', async ({ page }) => {
   const first = page.locator('#first'),
-    name = first.getByRole('textbox', { name: 'Player name', exact: true });
-  await name.click();
-  await name.evaluate((el) => {
+    name = control(first, 'textbox', { name: 'Player name', exact: true });
+  await (
+    await name.typing()
+  ).evaluate((el) => {
     window.detachedEditor = el;
   });
   await page.evaluate(() => window.firstForm().controls.show(false));
@@ -231,7 +234,7 @@ test('removing a focused field and destroying one root releases elements, handle
   await page.evaluate(() => window.editing.destroy(0));
   await expect(first.locator('[data-ludic-editor]')).toHaveCount(0);
   await expect(first.locator('[data-ludic-canvas]')).toHaveCount(0);
-  const other = page.locator('#second').getByRole('textbox', { name: 'Player name', exact: true });
+  const other = control(page.locator('#second'), 'textbox', { name: 'Player name', exact: true });
   await other.fill('Still alive');
   await expect(other).toHaveValue('Still alive');
 });
@@ -242,7 +245,7 @@ test('native clipboard paste and its undo update the controlled value', async ({
     'Clipboard permissions are acquired only for Chromium; other engines retain editing coverage.',
   );
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const name = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   await page.evaluate(() => navigator.clipboard.writeText('Pasted name'));
   await name.click();
   await name.press('ControlOrMeta+a');
@@ -253,30 +256,24 @@ test('native clipboard paste and its undo update the controlled value', async ({
 });
 
 test('native maxLength and zero-size suspension preserve the mounted field', async ({ page }) => {
-  const name = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   await name.fill('');
   await page.keyboard.insertText('x'.repeat(45));
   await expect(name).toHaveValue('x'.repeat(40));
-  await name.evaluate((el) => {
-    window.suspendedEditor = el;
-  });
   const canvas = page.locator('#first canvas');
   await canvas.evaluate((el) => {
     el.style.width = '0px';
   });
-  const hidden = page.locator('#first input[aria-label="Player name"]');
-  await expect(hidden).toBeDisabled();
-  await expect(hidden).toBeHidden();
+  await expect(page.locator('#first [data-ludic-editor]')).toBeHidden();
   await canvas.evaluate((el) => {
     el.style.width = '360px';
   });
   await expect(name).toBeVisible();
   await expect(name).toBeEnabled();
   await expect(name).toHaveValue('x'.repeat(40));
-  expect(await name.evaluate((el) => el === window.suspendedEditor)).toBe(true);
 });
 
-test('hiding a mounted field preserves its element and follows native undo behavior', async ({ page }) => {
+test('hiding a mounted field keeps its text and follows native undo behavior', async ({ page }) => {
   // Establish this engine's ordinary undo behavior across blur/hide/disable.
   await page.evaluate(() => {
     const reference = document.createElement('input');
@@ -303,27 +300,24 @@ test('hiding a mounted field preserves its element and follows native undo behav
   await reference.focus();
   await reference.press('ControlOrMeta+z');
   const nativeUndo = await reference.inputValue();
-  const name = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  await reference.evaluate((el) => el.remove());
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   await name.click();
   await name.press('End');
   await name.pressSequentially('x');
   await expect(name).toHaveValue('Adax');
-  await name.evaluate((el) => {
-    window.hiddenEditor = el;
-  });
   await page.evaluate(() => window.firstForm().controls.hide(true));
   await expect(name).toHaveCount(0);
   expect(await page.evaluate(() => window.firstForm().editor().focus())).toBe(false);
   await page.evaluate(() => window.firstForm().controls.hide(false));
   await expect(name).toHaveValue('Adax');
-  expect(await name.evaluate((el) => el === window.hiddenEditor)).toBe(true);
   await name.focus();
   await name.press('ControlOrMeta+z');
   await expect(name).toHaveValue(nativeUndo);
 });
 
 test('editor hover refreshes ancestor tooltips without moving the pointer', async ({ page }) => {
-  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   const hint = () => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot()?.text);
   await field.hover();
   await expect.poll(hint).toBe('Ada');
@@ -334,7 +328,7 @@ test('editor hover refreshes ancestor tooltips without moving the pointer', asyn
 });
 
 test('a touch press on an editor dismisses mouse hints through moves and repaint', async ({ page }) => {
-  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   const hint = () => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot()?.text);
   await field.hover();
   await expect.poll(hint).toBe('Ada');
@@ -348,20 +342,21 @@ test('a touch press on an editor dismisses mouse hints through moves and repaint
     clientX: box.x + 12,
     clientY: box.y + 12,
   };
-  await field.dispatchEvent('pointerdown', touch);
+  const canvas = page.locator('#first canvas');
+  await canvas.dispatchEvent('pointerdown', touch);
   expect(await hint()).toBeUndefined();
-  await field.dispatchEvent('pointermove', { ...touch, clientX: box.x + 22 });
+  await canvas.dispatchEvent('pointermove', { ...touch, clientX: box.x + 22 });
   await page.evaluate(() => window.firstForm().controls.reset('Updated'));
   await expect(field).toHaveValue('Updated');
   expect(await hint()).toBeUndefined();
-  await field.dispatchEvent('pointerup', { ...touch, buttons: 0 });
+  await canvas.dispatchEvent('pointerup', { ...touch, buttons: 0 });
   await page.mouse.move(2, 2);
   await field.hover();
   await expect.poll(hint).toBe('Updated');
 });
 
 test('a pressed tooltip stays dismissed across the editor and its painted container', async ({ page }) => {
-  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   const hint = () => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot()?.text);
   await field.hover();
   await expect.poll(hint).toBe('Ada');
@@ -380,37 +375,20 @@ test('a pressed tooltip stays dismissed across the editor and its painted contai
   await expect.poll(hint).toBe('Ada');
 });
 
-test('small fields on touch surfaces keep their painted size with a focus-safe CSS font', async ({ page }) => {
+test('small fields on touch surfaces type into an element with a focus-safe CSS font', async ({ page }) => {
   const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
-  const fields = ['Player name', 'Notes'].map((name) =>
-    page.locator('#first').getByRole('textbox', { name, exact: true }),
-  );
   await page.evaluate(() => window.firstForm().root.setTextScale(0.75));
-  for (const field of fields) {
-    await expect
-      .poll(() =>
-        field.evaluate((el) => {
-          const s = getComputedStyle(el);
-          const scale = new DOMMatrix(s.transform).a;
-          return parseFloat(s.fontSize) * scale;
-        }),
-      )
-      .toBeCloseTo(12, 2);
-    await expect(field).toHaveCSS('font-size', coarse ? '16px' : '12px');
-    await field.focus();
-    await expect(field).toBeFocused();
-    const box = present(await field.boundingBox(), 'bounding box');
-    await page.evaluate(() => window.firstForm().root.setTextScale(1.25));
-    await expect(field).toHaveCSS('font-size', '20px');
-    const restored = present(await field.boundingBox(), 'bounding box');
-    expect(box.width).toBeCloseTo(restored.width, 1);
-    expect(box.height).toBeCloseTo(restored.height, 1);
-    await page.evaluate(() => window.firstForm().root.setTextScale(0.75));
+  for (const label of ['Player name', 'Notes']) {
+    const field = control(page.locator('#first'), 'textbox', { name: label, exact: true });
+    const typing = await field.typing();
+    await expect(typing).toHaveCSS('font-size', coarse ? '16px' : '12px');
+    const [element, painted] = [present(await typing.boundingBox(), 'input'), await field.boundingBox()];
+    for (const side of ['x', 'y', 'width', 'height'] as const) expect(element[side]).toBeCloseTo(painted[side], 0);
   }
 });
 
 test('the first frame of a modal scope change updates a stationary editor hint', async ({ page }) => {
-  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   await field.hover();
   await expect.poll(() => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot()?.text)).toBe('Ada');
   // The compact dialog leaves the field uncovered. Sample the first frame that
@@ -436,7 +414,7 @@ test('the first frame of a modal scope change updates a stationary editor hint',
 });
 
 test('a disabled editor retains its ancestor hint at the current painted scale', async ({ page }) => {
-  const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
+  const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   const hint = () => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot());
   await field.hover();
   await expect.poll(async () => (await hint())?.text).toBe('Ada');
@@ -462,28 +440,86 @@ test('Escape closes a childless dialog when the canvas owns focus', async ({ pag
   await expect(dialog).toHaveCount(0);
 });
 
-test('a hidden mounted editor keeps its place beside a visible sibling across frames', async ({ page }) => {
+test('one field cannot undo what was typed in another', async ({ page }) => {
   const first = page.locator('#first');
-  const player = first.getByRole('textbox', { name: 'Player name', exact: true });
-  const last = first.getByRole('textbox', { name: 'Last field', exact: true });
-  const before = await player.elementHandle();
-  const after = await last.elementHandle();
-  const ordered = () =>
-    before.evaluate(
-      (a, b) =>
-        a.parentNode === b.parentNode && Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING),
-      after,
-    );
-  expect(await ordered()).toBe(true);
-  await page.evaluate(() => window.firstForm().controls.hidePlayer(true));
-  await expect(player).toHaveCount(0);
-  await page.evaluate(() => {
-    const root = window.firstForm().root;
-    root.frame();
-    root.frame();
+  const player = control(first, 'textbox', { name: 'Player name', exact: true });
+  const last = control(first, 'textbox', { name: 'Last field', exact: true });
+  await player.press('End');
+  await player.pressSequentially('xyz');
+  await expect(player).toHaveValue('Adaxyz');
+  await last.press('ControlOrMeta+z');
+  await expect(last).toHaveValue('Last');
+  await expect(player).toHaveValue('Adaxyz');
+});
+
+test('the mouse places the caret, drags a selection and picks words and lines', async ({ page }) => {
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  await notes.fill('alpha beta gamma\ndelta');
+  const box = await notes.boundingBox();
+  const at = (x: number, line: number) => [box.x + 10 + x, box.y + 10 + 22.4 * (line + 0.5)] as const;
+  await page.mouse.click(...at(1, 1));
+  await expect(notes).toHaveInfo({ selection: [17, 17] });
+  await page.mouse.click(...at(300, 0));
+  await expect(notes).toHaveInfo({ selection: [16, 16] });
+  await page.mouse.move(...at(1, 0));
+  await page.mouse.down();
+  await page.mouse.move(...at(300, 0), { steps: 3 });
+  await expect(notes).toHaveInfo({ selection: [0, 16] });
+  await page.mouse.move(...at(300, 1), { steps: 3 });
+  await page.mouse.up();
+  await page.mouse.move(...at(1, 0));
+  await expect(notes).toHaveInfo({ selection: [0, 22] });
+  await page.keyboard.type('one two');
+  await expect(notes).toHaveValue('one two');
+  await page.mouse.dblclick(...at(36, 0));
+  await expect(notes).toHaveInfo({ selection: [4, 7] });
+  await page.mouse.click(...at(36, 0), { clickCount: 3 });
+  await expect(notes).toHaveInfo({ selection: [0, 7] });
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...at(300, 0));
+  await page.keyboard.up('Shift');
+  await expect(notes).toBeFocused();
+});
+
+for (const pointerType of ['touch', 'pen'])
+  test(`a tap of a ${pointerType} focuses a field and a drag scrolls past it`, async ({ page }) => {
+    const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+    const box = await notes.boundingBox();
+    const canvas = page.locator('#first canvas');
+    const touch = (type: string, dy = 0) =>
+      canvas.dispatchEvent(type, {
+        pointerType,
+        pointerId: 7,
+        isPrimary: true,
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        clientX: box.x + 30,
+        clientY: box.y + 20 + dy,
+      });
+    await touch('pointerdown');
+    await touch('pointermove', 30);
+    await touch('pointerup', 30);
+    await expect(notes).not.toBeFocused();
+    await expect(page.locator('[data-ludic-editor]')).toHaveCount(0);
+    await touch('pointerdown');
+    await touch('pointerup');
+    await expect(notes).toBeFocused();
+    await expect(page.locator('#first [data-ludic-editor]')).toBeFocused();
   });
-  expect(await ordered()).toBe(true);
-  await page.evaluate(() => window.firstForm().controls.hidePlayer(false));
-  await expect(player).toBeVisible();
-  expect(await player.evaluate((a, b) => a === b, before)).toBe(true);
+
+test('a field is a picture that changes only with what it shows', async ({ page }) => {
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  const shot = async () => page.screenshot({ clip: await notes.boundingBox(), caret: 'initial' });
+  const empty = await shot();
+  await notes.fill('Written');
+  await page.evaluate(() => window.firstForm().handle.current?.focus());
+  await expect(notes).not.toBeFocused();
+  const written = await shot();
+  expect(written.equals(empty)).toBe(false);
+  await notes.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(notes).toHaveInfo({ selection: [0, 7] });
+  expect((await shot()).equals(written)).toBe(false);
+  await page.evaluate(() => window.firstForm().handle.current?.focus());
+  await expect.poll(async () => (await shot()).equals(written)).toBe(true);
 });

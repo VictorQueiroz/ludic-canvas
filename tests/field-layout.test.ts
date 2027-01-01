@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { FieldLayout, isRtl, paragraphAt, wordAt, type FieldShape } from '../src/runtime/field-layout.ts';
+
+// Every character is ten pixels wide.
+const shape: FieldShape = { width: 100, wrap: true, align: 'left', rtl: false, measure: (text) => text.length * 10 };
+const wrapped = (text: string, more?: Partial<FieldShape>) => {
+  const layout = new FieldLayout(text, { ...shape, ...more });
+  return layout.lines.map(({ start, end }) => text.slice(start, end));
+};
+
+describe('field lines', () => {
+  it('break after spaces, keep newlines and hang trailing spaces', () => {
+    expect(wrapped('alpha beta gamma')).toEqual(['alpha beta ', 'gamma']);
+    expect(wrapped('one\n\ntwo')).toEqual(['one', '', 'two']);
+    expect(wrapped('')).toEqual(['']);
+    expect(wrapped('one\n')).toEqual(['one', '']);
+  });
+  it('break inside a word that is wider than the field, but not inside a character', () => {
+    expect(wrapped('abcdefghijklmno')).toEqual(['abcdefghij', 'klmno']);
+    expect(wrapped('e\u0301e\u0301', { width: 30 })).toEqual(['e\u0301', 'e\u0301']);
+    expect(wrapped('ab', { width: 5 })).toEqual(['a', 'b']);
+  });
+  it('break between characters of scripts without spaces', () => {
+    expect(wrapped('日本語テキスト', { width: 30 })).toEqual(['日本語', 'テキス', 'ト']);
+  });
+  it('stay on one line in a single-line field', () => {
+    expect(wrapped('alpha beta gamma', { wrap: false })).toEqual(['alpha beta gamma']);
+  });
+  it('measure only the paragraph that changed', () => {
+    let measured = 0;
+    const counted = { ...shape, measure: (text: string) => (measured++, text.length * 10) };
+    const text = 'alpha beta gamma\n'.repeat(50);
+    const before = new FieldLayout(text, counted);
+    measured = 0;
+    const edited = text.replace('beta', 'better');
+    const after = new FieldLayout(edited, counted, before);
+    expect(measured).toBeLessThan(20);
+    expect(after.lines).toEqual(new FieldLayout(edited, counted).lines);
+  });
+  it('never lose or repeat a character', () => {
+    const text = 'a-b  c\n  well-known words,  and   spaces \n日本 x';
+    for (const width of [5, 10, 35, 60, 200]) {
+      const { lines } = new FieldLayout(text, { ...shape, width });
+      let at = 0;
+      for (const { start, end } of lines) {
+        if (start !== at) expect(text.slice(at, start)).toBe('\n');
+        at = end;
+      }
+      expect(at).toBe(text.length);
+    }
+  });
+});
+
+describe('field places', () => {
+  it('give the caret before and after every character, and find it again', () => {
+    const layout = new FieldLayout('alpha beta gamma', shape);
+    expect([layout.x(0), layout.x(5), layout.lineOf(11), layout.x(11), layout.x(16)]).toEqual([0, 50, 1, 0, 50]);
+    expect(layout.offset(0, 0)).toBe(0);
+    expect(layout.offset(14, 0)).toBe(1);
+    expect(layout.offset(16, 0)).toBe(2);
+    // Past the end of a wrapped line, before the next one.
+    expect(layout.offset(500, 0)).toBe(10);
+    expect(layout.offset(500, 9)).toBe(16);
+    expect(layout.offset(20, -3)).toBe(2);
+  });
+  it('run from the right in right-to-left text', () => {
+    const layout = new FieldLayout('שלום', { ...shape, rtl: true, align: 'right' });
+    expect([layout.x(0), layout.x(4)]).toEqual([100, 60]);
+    expect(layout.offset(96, 0)).toBe(0);
+    expect(layout.offset(61, 0)).toBe(4);
+  });
+  it('align lines without moving text that is too wide', () => {
+    const center = new FieldLayout('abcd', { ...shape, align: 'center' });
+    expect([center.x(0), center.x(4)]).toEqual([30, 70]);
+    const wide = new FieldLayout('abcdefghijkl', { ...shape, align: 'right', wrap: false });
+    expect(wide.x(0)).toBe(0);
+  });
+  it('select across lines and show a selected newline', () => {
+    const layout = new FieldLayout('ab\n\ncd', shape);
+    expect(layout.range(1, 5)).toEqual([
+      [10, 0, 14],
+      [0, 1, 4],
+      [0, 2, 10],
+    ]);
+    expect(layout.range(2, 2)).toEqual([]);
+  });
+});
+
+it('finds words, paragraphs and direction', () => {
+  expect(wordAt('one two', 5)).toEqual([4, 7]);
+  expect(wordAt('one two', 7)).toEqual([4, 7]);
+  expect(wordAt('', 0)).toEqual([0, 0]);
+  expect(paragraphAt('ab\ncd\nef', 4)).toEqual([3, 5]);
+  expect(paragraphAt('ab', 0)).toEqual([0, 2]);
+  expect([isRtl('123 שלום'), isRtl('abc שלום'), isRtl(''), isRtl('abc', 'rtl')]).toEqual([true, false, false, true]);
+});

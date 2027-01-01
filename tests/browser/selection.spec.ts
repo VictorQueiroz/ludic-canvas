@@ -102,12 +102,11 @@ test('select all is root-local, excludes controls and opt-outs, and cleans up', 
 });
 
 test('native editors retain their own select-all and clipboard behavior', async ({ page }) => {
-  const editor = page.getByRole('textbox', { name: 'one editor', exact: true });
+  const editor = control(page, 'textbox', { name: 'one editor', exact: true });
   await editor.focus();
   await page.keyboard.press('ControlOrMeta+a');
-  expect(
-    await editor.evaluate((e: HTMLInputElement) => e.value.slice(e.selectionStart ?? NaN, e.selectionEnd ?? NaN)),
-  ).toBe('Native editing keeps its own selection');
+  const value = 'Native editing keeps its own selection';
+  await expect(editor).toHaveInfo({ value, selection: [0, value.length] });
 });
 
 test('Shift click extends across Text elements and selection policies are respected', async ({ page, isMobile }) => {
@@ -868,7 +867,7 @@ test('editor focus cancels a pending long press in another root', async ({ page,
   const p = await point(page);
   try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 15 }] });
-    const editor = page.getByRole('textbox', { name: 'two editor', exact: true });
+    const editor = control(page, 'textbox', { name: 'two editor', exact: true });
     await editor.focus();
     await expect(editor).toBeFocused();
     // Keep the finger down beyond the long-press recognizer deadline.

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 import { decodeScreenshot } from './rendered-pixels.ts';
 import { present } from '../../src/present.ts';
 import { webgpuArgs } from './graphics-args.ts';
@@ -86,7 +86,7 @@ function sampleLight(page: Page) {
     );
 }
 
-test('pointer lighting follows native fields without routing their gestures to the canvas', async ({ page }, info) => {
+test('pointer lighting follows text fields, whose selection drags are their own', async ({ page }, info) => {
   test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
   await page.goto('/tests/browser/light/?backend=webgl1&editors');
   await expect(page.locator('output')).toHaveText('webgl1');
@@ -95,20 +95,22 @@ test('pointer lighting follows native fields without routing their gestures to t
     ['Name', 40],
     ['Notes', 90],
   ] as const) {
-    const field = page.getByRole('textbox', { name: label });
+    const field = control(page, 'textbox', { name: label });
     await expect(field).toBeVisible();
     await page.mouse.move(290, y);
     await page.mouse.move(313, y);
     expect(await light(313, y)).toBeGreaterThan(246);
     expect(await light(290, y)).toBeLessThan(90);
-    await page.mouse.click(313, y);
+    const moves = await page.evaluate(() => window.canvasMoves());
+    await page.mouse.down();
+    await page.mouse.move(290, y, { steps: 3 });
+    await page.mouse.move(313, y);
+    await page.mouse.up();
+    expect(await page.evaluate(() => window.canvasMoves())).toBe(moves);
     await expect(field).toBeFocused();
     await field.press('ControlOrMeta+a');
-    expect(
-      await field.evaluate((el: HTMLInputElement | HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]),
-    ).toEqual([0, 3]);
+    await expect(field).toHaveInfo({ selection: [0, 3] });
   }
-  expect(await page.evaluate(() => window.canvasMoves())).toBe(0);
   await page.mouse.move(390, 90);
   expect(await light(313, 90)).toBeCloseTo(26, -1);
 });
@@ -244,7 +246,7 @@ test('an editor touch and a captured mouse selection share one lighting clock wi
   const light = sampleLight(page);
   const cdp = await page.context().newCDPSession(page);
   try {
-    const editor = page.getByRole('textbox', { name: 'Name' });
+    const editor = control(page, 'textbox', { name: 'Name' });
     const box = present(await editor.boundingBox(), 'bounding box');
     const y = Math.round(box.y + box.height / 2);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y, id: 5 }] });
@@ -254,6 +256,7 @@ test('an editor touch and a captured mouse selection share one lighting clock wi
     await page.mouse.down();
     await page.mouse.move(265, 84);
     expect(await light(265, 84)).toBeGreaterThan(246);
+    expect(await page.evaluate(() => window.canvasMoves())).toBe(moves);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 307, y, id: 5 }] });
     await expect.poll(() => light(307, y)).toBeGreaterThan(246);
     expect(await light(265, 84)).toBeLessThan(40);
@@ -263,7 +266,6 @@ test('an editor touch and a captured mouse selection share one lighting clock wi
     expect(await light(306, 92)).toBeGreaterThan(246);
     await page.mouse.up();
     expect(await page.evaluate(() => window.selected())).toBe('Select me');
-    expect(await page.evaluate(() => window.canvasMoves())).toBe(moves);
   } finally {
     await cdp.detach();
   }

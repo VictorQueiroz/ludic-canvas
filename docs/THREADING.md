@@ -149,7 +149,8 @@ input thread sent scroll events straight to the compositor.
 
 ### Text fields over moving content
 
-A text field is a real DOM element above the canvas. Recordings compared a
+This was measured when a text field was a DOM element above the canvas. Fields are
+now drawn on the canvas, so there is nothing left to keep in step. Recordings compared a
 marker drawn by the compositor with one in the element, in the same image. The
 field moves at up to about 2000 pixels a second, so one frame is up to 32 pixels.
 

@@ -12,8 +12,8 @@ export function Components() {
           The identity is yours.
         </h1>
         <p className="lead">
-          Controlled buttons, switches, sliders, tabs, dialogs, scroll areas and native text fields. The same components
-          below take on two different appearances, with independent state and focus.
+          Controlled buttons, switches, sliders, tabs, dialogs, scroll areas and text fields. The same components below
+          take on two different appearances, with independent state and focus.
         </p>
       </section>
 
@@ -106,11 +106,11 @@ function Settings() {
           <article>
             <h3>TextInput and TextArea</h3>
             <p>
-              Choose Edit profile in either preview to try single-line and multiline native editing inside a scrolling
-              dialog. Yoga positions the box and WebGL decorates it; native controls draw text, selection and caret.
+              Choose Edit profile in either preview to try single-line and multiline editing inside a scrolling dialog.
+              The canvas draws text, selection and caret; the platform supplies keyboard, clipboard and input methods.
               Fields share root-local focus and modal isolation.
             </p>
-            <a href="/guide/#text-entry">Native editing guide →</a>
+            <a href="/guide/#text-entry">Text entry guide →</a>
           </article>
           <article>
             <h3>VirtualList</h3>

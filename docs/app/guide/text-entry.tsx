@@ -4,11 +4,17 @@ export function TextEntry() {
   return (
     <>
       <p>
-        <code>TextInput</code> and <code>TextArea</code> combine a Yoga box and WebGL decoration with a persistent
-        native DOM editor. The browser draws field text, placeholder, caret and selection while focused and unfocused.
-        Its editing, direction and fonts are independent of the canvas atlas renderer.
+        <code>TextInput</code> and <code>TextArea</code> are drawn on the canvas: box, text, placeholder, caret and
+        selection. One invisible input per root receives the typing for whichever field has the focus, so the platform
+        supplies its keyboard, input methods, clipboard, autocorrection and undo. Field text uses the browser's fonts
+        instead of the canvas atlas, so it handles any script, right-to-left text and emoji.
       </p>
-      <Code title="Controlled native fields">{`const [name, setName] = useState('');
+      <p>
+        With a mouse, a click places the caret, a drag selects, and a double or triple click selects a word or a line.
+        On a touch screen, a tap opens the keyboard, and a drag that starts on an unfocused field still scrolls the
+        region around it. Once a field has the focus, touches go to the platform's own selection handles and paste menu.
+      </p>
+      <Code title="Controlled fields">{`const [name, setName] = useState('');
 const [notes, setNotes] = useState('');
 
 <TextInput label="Player name" value={name} onValueChange={setName}
@@ -19,20 +25,18 @@ const [notes, setNotes] = useState('');
   style={{ width: 280, height: 120, background: '#243247' }} />`}</Code>
       <p>
         Update the string synchronously from <code>onValueChange</code>; debounce persistence or expensive derived work
-        separately. Unaccepted edits revert to the controlled value. Native input callbacks flush their React updates
-        before reconciling the value; prop echoes do not rewrite the DOM value, preserving selection and native undo.
-        During IME composition, drafts are reported without replacing the editor value. An external value differing from
-        the live draft is deferred until composition ends and takes precedence over later drafts. Do not transform
-        composing text. <code>onSubmit</code> requests single-line Enter submission outside composition; Enter inserts a
-        newline in TextArea.
+        separately. Unaccepted edits revert to the controlled value. Passing back what was typed keeps the selection and
+        the undo history. During IME composition, drafts are reported and shown underlined. An external value that
+        differs from the live draft waits until composition ends and then wins. Do not transform composing text.{' '}
+        <code>onSubmit</code> requests single-line Enter submission outside composition; Enter inserts a newline in
+        TextArea.
       </p>
 
       <p>
         Fields share this root's Tab order, controller focus, modal trapping/restoration and focus-driven scroll reveal.
-        Editing keys stay with the browser; Tab and non-composing Escape participate in UI focus/dialog behavior. Global
-        game capture listeners must respect UI focus. Native fields have one labelled accessible element;{' '}
-        <code>error</code> attaches an error description and <code>aria-invalid</code>. Screen readers cannot see the
-        rest of the canvas.
+        Editing keys stay with the field; Tab and non-composing Escape participate in UI focus/dialog behavior. Global
+        game capture listeners must respect UI focus. Undo covers the field that was typed in last: moving to another
+        field and typing there starts a new history. Screen readers find only the focused field, by its label.
       </p>
 
       <p>
@@ -44,27 +48,26 @@ const [notes, setNotes] = useState('');
       </p>
 
       <p>
-        Use a nonzero Yoga box. Defaults are 100% width and heights of 44/120 pixels. <code>style</code> lays
-        out/decorates the field; <code>textStyle.padding</code> controls native content inset (default 10 pixels). Yoga
-        padding does not place editor text. Native font size, tracking and line height follow root text scaling. Supply
-        CSS/FontFace fonts through your application; registering an atlas does not register a native font. Native script
-        rendering does not add shaping or bidi to canvas Text.
+        Use a nonzero Yoga box. Defaults are 100% width and heights of 44/120 pixels. <code>style</code> lays out and
+        decorates the field; <code>textStyle.padding</code> sets the space around its text (default 10 pixels), which
+        Yoga padding does not. Font size, tracking and line height follow root text scaling. Supply CSS/FontFace fonts
+        through your application; registering an atlas does not register a browser font. Browser fonts in fields do not
+        add shaping or bidi to canvas Text.
       </p>
 
       <p>
         A <code>ref</code> exposes <code>focus()</code>, <code>blur()</code> and <code>select()</code> after the first
         painted frame. Focus/select return false when unavailable or outside the active modal. <code>ui.focus(id)</code>{' '}
-        also supports fields. Unmount and root destruction remove editors, descriptions, callbacks and handles. Context
-        loss or zero-sized canvas suspension disables and hides them until painting resumes.
+        also supports fields. Phones open their keyboard only for a focus that a tap or key caused.
       </p>
 
       <p>
-        <strong>Layering boundary:</strong> use fields in topmost form panels or dialogs. DOM field text is above the
-        canvas; arbitrary interleaving with canvas siblings, rotation/skew, canvas-only screenshots and rich-text
-        editing are unsupported. Fields follow inherited translation, uniform scale, opacity and rectangular scroll
-        clips; background fields hide while another modal owns input. Keep the canvas and its overlay container aligned;
-        custom <code>accessibilityContainer</code> integrations must provide the same origin and dimensions. Continue
-        calling the application-owned frame loop during viewport/keyboard changes.
+        <strong>Layering.</strong> A field is one picture inside its box, drawn again only when it looks different. It
+        takes part in clipping, opacity, transforms, stacking and canvas screenshots like an image. Its memory is the
+        box's size in device pixels, up to 4096 on a side. Rich text and boxes that grow with their text are
+        unsupported. Mixed left-to-right and right-to-left text is drawn correctly, but the caret inside the run that
+        goes the other way is placed as if it did not. A custom <code>accessibilityContainer</code> must have the
+        canvas's origin and dimensions, or the system shows its candidate window and handles in the wrong place.
       </p>
 
       <p>

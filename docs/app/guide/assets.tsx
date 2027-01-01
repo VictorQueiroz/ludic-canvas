@@ -128,7 +128,7 @@ ui.render(
       <p>
         Browser-rendered Text supports selection and plain-text copying. Try the{' '}
         <a href="/selection/">text selection examples</a>. Use inherited <code>userSelect</code> policies to opt out or
-        select a reference atomically; native fields retain their own editing selection.
+        select a reference atomically; text fields keep their own selection.
       </p>
       <p>
         Pass <code>textSelection: false</code> to disable canvas selection for a root, or customize the highlight and

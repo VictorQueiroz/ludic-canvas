@@ -13,7 +13,7 @@ dated starting point; refresh its mutable state before relying on it.
   names, identifiers, content and assets do not belong in its code, documentation,
   examples, commits or release messages.
 - React owns composition and Yoga owns layout. Browser adapters use Yoga WASM,
-  WebGL and root-owned DOM editors. The experimental native host uses Hermes,
+  WebGL and one invisible input per root that receives typing. The experimental native host uses Hermes,
   native Yoga, Skia and platform editors. Keep platform globals out of the core;
   see [docs/PORTABILITY.md](docs/PORTABILITY.md) for contracts and qualification limits.
   Applications own game state and the simulation/frame loop. Keep resources,

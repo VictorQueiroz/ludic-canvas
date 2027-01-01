@@ -27,9 +27,9 @@ export function Input() {
       <p>
         <strong>Screen readers cannot see what the canvas draws.</strong> The browser build creates no elements for
         controls, groups or text, and <code>announce</code> has no effect there. Accessibility support is planned as
-        separate work; until then, provide a DOM interface where it is needed. Text fields are native elements,
-        described in <a href="#text-entry">Native text entry</a>. Modal focus scopes and controller action methods are
-        described in <a href="#controls">Controls, modals & controllers</a>.
+        separate work; until then, provide a DOM interface where it is needed. Only the text field that has the focus
+        has an element, described in <a href="#text-entry">Text entry</a>. Modal focus scopes and controller action
+        methods are described in <a href="#controls">Controls, modals & controllers</a>.
       </p>
       <p>
         Automated tests can ask a canvas what it painted. The array holds each control's role, label, state and box in

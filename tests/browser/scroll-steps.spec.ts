@@ -75,11 +75,11 @@ for (const action of [
       }),
     ).toBe('canvas');
     if (kind.startsWith('editor')) {
-      const editor = page.getByRole('textbox', { name: 'Editor' });
-      await editor.focus();
+      const editor = control(page, 'textbox', { name: 'Editor' });
+      const typing = await editor.typing();
       await expect(editor).toBeFocused();
       // Keep focus throughout: only the subsequent editor action can stop the seek.
-      if (action === 'compositionupdate' || action === 'compositionend') await editor.dispatchEvent('compositionstart');
+      if (action === 'compositionupdate' || action === 'compositionend') await typing.dispatchEvent('compositionstart');
       const handled = await page
         .locator('canvas')
         .first()
@@ -100,13 +100,13 @@ for (const action of [
       if (action === 'editor') await editor.click();
       else if (action === 'input') {
         await page.keyboard.insertText('x');
-        await expect(editor).toHaveValue(/x/);
+        await expect(typing).toHaveValue(/x/);
       } else if (action === 'caret') {
         await expect(editor).toBeFocused();
         // Caret navigation belongs to the browser. The key must interrupt
         // the seek without being consumed by the surrounding scroll area.
         expect(
-          await editor.evaluate((el) =>
+          await typing.evaluate((el) =>
             el.dispatchEvent(
               new KeyboardEvent('keydown', {
                 key: 'ArrowLeft',
@@ -116,7 +116,7 @@ for (const action of [
             ),
           ),
         ).toBe(true);
-      } else await editor.dispatchEvent(action);
+      } else await typing.dispatchEvent(action);
     } else {
       await region.focus();
       await page.keyboard.press('End');
@@ -216,34 +216,34 @@ for (const endpoint of ['anchor', 'focus', 'menu', 'long press']) {
   });
 }
 
-test('a native textarea wheel stops the surrounding seek without consuming the gesture', async ({ page }) => {
+test('a wheel over a text field stops the surrounding seek and scrolls the field', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?steps&kind=editor&multiline');
-  const notes = page.getByRole('textbox', { name: 'Notes' });
+  const notes = control(page, 'textbox', { name: 'Notes' });
   await expect(notes).toBeVisible();
   await expect(notes).not.toBeFocused();
-  const result = await notes.evaluate((el) => {
+  const box = await notes.boundingBox();
+  const result = await page.evaluate(({ x, y, height }) => {
     const { pause, root, scroll } = window.nativeScrolling;
     pause();
     const canvas = document.querySelector('canvas');
     if (!canvas) throw new Error('Missing canvas');
-    const box = el.getBoundingClientRect();
-    const wheel = (node: Element, mode: number) =>
-      node.dispatchEvent(
+    const wheel = (over: [x: number, y: number], deltaMode: number) =>
+      canvas.dispatchEvent(
         new WheelEvent('wheel', {
           bubbles: true,
           cancelable: true,
-          deltaMode: mode,
+          deltaMode,
           deltaY: 2,
-          clientX: box.left + 10,
-          clientY: box.top + 10,
+          clientX: over[0],
+          clientY: over[1],
         }),
       );
-    el.scrollTop = 0;
-    const overflow = el.scrollHeight > el.clientHeight;
-    const queued = !wheel(canvas, 1);
-    const allowed = wheel(el, 0);
+    // Below the field, then over it.
+    const queued = !wheel([x + 10, y + height + 10], 1);
+    const field = !wheel([x + 10, y + 10], 0);
     root.frame(performance.now() + 1000);
-    return { overflow, queued, allowed, offset: scroll.getSnapshot().offset };
-  });
-  expect(result).toEqual({ overflow: true, queued: true, allowed: true, offset: 0 });
+    return { queued, field, offset: scroll.getSnapshot().offset };
+  }, box);
+  expect(result).toEqual({ queued: true, field: true, offset: 0 });
+  await expect(notes).toHaveInfo({ scroll: [0, 2] });
 });

@@ -142,6 +142,18 @@ export class Control {
     await this.focus();
     await this.#page.keyboard.press(key);
   }
+  /** The invisible element that receives typing for a text field, once the field has the focus. */
+  async typing() {
+    await this.focus();
+    return this.#within.locator('[data-ludic-editor]:focus');
+  }
+  async fill(value: string) {
+    await (await this.typing()).fill(value);
+  }
+  async pressSequentially(text: string) {
+    await this.focus();
+    await this.#page.keyboard.type(text);
+  }
 }
 
 class ControlAssertions {
@@ -191,6 +203,9 @@ class ControlAssertions {
   async toHaveCount(count: number) {
     const found = base.poll(() => this.#control.count(), { message: this.#control.toString() });
     await (this.#wanted ? found.toBe(count) : found.not.toBe(count));
+  }
+  toHaveValue(value: string) {
+    return this.toHaveInfo({ value });
   }
   /** Compares part of what is known about the control. */
   async toHaveInfo(info: Partial<Info>) {

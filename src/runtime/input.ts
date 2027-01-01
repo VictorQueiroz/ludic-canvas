@@ -46,6 +46,13 @@ export interface ControlInfo {
   valueText: string | undefined;
   positionInSet: number | undefined;
   setSize: number | undefined;
+  /** A text field's text, which can be ahead of its `value` property while it is typed. */
+  value: string | undefined;
+  readOnly: boolean | undefined;
+  /** What is selected, from its start to its end. The caret is where both are equal. */
+  selection: readonly [start: number, end: number] | undefined;
+  /** How far a field's own text is scrolled. */
+  scroll: readonly [x: number, y: number] | undefined;
   /** Gives it the page's focus, if it can take it. */
   focus(): void;
 }
@@ -91,9 +98,9 @@ export class InputSystem extends PointerRouter {
   get selection() {
     return this.#selection.controls;
   }
-  /** Whether text fields lie over the canvas. */
+  /** Whether an input receives typing at a place over the canvas. */
   get editing() {
-    return this.#editors.size > 0;
+    return this.#editors.editing;
   }
   #nativePressed?: { node: HostNode; event: HostPointerEvent };
   /** A control that a press over browser scrolling began and ended on, until the browser's click says it was no pan. */
@@ -102,6 +109,10 @@ export class InputSystem extends PointerRouter {
   #projected: ReadonlyMap<HostNode, Placement> | undefined;
   readonly #placement = (node: HostNode): Placement => this.#projected?.get(node) ?? node;
   #pendingModalFocus = false;
+  /** A mouse press on a text field, until its mouse event. */
+  #pressing: PointerEvent | undefined;
+  /** A finger or pen on a text field that has not moved. */
+  #tap: { id: number; node: HostNode; x: number; y: number } | undefined;
   readonly #modalFocus = new Map<HostNode, HostNode | HTMLElement>();
 
   /**
@@ -122,7 +133,10 @@ export class InputSystem extends PointerRouter {
     super(painter, {
       ...(presentedTransforms ? { presentedTransforms } : {}),
       size: () => canvas.getBoundingClientRect(),
-      focusSurface: () => this.#focusCanvas(undefined),
+      focusSurface: () => {
+        // A tap on a field moves the focus there when it ends, without closing the on-screen keyboard in between.
+        if (!this.#tap) this.#focusCanvas(undefined);
+      },
       setCursor: (cursor) => {
         canvas.style.cursor = cursor;
       },
@@ -197,8 +211,8 @@ export class InputSystem extends PointerRouter {
         else if (this.#focused === node) this.#setFocus(undefined);
       },
       () => this.onActivity(),
-      this.#lighting,
-      (event) => this.#local(event),
+      { selection: (typeof selection === 'object' ? selection.color : undefined) ?? 'rgba(41,92,191,0.75)' },
+      () => painter.visible[0]?.ctx.invalidate(),
     );
     const options = { signal: this.#events.signal };
     const listen = <K extends keyof HTMLElementEventMap>(
@@ -225,21 +239,49 @@ export class InputSystem extends PointerRouter {
       return event;
     };
     listen(canvas, 'pointermove', (e) => {
+      if (this.#tap?.id === e.pointerId && Math.hypot(e.clientX - this.#tap.x, e.clientY - this.#tap.y) > 10)
+        this.#tap = undefined;
+      const field = this.#editors.dragging;
+      if (field) return this.#editors.drag(...this.#within(field, e), e);
       if (!this.#selection.pointerMove(e)) {
         this.pointerMove(sample(e));
       }
     });
     listen(canvas, 'pointerdown', (e) => {
+      const field = e.isPrimary ? this.#field(e) : undefined;
+      this.#tap = undefined;
+      if (field && e.pointerType !== 'mouse') this.#tap = { id: e.pointerId, node: field, x: e.clientX, y: e.clientY };
+      else if (field) {
+        // The mouse event that follows says whether this is a double click, by the system's own setting.
+        this.#pressing = e;
+        sample(e);
+        return;
+      }
       if (this.#selection.pointerDown(e, () => this.pointerCancel(this.#pointerEvent(e)))) this.interruptTouch(e);
       else this.pointerDown(sample(e));
     });
     listen(canvas, 'pointerup', (e) => {
       const event = sample(e);
+      if (this.#editors.drop(e.pointerId)) return;
       this.#release = e;
       if (!this.#selection.pointerUp(e)) this.pointerUp(event);
       else if (e.pointerType === 'mouse') this.resumeHoverAt(event.x, event.y);
+      const tap = this.#tap?.id === e.pointerId ? this.#tap.node : undefined;
+      this.#tap = undefined;
+      if (tap && this.#field(e) === tap) this.#pressField(tap, e);
+    });
+    // The press would move the page's focus from a field's input to the canvas.
+    listen(canvas, 'mousedown', (e) => {
+      const field = this.#field(e);
+      const press = this.#pressing;
+      this.#pressing = undefined;
+      if (!field) return;
+      e.preventDefault();
+      if (press) this.#pressField(field, press, e.detail);
     });
     listen(canvas, 'pointercancel', (e) => {
+      this.#tap = undefined;
+      this.#editors.drop(e.pointerId);
       this.#lighting.release(canvas, e);
       this.#selection.cancelPointer(e.pointerId);
       this.pointerCancel(this.#pointerEvent(e));
@@ -411,6 +453,32 @@ export class InputSystem extends PointerRouter {
       options,
     );
   }
+  #field(e: MouseEvent) {
+    const node = this.enabled
+      ? this.hit(...this.#local(e), (n) => pointerTarget(n) || Boolean(n.props.editor))
+      : undefined;
+    return node?.props.editor ? node : undefined;
+  }
+  /** A pointer's place in a field's layout pixels. */
+  #within(node: HostNode, e: MouseEvent): [number, number] {
+    const { abs } = this.#placement(node);
+    const scale = abs.w / node.box.w || 1;
+    const [x, y] = this.#local(e);
+    return [(x - abs.x) / scale, (y - abs.y) / scale];
+  }
+  #pressField(node: HostNode, e: PointerEvent, clicks = 1) {
+    const [x, y] = this.#local(e);
+    this.onActivity();
+    this.#selection.controls.clear();
+    if (e.pointerType !== 'touch') this.overlayTooltip(x, y, true);
+    if (e.button === 2) return this.#editors.menu(node);
+    if (e.button === 0 && this.#editors.press(node, ...this.#within(node, e), e, clicks) && this.#editors.dragging)
+      this.#canvas.setPointerCapture(e.pointerId);
+  }
+  /** Draws text fields, for the painter. */
+  get fields() {
+    return this.#editors;
+  }
   #cancelNativePointer() {
     const pressed = this.#nativePressed;
     this.#nativePressed = undefined;
@@ -523,13 +591,12 @@ export class InputSystem extends PointerRouter {
       preventDefault: () => e.preventDefault(),
       stopPropagation: () => e.stopPropagation(),
       nativeScroll: () => {
-        const editor = e.target;
-        return (
-          editor instanceof HTMLTextAreaElement &&
-          !editor.disabled &&
-          ((e.deltaY < 0 && editor.scrollTop > 0) ||
-            (e.deltaY > 0 && editor.scrollTop + editor.clientHeight < editor.scrollHeight))
-        );
+        const field = this.#field(e);
+        if (!field || e.ctrlKey) return false;
+        const [x, y] = deltaMode ? [e.deltaX * 32, e.deltaY * 32] : [e.deltaX, e.deltaY];
+        const moved = this.#editors.wheel(field, x, y);
+        if (moved) e.preventDefault();
+        return moved;
       },
     };
   }
@@ -586,6 +653,9 @@ export class InputSystem extends PointerRouter {
           valueText: p.valueText,
           positionInSet: p.positionInSet,
           setSize: p.setSize,
+          value: p.editor && this.#editors.value(n),
+          readOnly: p.editor && Boolean(p.editor.readOnly),
+          ...this.#editors.place(n),
           focus: () => {
             if (this.#eligible(n)) this.#focusNode(n);
           },
@@ -617,7 +687,7 @@ export class InputSystem extends PointerRouter {
     this.#setFocus(node);
   }
   #focusNode(node: HostNode | undefined) {
-    if (node?.props.editor) node.props.editor.binding.current?.focus();
+    if (node?.props.editor) this.#editors.focus(node);
     else this.#focusCanvas(node);
   }
   focus(id: string): boolean {
@@ -857,8 +927,7 @@ export class InputSystem extends PointerRouter {
       if (!n.props.editor || n.unmounted || !(n.props.label ?? labelOf(n))) continue;
       editors.add(n);
       const visible = this.enabled && inside(n, modal);
-      const editor = this.#editors.sync(n, visible && !n.props.disabled, visible);
-      if (!editor.isConnected) this.#a11y.append(editor);
+      this.#editors.sync(n, visible && !n.props.disabled);
     }
     this.#editors.retain(editors);
     if (this.#focused && !changedModal && !this.#eligible(this.#focused)) this.#setFocus(undefined);

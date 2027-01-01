@@ -191,7 +191,7 @@ test('a lost context pauses every root on its last picture, and all draw again a
 
 test('input, focus and text stay with their root', async ({ page }) => {
   await page.evaluate(async () => window.hosting.many(2, await window.hosting.host()));
-  const field = (name: string) => page.getByRole('textbox', { name: `Field ${name}` });
+  const field = (name: string) => control(page, 'textbox', { name: `Field ${name}` });
   await field('R0').click();
   await page.keyboard.type('one');
   await expect(field('R0')).toBeFocused();
@@ -204,7 +204,7 @@ test('input, focus and text stay with their root', async ({ page }) => {
   await expect.poll(() => log(page)).toEqual(['press R1']);
 });
 
-test('a text field follows a canvas that moves while its root is idle', async ({ page }) => {
+test('the input of a focused field follows a canvas that moves', async ({ page }) => {
   await page.evaluate(async () => window.hosting.many(2, await window.hosting.host()));
   const offset = () =>
     page.evaluate(() => {
@@ -212,6 +212,7 @@ test('a text field follows a canvas that moves while its root is idle', async ({
       const field = document.querySelector('input[aria-label="Field R1"]')?.getBoundingClientRect();
       return (field?.x ?? NaN) - (canvas?.x ?? NaN);
     });
+  await control(page, 'textbox', { name: 'Field R1' }).focus();
   await expect.poll(offset).toBe(0);
   // The pointer would wake the root if the canvas left it.
   await page.waitForTimeout(300);

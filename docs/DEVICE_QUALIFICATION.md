@@ -145,7 +145,7 @@ For each acquired result, save:
 - Raw evidence paths/checksums, metrics and observed failures.
 - Final status, remaining gaps and regression links.
 
-The browser build gives screen readers nothing but its text fields, so there is
+The browser build gives screen readers nothing but the focused text field, so there is
 no assistive-technology behavior to qualify until accessibility support returns.
 
 ## Virtualized collection cases

@@ -46,9 +46,8 @@ ui.focus('resume');`}</Code>
 }`}</Code>
 
       <p>
-        For text entry, use controlled TextInput/TextArea inside a topmost panel or Dialog, or open an application-owned
-        native DOM dialog. Keep the value in the game's React/store state. See{' '}
-        <a href="#text-entry">the native editing contract</a>. This gives the browser responsibility for selection,
+        For text entry, use controlled TextInput/TextArea, or open an application-owned native DOM dialog. Keep the
+        value in the game's React/store state. See <a href="#text-entry">the editing contract</a>. The browser supplies
         copy/paste, mobile keyboards and IME. Screen readers cannot see the rest of the canvas. Provide a DOM
         alternative when the experience needs document semantics.
       </p>

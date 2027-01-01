@@ -42,8 +42,8 @@ export function WorldInput() {
       <p>
         Handlers run before default scrolling. <code>preventDefault()</code> cancels the library default and requests
         browser cancellation. <code>stopPropagation()</code> stops ancestor callbacks and DOM propagation but leaves
-        default scrolling intact; it does not suppress other listeners on the same DOM element. Native textareas scroll
-        themselves before chaining to an ancestor ScrollArea at their boundary. Disabled children still allow ancestor
+        default scrolling intact; it does not suppress other listeners on the same DOM element. Text fields scroll their
+        own text before chaining to an ancestor ScrollArea at their boundary. Disabled children still allow ancestor
         scrolling. Custom handlers also work on TextInput/TextArea.
       </p>
 

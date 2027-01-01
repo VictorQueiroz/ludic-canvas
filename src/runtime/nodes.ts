@@ -69,6 +69,9 @@ export interface RuntimeContext {
   /** Whether regions coast after a touch drag unless they say otherwise. */
   touchMomentum?: boolean;
   hostPlacesLayers?: boolean;
+  /** Draws text fields, where the canvas shows them. Returns the id of an image that fills the field. */
+  fields?:
+    { paint(node: HostNode, scale: number): string | undefined; image(node: HostNode): string | undefined } | undefined;
   hostedScrolls?: import('./motion/hosted-scrolls.ts').HostedScrolls | undefined;
   scrollPlaced?: (node: HostNode) => boolean;
 }
@@ -276,8 +279,7 @@ export class HostNode {
       this.shown.scale = current.scale ?? this.shown.scale;
     }
     this.hovered = this.pressed = false;
-    this.releaseEditor?.();
-    this.releaseEditor = undefined;
+    this.releaseEditor?.(false);
     detachScroll(this.props.scrollHandle, this);
     // A layout-effect commit can change or even replace the model again
     // before painting. Detach live resources first, then retain the last
@@ -493,7 +495,8 @@ export class HostNode {
     this.repaint();
   }
   reusablePaint?: import('./reusable-paint.ts').ReusablePaint;
-  releaseEditor?: () => void;
+  /** Ends editing. A field on its way out keeps its picture until it is destroyed. */
+  releaseEditor?: (destroyed: boolean) => void;
 
   // Interaction & animation state, owned by the painter/input system.
   #hovered = false;
@@ -836,7 +839,7 @@ export class HostNode {
     }
     this.ctx.exits?.delete(this);
     this.ctx.timelines?.remove(this);
-    this.releaseEditor?.();
+    this.releaseEditor?.(true);
     for (const c of this.children) {
       if (c.parent !== this) continue;
       c.parent = undefined;

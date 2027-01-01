@@ -1,0 +1,152 @@
+// Where a text field's lines, caret and selection go. It only measures text, so it needs no browser.
+
+export interface FieldLine {
+  start: number;
+  /** Before the newline, and after any spaces that hang past the edge. */
+  end: number;
+  /** Left edge and width inside the field's content box. */
+  x: number;
+  width: number;
+}
+export interface FieldShape {
+  width: number;
+  wrap: boolean;
+  align: 'left' | 'center' | 'right';
+  rtl: boolean;
+  measure: (text: string) => number;
+}
+
+// Where a line may end: after spaces or a hyphen, and around characters of scripts written without spaces.
+const pieces =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]\p{M}*|[^\s\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}-]*-?[^\S\n]*/gu;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const words = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+const moved = (line: FieldLine, by: number) => ({ ...line, start: line.start + by, end: line.end + by });
+
+/** The first character with a strong direction decides, as `dir="auto"` does. */
+export function isRtl(text: string, dir: 'ltr' | 'rtl' | 'auto' = 'auto') {
+  if (dir !== 'auto') return dir === 'rtl';
+  const strong = /\p{L}/u.exec(text)?.[0];
+  return strong !== undefined && /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u.test(strong);
+}
+
+export class FieldLayout {
+  readonly text: string;
+  readonly lines: FieldLine[] = [];
+  readonly #shape: FieldShape;
+  /** Lines of each paragraph, counted from its start. */
+  readonly #paragraphs = new Map<string, FieldLine[]>();
+  /** Takes paragraphs that did not change from a `previous` layout of the same shape, so typing measures only one. */
+  constructor(text: string, shape: FieldShape, previous?: FieldLayout) {
+    this.text = text;
+    this.#shape = shape;
+    let start = 0;
+    for (const paragraph of shape.wrap ? text.split('\n') : [text]) {
+      const end = start + paragraph.length;
+      const known = this.#paragraphs.get(paragraph) ?? (previous ? previous.#paragraphs.get(paragraph) : undefined);
+      const first = this.lines.length;
+      if (known) for (const line of known) this.lines.push(moved(line, start));
+      else if (shape.wrap) this.#wrap(start, end);
+      else this.#line(start, end);
+      this.#paragraphs.set(paragraph, known ?? this.lines.slice(first).map((line) => moved(line, -start)));
+      start = end + 1;
+    }
+  }
+  #line(start: number, end: number) {
+    const { width, wrap, align, rtl, measure } = this.#shape;
+    const own = measure(this.text.slice(start, end));
+    const seen = wrap ? measure(this.text.slice(start, end).trimEnd()) : own;
+    // Text wider than a single-line field starts at its own beginning, and scrolls.
+    const free = Math.max(0, width - seen);
+    const at = align === 'center' ? free / 2 : align === 'right' ? free : 0;
+    this.lines.push({ start, end, x: rtl && own > width ? width - own : at, width: own });
+  }
+  #wrap(from: number, to: number) {
+    const { width, measure } = this.#shape;
+    let start = from;
+    let end = from;
+    for (const [piece] of this.text.slice(from, to).matchAll(pieces)) {
+      if (!piece) continue;
+      if (end > start && measure(this.text.slice(start, end + piece.length).trimEnd()) > width) {
+        this.#line(start, end);
+        start = end;
+      }
+      end += piece.length;
+      // A word wider than the field breaks where it must.
+      while (measure(this.text.slice(start, end).trimEnd()) > width) {
+        const cut = this.#fit(start, end);
+        if (cut >= end) break;
+        this.#line(start, cut);
+        start = cut;
+      }
+    }
+    this.#line(start, end);
+  }
+  #fit(start: number, end: number) {
+    let cut = start;
+    for (const { index, segment } of graphemes.segment(this.text.slice(start, end))) {
+      const next = start + index + segment.length;
+      if (cut > start && this.#shape.measure(this.text.slice(start, next)) > this.#shape.width) break;
+      cut = next;
+    }
+    return cut;
+  }
+  lineOf(offset: number) {
+    const index = this.lines.findLastIndex((line) => line.start <= offset);
+    return Math.max(0, index);
+  }
+  /** Distance of the place before `offset` from the left of the content box. */
+  x(offset: number, index = this.lineOf(offset)) {
+    const line = this.lines[index];
+    if (!line) return 0;
+    const before = this.#shape.measure(this.text.slice(line.start, Math.min(offset, line.end)));
+    return line.x + (this.#shape.rtl ? line.width - before : before);
+  }
+  /** The nearest place between characters. `row` counts lines and may be outside them. */
+  offset(x: number, row: number) {
+    const index = Math.max(0, Math.min(this.lines.length - 1, Math.floor(row)));
+    const line = this.lines[index];
+    if (!line) return 0;
+    const stops = [line.start];
+    for (const { index: at, segment } of graphemes.segment(this.text.slice(line.start, line.end)))
+      stops.push(line.start + at + segment.length);
+    // A wrapped line ends where the next one starts, which is where the caret would show.
+    if (stops.length > 1 && this.lines[index + 1]?.start === line.end) stops.pop();
+    const sign = this.#shape.rtl ? -1 : 1;
+    let low = 0;
+    let high = stops.length - 1;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      const middle = (this.x(stops[mid] ?? 0, index) + this.x(stops[mid + 1] ?? 0, index)) / 2;
+      if (sign * x < sign * middle) high = mid;
+      else low = mid + 1;
+    }
+    return stops[low] ?? line.start;
+  }
+  /** Boxes as [x, line, width] for what is selected on each line. */
+  range(start: number, end: number): [x: number, line: number, width: number][] {
+    const boxes: [number, number, number][] = [];
+    for (const [index, line] of this.lines.entries()) {
+      const from = Math.max(start, line.start);
+      const to = Math.min(end, line.end);
+      if (from > to || (from === to && !(end > line.end && start <= line.end))) continue;
+      const [a, b] = [this.x(from, index), this.x(to, index)];
+      // A selected newline shows as a sliver, so that an empty line is visible.
+      const newline = end > line.end && this.text[line.end] === '\n' ? 4 : 0;
+      if (a !== b || newline) boxes.push([Math.min(a, b), index, Math.abs(a - b) + newline]);
+    }
+    return boxes;
+  }
+}
+
+/** The word, or run of spaces or punctuation, at an offset. */
+export function wordAt(text: string, offset: number): [start: number, end: number] {
+  const found = words.segment(text).containing(Math.min(offset, text.length - 1));
+  return found ? [found.index, found.index + found.segment.length] : [offset, offset];
+}
+/** The lines of text between newlines around an offset. */
+export function paragraphAt(text: string, offset: number): [start: number, end: number] {
+  const end = text.indexOf('\n', offset);
+  return [text.lastIndexOf('\n', offset - 1) + 1, end < 0 ? text.length : end];
+}

@@ -3,7 +3,7 @@ import { View } from './primitives.ts';
 import type { ViewProps, ViewStyle } from './runtime/types.ts';
 import type { EditorProps } from './platform/editor-types.ts';
 
-/** Browser font configuration, independent of the offline canvas font atlases. */
+/** Fields use the browser's fonts, not the offline canvas font atlases. */
 export interface NativeTextStyle {
   /** A CSS font-family; load custom fonts with application-owned CSS/FontFace. Default: system-ui. */
   fontFamily?: string;
@@ -34,7 +34,7 @@ export interface TextInputProps extends Pick<
   label: string;
   /** Controlled string. Update it synchronously from onValueChange; defer expensive work separately. */
   value: string;
-  /** Receives native edits, including composition drafts. Do not transform a composing draft. */
+  /** Receives edits, including composition drafts. Do not transform a composing draft. */
   onValueChange: (value: string) => void;
   placeholder?: string;
   readOnly?: boolean;
@@ -43,21 +43,21 @@ export interface TextInputProps extends Pick<
   inputMode?: 'none' | 'text' | 'decimal' | 'numeric' | 'tel' | 'search' | 'email' | 'url';
   autoComplete?: string;
   spellCheck?: boolean;
-  /** Native text direction. This does not enable bidi for canvas Text. Default: auto. */
+  /** Text direction. This does not enable bidi for canvas Text. Default: auto. */
   dir?: 'ltr' | 'rtl' | 'auto';
-  /** Accessible error description; sets aria-invalid and aria-describedby. */
+  /** Error description for assistive technology. Only the native host passes it on for now. */
   error?: string;
   /** Enter requests submission outside IME composition. */
   onSubmit?: (value: string) => void;
   textStyle?: NativeTextStyle;
-  /** Explicit Yoga box and WebGL decoration. Defaults to width: 100%, height: 44. */
+  /** Explicit Yoga box and decoration. Defaults to width: 100%, height: 44. */
   style?: ViewStyle;
   ref?: Ref<TextInputHandle>;
 }
 
 export interface TextAreaProps extends Omit<TextInputProps, 'type' | 'onSubmit'> {}
 
-// Keep native editing behind View; the public renderer still has four host primitives.
+// Keep editing behind View; the public renderer still has four host primitives.
 const Field = View as ComponentType<ViewProps & { editor: EditorProps }>;
 
 function NativeField({ ref, multiline, textStyle, style, ...props }: TextInputProps & { multiline: boolean }) {
@@ -116,12 +116,12 @@ function NativeField({ ref, multiline, textStyle, style, ...props }: TextInputPr
   );
 }
 
-/** A controlled native editor over a Yoga/WebGL field. Use in topmost form panels or dialogs. */
+/** A controlled single-line text field. */
 export function TextInput(props: TextInputProps) {
   return <NativeField {...props} multiline={false} />;
 }
 
-/** A fixed-box native multiline editor; Enter inserts a newline. Native scrolling and resize:false. */
+/** A controlled multiline text field of a fixed size; Enter inserts a newline. */
 export function TextArea(props: TextAreaProps) {
   return <NativeField {...props} multiline />;
 }

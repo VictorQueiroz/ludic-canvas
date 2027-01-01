@@ -736,10 +736,9 @@ function rasterState(n: HostNode, frame: PaintFrame | undefined, defaults = moti
     state += `t[${timeline.opacity};${timeline.translateX};${timeline.translateY};${timeline.scale};${timeline.background}]`;
   // Selection is owned by input, not React. Its endpoints can change even at a fixed frame time.
   if (n.textSelection) state += `s${n.textSelection[0]}:${n.textSelection[1]};`;
-  if (n.type === 'image' && frame) {
-    const version = (src: unknown) => (typeof src === 'string' ? (frame.textures.version?.(src) ?? 0) : 0);
-    state += `i${version(n.props.src)}.${version(n.props.src2)}`;
-  }
+  const version = (src: unknown) => (typeof src === 'string' ? (frame?.textures.version?.(src) ?? 0) : 0);
+  if (n.type === 'image' && frame) state += `i${version(n.props.src)}.${version(n.props.src2)}`;
+  if (n.props.editor && frame) state += `e${version(n.ctx.fields?.image(n))}`;
   const hovered = n.hovered && Boolean(n.props.hoverStyle);
   const pressed = n.pressed && Boolean(n.props.pressStyle);
   if (hovered || pressed || n.focused) state += `${Number(hovered)}${Number(pressed)}${Number(n.focused)}`;

@@ -541,6 +541,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       options.textSelection,
       canvas.ownerDocument.defaultView?.navigator ?? navigator,
     );
+    let fields: InputSystem['fields'] | undefined;
     let selection: UIRoot['selection'];
     const keyboard = new KeyboardInset(canvas);
     let revealFrame = 0;
@@ -568,6 +569,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           options.compositor ? () => compositor?.presentedTransforms(painter.visible) : undefined,
         );
         selection = input.selection;
+        fields = input.fields;
         if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
         input.keyboardTop = keyboard.top;
         keyboard.subscribe(() => {
@@ -626,6 +628,30 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             dpr: width > 0 ? canvas.width / width : 1,
             layoutScale: undefined,
           };
+    const createLiveImage: UIRoot['createLiveImage'] = (source) => {
+      ensureAlive();
+      const id = `ludic-live:${++liveImages}`;
+      cache.setLive(id, source);
+      let disposed = false;
+      return {
+        id,
+        update() {
+          if (disposed || destroyed) return;
+          // The canvas repaints every frame; native scroll tiles watch the image's version.
+          cache.touchLive(id);
+        },
+        dispose() {
+          if (disposed) return;
+          disposed = true;
+          if (!destroyed) {
+            cache.deleteLive(id);
+            ui.ctx.invalidate();
+          }
+        },
+      };
+    };
+    if (fields) fields.images = createLiveImage;
+    runtime.ctx.fields = fields;
     const root: UIRoot = {
       get rendererInfo() {
         const backend =
@@ -816,28 +842,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
         ensureAlive();
         return nativeScrolling?.diagnostics() ?? webGPUScrollDiagnostics(ui.paintedNodes);
       },
-      createLiveImage(source) {
-        ensureAlive();
-        const id = `ludic-live:${++liveImages}`;
-        cache.setLive(id, source);
-        let disposed = false;
-        return {
-          id,
-          update() {
-            if (disposed || destroyed) return;
-            // The canvas repaints every frame; native scroll tiles watch the image's version.
-            cache.touchLive(id);
-          },
-          dispose() {
-            if (disposed) return;
-            disposed = true;
-            if (!destroyed) {
-              cache.deleteLive(id);
-              ui.ctx.invalidate();
-            }
-          },
-        };
-      },
+      createLiveImage,
       focus(id) {
         ensureAlive();
         return ui.input.focus(id);

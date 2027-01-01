@@ -7,20 +7,30 @@ was developed from `4143a592d62de8121137db3f18255bc436a8c86a` and merged in
 the package. Publication and deployed revision are verified separately in
 [the session handoff](SESSION_HANDOFF.md).
 
+The records from [2026-10-29](#verification-record--2026-10-29) on describe that version, in which a DOM element lay
+over each field and drew its text. The sections before them describe the current design.
+
 ## Ownership and rendering
 
-- React owns field composition and application values. The existing four host
-  primitives remain unchanged; the fields compose an internal editor-bearing View.
-- Yoga owns the explicit field rectangle. WebGL draws its background, border
-  and focus treatment. The native input/textarea draws text, placeholder, caret
-  and selection both while focused and unfocused.
-- Each root owns its editor manager, focus registry, accessible descriptions
-  and listeners. Native editors stand in for the painted field; they do not
-  create a second focus stop. Destroying a field/root removes its native elements,
-  aborts field listeners and releases imperative handles.
-- Browser fonts are configured through `textStyle.fontFamily` and application CSS
-  or FontFace loading. Atlas registration does not load a browser font, and native
-  field script rendering does not establish canvas Text shaping/bidi support.
+- React owns field composition and application values. The fields compose an
+  internal editor-bearing View.
+- Yoga owns the field's rectangle. The canvas draws all of the field: background,
+  border, text, placeholder, selection and caret.
+- Text is drawn with the browser's 2D canvas into one picture per field, which is
+  then painted like an image. It is drawn again only when it looks different:
+  after an edit, a caret blink, a selection, a resize or a loaded web font.
+  `src/runtime/field-layout.ts` wraps lines and places the caret, and typing
+  measures only the paragraph that changed.
+- Each root owns at most one `<input>` and one `<textarea>`, made when a field is
+  first focused. The element lies over the focused field without showing, so that
+  the system finds the caret. It supplies the keyboard, input methods, clipboard,
+  autocorrection and undo. Destroying the root removes both.
+- On a fine pointer the element takes no pointer events: the canvas places the
+  caret and selects. On a coarse pointer the element is see-through and takes
+  touches, so the platform's selection handles and menus appear over the text.
+- Fonts are configured through `textStyle.fontFamily` and application CSS or
+  FontFace loading. Atlas registration does not load a browser font, and field
+  text does not establish shaping or bidi support for canvas Text.
 
 ## Public contract
 
@@ -42,33 +52,36 @@ const editor = useRef<TextInputHandle>(null);
 
 Labels must be nonempty and values must remain strings. The default field width
 is 100%; default heights are 44 pixels for TextInput and 120 for TextArea.
-Size multiline fields explicitly; native resize is disabled. Field `style` controls
-Yoga layout and WebGL decoration. `textStyle.padding` controls native content
-inset (default 10 pixels); Yoga padding does not place native text. Root text scale
-applies to native font size/tracking; line height is a unitless multiplier.
+Size multiline fields explicitly. Field `style` controls
+Yoga layout and WebGL decoration. `textStyle.padding` sets the space around
+the text (default 10 pixels); Yoga padding does not place it. Root text scale
+applies to font size/tracking; line height is a unitless multiplier.
 
-TextInput supports native text/search/password types; `inputMode` supplies a
+TextInput supports text/search/password types; `inputMode` supplies a
 keyboard hint. `maxLength` follows browser UTF-16 length semantics. Enter requests
 `onSubmit` in a single-line field outside composition and modifier shortcuts;
 TextArea Enter inserts a newline. Readonly fields remain focusable; disabled fields
-do not. `error` sets aria-invalid and references a native accessible description.
+do not. `error` has no effect in a browser until accessibility support returns; the
+native host reports it.
 
 After the first painted frame, refs expose focus(), blur() and select(). Focus
 and select return false if unmounted, disabled, suspended or outside the active
 modal. `ui.focus(id)` also finds fields. Focus reveals the field through Yoga
 ScrollArea ancestors. Fields participate in this root's Tab order, nested modal
-trapping and focus return. Editing keys remain native; Tab and non-composing
+trapping and focus return. Editing keys stay with the field; Tab and non-composing
 Escape participate in UI routing. Game capture listeners/polling remain
 application-owned and must respect editor focus.
 
 ## Controlled values and composition
 
-1. Native input events call onValueChange with the live string. The callback's
+1. Input events call onValueChange with the live string. The callback's
    React updates flush synchronously before value reconciliation. Update state
    directly; debounce persistence or expensive derived work separately.
 2. Prop echoes do not assign element.value or selection. Unaccepted edits revert
    to the controlled value. External replacements preserve the current selection
-   offsets clamped to the replacement length; they may reset native undo history.
+   offsets clamped to the replacement length; they may reset the undo history.
+   Typing in another field of the root also starts a new history, because one
+   field must not undo what was typed in another.
 3. During composition, report drafts and preserve the browser's live editor value.
    A changed external value differing from that draft is queued until composition
    ends and takes precedence over subsequent drafts. Do not transform drafts.
@@ -78,19 +91,21 @@ application-owned and must respect editor focus.
 
 ## Geometry and layering limits
 
-The application continues to own the frame loop. Native boxes use the painter's
-inherited translation, uniform scale, opacity and rectangular ancestor clips.
-TextArea consumes its native wheel scroll before chaining to a Yoga scroller.
-Background fields hide and disable when a modal takes ownership. Context loss or
-a zero-size canvas hides/disables editors until painting resumes.
+The application continues to own the frame loop. A field takes part in clipping,
+opacity, transforms, stacking and canvas captures like an image. A wheel scrolls
+the field's own text before the region around it. Fields behind a modal take no
+focus. Context loss or a zero-size canvas ends editing until painting resumes.
 
-Use fields on topmost form panels/dialogs. DOM text is above the canvas: arbitrary
-canvas sibling occlusion/interleaving, rotation/skew, rounded child clipping,
-rich-text editing, intrinsic/autogrowing text layout and canvas-only captures of
-native text are unsupported. A supplied accessibilityContainer must be aligned
-with the canvas and permit visible native children. The field's browser font
-metrics need not match its atlas font. Physical mobile viewport/keyboard behavior
-requires device qualification; emulated viewports do not establish that behavior.
+Rich text and boxes that grow with their text are unsupported. Mixed-direction
+text is drawn correctly, but the caret inside the run that goes the other way is
+placed as if it did not. Spelling underlines show only where the element does, on
+touch screens. A supplied accessibilityContainer must be aligned with the canvas.
+Real keyboards, input methods and selection handles require device qualification;
+emulated viewports do not establish that behavior.
+
+On a coarse primary pointer the element uses a font size of at least 16 CSS
+pixels, scaled back to the painted size, so that browsers do not zoom in when the
+field gets the focus. This does not disable pinch zoom.
 
 ## Verification record — 2026-10-29
 
@@ -205,11 +220,3 @@ passed editing, undo, multiline, submit, modal-remount and binary asset-loading
 checks. See [the 0.7.0 release verification record](RELEASE_0_7_0.md) for exact
 identities, registry-availability attempts and the WebKit diagnostic test that
 passed on retry in the publication run.
-
-### Small text on touch screens
-
-On a coarse primary pointer, the browser editor uses a minimum internal font
-size of 16 CSS pixels to avoid triggering automatic focus zoom. A compensating
-transform keeps the requested visible size, padding, spacing and clipping.
-This does not disable pinch zoom. Browser emulation checks geometry, not a
-physical device's viewport response.
