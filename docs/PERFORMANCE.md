@@ -139,6 +139,9 @@ Each block holds one run of WebGL 2 on the page and one of the worker, and the o
 and painting stay on the page in both. So this compares the page's work per frame, not the smoothness of motion
 while the page is busy.
 
+[Two attempts on an Apple M3](public/performance/paired-hud-m3-chrome-2027-01-01/README.md) were inconclusive. Frames
+came later than the rules allow for a 60 Hz display, for both ways, so neither was shown to be faster.
+
 ## Opt-in frame profiles
 
 Pass `profile: true` to `createUI` to obtain `frame.profile` on drawn frames. It
