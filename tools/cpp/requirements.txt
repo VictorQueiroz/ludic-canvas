@@ -3,4 +3,5 @@ clang-tidy==23.1.7 \
     --hash=sha256:f9d8200f7eff62b9f66aea9efbb6641ae96d54a55ba1f2a3aee0f21113d3db88 \
     --hash=sha256:86314492bb85505022c0ce734b19cfb1e85e0c3337974a93e8d6eed7200cf36d \
     --hash=sha256:70648c5a8a452bceb6f063d8a5f14bff2dd03ab79b13bbb331909ece9044ec3c \
+    --hash=sha256:c74bcd3cc490c777dce5ea3176907f19a5ff7b0fb106c5bdfbb45a2d2bb7fbe1 \
     --hash=sha256:214aa1dc4a7ddb08b526b12019dea94735b1ed965663b05919f2ad73da1a67ed
