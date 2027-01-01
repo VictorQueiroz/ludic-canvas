@@ -108,6 +108,14 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
     committed = name + (behavior ? ':' + behavior : '');
   }, [name, behavior]);
   if (name === 'native-rows') return <NativeRows />;
+  if (name === 'tab-order')
+    return (
+      <View>
+        {['One', 'Two', 'Three', 'Four'].map((label, i) => (
+          <View key={label} role="button" label={label} id={label} focusable tabIndex={i === 2 ? -1 : 0} style={box} />
+        ))}
+      </View>
+    );
   if (name === 'links-scroll' || name === 'links-native')
     return (
       <ScrollArea

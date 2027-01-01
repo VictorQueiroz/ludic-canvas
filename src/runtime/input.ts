@@ -757,11 +757,14 @@ export class InputSystem extends PointerRouter {
     }
     if (e.defaultPrevented || stopped) return;
     if (e.key === 'Tab') {
-      const controls = this.#tabStops();
+      // The focused control may not be a stop itself, but it has a place among them.
+      const controls = this.#controls();
       const index = focused ? controls.indexOf(focused) : -1;
-      const step = e.shiftKey ? -1 : 1;
-      let next = index < 0 && e.shiftKey ? undefined : controls[index + step];
-      if (this.modal) next ??= controls.at(e.shiftKey ? -1 : 0);
+      const stop = (n: HostNode) => (n.props.tabIndex ?? 0) >= 0;
+      let next = e.shiftKey
+        ? controls.slice(0, Math.max(0, index)).findLast(stop)
+        : controls.slice(index + 1).find(stop);
+      if (this.modal) next ??= e.shiftKey ? controls.findLast(stop) : controls.find(stop);
       if (next || this.modal) {
         e.preventDefault();
         this.#focusNode(next);

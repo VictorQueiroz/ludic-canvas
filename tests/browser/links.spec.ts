@@ -149,3 +149,16 @@ test.describe('controls in a browser-scrolled region', () => {
     await expect(open).toBeFocused();
   });
 });
+
+test('Tab goes on from a control that only the application can focus', async ({ page }) => {
+  await page.evaluate(() => window.routing.render('tab-order'));
+  await expect(page.locator('output')).toHaveText('tab-order');
+  const focus = () => page.evaluate(() => window.routing.root.focus('Three'));
+  const button = (name: string) => control(page, 'button', { name });
+  expect(await focus()).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(button('Four')).toBeFocused();
+  expect(await focus()).toBe(true);
+  await page.keyboard.press('Shift+Tab');
+  await expect(button('Two')).toBeFocused();
+});
