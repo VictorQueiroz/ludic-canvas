@@ -305,7 +305,7 @@ Measure measureLine(CTLineRef line, const std::vector<size_t> &clusters) {
   return {CTLineGetTypographicBounds(line, nullptr, nullptr, nullptr), count};
 }
 
-void appendGlyphs(TextRun &out, const std::function<void(GlyphSpan &&)> &add, CTLineRef line, float x, float baseline,
+void appendGlyphs(TextRun &out, const std::function<void(const GlyphSpan &)> &add, CTLineRef line, float x, float baseline,
                   const std::vector<size_t> &clusters, double spacing, ClusterOrder &order, uint32_t row) {
   const auto *const runs = CTLineGetGlyphRuns(line);
   for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i) {
@@ -352,12 +352,12 @@ void appendGlyphs(TextRun &out, const std::function<void(GlyphSpan &&)> &add, CT
           {static_cast<float>(x + positions[j].x + lead + spacing * static_cast<double>(visual)),
            static_cast<float>(baseline - positions[j].y)});
     }
-    add(std::move(span));
+    add(span);
   }
 }
 } // namespace
 
-void shape(const TextRequest &request, TextRun &run, const std::function<void(GlyphSpan &&)> &add) {
+void shape(const TextRequest &request, TextRun &run, const std::function<void(const GlyphSpan &)> &add) {
   @autoreleasepool {
     if (!(request.size > 0 && request.size <= 16384) ||
         !(request.lineHeight > 0 && request.lineHeight * request.size <= 1e6) || !(request.width >= 0) ||

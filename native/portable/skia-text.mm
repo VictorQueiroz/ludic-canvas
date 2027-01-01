@@ -6,11 +6,11 @@
 namespace lc {
 RunPtr shapeText(const TextRequest &request) {
   auto run = std::make_shared<ShapedRun>();
-  shape(request, *run, [&](GlyphSpan &&span) {
+  shape(request, *run, [&](const GlyphSpan &span) {
     auto typeface = SkMakeTypefaceFromCTFont(static_cast<CTFontRef>(span.font.get()));
     if (!typeface)
       throw std::runtime_error("Cannot draw shaped font");
-    Glyphs glyphs{SkFont(std::move(typeface), span.size), span.emphasis, std::move(span.ids), {}};
+    Glyphs glyphs{SkFont(std::move(typeface), span.size), span.emphasis, span.ids, {}};
     glyphs.font.setSubpixel(true);
     glyphs.positions.reserve(span.positions.size());
     for (const auto &[x, y] : span.positions)

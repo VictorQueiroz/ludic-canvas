@@ -113,7 +113,7 @@ struct GlyphSpan {
   std::vector<std::array<float, 2>> positions;
 };
 /** Fills in a run's measures and hands over its glyphs, one span for each fragment of a styled run. */
-void shape(const TextRequest &request, TextRun &run, const std::function<void(GlyphSpan &&)> &add);
+void shape(const TextRequest &request, TextRun &run, const std::function<void(const GlyphSpan &)> &add);
 /** A run for the Skia host. */
 RunPtr shapeText(const TextRequest &request);
 

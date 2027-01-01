@@ -12,7 +12,7 @@ struct GlyphRun final : TextRun {
 inline std::shared_ptr<const GlyphRun> shapeGlyphs(compositor::CoreTextFonts &fonts, const TextRequest &request) {
   auto run = std::make_shared<GlyphRun>();
   auto glyphs = std::make_shared<compositor::Run>();
-  shape(request, *run, [&](GlyphSpan &&span) {
+  shape(request, *run, [&](const GlyphSpan &span) {
     auto &fragment = glyphs->fragments.emplace_back();
     fragment.font = fonts.of(static_cast<CTFontRef>(span.font.get()));
     fragment.size = span.size;

@@ -149,7 +149,7 @@ void save(const std::string &path, const Pixels &pixels) {
 }
 } // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
   if (argc < 3)
     return 2;
   @autoreleasepool {
@@ -183,4 +183,7 @@ int main(int argc, char **argv) {
     lc::test::expect(root.atlas->pages() == 1);
   }
   return lc::test::failures == 0 ? 0 : 1;
+} catch (const std::exception &error) {
+  std::cerr << error.what() << '\n';
+  return 1;
 }
