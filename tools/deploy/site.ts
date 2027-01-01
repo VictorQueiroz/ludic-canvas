@@ -53,7 +53,8 @@ const show = (command: string, args: string[]) => {
   execFileSync(command, args, { stdio: 'inherit' });
 };
 
-function deploy(dryRun: boolean) {
+/** Reads main from GitHub each time: it can move while the site builds. */
+function checkedOut() {
   show('git', ['fetch', '--quiet', 'origin', 'main']);
   const head = read('git', ['rev-parse', 'HEAD']);
   checkCheckout({
@@ -61,6 +62,11 @@ function deploy(dryRun: boolean) {
     main: read('git', ['rev-parse', 'origin/main']),
     changes: read('git', ['status', '--porcelain']),
   });
+  return head;
+}
+
+function deploy(dryRun: boolean) {
+  const head = checkedOut();
   const runs = read('gh', ['api', `repos/{owner}/{repo}/commits/${head}/check-runs?per_page=100`]);
   checkRuns(parseJson(runs), ['checks / browser']);
 
@@ -77,12 +83,8 @@ function deploy(dryRun: boolean) {
   checkOutput(readFileSync('.vercel/output/config.json', 'utf8'), (page) =>
     existsSync(`.vercel/output/static/${page}.html`),
   );
-  // Regenerated files that differ would make the site something other than this commit.
-  checkCheckout({
-    head: read('git', ['rev-parse', 'HEAD']),
-    main: head,
-    changes: read('git', ['status', '--porcelain']),
-  });
+  // The build can rewrite a tracked file, and main can have moved past this commit meanwhile.
+  if (checkedOut() !== head) throw new Error(`The checkout moved away from ${head} during the build`);
   if (dryRun) {
     console.log(`Ready to deploy ${head}. Nothing was uploaded.`);
     return;
