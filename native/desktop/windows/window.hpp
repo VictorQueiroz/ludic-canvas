@@ -1,0 +1,92 @@
+// A window of the Windows host: pictures of the compositor with Windows' own text fields over them.
+#pragma once
+
+#include "desktop/window.hpp"
+#include "access.hpp"
+
+#include <optional>
+
+namespace lc::desktop {
+class Win32Window final : public Window, private AccessHost {
+public:
+  explicit Win32Window(const Options &options);
+  Win32Window(const Win32Window &) = delete;
+  Win32Window &operator=(const Win32Window &) = delete;
+  ~Win32Window() override;
+
+  void refresh() override;
+  void cursor(const std::string &name) override;
+  void announce(const std::string &text) override;
+  bool type(const std::string &text) override;
+  std::pair<compositor::Point, std::string> shownField() override;
+
+protected:
+  void show() override;
+  void focusField(std::uint32_t key, bool select) override;
+
+private:
+  struct Font {
+    void operator()(HFONT font) const { DeleteObject(font); }
+  };
+  struct Brush {
+    void operator()(HBRUSH brush) const { DeleteObject(brush); }
+  };
+  struct Field {
+    HWND handle = nullptr;
+    /** The parts of its window style that cannot change. */
+    DWORD style = 0;
+    /** What its font was made from. */
+    std::wstring family;
+    int size = 0;
+    std::unique_ptr<std::remove_pointer_t<HFONT>, Font> font;
+    /** The height of one line, in pixels. */
+    int line = 0;
+    COLORREF color = 0;
+    /** The most characters that a user may write, if there is a limit. */
+    std::optional<std::size_t> longest;
+    /** An input method is at work in it. */
+    bool composing = false;
+  };
+
+  HWND window_ = nullptr;
+  HCURSOR cursor_;
+  /** The newest picture, and the same with the scrollbars. Blue comes first, from the top. */
+  std::vector<std::uint32_t> picture_, frame_;
+  int width_ = 0, height_ = 0;
+  /** The frame, as the background of the text fields. */
+  std::unique_ptr<std::remove_pointer_t<HBRUSH>, Brush> behind_;
+  std::map<std::uint32_t, Field> fields_;
+  std::unique_ptr<AccessTree> tree_;
+  /** The pointer is over the window, and Windows tells when it leaves. */
+  bool inside_ = false;
+
+  static LRESULT CALLBACK receive(HWND window, UINT message, WPARAM wide, LPARAM narrow);
+  static LRESULT CALLBACK receiveField(HWND field, UINT message, WPARAM wide, LPARAM narrow, UINT_PTR key,
+                                       DWORD_PTR self);
+  /** Nothing if Windows should do what it does. */
+  std::optional<LRESULT> handle(UINT message, WPARAM wide, LPARAM narrow);
+  std::optional<LRESULT> handleField(std::uint32_t key, UINT message, WPARAM wide, LPARAM narrow);
+  void mouse(Pointer::Kind kind, int button, WPARAM wide, LPARAM narrow);
+  void turn(bool across, WPARAM wide, LPARAM narrow);
+  bool pressed(WPARAM wide, LPARAM narrow);
+  /** What a field does with a Tab that the application leaves alone. */
+  void declined(std::uint32_t key, bool shift);
+
+  void watchSize();
+  void compose();
+  void paint();
+  void place();
+  void make(Field &field, const Node &node);
+  void fill(Field &field, const Node &node);
+  /** Lets in as much text as the node allows. Windows counts a line's end as two characters. */
+  static void limit(const Field &field, std::size_t more);
+
+  [[nodiscard]] HWND handle() const override { return window_; }
+  [[nodiscard]] const Nodes &accessNodes() const override { return nodes(); }
+  [[nodiscard]] std::uint32_t accessFocus() const override { return Window::focused(); }
+  [[nodiscard]] double accessScale() const override;
+  void accessPress(std::uint32_t key) override { activate(key); }
+  bool accessChange(std::uint32_t key, double value) override;
+  void accessSelect(std::uint32_t key) override { focusByTool(key); }
+};
+} // namespace lc::desktop

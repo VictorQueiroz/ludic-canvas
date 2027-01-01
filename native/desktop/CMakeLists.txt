@@ -24,4 +24,6 @@ set_source_files_properties(${LC_DESKTOP_SOURCES} PROPERTIES COMPILE_OPTIONS "-f
 lc_strict_warnings(ludic_desktop ludic-headless ludic-script-test)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_subdirectory(linux)
+elseif(WIN32)
+  add_subdirectory(windows)
 endif()

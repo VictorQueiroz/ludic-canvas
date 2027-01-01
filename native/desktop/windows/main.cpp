@@ -1,0 +1,167 @@
+// The Windows host: windows, input and text fields from Windows itself, accessibility through UI Automation, and
+// pictures from the compositor through the ANGLE beside the program.
+//
+//   ludic-desktop                     runs app.hbc beside the program
+//   ludic-desktop <bundle> [--test]   another application, with functions for its tests
+#include "desktop/desktop.hpp"
+#include "window.hpp"
+
+#include <objbase.h>
+#include <shlwapi.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <deque>
+#include <iostream>
+#include <system_error>
+
+namespace {
+using namespace lc::desktop;
+using Microsoft::WRL::ComPtr;
+
+void check(HRESULT result, const char *what) {
+  if (FAILED(result))
+    throw std::system_error(static_cast<int>(result), std::system_category(), what);
+}
+
+/** COM for one thread, as long as this lives. */
+class Com {
+public:
+  explicit Com(DWORD kind) : result_(CoInitializeEx(nullptr, kind)) { check(result_, "Cannot start COM"); }
+  Com(const Com &) = delete;
+  Com &operator=(const Com &) = delete;
+  ~Com() { CoUninitialize(); }
+
+private:
+  HRESULT result_;
+};
+
+std::filesystem::path programPath() {
+  std::wstring path(32768, L'\0');
+  path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+  return path;
+}
+
+class Win32Desktop final : public Desktop {
+public:
+  explicit Win32Desktop(const std::filesystem::path &program) : directory_(program.parent_path()) {
+    constexpr const wchar_t *name = L"LudicWork";
+    WNDCLASSEXW description{};
+    description.cbSize = sizeof(description);
+    description.lpfnWndProc = receive;
+    description.hInstance = GetModuleHandleW(nullptr);
+    description.lpszClassName = name;
+    RegisterClassExW(&description);
+    // It only takes messages. They also come while Windows moves or resizes a window.
+    work_ = CreateWindowExW(0, name, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, description.hInstance, nullptr);
+    if (work_ == nullptr)
+      throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "Cannot wait for work");
+    SetWindowLongPtrW(work_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+  }
+  Win32Desktop(const Win32Desktop &) = delete;
+  Win32Desktop &operator=(const Win32Desktop &) = delete;
+  ~Win32Desktop() override { DestroyWindow(work_); }
+
+  Bitmap decode(const std::string &bytes) override {
+    const Com com(COINIT_MULTITHREADED);
+    ComPtr<IWICImagingFactory> factory;
+    check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)),
+          "Cannot decode images");
+    ComPtr<IStream> stream;
+    stream.Attach(
+        SHCreateMemStream(reinterpret_cast<const BYTE *>(bytes.data()), static_cast<UINT>(bytes.size())));
+    ComPtr<IWICBitmapDecoder> decoder;
+    check(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder),
+          "Cannot decode image");
+    ComPtr<IWICBitmapFrameDecode> frame;
+    check(decoder->GetFrame(0, &frame), "Cannot decode image");
+    ComPtr<IWICFormatConverter> converter;
+    check(factory->CreateFormatConverter(&converter), "Cannot decode images");
+    check(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPRGBA, WICBitmapDitherTypeNone, nullptr, 0,
+                                WICBitmapPaletteTypeCustom),
+          "Cannot decode image");
+    UINT width = 0, height = 0;
+    check(converter->GetSize(&width, &height), "Cannot decode image");
+    if (width > 8192 || height > 8192)
+      throw std::runtime_error("Image exceeds 8192 pixels");
+    Bitmap result{.width = static_cast<int>(width), .height = static_cast<int>(height), .pixels = {}};
+    result.pixels.resize(std::size_t{4} * width * height);
+    check(converter->CopyPixels(nullptr, width * 4, static_cast<UINT>(result.pixels.size()), result.pixels.data()),
+          "Cannot decode image");
+    return result;
+  }
+  [[nodiscard]] std::pair<std::string, std::string> graphics() const override {
+    // The program's code page is UTF-8.
+    return {(directory_ / "libEGL.dll").string(), (directory_ / "libGLESv2.dll").string()};
+  }
+  void run() override {
+    MSG message{};
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+  }
+  void stop() override { PostQuitMessage(0); }
+
+protected:
+  void queue(std::function<void()> work) override {
+    const std::scoped_lock lock(mutex_);
+    waiting_.push_back(std::move(work));
+    // One message brings all that waits.
+    if (waiting_.size() == 1)
+      PostMessageW(work_, WM_APP, 0, 0);
+  }
+  void schedule(std::chrono::milliseconds time, std::function<void()> work) override {
+    later_.emplace(++last_, std::move(work));
+    SetTimer(work_, last_, static_cast<UINT>(time.count()), nullptr);
+  }
+  std::unique_ptr<Window> make(const Window::Options &options) override {
+    return std::make_unique<Win32Window>(options);
+  }
+
+private:
+  std::filesystem::path directory_;
+  HWND work_ = nullptr;
+  std::mutex mutex_;
+  std::deque<std::function<void()>> waiting_;
+  // Only for the main thread.
+  std::map<UINT_PTR, std::function<void()>> later_;
+  UINT_PTR last_ = 0;
+
+  static LRESULT CALLBACK receive(HWND window, UINT message, WPARAM wide, LPARAM narrow) {
+    auto *const self = reinterpret_cast<Win32Desktop *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (self != nullptr && message == WM_APP) {
+      self->work();
+      return 0;
+    }
+    if (self != nullptr && message == WM_TIMER) {
+      KillTimer(window, wide);
+      if (const auto found = self->later_.extract(wide))
+        found.mapped()();
+      return 0;
+    }
+    return DefWindowProcW(window, message, wide, narrow);
+  }
+  void work() {
+    std::deque<std::function<void()>> all;
+    {
+      const std::scoped_lock lock(mutex_);
+      all.swap(waiting_);
+    }
+    for (const auto &each : all)
+      each();
+  }
+};
+} // namespace
+
+int main(int argc, char **argv) try {
+  // Text fields, input methods and UI Automation want an apartment of its own for the windows' thread.
+  const Com com(COINIT_APARTMENTTHREADED);
+  const auto program = programPath();
+  const std::vector<std::string> arguments(argv + 1, argv + argc);
+  Win32Desktop desktop(program);
+  return run(desktop, program, arguments);
+} catch (const std::exception &error) {
+  std::cerr << error.what() << '\n';
+  return 1;
+}

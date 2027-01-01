@@ -1,12 +1,12 @@
 // Checks the hosts of native/desktop. Build them first:
 //
 //   npm run native:build:desktop
-//   npm run native:test:desktop                  the host without windows, and the Linux host if it is built
+//   npm run native:test:desktop                  the host without windows, and this system's host if it is built
 //   npm run native:test:desktop -- --headless    only the first
 //
 // The Linux host needs a display, which Xvfb is enough for, and a D-Bus session for its accessibility tree:
 // `dbus-run-session -- xvfb-run --auto-servernum npm run native:test:desktop`. Its last test acts from outside
-// and needs more, which tests/native/desktop-access.py lists.
+// and needs more, which tests/native/desktop-access.py lists. On Windows a logged-in session is enough.
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { doesNotMatch, match, ok, strictEqual } from 'node:assert';
@@ -25,12 +25,18 @@ for (const name of ['default-font.png', 'default-font.json'])
 
 /** @param {string} name */
 const angle = (name) => join(cache, 'angle', name);
-const graphics =
-  process.platform === 'darwin' ? [angle('libEGL.dylib'), angle('libGLESv2.dylib')] : ['libEGL.so.1', 'libGLESv2.so.2'];
+const windows = process.platform === 'win32';
+const graphics = windows
+  ? [angle('libEGL.dll'), angle('libGLESv2.dll')]
+  : process.platform === 'darwin'
+    ? [angle('libEGL.dylib'), angle('libGLESv2.dylib')]
+    : ['libEGL.so.1', 'libGLESv2.so.2'];
+const suffix = windows ? '.exe' : '';
 /** @type {[string, string, string[]][]} */
-const hosts = [['headless', join(built, 'ludic-headless'), graphics]];
-const window = join(built, 'linux/ludic-desktop');
-if (!process.argv.includes('--headless') && existsSync(window)) hosts.push(['gtk', window, []]);
+const hosts = [['headless', join(built, `ludic-headless${suffix}`), graphics]];
+// On Windows its libraries must be beside it.
+const window = join(built, windows ? 'application/ludic-desktop.exe' : 'linux/ludic-desktop');
+if (!process.argv.includes('--headless') && existsSync(window)) hosts.push([windows ? 'win32' : 'gtk', window, []]);
 
 /**
  * @param {string} name
@@ -50,7 +56,12 @@ async function run(name, program, ...args) {
     const [tool, ...options] =
       process.platform === 'darwin'
         ? ['sample', String(host.pid), '1']
-        : ['gdb', '--batch', '--nx', '-p', String(host.pid), '-ex', 'thread apply all backtrace 40'];
+        : windows
+          ? [
+              join(process.env['ProgramFiles(x86)'] ?? '', 'Windows Kits/10/Debuggers/x64/cdb.exe'),
+              ...['-pv', '-p', String(host.pid), '-c', '~*k 40; qd'],
+            ]
+          : ['gdb', '--batch', '--nx', '-p', String(host.pid), '-ex', 'thread apply all backtrace 40'];
     const found = spawnSync(tool, options, { encoding: 'utf8', timeout: 30000 });
     stacks = found.error ? `${tool}: ${found.error.message}` : found.stdout + found.stderr;
     host.kill('SIGKILL');
@@ -60,12 +71,14 @@ async function run(name, program, ...args) {
   const said = `${result.stdout}${result.stderr}${stacks}`;
   await writeFile(join(output, `${name}.log`), said);
   ok(!stuck, `${name}: it did not end\n${said}`);
+  // Windows gives a crash a status far above those that a program chooses.
+  ok(host.exitCode === null || host.exitCode < 0xc0000000, `${name}: crashed\n${said}`);
   strictEqual(host.signalCode, null, `${name}: crashed\n${said}`);
   return { ...result, status: host.exitCode, said };
 }
 
 for (const contract of ['ludic-script-test', 'compositor/root-contract']) {
-  const result = await run(parse(contract).name, join(built, contract));
+  const result = await run(parse(contract).name, join(built, `${contract}${suffix}`));
   strictEqual(result.status, 0, result.said);
 }
 for (const [name, program, args] of hosts) {
@@ -73,7 +86,7 @@ for (const [name, program, args] of hosts) {
   match(contract.stdout, /Compositor host contract passed/, contract.said);
   match(
     contract.stdout,
-    /Native app teardown: layouts=0 nodes=0 surfaces=0\nNative host cleanup: closed 0 windows/,
+    /Native app teardown: layouts=0 nodes=0 surfaces=0\r?\nNative host cleanup: closed 0 windows/,
     contract.said,
   );
   // GLib reports the misuse of its own functions this way, and goes on.
@@ -94,9 +107,12 @@ for (const [name, program, args] of hosts) {
   console.log(`${name}: scrolling, input, text fields, a busy application and recovery passed.`);
 }
 if (hosts.length > 1) {
-  const access = join(root, 'tests/native/desktop-access.py');
-  const result = await run('gtk-access', 'python3', access, window, join(output, 'desktop-access.js'));
+  const access = join(root, 'tests/native', windows ? 'desktop-access.ps1' : 'desktop-access.py');
+  const client = windows
+    ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']
+    : ['python3'];
+  const result = await run('access', client[0], ...client.slice(1), access, window, join(output, 'desktop-access.js'));
   strictEqual(result.status, 0, result.said);
   doesNotMatch(result.stderr, /CRITICAL|WARNING/, result.said);
-  console.log('gtk: accessibility tools and real input events passed.');
+  console.log('Accessibility tools and real input events reach the host.');
 }

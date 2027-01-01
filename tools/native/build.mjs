@@ -19,7 +19,7 @@ await mkdir(output, { recursive: true });
 const hermes = await source('hermes');
 const skia = renderer === 'skia' ? await source('skia') : undefined;
 await source('yoga');
-const hermesBuild = await buildHermes(hermes, jobs, ['-DCMAKE_OSX_DEPLOYMENT_TARGET=26.0']);
+const compiler = await buildHermes(hermes, jobs, ['-DCMAKE_OSX_DEPLOYMENT_TARGET=26.0']);
 if (skia) {
   if (!(await exists(join(skia, 'bin/gn')))) await run('python3', ['bin/fetch-gn'], skia);
   const skiaArgs = [
@@ -72,7 +72,7 @@ if (entryIndex >= 0 && !process.argv[entryIndex + 1]) throw new Error('--entry r
 const entry =
   entryIndex >= 0 ? resolve(root, process.argv[entryIndex + 1]) : join(root, 'examples/portable/native.tsx');
 await bundleApplication(entry, bundle, 'app.js');
-await run(join(hermesBuild, 'bin/hermes'), [
+await run(compiler, [
   '-O',
   // Or closures of a loop would all see its last turn.
   '-Xes6-block-scoping',

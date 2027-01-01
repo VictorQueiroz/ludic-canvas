@@ -9,6 +9,9 @@ import dependencies from './dependencies.json' with { type: 'json' };
 export const root = resolve(import.meta.dirname, '../..');
 export const cache = join(root, '.toolchain/native');
 
+// Git's shell on Windows has another tar, which takes C: for the name of a computer.
+const tar = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:/Windows', 'System32/tar.exe') : 'tar';
+
 export const exists = async (/** @type {string} */ path) =>
   access(path).then(
     () => true,
@@ -46,12 +49,12 @@ export async function source(name) {
       .digest('hex') !== dep.sha256
   )
     throw new Error(`${name} source archive checksum mismatch`);
-  if (!(await exists(directory))) await run('tar', ['-xzf', archive, '-C', cache]);
+  if (!(await exists(directory))) await run(tar, ['-xzf', archive, '-C', cache]);
   return directory;
 }
 
 /**
- * Builds the engine's library and its compiler, and returns where they are.
+ * Builds the engine's library and its compiler, and returns where the compiler is.
  *
  * @param {string} directory
  * @param {string} jobs
@@ -59,8 +62,11 @@ export async function source(name) {
  */
 export async function buildHermes(directory, jobs, platform = []) {
   const output = join(cache, 'hermes-build');
+  const windows = process.platform === 'win32';
+  // Its own project tests Windows with Visual Studio only.
+  const generator = windows ? ['-A', 'x64'] : ['-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release'];
   await run('cmake', [
-    ...['-S', directory, '-B', output, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', ...platform],
+    ...['-S', directory, '-B', output, ...generator, ...platform],
     '-DHERMES_ENABLE_TEST_SUITE=OFF',
     '-DHERMES_ENABLE_DEBUGGER=OFF',
     '-DHERMES_ENABLE_INTL=OFF',
@@ -70,8 +76,9 @@ export async function buildHermes(directory, jobs, platform = []) {
     '-DHERMESVM_ALLOW_JIT=0',
     '-DHERMESVM_INTERNAL_JAVASCRIPT_NATIVE=OFF',
   ]);
-  await run('cmake', ['--build', output, '--target', 'hermes', 'hermesvm_a', '-j', jobs]);
-  return output;
+  const targets = ['hermes', 'hermesvm_a', ...(windows ? ['jsi', 'boost_context'] : [])];
+  await run('cmake', ['--build', output, '--config', 'Release', '--target', ...targets, '-j', jobs]);
+  return join(output, windows ? 'bin/Release/hermes.exe' : 'bin/hermes');
 }
 
 /**
@@ -112,7 +119,8 @@ export async function bundleApplication(entry, outDir, name) {
  * @param {string} output
  */
 export async function copyNotices(directory, output) {
-  for (const file of await readdir(directory, { recursive: true })) {
+  for (const found of await readdir(directory, { recursive: true })) {
+    const file = found.replaceAll('\\', '/');
     if (!/(^|\/)(LICENSE[^/]*|COPYING[^/]*|NOTICE[^/]*)$/i.test(file) || file.startsWith('out/')) continue;
     const destination = join(output, file);
     if (!(await stat(join(directory, file))).isFile()) continue;
