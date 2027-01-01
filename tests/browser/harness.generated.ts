@@ -7,6 +7,7 @@ import type { Harness as Editing } from './editing/main.tsx';
 import type { Harness as Elastic } from './elastic/main.tsx';
 import type { Harness as Fixture } from './fixture.tsx';
 import type { Harness as Input } from './input/main.tsx';
+import type { Harness as Keyboard } from './keyboard/main.tsx';
 import type { Harness as Light } from './light/main.tsx';
 import type { Harness as Motion } from './motion/main.ts';
 import type { Harness as NativeScrolling } from './native-scrolling/main.tsx';
@@ -37,6 +38,8 @@ declare global {
     contract: Fixture['contract'];
     // tests/browser/input/main.tsx
     routing: Input['routing'];
+    // tests/browser/keyboard/main.tsx
+    keyboard: Keyboard['keyboard'];
     // tests/browser/light/main.tsx
     paintLight: Light['paintLight'];
     canvasMoves: Light['canvasMoves'];
