@@ -44,9 +44,11 @@ const look = (images: Picture[], height: number) =>
         const marks = starts(20, (r, g, b) => r > 128 && g < 100 && b > 128).found;
         const fields = starts(60, (r, g, b) => g > 128 && r < 128 && b < 128).found;
         const gap = starts(4, (r, g, b) => r > 128 && g < 80 && b < 80).count;
-        // A square without its field is over a gap, and the other way round.
-        const apart = marks.map((y) => Math.min(...fields.map((other) => Math.abs(other - y))));
-        seen.push({ time, top: fields[0], gap: gap / height, apart: apart.length ? Math.max(...apart) : 0 });
+        // Rows are 80 pixels high, so a field further than half of that is not the one of this square.
+        const nearest = marks.map((y) => Math.min(...fields.map((other) => Math.abs(other - y))));
+        const near = nearest.filter((distance) => distance <= 40);
+        const alone = nearest.length - near.length;
+        seen.push({ time, top: marks[0] ?? fields[0], gap: gap / height, alone, apart: Math.max(0, ...near) });
       }
       return seen;
     },
@@ -99,6 +101,8 @@ for (let repeat = 0; repeat < Number(times); repeat++)
           firstGap: gaps[0] && Math.round(gaps[0].time - start),
           gaps: gaps.length,
           widest: Math.round(Math.max(0, ...gaps.map(({ gap }) => gap)) * 100),
+          /** Pictures with a square that has no field. */
+          alone: moving.filter(({ alone }) => alone > 0).length,
           apartP95: quantile(
             moving.map(({ apart }) => apart),
             0.95,
