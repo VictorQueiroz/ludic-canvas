@@ -1,5 +1,6 @@
 import { studyControls } from '../support/study.ts';
 import { control, test, expect } from '../controls.ts';
+import { answerForElements } from '../support/elements.ts';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFile, cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -153,34 +154,6 @@ async function serve(project: string, script: 'dev' | 'preview', action: (url: s
     await test.info().attach(`${script}-server.log`, { body: log, contentType: 'text/plain' });
   }
 }
-
-/**
- * Versions up to 0.18 put an element behind each control, and do not answer `ludic-controls`. The published version
- * can be one of those, so answer for it. This adds nothing for later versions, which have no such elements.
- */
-const answerForElements = () =>
-  document.addEventListener(
-    'ludic-controls',
-    (event) => {
-      const canvas = event.target;
-      if (!(event instanceof CustomEvent) || !Array.isArray(event.detail) || !(canvas instanceof HTMLCanvasElement))
-        return;
-      // A world's own canvas can lie beside the interface's. One of them is enough.
-      if (canvas !== canvas.parentElement?.querySelector('canvas')) return;
-      const from = canvas.getBoundingClientRect();
-      const answers: unknown[] = event.detail;
-      for (const button of canvas.parentElement.querySelectorAll('button') ?? []) {
-        const { x, y, width, height } = button.getBoundingClientRect();
-        const { disabled } = button;
-        const label = button.ariaLabel ?? button.textContent;
-        const focused = document.activeElement === button;
-        const focus = () => button.focus();
-        const box = { x: x - from.x, y: y - from.y, width, height };
-        answers.push({ role: 'button', label, ...box, focused, disabled, hidden: false, focus });
-      }
-    },
-    { capture: true },
-  );
 
 async function check(page: Page, url: string, kind: string) {
   const errors: string[] = [];

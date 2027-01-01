@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { control, expect } from '../../tests/controls.ts';
+import { answerForElements } from '../../tests/support/elements.ts';
 import { verifyArtifact, verifyConsumer } from '../release/verify.mjs';
 import { writeCheckpoint } from './record.mjs';
 import { errorCode, errorMessage, expectShape, get, parseJson, string } from '../lib/json.ts';
@@ -214,6 +215,8 @@ await acquisition.mount();\n`,
   };
   report.browser = browserReport;
   const context = await browser.newContext({ viewport: report.configuration.viewport, deviceScaleFactor: 2 });
+  // The published package under test still has elements behind its controls.
+  await context.addInitScript(answerForElements);
   const page = await context.newPage();
   page.on('pageerror', (error) => report.errors.push({ at: new Date().toISOString(), message: error.message }));
   const cdp = await context.newCDPSession(page);
