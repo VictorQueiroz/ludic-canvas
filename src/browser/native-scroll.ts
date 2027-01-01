@@ -6,7 +6,6 @@ import { tweenRunning } from '../runtime/motion/channel.ts';
 import { animationScale, motionDefaults } from '../runtime/motion/transition-spec.ts';
 import { drawTime, movingDecoration } from '../runtime/motion/effects.ts';
 import { indeterminate } from '../runtime/progress.ts';
-import { attribute } from '../runtime/attributes.ts';
 import { HostNode, type Box } from '../runtime/nodes.ts';
 import { horizontal, maxScroll, viewportOf } from '../runtime/scroll-axis.ts';
 import { Painter, type PaintFrame } from '../runtime/paint.ts';
@@ -348,7 +347,6 @@ export class NativeScrollManager implements ScrollPresentation {
     this.#entries.delete(node);
     this.active.delete(node);
     this.covered.delete(node);
-    // Semantic controls move back in InputSystem.afterPaint before the host is removed.
     this.#retired.push(entry);
   }
   /** The picture that has this content again is not on the screen yet, so the tiles stay where they are. */
@@ -368,13 +366,15 @@ export class NativeScrollManager implements ScrollPresentation {
     host.dataset.ludicScrollHost = String(node.id);
     const viewport = document.createElement('div');
     viewport.dataset.ludicScroll = String(node.id);
+    // The canvas holds the page's focus, and the library scrolls by key.
+    viewport.tabIndex = -1;
     viewport.style.cssText =
       'position:relative;width:100%;height:100%;overflow-x:hidden;overflow-y:scroll;overflow-anchor:none;touch-action:pan-y pinch-zoom;overscroll-behavior-y:contain;pointer-events:auto;';
     // On screens with few pixels Chromium scrolls a transparent element in the page's thread unless asked not to.
     if (this.#raster?.apart) viewport.style.willChange = 'scroll-position';
     const content = document.createElement('div');
-    // The scroll range is the content Ludic measured: contain paint so nothing inside (an invisible control
-    // mirror placed from a stale box) can make the browser's range taller and push the region off native.
+    // The scroll range is the content Ludic measured: contain paint so nothing inside (such as a tile placed from a
+    // stale box) can make the browser's range taller and push the region off native.
     content.style.cssText = 'position:relative;width:100%;pointer-events:none;contain:paint';
     content.dataset.ludicScrollContent = '';
     let edge: Entry['edge'];
@@ -525,8 +525,6 @@ export class NativeScrollManager implements ScrollPresentation {
       wanted.add(node);
       remaining -= plan.bytes;
       const entry = existing ?? this.#create(node, plan);
-      // The labelled host is the tab stop. Some engines also tab into overflow containers.
-      attribute(entry.viewport, 'tabindex', node.props.keyboardScroll ? '-1' : undefined);
       const a = node.abs;
       const hostCss = `position:absolute;left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px;overflow:hidden;pointer-events:auto;visibility:${this.#enabled ? 'visible' : 'hidden'};`;
       // Write only what changed: the browser owns the scroll (momentum, iOS bounce); a frame that rewrites
@@ -730,7 +728,13 @@ export class NativeScrollManager implements ScrollPresentation {
     return out;
   }
   afterPaint() {
-    for (const entry of this.#retired.splice(0)) entry.host.remove();
+    for (const entry of this.#retired.splice(0)) {
+      // A hidden editor was not moved by the input system, and keeps its text and history.
+      for (const element of [...entry.content.children])
+        if (element.matches('[data-ludic-editor]') || element.querySelector('[data-ludic-editor]'))
+          this.container.append(element);
+      entry.host.remove();
+    }
     for (const { rest, tiles } of this.#lingering.splice(0)) {
       if (this.#raster) this.#raster.release(tiles, () => rest.remove());
       else rest.remove();

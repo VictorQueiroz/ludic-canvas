@@ -244,7 +244,8 @@ export class EditorManager {
     attribute(el, 'autocomplete', props.autoComplete ?? 'off');
     property(el, 'spellcheck', props.spellCheck ?? false);
     property(el, 'dir', props.dir ?? 'auto');
-    property(el, 'tabIndex', node.props.tabIndex ?? 0);
+    // The root has one place in the page's Tab order, and moves through its own controls itself.
+    property(el, 'tabIndex', -1);
     attribute(el, 'aria-label', node.props.label ?? '');
     attribute(el, 'aria-hidden', String(!visible));
     if (props.maxLength === undefined) el.removeAttribute('maxlength');
@@ -294,11 +295,6 @@ export class EditorManager {
     return el;
   }
 
-  // Hidden editors outlive their membership in the active controls map.
-  collectDormant(painted: ReadonlySet<HostNode>, dormant: Set<HTMLElement>) {
-    for (const [node, entry] of this.#entries)
-      if (!painted.has(node) && !node.unmounted) dormant.add(entry.host?.frame ?? entry.element);
-  }
   retain(live: Set<HostNode>) {
     for (const [node, entry] of this.#entries)
       if (!live.has(node)) {
@@ -342,7 +338,6 @@ export class EditorManager {
     entry.description.remove();
     this.#entries.delete(node);
     node.releaseEditor = undefined;
-    node.focused = false;
   }
   destroy() {
     for (const node of this.#entries.keys()) this.remove(node);

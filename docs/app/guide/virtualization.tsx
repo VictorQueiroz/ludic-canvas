@@ -10,9 +10,8 @@ export function Virtualization() {
       <p>
         Use <code>getItemTransition(item, index)</code> to return <code>enter</code>, <code>exit</code> or{' '}
         <code>move</code> props for mounted rows. Keep keys stable across reorders. Entry runs on mount, including when
-        a row scrolls into the window. Removing a key starts its exit without keeping input or accessibility ownership.
-        Merely scrolling a row out of the mounted window skips its exit. A viewport anchor stays put while other rows
-        move.
+        a row scrolls into the window. Removing a key starts its exit without keeping input. Merely scrolling a row out
+        of the mounted window skips its exit. A viewport anchor stays put while other rows move.
       </p>
       <Code>{`import { useState } from 'react';
 import { VirtualList, createVirtualListHandle, Text } from 'ludic-canvas';
@@ -99,12 +98,11 @@ const state = scroll.getSnapshot(); // Cached immutable CSS-pixel state`}</Code>
       <h3>Rows measured by Yoga</h3>
 
       <p>
-        Use <code>VirtualFlow</code> for reading content. The browser accessibility tree and portable semantic nodes
-        expose <code>list</code> and <code>listitem</code> roles with position and total count on mounted items, not
-        selectable options. The macOS host does not yet map these roles or collection metadata. Rows can contain
-        independent controls. Keep stable keys and provide positive estimates in CSS pixels. Yoga replaces estimates
-        before paint and keeps the first visible key at its local offset. Width and text scale changes invalidate cached
-        heights.
+        Use <code>VirtualFlow</code> for reading content. Portable semantic nodes expose <code>list</code> and{' '}
+        <code>listitem</code> roles with position and total count on mounted items, not selectable options. The macOS
+        host does not yet map these roles or collection metadata. Rows can contain independent controls. Keep stable
+        keys and provide positive estimates in CSS pixels. Yoga replaces estimates before paint and keeps the first
+        visible key at its local offset. Width and text scale changes invalidate cached heights.
       </p>
       <Code title="Measured reading list">{`const [flow] = useState(createVirtualFlowHandle);
 return <VirtualFlow label="Transcript" items={entries} handle={flow}

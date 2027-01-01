@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { control, expect, test, type Page } from '../controls.ts';
 
 const surface = { x: 0, y: 0, width: 360, height: 300 };
 const shot = (page: Page) => page.screenshot({ clip: surface });
@@ -31,7 +31,7 @@ for (const [name, query] of [
   test.describe(`${name}`, () => {
     test.beforeEach(async ({ page }) => {
       await page.goto(`/tests/browser/frames/?${query}`);
-      await expect(page.getByRole('button', { name: 'Target' })).toBeAttached();
+      await expect(control(page, 'button', { name: 'Target' })).toBeAttached();
       await settled(page);
     });
 

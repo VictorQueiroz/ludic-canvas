@@ -1,9 +1,9 @@
-import { test, expect } from '@playwright/test';
+import { control, test, expect } from '../controls.ts';
 
 test.use({ deviceScaleFactor: 2 });
 test('deviceScale matches the next frame without resizing managed or shared buffers', async ({ page }) => {
   await page.goto('/tests/browser/');
-  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  await expect(control(page, 'button', { name: 'Below', exact: true })).toBeVisible();
   const measurements = await page.evaluate(async () => {
     const { createUI } = window.contract;
     const results = [];
@@ -37,7 +37,7 @@ test('deviceScale matches the next frame without resizing managed or shared buff
 
 test('a managed backing cap uses one scale and leaves CSS hits at the painted corner', async ({ page }) => {
   await page.goto('/tests/browser/');
-  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  await expect(control(page, 'button', { name: 'Below', exact: true })).toBeVisible();
   const results = await page.evaluate(async () => {
     const { createUI, renderCorner } = window.contract;
     const canvas = document.createElement('canvas');
@@ -93,7 +93,7 @@ test('a managed backing cap uses one scale and leaves CSS hits at the painted co
 
 test('a device limit can lower the requested cap but never resizes an external backing', async ({ page }) => {
   await page.goto('/tests/browser/');
-  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  await expect(control(page, 'button', { name: 'Below', exact: true })).toBeVisible();
   const results = await page.evaluate(async () => {
     const { createUI } = window.contract;
     const canvas = document.createElement('canvas');

@@ -327,7 +327,8 @@ export interface InputDriver {
   destroy(): void;
   setEnabled(enabled: boolean): void;
   afterPaint(): void;
-  announce(text: string): void;
+  /** Reads changed text aloud, where the platform can. */
+  announce?(text: string): void;
   focus(id: string): boolean;
   navigate(direction: 'up' | 'down' | 'left' | 'right'): boolean;
   activateFocused(): boolean;

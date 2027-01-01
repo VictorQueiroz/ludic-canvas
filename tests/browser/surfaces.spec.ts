@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { control, test, expect } from '../controls.ts';
 import { decodeScreenshot } from './rendered-pixels.ts';
 import { present } from '../../src/present.ts';
 

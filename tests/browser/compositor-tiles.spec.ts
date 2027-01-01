@@ -1,9 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { present } from '../../src/present.ts';
 import { decodeScreenshot } from './rendered-pixels.ts';
 
 const view = { x: 0, y: 0, width: 420, height: 320 };
 const field = (page: Page, index: number) => page.getByRole('textbox', { name: `Field ${index}`, exact: true });
+/** The End key would scroll the page on a Mac. */
+const toEnd = (field: Locator) =>
+  field.evaluate((input: HTMLInputElement) => input.setSelectionRange(input.value.length, input.value.length));
 const act = (page: Page, ...names: string[]) => page.evaluate((names) => window.tiling.act(...names), names);
 const log = (page: Page) => page.evaluate(() => window.tiling.log);
 const region = (page: Page) => page.locator('[data-ludic-scroll]');
@@ -82,8 +85,9 @@ test('draws a tile again on the same canvas', async ({ page }) => {
 test('a field is edited while its region scrolls', async ({ page }) => {
   await open(page);
   await settled(page);
-  await field(page, 3).focus();
-  await page.keyboard.press('End');
+  await field(page, 3).click();
+  await expect(field(page, 3)).toBeFocused();
+  await toEnd(field(page, 3));
   await scrollTo(page, 120, 'smooth');
   await page.keyboard.type(' and more', { delay: 20 });
   await expect(field(page, 3)).toHaveValue('row 3 and more');
@@ -103,7 +107,7 @@ test('composition, the clipboard and undo work in a region that scrolls', async 
   await settled(page);
   const input = field(page, 2);
   await input.focus();
-  await page.keyboard.press('End');
+  await toEnd(input);
   await scrollTo(page, 80, 'smooth');
   const compose = (type: string, data: string, value?: string) =>
     input.evaluate(
@@ -168,6 +172,24 @@ test('scrolls in the canvas while something covers the region', async ({ page })
   await expect.poll(tiles, { timeout: 8000 }).toBeGreaterThan(0);
   await settled(page);
   expect(await log(page)).toEqual([]);
+});
+
+test('a field keeps its focus and text when its region leaves the tiles', async ({ page }) => {
+  await open(page, { scrollMode: 'auto' });
+  await settled(page);
+  const tiles = () => page.evaluate(() => window.tiling.tiles().length);
+  await field(page, 2).focus();
+  await toEnd(field(page, 2));
+  await page.keyboard.type('a');
+  await act(page, 'cover');
+  await expect.poll(tiles).toBe(0);
+  await expect(field(page, 2)).toBeFocused();
+  await page.keyboard.type('b');
+  await act(page, 'uncover');
+  await expect.poll(tiles, { timeout: 8000 }).toBeGreaterThan(0);
+  await expect(field(page, 2)).toBeFocused();
+  await page.keyboard.type('c');
+  await expect(field(page, 2)).toHaveValue('row 2abc');
 });
 
 test('without room for its tiles a region scrolls in the canvas, or says so', async ({ page }) => {

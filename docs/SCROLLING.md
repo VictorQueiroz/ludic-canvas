@@ -128,9 +128,7 @@ ScrollAreas and VirtualLists use actual DOM overflow containers containing bound
 By default the browser owns touch dragging, momentum and elastic overscroll. Tiles are
 painted from the same mounted HostNode tree and shared WebGL context/fonts;
 there is no second React root, additional WebGL context or independent frame loop.
-The existing semantic buttons own native clicks, focus and keyboard activation.
-Root-owned control mirrors reset document button geometry constraints so minimum/
-maximum sizes and transforms cannot move their Yoga-defined click/focus boxes.
+Presses on a tile are matched to the painted control below the pointer.
 
 The default support boundary is a topmost, unscaled scrolling region fully
 inside a root-owned canvas. Shared engine contexts, nested scrollers/interior
@@ -144,7 +142,7 @@ Portable/native hosts retain their canvas/renderer scrolling path.
 
 With `createUI({ nativeElasticScroll: true })`, supported native regions
 suppress the browser's local bounce and stretch the clipped tile plane and
-semantic controls together. This is separate from canvas `elasticScroll`.
+its controls together. This is separate from canvas `elasticScroll`.
 Only cancelable wheel or single-touch input pulling beyond an edge starts a
 stretch. The browser keeps interior pans, momentum and noncancelable events;
 a pan already owned by the browser may reach an edge without stretching.
@@ -229,9 +227,9 @@ Prepared content can be exhausted during a long task or paused application.
 ### What a native region costs while the browser scrolls
 
 The browser scrolls a native region on its own (momentum, iOS elastic bounce);
-the root keeps out of its way. A frame writes nothing to the scroller or its
-control mirrors unless something changed: host geometry, content height and
-mirror attributes are written only on change, and gestures are read without
+the root keeps out of its way. A frame writes nothing to the scroller
+unless something changed: host geometry and content height
+are written only on change, and gestures are read without
 writing an offset back.
 
 Tiles are repainted only when their pixels can change. A change to the

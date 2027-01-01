@@ -548,14 +548,14 @@ export class UiRuntime {
     for (const node of this.#scrollNodes) finishScrollFrame(node);
 
     // Live region: the newest announced text.
-    for (let i = this.#painter.visible.length - 1; i >= 0; i--) {
+    for (let i = this.input.announce ? this.#painter.visible.length - 1 : -1; i >= 0; i--) {
       const n = this.#painter.visible[i];
       if (
         n?.type === 'text' &&
         n.props.announce &&
         (!n.clip || (n.abs.y < n.clip.y + n.clip.h && n.abs.y + n.abs.h > n.clip.y))
       ) {
-        this.input.announce(n.text.replace(/\*\*/g, ''));
+        this.input.announce?.(n.text.replace(/\*\*/g, ''));
         break;
       }
     }

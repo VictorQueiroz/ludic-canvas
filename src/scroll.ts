@@ -700,7 +700,7 @@ export function detachScroll(handle: ScrollHandle | undefined, node: HostNode) {
   emit(state, node);
 }
 
-/** @internal Collection focus settles after painted geometry and mirrors exist. */
+/** @internal Collection focus settles after painted geometry exists. */
 export function observeScrollFrames(handle: ScrollHandle, listener: () => void): () => void {
   const state = present(stores.get(handle), 'scroll handle');
   state.frameListeners.add(listener);

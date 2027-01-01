@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { control, expect, test } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/tests/browser/virtual/');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toBeAttached();
 });
 test('forty thousand rows mount a bounded window and a distant jump paints in the same manual frame', async ({
   page,
@@ -85,14 +85,14 @@ test('logical focus reaches unmounted rows, skips disabled choices and exposes c
       return await focused;
     }),
   ).toBe(true);
-  const last = page.getByRole('option', { name: 'Row 39999', exact: true });
+  const last = control(page, 'option', { name: 'Row 39999', exact: true });
   await expect(last).toBeFocused();
-  await expect(last).toHaveAttribute('aria-posinset', '40000');
-  await expect(last).toHaveAttribute('aria-setsize', '40000');
-  await expect(page.getByRole('listbox', { name: 'Inventory' })).toBeAttached();
-  await expect(page.locator('[role="option"][tabindex="0"]')).toHaveCount(1);
+  await expect(last).toHaveInfo({ positionInSet: 40000 });
+  await expect(last).toHaveInfo({ setSize: 40000 });
+  await expect(control(page, 'listbox', { name: 'Inventory' })).toBeAttached();
+  expect((await control(page, 'option').all()).filter(({ tabIndex }) => tabIndex === 0)).toHaveLength(1);
   await page.keyboard.press('Home');
-  await expect(page.getByRole('option', { name: 'Row 0', exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toBeFocused();
   await page.keyboard.press('End');
   await expect(last).toBeFocused();
   expect(
@@ -104,9 +104,9 @@ test('logical focus reaches unmounted rows, skips disabled choices and exposes c
     }),
   ).toBe(true);
   expect(await page.evaluate(() => window.virtual.root.navigate('down'))).toBe(true);
-  await expect(page.getByRole('option', { name: 'Row 8', exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 8', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('option', { name: 'Row 8', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(control(page, 'option', { name: 'Row 8', exact: true })).toHaveInfo({ selected: true });
 });
 
 test('focus follows stable keys across reorder, deletion and modal return', async ({ page }) => {
@@ -117,14 +117,14 @@ test('focus follows stable keys across reorder, deletion and modal return', asyn
     await p;
     c.reverse();
   });
-  await expect(page.getByLabel('Row 100', { exact: true })).toHaveAttribute('aria-posinset', '39900');
-  await expect(page.getByLabel('Row 100', { exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 100', exact: true })).toHaveInfo({ positionInSet: 39900 });
+  await expect(control(page, 'option', { name: 'Row 100', exact: true })).toBeFocused();
   await page.evaluate(() => window.virtual.modal(true));
-  await expect(page.getByRole('button', { name: 'Close dialog', exact: true })).toBeFocused();
+  await expect(control(page, 'button', { name: 'Close dialog', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByLabel('Row 100', { exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 100', exact: true })).toBeFocused();
   await page.evaluate(() => window.virtual.remove(100));
-  await expect(page.getByLabel('Row 99', { exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 99', exact: true })).toBeFocused();
 });
 
 test('pending focus is superseded, rejects missing/disabled keys and cancels on teardown', async ({ page }) => {
@@ -151,7 +151,7 @@ test('pointer targets survive window replacement and cannot activate another row
     c.handle.scrollToIndex(39999);
     c.frame();
   });
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toBeAttached();
   await page.mouse.up();
   expect(await page.evaluate(() => window.virtual.pressed)).toEqual([]);
   await page.evaluate(async () => {
@@ -160,7 +160,7 @@ test('pointer targets survive window replacement and cannot activate another row
     c.frame();
     await p;
   });
-  await expect(page.getByLabel('Row 0', { exact: true })).toHaveCount(0);
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.virtual.frame().profile?.mountedNodes)).toBeLessThan(44);
 });
 
@@ -202,13 +202,13 @@ test('touch selects one option without duplicate activation', async ({ page }, t
 });
 
 test('prefix search and paging use logical items beyond the mounted options', async ({ page }) => {
-  await page.getByRole('option', { name: 'Row 0', exact: true }).focus();
+  await control(page, 'option', { name: 'Row 0', exact: true }).focus();
   await page.keyboard.press('r');
-  await expect(page.getByRole('option', { name: 'Row 1', exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 1', exact: true })).toBeFocused();
   await page.keyboard.press('r');
-  await expect(page.getByRole('option', { name: 'Row 2', exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 2', exact: true })).toBeFocused();
   await page.keyboard.press('PageDown');
-  await expect(page.getByRole('option', { name: 'Row 9', exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 9', exact: true })).toBeFocused();
 });
 
 test('a virtual focus request cannot escape the active modal', async ({ page }) => {
@@ -219,7 +219,7 @@ test('a virtual focus request cannot escape the active modal', async ({ page }) 
     await request;
   });
   await page.evaluate(() => window.virtual.modal(true));
-  const close = page.getByRole('button', { name: 'Close dialog', exact: true });
+  const close = control(page, 'button', { name: 'Close dialog', exact: true });
   await expect(close).toBeFocused();
   expect(
     await page.evaluate(async () => {
@@ -231,12 +231,12 @@ test('a virtual focus request cannot escape the active modal', async ({ page }) 
   ).toBe(false);
   await expect(close).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByLabel('Row 100', { exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 100', exact: true })).toBeFocused();
 });
 
 test('StrictMode effect replay keeps one collection owner and cleans pending work', async ({ page }) => {
   await page.goto('/tests/browser/virtual/?strict');
-  await expect(page.getByRole('option', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toBeAttached();
   const result = await page.evaluate(async () => {
     const c = window.virtual;
     const request = c.handle.focusKey(39999);
@@ -251,9 +251,9 @@ test('StrictMode effect replay keeps one collection owner and cleans pending wor
 
 test('replacing focused contents inside the same modal restores an available control', async ({ page }) => {
   await page.evaluate(() => window.virtual.modal(true));
-  await page.getByRole('button', { name: 'Replace modal contents', exact: true }).press('Enter');
-  await expect(page.getByRole('button', { name: 'Replacement action', exact: true })).toBeAttached();
-  await expect(page.getByRole('button', { name: 'Close dialog', exact: true })).toBeFocused();
+  await control(page, 'button', { name: 'Replace modal contents', exact: true }).press('Enter');
+  await expect(control(page, 'button', { name: 'Replacement action', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Close dialog', exact: true })).toBeFocused();
 });
 
 test('data commits preserve explicit queued scroll commands', async ({ page }) => {
@@ -277,7 +277,7 @@ test('data commits preserve explicit queued scroll commands', async ({ page }) =
 
 test('row skins cannot override fixed collection placement or height', async ({ page }) => {
   await page.goto('/tests/browser/virtual/?conflict');
-  const first = page.getByRole('option', { name: 'Row 0', exact: true });
+  const first = control(page, 'option', { name: 'Row 0', exact: true });
   await expect(first).toBeAttached();
   const canvas = present(await page.locator('canvas').boundingBox(), 'bounding box');
   const row = present(await first.boundingBox(), 'bounding box');
@@ -295,7 +295,7 @@ test('native Tab return reveals a retained option without scrolling the accessib
     c.frame();
   });
   await page.getByRole('button', { name: 'Outside action', exact: true }).press('Shift+Tab');
-  const last = page.getByRole('option', { name: 'Row 39999', exact: true });
+  const last = control(page, 'option', { name: 'Row 39999', exact: true });
   await expect(last).toBeFocused();
   // Focusing an option scrolls the surface it is in until the next frame moves the list instead.
   await expect
@@ -311,20 +311,17 @@ test('native Tab return reveals a retained option without scrolling the accessib
 });
 
 test('multi-selection is independent of keyboard focus and handled keys override navigation', async ({ page }) => {
-  await expect(page.getByRole('listbox')).not.toHaveAttribute('aria-multiselectable', 'true');
   await page.goto('/tests/browser/virtual/?multi');
-  const list = page.getByRole('listbox');
-  await expect(list).toHaveAttribute('aria-multiselectable', 'true');
-  await expect(list.getByRole('option', { selected: true })).toHaveCount(2);
-  const row = page.getByRole('option', { name: 'Row 1', exact: true });
-  await expect(row).toHaveAttribute('tabindex', '0');
-  await expect(row).toHaveAttribute('aria-selected', 'false');
+  await expect(control(page, 'option', { selected: true })).toHaveCount(2);
+  const row = control(page, 'option', { name: 'Row 1', exact: true });
+  await expect(row).toHaveInfo({ tabIndex: 0 });
+  await expect(row).toHaveInfo({ selected: false });
   await row.focus();
   await page.keyboard.press('ArrowDown');
   await page.evaluate(() => window.virtual.frame());
   await expect(row).toBeFocused();
   await page.keyboard.press('ArrowUp');
-  await expect(page.getByRole('option', { name: 'Row 0', exact: true })).toBeFocused();
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toBeFocused();
   const tree = await page.evaluate(() => JSON.stringify(window.virtual.root.inspect()));
   expect(tree).toContain('Picked 0');
   expect(tree).toContain('Picked 2');
@@ -332,7 +329,7 @@ test('multi-selection is independent of keyboard focus and handled keys override
 
 test('lazy keys avoid a full scan and retained overscan absorbs small scrolls', async ({ page }) => {
   await page.goto('/tests/browser/virtual/?lazy');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toBeAttached();
   const result = await page.evaluate(() => {
     const c = window.virtual;
     c.frame();
@@ -347,12 +344,12 @@ test('lazy keys avoid a full scan and retained overscan absorbs small scrolls', 
   expect(result.retained).toBe(true);
   expect(result.reads).toBeLessThan(200);
   expect(result.errors).toEqual([]);
-  await expect(page.getByLabel('Row 39999', { exact: true })).toBeAttached();
+  await expect(control(page, 'option', { name: 'Row 39999', exact: true })).toBeAttached();
 });
 
 test('wide windows retain distant interaction key hints', async ({ page }) => {
   await page.goto('/tests/browser/virtual/?lazy&wide');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toBeAttached();
   const reads = await page.evaluate(async () => {
     const c = window.virtual;
     const focused = c.handle.focusIndex(30000);
