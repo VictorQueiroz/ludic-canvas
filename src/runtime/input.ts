@@ -252,12 +252,14 @@ export class InputSystem extends PointerRouter {
       this.pointerCancel(this.#pointerEvent(e));
     });
     // A middle click opens a link in a new tab, as on any page.
-    listen(canvas, 'auxclick', (e) => {
+    const middle = (e: MouseEvent) => {
       const node = e.button === 1 && this.enabled ? this.hit(...this.#local(e), pointerTarget) : undefined;
-      if (node?.props.role !== 'link') return;
+      if (node?.props.role !== 'link' || (e.target !== canvas && !this.#native?.owns(node))) return;
       e.preventDefault();
       this.#follow(node, { ctrlKey: true, metaKey: true, shiftKey: e.shiftKey, altKey: false });
-    });
+    };
+    listen(canvas, 'auxclick', middle);
+    listen(a11y, 'auxclick', middle);
     listen(canvas, 'focus', (e) => {
       if (this.#moving || !this.enabled || !this.#tab) return;
       // The page's Tab order has one stop for the whole interface. Enter it at the nearer end.
@@ -769,7 +771,13 @@ export class InputSystem extends PointerRouter {
       return;
     }
     if (focused && inside(focused, this.modal) && e.keyCode !== 229 && scrollByKey(focused, this.modal, e)) return;
-    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.repeat) return;
+    if (focused?.props.role === 'link' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      this.#release = e;
+      if (this.activateFocused()) e.preventDefault();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (focused && (e.key === 'Enter' || e.key === ' ')) {
       if (e.isComposing || e.keyCode === 229 || (e.key === ' ' && focused.props.role === 'link')) return;
       if (this.activateFocused()) e.preventDefault();

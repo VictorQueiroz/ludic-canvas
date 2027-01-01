@@ -84,12 +84,20 @@ function Scene({ name, behavior }: { name: string; behavior: string }) {
     }
     committed = name + (behavior ? ':' + behavior : '');
   }, [name, behavior]);
-  if (name === 'links-scroll')
+  if (name === 'links-scroll' || name === 'links-native')
     return (
-      <ScrollArea label="Pages" scrollMode="canvas" scrollHandle={outer} style={{ width: 160, height: 80 }}>
+      <ScrollArea
+        key={name}
+        label="Pages"
+        scrollMode={name === 'links-native' ? 'native' : 'canvas'}
+        scrollHandle={outer}
+        style={{ width: 160, height: 80 }}
+      >
         <View role="link" href="#page" label="Page" style={{ height: 120, flexShrink: 0 }} />
         <View style={{ height: 200, flexShrink: 0 }} />
-        <View block style={{ position: 'absolute', top: 0, left: 0, width: 30, height: 30 }} />
+        {name === 'links-scroll' && (
+          <View block style={{ position: 'absolute', top: 0, left: 0, width: 30, height: 30 }} />
+        )}
       </ScrollArea>
     );
   if (name === 'links' || name === 'links-modal')

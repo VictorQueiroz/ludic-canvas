@@ -1,4 +1,4 @@
-import { control, expect, test } from '../controls.ts';
+import { control, expect, test, type Page } from '../controls.ts';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/tests/browser/input/');
@@ -40,10 +40,9 @@ test('middle click opens the destination without calling the application', async
   }
 });
 
-test('modified and middle clicks open the link as the browser does, without pressing it', async ({ page }) => {
-  const read = control(page, 'link', { name: 'Read' });
-  // Observe the click that the browser would follow, then keep it from opening a tab.
-  await page.evaluate(() => {
+// Observe the click that the browser would follow, then keep it from opening a tab.
+const watchClicks = (page: Page) =>
+  page.evaluate(() => {
     document.addEventListener('click', (e) => {
       if (!(e.target instanceof HTMLAnchorElement) || e.defaultPrevented) return;
       const keys = (['metaKey', 'shiftKey', 'ctrlKey'] as const).filter((key) => e[key]);
@@ -51,12 +50,30 @@ test('modified and middle clicks open the link as the browser does, without pres
       e.preventDefault();
     });
   });
+
+test('a middle click opens a link in a browser-scrolled region', async ({ page }) => {
+  await page.evaluate(() => window.routing.render('links-native'));
+  await expect(page.locator('output')).toHaveText('links-native');
+  await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
+  await watchClicks(page);
+  await control(page, 'link', { name: 'Page' }).click({ button: 'middle' });
+  await expect(page.locator('body')).toHaveAttribute('data-click', '#page metaKey,ctrlKey');
+});
+
+test('modified clicks, middle clicks and modified Enter open the link as the browser does, without pressing it', async ({
+  page,
+}) => {
+  const read = control(page, 'link', { name: 'Read' });
+  await watchClicks(page);
   const body = page.locator('body');
   for (const [modifier, key] of [
     ['Meta', 'metaKey'],
     ['Shift', 'shiftKey'],
   ] as const) {
     await read.click({ modifiers: [modifier] });
+    await expect(body).toHaveAttribute('data-click', `#cancelled ${key}`);
+    await page.evaluate(() => delete document.body.dataset.click);
+    await read.press(`${modifier}+Enter`);
     await expect(body).toHaveAttribute('data-click', `#cancelled ${key}`);
   }
   await read.click({ button: 'middle' });
