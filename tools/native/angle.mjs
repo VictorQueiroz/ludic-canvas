@@ -9,7 +9,7 @@
 // arguments of the platform change.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -103,7 +103,8 @@ async function checkout(directory, { url, revision }) {
     run('git', ['init', '--quiet'], directory);
     run('git', ['fetch', '--quiet', '--depth', '1', url, revision], directory);
   }
-  run('git', ['-c', 'advice.detachedHead=false', 'checkout', '--quiet', revision], directory);
+  // By force, as windows() changes files of the sources.
+  run('git', ['-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--force', revision], directory);
 }
 
 /**
@@ -122,7 +123,11 @@ async function download(name, { url, sha256 }) {
   const digest = createHash('sha256')
     .update(await readFile(archive))
     .digest('hex');
-  if (digest !== sha256) throw new Error(`${name}: checksum mismatch`);
+  if (digest !== sha256) {
+    // Otherwise every later build would find the same bad file.
+    await rm(archive);
+    throw new Error(`${name}: checksum mismatch`);
+  }
   return archive;
 }
 
