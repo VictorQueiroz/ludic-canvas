@@ -649,8 +649,20 @@ void Application::bindTest(Engine &engine) {
   });
 }
 
-/** How long an application that is asked to end may stay busy before it is interrupted. */
+/** How long an application that is asked to end may stay busy before it is interrupted, each time. */
 constexpr int64_t patience = 5 * static_cast<int64_t>(NSEC_PER_SEC);
+
+/** Interrupts the script until its thread has ended. What runs after one interruption can be stuck as well. */
+void press(const std::weak_ptr<ScriptThread> &script) {
+  // A block would only keep the reference.
+  const auto running = script;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, patience), dispatch_get_main_queue(), ^{
+    if (const auto thread = running.lock()) {
+      thread->interrupt();
+      press(running);
+    }
+  });
+}
 
 int run(int argc, const char **argv) {
   [NSApplication sharedApplication];
@@ -672,10 +684,7 @@ int run(int argc, const char **argv) {
       thread->post([shared](Engine &engine) { shared->quit(engine); });
       thread->stop();
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, patience), dispatch_get_main_queue(), ^{
-      if (const auto thread = running.lock())
-        thread->interrupt();
-    });
+    press(running);
   };
   // Everything that a thread's start uses has to be there before it.
   std::promise<ScriptThread *> made;
