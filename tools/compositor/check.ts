@@ -5,11 +5,12 @@
 //   npm run compositor:test -- --sanitize    also with the address, undefined and thread sanitizers
 //
 // CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE of WebKit on macOS and
-// of Chrome or Edge on Windows, and Mesa on Linux. EGL names another library, and GLES its second file if it
+// of Playwright's Chromium on Windows, and Mesa on Linux. EGL names another library, and GLES its second file if it
 // has one.
 import { execFileSync } from 'node:child_process';
-import { globSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { chromium } from '@playwright/test';
 
 const root = resolve(import.meta.dirname, '../..');
 const compiler = process.env.CXX ?? 'clang++';
@@ -24,13 +25,10 @@ function graphics(): { egl: string; gles: string } {
     return { egl: angle, gles: angle };
   }
   if (process.platform === 'linux') return { egl: 'libEGL.so.1', gles: 'libGLESv2.so.2' };
-  for (const folder of [process.env.ProgramFiles, process.env['ProgramFiles(x86)']])
-    for (const browser of ['Google/Chrome', 'Microsoft/Edge']) {
-      const cwd = join(folder ?? '', browser, 'Application');
-      const egl = globSync('*/libEGL.dll', { cwd }).at(-1);
-      if (folder && egl) return { egl: join(cwd, egl), gles: join(cwd, egl, '../libGLESv2.dll') };
-    }
-  throw new Error('Found no OpenGL ES library. Set EGL, and GLES if it is another file.');
+  const browser = dirname(chromium.executablePath());
+  const egl = join(browser, 'libEGL.dll');
+  if (existsSync(egl)) return { egl, gles: join(browser, 'libGLESv2.dll') };
+  throw new Error('Found no OpenGL ES library. Run `npx playwright install chromium`, or set EGL and GLES.');
 }
 const { egl, gles } = graphics();
 

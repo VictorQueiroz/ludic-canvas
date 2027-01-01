@@ -48,7 +48,7 @@ need more than that:
 ## Test
 
 It needs Clang and CMake, and Ninja on Windows. The tests that draw use the ANGLE inside WebKit on macOS,
-the one inside Chrome or Edge on Windows, and Mesa on Linux. `--sanitize` adds the address, undefined-behavior and
+the one in Playwright's Chromium on Windows, and Mesa on Linux. `--sanitize` adds the address, undefined-behavior and
 thread sanitizers.
 
 ```sh
