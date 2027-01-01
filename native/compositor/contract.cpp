@@ -1,6 +1,5 @@
 // What the compositor's shared parts promise, without a thread, a window or a graphics card.
 #include "check.hpp"
-#include "frame.hpp"
 #include "motion/channels-impl.hpp"
 
 #include <array>
@@ -12,30 +11,13 @@ using lc::commandStride;
 using lc::DrawOp;
 using lc::Refusal;
 using lc::test::expect;
+using lc::test::Writer;
 
 using Image = std::shared_ptr<int>;
 struct Run {
   std::vector<int> fragments;
 };
 using Reader = lc::FrameReader<Image, std::shared_ptr<const Run>>;
-
-struct Writer {
-  std::vector<float> data;
-  Writer &write(DrawOp op, std::initializer_list<float> fields = {}) {
-    const auto at = data.size();
-    data.resize(at + commandStride);
-    data[at] = static_cast<float>(op);
-    std::ranges::copy(fields, data.begin() + static_cast<std::ptrdiff_t>(at) + 1);
-    return *this;
-  }
-  Writer &open(float id, float x = 0, DrawOp op = DrawOp::layerOpen) {
-    return write(op, {id, x, 0, 10, 10, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0});
-  }
-  Writer &reuse(float id, float x = 0) { return open(id, x, DrawOp::layerReuse); }
-  Writer &close() { return write(DrawOp::layerClose); }
-  Writer &rect(float x) { return write(DrawOp::rect, {x, 0, 1, 1, 1, 1, 1, 1}); }
-  Writer &image(float slot) { return write(DrawOp::image, {0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, slot}); }
-};
 
 Refusal read(const Reader::Picture &previous, const Writer &frame, Reader::Picture &next,
              const Reader::Images &images = {}, std::span<const std::uint32_t> resources = {}) {

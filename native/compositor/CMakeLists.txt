@@ -16,14 +16,24 @@ add_library(compositor_motion STATIC ../engine/motion/curves.cpp ../engine/motio
 target_include_directories(compositor_motion PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../engine")
 target_compile_options(compositor_motion PUBLIC -ffp-contract=off)
 
+add_library(compositor_core STATIC compositor.cpp scene.cpp scroll.cpp)
+target_link_libraries(compositor_core PUBLIC compositor_motion)
+# WebAssembly has no exceptions, so the compiler refuses them everywhere.
+target_compile_options(compositor_core PUBLIC -fno-exceptions)
+find_package(Threads REQUIRED)
+add_library(compositor_thread STATIC executor.cpp)
+target_link_libraries(compositor_thread PUBLIC compositor_core Threads::Threads)
+
 add_executable(compositor-contract contract.cpp)
-target_link_libraries(compositor-contract PRIVATE compositor_motion)
-# WebAssembly has none, so the compiler refuses them everywhere.
-target_compile_options(compositor-contract PRIVATE -fno-exceptions)
+target_link_libraries(compositor-contract PRIVATE compositor_core)
+add_executable(executor-contract executor-contract.cpp)
+target_link_libraries(executor-contract PRIVATE compositor_thread)
 # The macOS host's own contract for the shared frame reader.
 add_executable(display-list-contract ../portable/layer-test.cpp)
-lc_strict_warnings(compositor_motion compositor-contract display-list-contract)
+lc_strict_warnings(compositor_motion compositor_core compositor_thread executor-contract
+  compositor-contract display-list-contract)
 
 enable_testing()
 add_test(NAME compositor-contract COMMAND compositor-contract)
+add_test(NAME executor-contract COMMAND executor-contract)
 add_test(NAME display-list-contract COMMAND display-list-contract)

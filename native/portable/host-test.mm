@@ -194,7 +194,7 @@ int main() try {
       otherArea.selectedRange = NSMakeRange(2, 4);
 
       std::array<uint8_t, Batch::size + 2 * Record::size> packet{};
-      Batch::write(packet.data(), version, packet.size(), 2);
+      Batch::write(packet.data(), semanticVersion, packet.size(), 2);
       auto *removal = packet.data() + Batch::size;
       for (const unsigned key : {1U, 2U}) {
         Record::write(removal, Record::size, Kind::Remove, key, 0, 0);

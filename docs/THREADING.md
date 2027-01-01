@@ -426,6 +426,28 @@ The maintainer approved all six recommendations.
 | 5   | Make it the web default only after phase 3, with evidence from real phones and displays                     |
 | 6   | Replace Skia in the native host once images and effects match                                               |
 
+## What phase 1 found
+
+Moving the prototype into [native/compositor](../native/compositor) showed five
+places where it was wrong or the design was silent. The measurements above do not
+depend on them.
+
+- **A refused frame was lost in silence.** Later frames then built on a picture
+  that was never shown. Now every commit names the commit its layer references
+  mean. If that is not the one on screen, it is refused too, and each refusal is
+  reported. The application recovers with a commit that holds every layer in full.
+- **A finished animation never gave its layer back.** It now follows the contract
+  the browser renderer already has: the end value holds until a change without
+  motion clears it.
+- **Scroll state outlived its layer.** A region now ends with the commit that no
+  longer lists it. Input for a region that is gone does nothing, because input
+  from another thread can always arrive late.
+- **Shrinking content was not covered.** Content that shrinks while it is scrolled
+  past its new end now springs back, and the main thread is told, because a commit
+  can change a scroll just as input can.
+- **Reduced motion did not reach scrolling.** It now stops coasting, as the
+  browser renderer does.
+
 ## Repeat the measurements
 
 ```sh
