@@ -145,6 +145,8 @@ await build({
 });
 await run(join(hermesBuild, 'bin/hermes'), [
   '-O',
+  // Or closures of a loop would all see its last turn.
+  '-Xes6-block-scoping',
   '-emit-binary',
   '-out',
   join(bundle, 'app.hbc'),

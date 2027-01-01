@@ -20,6 +20,9 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
     checks++;
     if (!value) throw new Error(message);
   };
+  const kept: (() => number)[] = [];
+  for (const value of [1, 2, 3]) kept.push(() => value);
+  check(kept.map((read) => read()).join() === '1,2,3', 'Each turn of a loop has its own variable');
   const layout = await createLayout();
   const parent = layout.create(),
     child = layout.create();
