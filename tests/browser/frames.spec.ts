@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const surface = { x: 0, y: 0, width: 400, height: 300 };
+const surface = { x: 0, y: 0, width: 360, height: 300 };
 const shot = (page: Page) => page.screenshot({ clip: surface });
 const count = async (page: Page) => Number.parseInt(await page.locator('output').innerText());
 /** Waits until the root asks for nothing more, then checks that it was right: another frame draws the same. */
@@ -57,6 +57,9 @@ for (const [name, query] of [
           const field = document.querySelector('input')?.getBoundingClientRect();
           return [(field?.x ?? NaN) - (canvas?.x ?? 0), (field?.y ?? NaN) - (canvas?.y ?? 0)].map(Math.round);
         });
+      // A canvas that leaves the pointer wakes the root by that alone.
+      await page.mouse.move(700, 290);
+      await settled(page);
       const before = await offset();
       await act(page, 'move');
       await page.waitForTimeout(100);
@@ -80,7 +83,7 @@ for (const [name, query] of [
       await act(page, 'resize');
       await expect.poll(() => page.locator('canvas').first().getAttribute('width')).not.toBeNull();
       const density = await page.evaluate(() => Math.min(2, devicePixelRatio));
-      await expect(page.locator('canvas').first()).toHaveAttribute('width', String(Math.round(320 * density)));
+      await expect(page.locator('canvas').first()).toHaveAttribute('width', String(Math.round(300 * density)));
       await settled(page);
     });
   });

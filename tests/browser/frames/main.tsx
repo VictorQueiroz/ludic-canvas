@@ -37,10 +37,10 @@ const actions: Record<string, () => void> = {
   scroll: () => scroll.scrollTo(130),
   focus: () => ui.focus('target'),
   move() {
-    canvas.style.cssText += 'position: absolute; left: 30px; top: 50px';
+    canvas.style.cssText += 'position: relative; left: 30px; top: 50px';
   },
   resize() {
-    canvas.style.width = '320px';
+    canvas.style.width = '300px';
   },
 };
 function Scene() {
