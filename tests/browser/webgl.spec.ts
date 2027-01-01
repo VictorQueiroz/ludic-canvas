@@ -94,6 +94,59 @@ test('shared WebGL 2 paints over engine state without stealing its VAO or unpack
 });
 
 for (const backend of ['webgl', 'webgl2'] as const) {
+  test(`${backend} large borders match the same border drawn whole`, async ({ page }) => {
+    const result = await page.evaluate(async (backend) => {
+      const { UiBatch } = await import('../../src/gfx/batch.ts');
+      const canvas = document.createElement('canvas');
+      canvas.width = 200;
+      canvas.height = 160;
+      const gl = canvas.getContext(backend, { antialias: false }) as WebGLRenderingContext | null;
+      if (!gl) return null;
+      const batch = new UiBatch(gl);
+      const read = () => {
+        const pixels = new Uint8Array(200 * 160 * 4);
+        gl.readPixels(0, 0, 200, 160, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return pixels;
+      };
+      const results = [];
+      for (const [x, y, w, h, radius, width] of [
+        [10, 10, 180, 140, 0, 1],
+        [10, 11, 177, 139, 16, 4],
+        [10.3, 9.6, 178.5, 139.2, 12, 1],
+        [10.5, 10.25, 177, 141, 24, 6],
+        [12.7, 8.1, 170.3, 143.9, 3, 9.5],
+        // Too little would be left out: this one is drawn whole.
+        [20, 20, 40, 30, 4, 2],
+      ] as const) {
+        const color = [0.5, 0.25, 0, 0.5] as const;
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        batch.begin(200, 160, 0);
+        batch.ring(x, y, w, h, color, radius, width);
+        batch.end();
+        const quads = batch.submittedQuads;
+        const actual = read();
+        // The distance of each pixel's center from the rounded box, as the shader computes it.
+        let difference = 0;
+        for (let row = 0; row < 160; row++)
+          for (let column = 0; column < 200; column++) {
+            const qx = Math.abs(column + 0.5 - x - w / 2) - w / 2 + radius;
+            const qy = Math.abs(159.5 - row - y - h / 2) - h / 2 + radius;
+            const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
+            const coverage = Math.min(Math.max(Math.min(0.5 - d, 0.5 + d + width), 0), 1);
+            const red = actual[(row * 200 + column) * 4] ?? NaN;
+            difference = Math.max(difference, Math.abs(red - 127.5 * coverage));
+          }
+        results.push({ quads, difference, whole: [x, y, w, h].every(Number.isInteger) });
+      }
+      batch.dispose();
+      return results;
+    }, backend);
+    test.skip(!result, 'WebGL unavailable');
+    const drawn = present(result, 'result');
+    expect(drawn.map(({ quads }) => quads)).toEqual([4, 4, 4, 4, 4, 1]);
+    // A rasterizer may move fractional corners to its own grid of at least 1/16 pixel.
+    for (const { difference, whole } of drawn) expect(difference).toBeLessThanOrEqual(whole ? 1 : 127.5 / 16);
+  });
   test(`${backend} instanced rectangles match indexed pixels and isolate shared attribute divisors`, async ({
     page,
   }) => {

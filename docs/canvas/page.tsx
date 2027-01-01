@@ -441,7 +441,8 @@ function Surface({ store, page, settled }: { store: DocsStore; page: Page; settl
   const content = page.main?.element;
   const aside = page.aside && <Node store={store} block={page.aside} room={full} />;
   return (
-    <View style={{ width: page.width, height: page.height, overflow: 'hidden', background: palette.page }}>
+    // The root clears to the page's color. Painting it again would shade every pixel twice per scrolled frame.
+    <View style={{ width: page.width, height: page.height, overflow: 'hidden' }}>
       <View
         onLayout={(box) => setLength(box.height)}
         style={{
