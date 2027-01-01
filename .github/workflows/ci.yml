@@ -19,6 +19,7 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       verify: ${{ steps.plan.outputs.verify }}
       wasm: ${{ steps.plan.outputs.wasm }}
+      native-linux: ${{ steps.plan.outputs.native-linux }}
       native-macos: ${{ steps.plan.outputs.native-macos }}
       native-windows: ${{ steps.plan.outputs.native-windows }}
       browser-tests: ${{ steps.plan.outputs.browser-tests }}
@@ -35,6 +36,77 @@ jobs:
         run: node tools/ci/run.mjs plan
         env:
           CI_FULL: ${{ inputs.full }}
+  native-linux:
+    needs: plan
+    if: needs.plan.outputs.native-linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      LUDIC_NATIVE_JOBS: 4
+      CC: clang-18
+      CXX: clang++-18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The last two lines are for the tests: a display with a window manager, tools that act as a user and as
+      # a screen reader, and a debugger for a host that hangs.
+      - name: Install GTK, ICU and what the tests use
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            ninja-build libgtk-4-dev libicu-dev libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri \
+            xvfb openbox xdotool wmctrl dbus at-spi2-core python3-gi gir1.2-atspi-2.0 \
+            gdb fonts-dejavu-core adwaita-icon-theme
+      - name: Cache Hermes and Yoga
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: .toolchain/native
+          key: native-linux-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/native/dependencies.json', 'tools/native/parts.mjs') }}
+      - name: Build Hermes, Yoga and the Linux host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/native/ci
+          node tools/ci/gate.ts 'Linux host build' -- npm run native:build:desktop 2>&1 | tee build/native/ci/linux-build.log
+      - name: Analyze the Linux host with clang-tidy
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- desktop desktop-linux 2>&1 | tee build/native/ci/linux-lint.log
+      # Software drawing on a display that nobody sees. It proves no timing.
+      - name: Check windows, input, text fields and accessibility
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GDK_BACKEND: x11
+          GTK_A11Y: atspi
+        run: |
+          set -euo pipefail
+          # Ubuntu lets a debugger attach only to its own children, which the host is not.
+          sudo sysctl kernel.yama.ptrace_scope=0
+          node tools/ci/gate.ts 'Linux host' -- dbus-run-session -- xvfb-run --auto-servernum bash -c 'openbox & npm run native:test:desktop' 2>&1 | tee build/native/ci/linux-test.log
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: native-linux-report
+          path: |
+            build/native/ci/
+            build/native/desktop-contracts/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: ci-stats-native-linux
+          path: build/ci/
+          if-no-files-found: ignore
+          retention-days: 14
   native-macos:
     needs: plan
     if: needs.plan.outputs.native-macos == 'true'
@@ -435,7 +507,7 @@ jobs:
   # missing results, failures and cancellations must block the pull request.
   browser:
     if: ${{ always() }}
-    needs: [plan, verify, native-macos, native-windows, browser-tests, browser-webkit]
+    needs: [plan, verify, native-linux, native-macos, native-windows, browser-tests, browser-webkit]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

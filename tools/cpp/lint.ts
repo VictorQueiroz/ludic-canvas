@@ -116,6 +116,26 @@ const projects: Record<string, Project> = {
         ? { args: [] }
         : { missing: 'needs pkg-config and the HarfBuzz development files' },
   },
+  desktop: {
+    source: 'native/desktop',
+    // Without what is inside its directories.
+    sources: [':(glob)native/desktop/*.cpp'],
+    configure: () =>
+      existsSync(join(toolchain, 'native/hermes-build'))
+        ? { args: ['-G', 'Ninja'] }
+        : { missing: 'needs the dependencies `npm run native:build:desktop` prepares' },
+  },
+  'desktop-linux': {
+    source: 'native/desktop',
+    sources: ['native/desktop/linux/*.cpp'],
+    configure: () => {
+      if (process.platform !== 'linux') return { missing: 'needs Linux' };
+      if (!succeeds('pkg-config', ['--exists', 'gtk4 >= 4.14'])) return { missing: 'needs GTK 4.14 or newer' };
+      return existsSync(join(toolchain, 'native/hermes-build'))
+        ? { args: ['-G', 'Ninja'] }
+        : { missing: 'needs the dependencies `npm run native:build:desktop` prepares' };
+    },
+  },
   portable: {
     source: 'native/portable',
     sources: ['native/portable/*.cpp', 'native/portable/*.mm'],

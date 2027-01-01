@@ -54,6 +54,11 @@ add_executable(executor-contract executor-contract.cpp)
 target_link_libraries(executor-contract PRIVATE compositor_thread)
 add_library(compositor_offscreen STATIC egl.cpp offscreen.cpp)
 target_link_libraries(compositor_offscreen PUBLIC compositor_core ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Windows>:user32>)
+# A root for a window that shows finished pictures itself.
+add_library(compositor_pictures STATIC picture-root.cpp root-model.cpp)
+target_link_libraries(compositor_pictures PUBLIC compositor_offscreen compositor_thread)
+add_executable(root-contract root-contract.cpp)
+target_link_libraries(root-contract PRIVATE compositor_pictures)
 add_executable(gl-contract gl-contract.cpp)
 target_link_libraries(gl-contract PRIVATE compositor_offscreen compositor_thread compositor_glyphs)
 add_executable(capture capture.cpp)
@@ -67,12 +72,13 @@ if(APPLE)
 endif()
 # The macOS host's own contract for the shared frame reader.
 add_executable(display-list-contract ../portable/layer-test.cpp)
-lc_strict_warnings(compositor_offscreen gl-contract capture compositor_thread executor-contract
+lc_strict_warnings(compositor_pictures root-contract compositor_offscreen gl-contract capture compositor_thread executor-contract
   compositor-contract display-list-contract)
 
 enable_testing()
 add_test(NAME compositor-contract COMMAND compositor-contract)
 add_test(NAME executor-contract COMMAND executor-contract)
+add_test(NAME root-contract COMMAND root-contract)
 add_test(NAME display-list-contract COMMAND display-list-contract)
 # ANGLE or Mesa. Without them, the tests that draw are left out.
 set(LC_EGL "" CACHE STRING "An EGL library")

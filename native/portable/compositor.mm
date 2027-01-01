@@ -6,7 +6,7 @@
 // each other.
 #include "app.hpp"
 #include "compositor/macos/window-root.hpp"
-#include "compositor/wire.hpp"
+#include "compositor-bindings.hpp"
 #include "compositor-text.hpp"
 #include "script-thread.hpp"
 #include "text-bindings.hpp"
@@ -168,41 +168,6 @@ using Edits = std::map<uint32_t, uint64_t>;
 @end
 
 namespace {
-/** The first field of a commit in native/compositor/wire.cpp. */
-constexpr double commitKind = 1;
-
-uint32_t checkedUnsigned(double value) {
-  if (!std::isfinite(value) || value < 0 || value > UINT32_MAX || std::floor(value) != value)
-    throw std::runtime_error("Invalid layer or field");
-  return static_cast<uint32_t>(value);
-}
-
-/** What a typed array of this type holds. */
-template <class Number> std::vector<Number> numbers(jsi::Runtime &rt, const jsi::Value &value) {
-  const auto array = value.asObject(rt);
-  const auto buffer = array.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-  const auto size = [&](const char *name) {
-    return static_cast<size_t>(array.getProperty(rt, name).asNumber());
-  };
-  const size_t offset = size("byteOffset"), bytes = size("byteLength");
-  if (size("BYTES_PER_ELEMENT") != sizeof(Number) || offset > buffer.size(rt) ||
-      bytes > buffer.size(rt) - offset || bytes > size_t{256} * 1024 * 1024)
-    throw std::runtime_error("Invalid array for the compositor");
-  std::vector<Number> result(bytes / sizeof(Number));
-  if (bytes != 0)
-    std::memcpy(result.data(), buffer.data(rt) + offset, bytes);
-  return result;
-}
-
-template <size_t width> std::vector<std::array<double, width>> rows(const std::vector<double> &values) {
-  if (values.size() % width != 0 || !std::ranges::all_of(values, [](double value) { return std::isfinite(value); }))
-    throw std::runtime_error("Invalid table for the compositor");
-  std::vector<std::array<double, width>> result(values.size() / width);
-  for (size_t i = 0; i < values.size(); i++)
-    result[i / width][i % width] = values[i];
-  return result;
-}
-
 /** Only for what the application cannot go on without, because it waits. */
 void onMain(const std::function<void()> &work) {
   __block std::exception_ptr error;
@@ -506,31 +471,7 @@ void Application::bindCompositor(Engine &engine) {
     target.root->send(compositor::AddImage{id, bitmap.width, bitmap.height, std::move(bitmap.pixels)});
     return jsi::Value(std::move(result));
   });
-  bind(engine, "compositorSend", 2, [this](auto &rt, const auto *args, size_t count) {
-    compositor::Packet packet{.fields = numbers<double>(rt, args[1]), .commands = {}, .pixels = {}};
-    if (!packet.fields.empty() && count > 2 && args[2].isObject()) {
-      if (packet.fields[0] == commitKind)
-        packet.commands = numbers<float>(rt, args[2]);
-      else
-        packet.pixels = numbers<std::uint8_t>(rt, args[2]);
-    }
-    auto message = compositor::decode(std::move(packet));
-    if (!message)
-      throw std::runtime_error("Invalid compositor message");
-    surface(args[0]).root->send(std::move(*message));
-    return jsi::Value::undefined();
-  });
-  bind(engine, "compositorResults", 1, [this](auto &rt, const auto *args, size_t) {
-    const auto results = surface(args[0]).root->drain();
-    if (results.empty())
-      return jsi::Value::undefined();
-    std::vector<double> fields;
-    compositor::encode(results, fields);
-    auto array = rt.global().getPropertyAsFunction(rt, "Float64Array").callAsConstructor(rt, double(fields.size()));
-    auto buffer = array.asObject(rt).getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-    std::memcpy(buffer.data(rt), fields.data(), fields.size() * sizeof(double));
-    return array;
-  });
+  bindMessages(engine, [this](const jsi::Value &id) -> auto & { return *surface(id).root; });
   bind(engine, "compositorRegions", 2, [this](auto &rt, const auto *args, size_t) {
     std::vector<compositor::RegionArea> regions;
     for (const auto row : rows<7>(numbers<double>(rt, args[1])))
