@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { control, expect, test } from '../controls.ts';
 import { panTouch } from './touch-pan.ts';
 import { renderedColors } from './rendered-pixels.ts';
 import { present } from '../../src/present.ts';
@@ -14,7 +14,7 @@ declare global {
 test('native scroll pixels and pointer targets stay above a positioned canvas layer', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/');
   const canvas = page.locator('body > canvas');
-  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   for (const zIndex of ['1', '9', 'auto']) {
     await canvas.evaluate((element, zIndex) => {
       element.style.position = 'relative';
@@ -40,7 +40,7 @@ test('native scroll pixels and pointer targets stay above a positioned canvas la
 
 test('a native region that turns horizontal keeps the offset queued for its new axis', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/');
-  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   const mode = () => page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode);
   // Taller than wide, so the two axes end at different offsets.
   await page.locator('body > canvas').evaluate((canvas) => {
@@ -75,7 +75,7 @@ test('a native region that turns horizontal keeps the offset queued for its new 
 
 test('a fading blocker releases native scrolling while its outgoing pixels remain on the tile', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=leaving-block');
-  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   const commit = await page.evaluate(() => {
     const c = window.nativeScrolling;
     c.pause();
@@ -116,7 +116,7 @@ test('a fading blocker releases native scrolling while its outgoing pixels remai
 
 test('native tiles repaint the final animation state after a delayed frame', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=transition-red');
-  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   const start = await page.evaluate(() => {
     const c = window.nativeScrolling;
     c.pause();
@@ -159,18 +159,20 @@ test('native tiles repaint the final animation state after a delayed frame', asy
 
 test('blocking descendants prevent activation of covered controls', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=block');
-  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   const box = present(await page.locator('body > canvas').boundingBox(), 'bounding box');
   await page.mouse.click(box.x + 200, box.y + 20);
   await page.evaluate(() => window.nativeScrolling.frame());
-  await expect(page.getByRole('button', { name: 'Row 0 selected', exact: true })).toHaveCount(0);
+  await expect(control(page, 'button', { name: 'Row 0 selected', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode)).toBe('canvas');
   expect(await page.evaluate(() => window.nativeScrolling.errors)).toEqual([]);
 });
 
 test('height-only viewport changes repaint percentage-sized native tile content', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=viewport-resize&reduced');
-  await expect(page.getByRole('button', { name: 'Percent target', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Percent target', exact: true })).toBeAttached();
+  const target = control(page, 'button', { name: 'Percent target', exact: true });
+  await expect(target).toHaveInfo({ height: 150 });
   const result = await page.evaluate(() => {
     const c = window.nativeScrolling;
     const canvas = document.querySelector<HTMLCanvasElement>('body > canvas');
@@ -184,24 +186,18 @@ test('height-only viewport changes repaint percentage-sized native tile content'
       if (!context) throw new Error('Missing 2d context');
       return [...context.getImageData(200 * dpr, 165 * dpr, 1, 1).data];
     };
-    const target = document.querySelector<HTMLButtonElement>('button[aria-label="Percent target"]');
-    if (!target) throw new Error('Missing button[aria-label="Percent target"]');
     const before = sample();
-    const beforeHeight = target.getBoundingClientRect().height;
     canvas.style.height = '700px';
     const after = sample();
     return {
       before,
       after,
-      beforeHeight,
-      afterHeight: target.getBoundingClientRect().height,
       snapshot: c.scroll.getSnapshot(),
       errors: c.errors,
     };
   });
   expect(result.snapshot.mode).toBe('native');
-  expect(result.beforeHeight).toBe(150);
-  expect(result.afterHeight).toBe(175);
+  await expect(target).toHaveInfo({ height: 175 });
   expect(result.before).not.toEqual([255, 0, 0, 255]);
   expect(result.after).toEqual([255, 0, 0, 255]);
   expect(result.errors).toEqual([]);
@@ -212,7 +208,7 @@ test('hover-only targets retain callbacks through fallback while native buttons 
 }) => {
   for (const kind of ['hover-only', 'hover-button']) {
     await page.goto(`/tests/browser/native-scrolling/?kind=${kind}`);
-    await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
     const box = present(await page.locator('body > canvas').boundingBox(), 'bounding box');
     await page.mouse.move(box.x + 200, box.y + 20);
     await expect.poll(() => page.evaluate(() => window.nativeScrolling.hoverEvents)).toContain(true);
@@ -227,7 +223,7 @@ test('hover-only targets retain callbacks through fallback while native buttons 
 
 test('a touch press on a mirrored scroll button clears cached tooltip coordinates', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=hover-button');
-  const row = page.getByRole('button', { name: 'Row 0', exact: true });
+  const row = control(page, 'button', { name: 'Row 0', exact: true });
   const hint = () => page.evaluate(() => window.nativeScrolling.root.tooltips.getSnapshot()?.text);
   await row.hover();
   await expect.poll(hint).toBe('Open');
@@ -241,41 +237,18 @@ test('a touch press on a mirrored scroll button clears cached tooltip coordinate
     clientX: box.x + 10,
     clientY: box.y + 10,
   };
-  await row.dispatchEvent('pointerdown', touch);
+  await page.locator('[data-ludic-scroll]').dispatchEvent('pointerdown', touch);
   expect(await hint()).toBeUndefined();
-  await row.dispatchEvent('pointercancel', { ...touch, buttons: 0 });
+  await page.locator('[data-ludic-scroll]').dispatchEvent('pointercancel', { ...touch, buttons: 0 });
   await page.evaluate(() => {
     window.nativeScrolling.frame();
   });
   expect(await hint()).toBeUndefined();
 });
 
-test('native controls retain Yoga geometry under document-wide button styles', async ({ page }) => {
-  for (const query of ['', '?kind=canvas']) {
-    await page.goto(`/tests/browser/native-scrolling/${query}`);
-    const row = page.getByRole('button', { name: 'Row 0', exact: true });
-    await expect(row).toBeAttached();
-    await page.addStyleTag({
-      content:
-        'button { min-width:200px; min-height:80px; max-width:240px; max-height:96px; transform:translate(20px,10px); }',
-    });
-    const boxes = await row.evaluate((element) => {
-      const canvas = document.querySelector('canvas')?.getBoundingClientRect();
-      if (!canvas) throw new Error('Missing canvas');
-      const rect = element.getBoundingClientRect();
-      return { x: rect.x - canvas.x, y: rect.y - canvas.y, width: rect.width, height: rect.height };
-    });
-    expect(boxes).toEqual({ x: 0, y: 0, width: 320, height: 40 });
-    if (!query) {
-      await row.click({ position: { x: 300, y: 20 } });
-      await expect(page.getByRole('button', { name: 'Row 0 selected', exact: true })).toBeAttached();
-    }
-  }
-});
-
 test('eligible scrolling uses actual native canvas tiles from the mounted tree', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
   const state = await page.evaluate(() => {
     const c = window.nativeScrolling;
@@ -307,8 +280,8 @@ test('scroll commands, real item state, focus reveal and teardown retain their c
     c.scroll.scrollTo(6000);
     c.frame();
   });
-  await page.getByRole('button', { name: 'Row 151', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Row 151 selected', exact: true })).toBeAttached();
+  await control(page, 'button', { name: 'Row 151', exact: true }).click();
+  await expect(control(page, 'button', { name: 'Row 151 selected', exact: true })).toBeAttached();
   await page.evaluate(() => {
     const c = window.nativeScrolling;
     c.root.focus('row-0');
@@ -337,7 +310,7 @@ test('native VirtualList fills a bounded raster window and paints a distant jump
 
 test('invalid backdrop radii do not disable native scrolling', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=invalid-blur');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
 });
 
@@ -358,12 +331,12 @@ test('unsupported arrangements preserve canvas scrolling and native surfaces sur
     'unlabeled',
   ]) {
     await page.goto(`/tests/browser/native-scrolling/?kind=${kind}`);
-    await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+    await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
     await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
     expect(await page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode)).toBe('canvas');
   }
   await page.goto('/tests/browser/native-scrolling/?shared');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
 });
 
@@ -375,24 +348,18 @@ test('presentation changes retain the offset, focused DOM control and React stat
     c.scroll.scrollTo(6000);
     c.frame();
   });
-  await page.getByRole('button', { name: 'Row 151', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Row 151 selected', exact: true })).toBeAttached();
+  const row = control(page, 'button', { name: /^Row 151/ });
+  await row.press('Enter');
+  await expect(row).toHaveInfo({ label: 'Row 151 selected', focused: true });
   await page.evaluate(() => {
-    window.nativeFocused = document.activeElement;
     window.nativeScrolling.change('canvas');
   });
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode)).toBe('canvas');
   await page.evaluate(() => window.nativeScrolling.change('simple'));
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
-  const state = await page.evaluate(() => ({
-    snapshot: window.nativeScrolling.scroll.getSnapshot(),
-    sameFocus: document.activeElement === window.nativeFocused,
-    label: document.activeElement?.getAttribute('aria-label'),
-  }));
-  expect(state.snapshot.offset).toBe(6000);
-  expect(state.sameFocus).toBe(true);
-  expect(state.label).toBe('Row 151 selected');
+  expect(await page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().offset)).toBe(6000);
+  await expect(row).toHaveInfo({ label: 'Row 151 selected', focused: true });
 });
 
 test('native surfaces and handles remain isolated across roots', async ({ page }) => {
@@ -422,7 +389,7 @@ test('native surfaces and handles remain isolated across roots', async ({ page }
 
 test('small budgets fall back and explicit unsupported native mode reports an error', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?budget=100');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
   expect(await page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode)).toBe('canvas');
   await page.goto('/tests/browser/native-scrolling/?kind=required&shared');
@@ -445,14 +412,14 @@ test('native touch panning cancels activation and a subsequent tap uses native c
   await expect(viewport).toHaveCount(1);
   await panTouch(page, viewport, 180);
   await expect.poll(() => page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().offset)).toBeGreaterThan(50);
-  await expect(page.getByRole('button', { name: /selected/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Row 6', exact: true }).tap();
-  await expect(page.getByRole('button', { name: 'Row 6 selected', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: /selected/ })).toHaveCount(0);
+  await control(page, 'button', { name: 'Row 6', exact: true }).tap();
+  await expect(control(page, 'button', { name: 'Row 6 selected', exact: true })).toBeAttached();
 });
 
 test('native anchors use the new extent before a text-scale row-height command', async ({ page }) => {
   await page.goto('/tests/browser/virtual/?native');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'option', { name: 'Row 0', exact: true })).toBeAttached();
   await page.evaluate(() => {
     const c = window.virtual;
     c.handle.scroll.scrollTo(4005);
@@ -476,7 +443,7 @@ test('native anchors use the new extent before a text-scale row-height command',
 
 test('content beyond native browser height limits retains the canvas command range', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=virtual&height=1000');
-  await expect(page.getByRole('option', { name: 'Virtual 0', exact: true })).toBeAttached();
+  await expect(control(page, 'option', { name: 'Virtual 0', exact: true })).toBeAttached();
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
   const state = await page.evaluate(() => {
     const c = window.nativeScrolling;
@@ -491,7 +458,7 @@ test('content beyond native browser height limits retains the canvas command ran
 test('a window blur clears a native press without activating the item', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?reduced');
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Row 0', exact: true }).dispatchEvent('pointerdown', {
+  await page.locator('[data-ludic-scroll]').dispatchEvent('pointerdown', {
     pointerId: 12,
     pointerType: 'touch',
     isPrimary: true,
@@ -517,7 +484,7 @@ test('a window blur clears a native press without activating the item', async ({
   });
   expect(colors.pressed[3]).toBeLessThan(present(colors.released[3], 'released entry'));
   expect(colors.errors).toEqual([]);
-  await expect(page.getByRole('button', { name: /selected/ })).toHaveCount(0);
+  await expect(control(page, 'button', { name: /selected/ })).toHaveCount(0);
 });
 
 test('text scaling refreshes native pixels without changing fixed row geometry', async ({ page }) => {
@@ -570,11 +537,11 @@ test('context loss suspends native surfaces and recovery preserves state and scr
   await page.goto('/tests/browser/native-scrolling/');
   const viewport = page.locator('[data-ludic-scroll]');
   await expect(viewport).toBeVisible();
-  await page.getByRole('button', { name: 'Row 0', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Row 0 selected', exact: true })).toBeAttached();
+  await control(page, 'button', { name: 'Row 0', exact: true }).click();
+  await expect(control(page, 'button', { name: 'Row 0 selected', exact: true })).toBeAttached();
   await page.evaluate(() => window.nativeScrolling.contextLoss.loseContext());
   await expect(viewport).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Row 0 selected', exact: true, includeHidden: true })).toBeHidden();
+  await expect(control(page, 'button', { name: 'Row 0 selected', exact: true })).toBeDisabled();
   await page.evaluate(() => window.nativeScrolling.contextLoss.restoreContext());
   await expect(viewport).toBeVisible();
   await page.evaluate(() => {
@@ -582,8 +549,8 @@ test('context loss suspends native surfaces and recovery preserves state and scr
     c.scroll.scrollTo(400);
     c.frame();
   });
-  await page.getByRole('button', { name: 'Row 11', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Row 11 selected', exact: true })).toBeAttached();
+  await control(page, 'button', { name: 'Row 11', exact: true }).click();
+  await expect(control(page, 'button', { name: 'Row 11 selected', exact: true })).toBeAttached();
   expect(await page.evaluate(() => window.nativeScrolling.errors)).toEqual([]);
 });
 
@@ -644,7 +611,7 @@ for (const [kind, source, overwrite] of [
 
 test('a hidden row stops invalidating tiles when its longer color transition ends', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=transition-green');
-  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   const start = await page.evaluate(() => {
     const c = window.nativeScrolling;
     c.pause();
@@ -667,7 +634,7 @@ test('a hidden row stops invalidating tiles when its longer color transition end
 test('a live browser reduction request settles active tiles even with a custom preset', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/tests/browser/native-scrolling/?kind=transition-red&follow-motion');
-  await expect(page.getByRole('button', { name: 'Row 0', exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   const committed = await page.evaluate(() => {
     const c = window.nativeScrolling;
     c.pause();
@@ -700,7 +667,7 @@ test('only a pointer-lit ancestor requires canvas presentation', async ({ page }
   await page.goto('/tests/browser/native-scrolling/?light=fixed');
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(1);
   await page.goto('/tests/browser/native-scrolling/?light=pointer');
-  await expect(page.getByLabel('Row 0', { exact: true })).toBeAttached();
+  await expect(control(page, 'button', { name: 'Row 0', exact: true })).toBeAttached();
   expect(await page.evaluate(() => window.nativeScrolling.scroll.getSnapshot().mode)).toBe('canvas');
   await expect(page.locator('[data-ludic-scroll]')).toHaveCount(0);
   await page.goto('/tests/browser/native-scrolling/?kind=required&light=pointer');
@@ -712,7 +679,7 @@ test('only a pointer-lit ancestor requires canvas presentation', async ({ page }
 test('native scrolling refreshes the tooltip beneath a stationary pointer', async ({ page }) => {
   await page.goto('/tests/browser/native-scrolling/?kind=hover-button');
   const hint = () => page.evaluate(() => window.nativeScrolling.root.tooltips.getSnapshot()?.text);
-  await page.getByRole('button', { name: 'Row 0', exact: true }).hover();
+  await control(page, 'button', { name: 'Row 0', exact: true }).hover();
   await expect.poll(hint).toBe('Open');
   const viewport = page.locator('[data-ludic-scroll]').first();
   await viewport.evaluate((el) => {

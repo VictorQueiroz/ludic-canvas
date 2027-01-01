@@ -263,7 +263,7 @@ export interface Interactive {
   hoverStyle?: Partial<VisualStyle<number> & TextVisualStyle & ImageVisualStyle>;
   pressStyle?: Partial<VisualStyle<number>>;
   disabled?: boolean;
-  /** Accessible name; pressable nodes get an invisible DOM button mirror. */
+  /** Names a control: a pressable or focusable node takes the keyboard only with a label, its own or its text's. */
   label?: string;
   hotkey?: string; // e.g. "1", "Escape", "Enter"
   pointerEvents?: 'auto' | 'none' | 'box-none';

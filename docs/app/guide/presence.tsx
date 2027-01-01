@@ -5,8 +5,7 @@ export function Presence() {
     <>
       <p>
         Spread a transition on the element you conditionally render. Keep its parent mounted. On removal, the siblings
-        reflow immediately. The departing subtree still paints but no longer receives input, focus or accessibility
-        actions.
+        reflow immediately. The departing subtree still paints but no longer receives input or focus actions.
       </p>
       <p>
         React still runs cleanup on removal. Keep resources needed by the exit in a surviving parent. For example, call{' '}

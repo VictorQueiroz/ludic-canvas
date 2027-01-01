@@ -13,8 +13,8 @@ export function Architecture() {
       <p>
         The React reconciler owns a retained host tree. Each host node owns a Yoga layout node. After layout, boxes are
         read in one batch from WebAssembly memory. The painter traverses the tree, animates visual values and sends
-        primitive quads to a WebGL batch. Pointer input hit-tests the most recently painted frame. A separate DOM mirror
-        provides keyboard controls.
+        primitive quads to a WebGL batch. Pointer input hit-tests the most recently painted frame. The canvas itself
+        takes the keyboard and keeps track of the focused control.
       </p>
       <p>
         The package owns UI infrastructure. Applications own domain models, state, persistence, audio, scene effects and

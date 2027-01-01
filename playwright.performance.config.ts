@@ -3,6 +3,8 @@ import { defineConfig } from '@playwright/test';
 /** Operator acquisition only. No software GPU flags, retries or shared user profile. */
 export default defineConfig({
   testDir: './tests/benchmarks',
+  // Vitest owns the `.test.ts` files there.
+  testMatch: '**/*.spec.ts',
   outputDir: 'build/performance-browser',
   timeout: 300000,
   workers: 1,
