@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createRef } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { validateFontMetrics, View, type NodeHandle } from '../src/core.ts';
+import { validateFontMetrics, Text, View, type NodeHandle } from '../src/core.ts';
 import { createNativeUI } from '../src/platform/native.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -38,10 +38,43 @@ function install(textVersion?: number) {
   return bridge;
 }
 
-test.each([undefined, 0, 2])('rejects unsupported native text version %s before allocating a surface', (version) => {
+test.each([undefined, 0, 2, 3])('rejects unsupported native text version %s before allocating a surface', (version) => {
   const bridge = install(version);
   expect(() => createNativeUI({ nativeText: true, autoStart: false })).toThrow(/Native text unavailable/);
   expect(bridge.createSurface).not.toHaveBeenCalled();
+});
+
+test('negotiates paragraph shaping separately from plain native runs', async () => {
+  const bridge = install(2);
+  Object.assign(bridge, { drawVersion: 2 });
+  expect(() => createNativeUI({ nativeText: true })).toThrow(/Native text unavailable/);
+  const shapeTextSpans = vi.fn(() => ({
+    id: 17,
+    width: 18,
+    height: 14,
+    runs: [{ span: 0, line: 0, x0: 0, x1: 18, lead: 0, tail: 0, baseline: 11, size: 14, ascender: -11, descender: 3 }],
+  }));
+  Object.assign(bridge, { shapeTextSpans });
+  const ui = createNativeUI({ nativeText: true, autoStart: false });
+  const ref = createRef<NodeHandle>();
+  ui.render(
+    <Text ref={ref} spans={[{ start: 0, end: 3, style: { color: '#ff0000' } }]}>
+      abc
+    </Text>,
+  );
+  await vi.waitFor(() => expect(ref.current).not.toBeNull(), { interval: 2 });
+  ui.frame();
+  expect(shapeTextSpans).toHaveBeenCalledWith(
+    7,
+    'abc',
+    expect.objectContaining({ spans: [{ start: 0, end: 3 }] }),
+    100,
+    0,
+    false,
+  );
+  expect(bridge.shapeText).not.toHaveBeenCalled();
+  ui.destroy();
+  expect(bridge.releaseText).toHaveBeenCalledWith(7, 17);
 });
 
 test('forwards focused caret changes in logical surface coordinates and clears the caret on disposal', async () => {

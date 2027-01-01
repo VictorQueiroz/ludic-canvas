@@ -26,7 +26,7 @@ export interface FlatSpans {
 const index = (value: number) => Number.isInteger(value) && value >= 0;
 const spacing = (value: number | undefined) => value === undefined || (Number.isFinite(value) && value >= 0);
 
-export function flattenSpans(spans: readonly TextSpan[], scale: number): FlatSpans | undefined {
+export function flattenSpans(spans: readonly TextSpan[], scale: number, native = false): FlatSpans | undefined {
   const used: TextSpan[] = [];
   const edges = new Set<number>();
   for (const span of spans) {
@@ -60,6 +60,7 @@ export function flattenSpans(spans: readonly TextSpan[], scale: number): FlatSpa
     shape.push({
       start,
       end,
+      ...(native && style.weight !== undefined ? { weight: style.weight } : {}),
       ...(pads.length ? { pads } : {}),
       ...(style.fontFamily !== undefined ? { font: style.fontFamily } : {}),
       ...(style.fontSize !== undefined ? { size: style.fontSize * scale } : {}),
@@ -99,7 +100,7 @@ export interface SpanMark {
 }
 
 /** The backgrounds, then the lines, of a shaped text in its own coordinates. */
-export function spanMarks(shaped: ShapedText, paint: readonly SpanPaint[]): SpanMark[] {
+export function spanMarks(shaped: Pick<ShapedText, 'runs'>, paint: readonly SpanPaint[]): SpanMark[] {
   const boxes: SpanMark[] = [];
   const lines: SpanMark[] = [];
   let open: { mark: SpanMark; box: SpanBox; line: number; end: number } | undefined;

@@ -1382,68 +1382,8 @@ export class Painter {
   ) {
     const f = this.#f;
     const d = f.dpr;
-    if (node.ctx.nativeText) {
-      if (!f.batch.textRun) return;
-      const plain = cached && 'id' in cached && opacity === 1 ? cached : undefined;
-      // Shaping keeps the run alive while it is outside the clip.
-      const run = plain ?? known(node.nativeShape(node.box.w, 1), 'native text run');
-      const size = node.textStyle().size * scale;
-      const around = spill(node.textStyle(), node.text.length) * scale;
-      const [start, end] = lineReach(style.textAlign, run.width, node.box.w);
-      const [left, wide, high] = [x + start * scale, (end - start) * scale, run.height * scale];
-      if (this.#recording) this.#cache.text(left, y, wide, high, around);
-      if (!this.#overlaps(clip, left - around, y - around, left + wide + around, y + high + around)) return;
-      if (plain) {
-        f.batch.textRun(plain.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
-        return;
-      }
-      const fade = (color: Rgba): Rgba => [
-        color[0] * opacity,
-        color[1] * opacity,
-        color[2] * opacity,
-        color[3] * opacity,
-      ];
-      const selection = node.props.nativeSelection;
-      if (selection) {
-        const caret = selection.start === selection.end;
-        const color = fade(this.#color(caret ? selection.caretColor : selection.color));
-        for (const [rx, ry, rw, rh] of node.ctx.nativeText.range(run.id, selection.start, selection.end)) {
-          f.batch.rect(
-            (x + rx * scale) * d,
-            (y + ry * scale) * d,
-            caret ? Math.max(1, d) : rw * scale * d,
-            rh * scale * d,
-            color,
-          );
-        }
-      }
-      if (style.shadow) {
-        const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
-        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, size * 0.04)) * d, scale * d, shadow, shadow);
-      }
-      const color = statePaint('color', stateColor('color', style.color ?? f.textColor));
-      const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
-      f.batch.textRun(run.id, x * d, y * d, scale * d, color, emphasis);
-      return;
-    }
-    const ts = node.textStyle();
-    const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
-    const size = ts.size * scale;
-    // Decoration and shadows may leave the glyphs and lines by less than the text's largest size, and
-    // backgrounds by their padding too.
-    const spans = shaped.runs && node.spanPaint();
-    const around =
-      (ts.spans ?? []).reduce((most, span) => Math.max(most, (span.size ?? 0) * scale), size) +
-      (spans ?? []).reduce((most, { box }) => Math.max(most, (box?.paddingY ?? 0) * scale), 0);
-    const [x0, y0, x1, y1] = ink(shaped);
-    const [left, top, wide, high] = [x + x0 * scale, y + y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale];
-    if (this.#recording) this.#cache.text(left, top, wide, high, around);
-    if (!this.#overlaps(clip, left - around, top - around, left + wide + around, top + high + around)) return shaped;
-    const range = (font: ReturnType<typeof f.fonts.get>, own?: number) =>
-      Math.max(1, font.distanceRange * (((own === undefined ? size : own * scale) * d) / font.atlasEm));
     const base = stateColor('color', style.color ?? f.textColor);
-    const marks = spans && spanMarks(shaped, spans);
-    const mark = (line: boolean) => {
+    const mark = (line: boolean, marks: ReturnType<typeof spanMarks> | undefined) => {
       for (const m of marks ?? []) {
         if (m.line !== line) continue;
         const [left, right] = [Math.round((x + m.x * scale) * d), Math.round((x + (m.x + m.w) * scale) * d)];
@@ -1464,7 +1404,83 @@ export class Painter {
         );
       }
     };
-    mark(false);
+    if (node.ctx.nativeText) {
+      if (!f.batch.textRun) return;
+      const plain = cached && 'id' in cached && opacity === 1 ? cached : undefined;
+      // Shaping keeps the run alive while it is outside the clip.
+      const run = plain ?? known(node.nativeShape(node.box.w, 1), 'native text run');
+      const ts = node.textStyle();
+      const size = ts.size * scale;
+      const spans = run.runs && node.spanPaint();
+      let reach = spill(ts, node.text.length);
+      if (spans && ts.spans) {
+        reach = ts.spans.reduce((most, s) => Math.max(most, s.size ?? 0), reach);
+        reach += spans.reduce((most, s) => Math.max(most, s.box?.paddingY ?? 0), 0);
+      }
+      const around = reach * scale;
+      const [start, end] = lineReach(style.textAlign, run.width, node.box.w);
+      const [left, wide, high] = [x + start * scale, (end - start) * scale, run.height * scale];
+      if (this.#recording) this.#cache.text(left, y, wide, high, around);
+      if (!this.#overlaps(clip, left - around, y - around, left + wide + around, y + high + around)) return;
+      if (plain && !run.runs) {
+        f.batch.textRun(plain.id, x * d, y * d, scale * d, this.#color(style.color), this.#color(f.emphasisColor));
+        return;
+      }
+      const fade = (color: Rgba): Rgba => [
+        color[0] * opacity,
+        color[1] * opacity,
+        color[2] * opacity,
+        color[3] * opacity,
+      ];
+      const marks = spans && spanMarks(run, spans);
+      mark(false, marks);
+      const selection = node.props.nativeSelection;
+      if (selection) {
+        const caret = selection.start === selection.end;
+        const color = fade(this.#color(caret ? selection.caretColor : selection.color));
+        for (const [rx, ry, rw, rh] of node.ctx.nativeText.range(run.id, selection.start, selection.end)) {
+          f.batch.rect(
+            (x + rx * scale) * d,
+            (y + ry * scale) * d,
+            caret ? Math.max(1, d) : rw * scale * d,
+            rh * scale * d,
+            color,
+          );
+        }
+      }
+      if (style.shadow) {
+        const shadow: Rgba = [0, 0, 0, 0.7 * opacity];
+        f.batch.textRun(run.id, x * d, (y + Math.max(1.5, size * 0.04)) * d, scale * d, shadow, shadow);
+      }
+      mark(true, marks);
+      const emphasis = fade(this.#color(style.emphasisColor ?? f.emphasisColor));
+      if (run.runs) {
+        if (!f.batch.textFragment) throw new Error('Native spans require a textFragment renderer');
+        for (const [index, fragment] of run.runs.entries()) {
+          const own = spans?.[fragment.span]?.color;
+          const color = own === undefined ? statePaint('color', base) : fade(this.#color(own));
+          f.batch.textFragment(run.id, index, x * d, y * d, scale * d, color, own === undefined ? emphasis : color);
+        }
+      } else f.batch.textRun(run.id, x * d, y * d, scale * d, statePaint('color', base), emphasis);
+      return;
+    }
+    const ts = node.textStyle();
+    const shaped = cached && 'glyphs' in cached ? cached : f.fonts.shape(node.text, ts, node.box.w);
+    const size = ts.size * scale;
+    // Decoration and shadows may leave the glyphs and lines by less than the text's largest size, and
+    // backgrounds by their padding too.
+    const spans = shaped.runs && node.spanPaint();
+    const around =
+      (ts.spans ?? []).reduce((most, span) => Math.max(most, (span.size ?? 0) * scale), size) +
+      (spans ?? []).reduce((most, { box }) => Math.max(most, (box?.paddingY ?? 0) * scale), 0);
+    const [x0, y0, x1, y1] = ink(shaped);
+    const [left, top, wide, high] = [x + x0 * scale, y + y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale];
+    if (this.#recording) this.#cache.text(left, top, wide, high, around);
+    if (!this.#overlaps(clip, left - around, top - around, left + wide + around, top + high + around)) return shaped;
+    const range = (font: ReturnType<typeof f.fonts.get>, own?: number) =>
+      Math.max(1, font.distanceRange * (((own === undefined ? size : own * scale) * d) / font.atlasEm));
+    const marks = spans && spanMarks(shaped, spans);
+    mark(false, marks);
     const emph = this.#color(style.emphasisColor ?? f.emphasisColor);
     const weight = style.weight ?? 0;
     const oy = 0;
@@ -1522,7 +1538,7 @@ export class Painter {
         );
       }
     }
-    mark(true);
+    mark(true, marks);
     for (const g of shaped.glyphs) {
       if (
         (clip || this.#layer?.cull) &&

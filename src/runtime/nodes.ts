@@ -577,8 +577,9 @@ export class HostNode {
     const scale = this.ctx.textScale;
     const known = this.#textPart.spans;
     if (known?.source === source && known?.scale === scale) return known.flat;
-    if (source?.length && this.ctx.nativeText) throw new Error('Text spans require atlas text');
-    let flat = source?.length ? flattenSpans(source, scale) : undefined;
+    let flat = source?.length ? flattenSpans(source, scale, Boolean(this.ctx.nativeText)) : undefined;
+    if (flat && this.ctx.nativeText && !this.ctx.nativeText.shapeSpans)
+      throw new Error('Text spans require native shapeSpans or atlas text');
     // New colors alone keep the shaped text.
     if (flat && known?.flat && sameShape(flat, known.flat)) flat = { ...flat, shape: known.flat.shape };
     this.#textPart.spans = { source, scale, flat };
@@ -674,7 +675,14 @@ export class HostNode {
       }
       return cached.run;
     }
-    const run = provider.shape(text, style, width, weight, selection);
+    const run =
+      style.spans && provider.shapeSpans
+        ? provider.shapeSpans(text, style, width, weight, selection)
+        : provider.shape(text, style, width, weight, selection);
+    if (style.spans && !Array.isArray(run.runs)) {
+      provider.release(run.id);
+      throw new Error('Native shapeSpans must return paragraph fragments');
+    }
     const previous = this.#textPart.nativeRuns[slot];
     this.#textPart.nativeRuns[slot] = { provider, text, style, width, weight, selection, run };
     if (previous) {

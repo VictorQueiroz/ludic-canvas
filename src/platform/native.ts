@@ -21,7 +21,10 @@ type NativeEvent =
   | ({ type: 'animatedValue' } & AnimatedValueEvent);
 
 interface NativeBridge extends NativeLayoutBinding, ImageBridge, DrawBridge {
-  textVersion?: number;
+  shapeTextSpans?(
+    surface: number,
+    ...args: Parameters<NativeTextProvider['shape']>
+  ): ReturnType<NonNullable<NativeTextProvider['shapeSpans']>>;
   textCaret?(surface: number, x?: number, y?: number, width?: number, height?: number): void;
   shapeText(surface: number, ...args: Parameters<NativeTextProvider['shape']>): ReturnType<NativeTextProvider['shape']>;
   releaseText(surface: number, id: number): void;
@@ -74,9 +77,13 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   if (typeof __ludicNative === 'undefined' || __ludicNative.version !== 1)
     throw new Error('A compatible Ludic native host is required');
   const bridge = __ludicNative;
+  const shapeSpans =
+    bridge.textVersion === 2 && bridge.drawVersion === 2 && typeof bridge.shapeTextSpans === 'function'
+      ? bridge.shapeTextSpans
+      : undefined;
   if (
     options.nativeText &&
-    (bridge.textVersion !== 1 ||
+    ((bridge.textVersion !== 1 && !shapeSpans) ||
       ![bridge.shapeText, bridge.textRange, bridge.releaseText, bridge.textCarets].every(
         (method) => typeof method === 'function',
       ))
@@ -174,6 +181,7 @@ export function createNativeUI(options: NativeUIOptions = {}): NativeUIRoot {
   const fonts = new FontBook();
   const nativeText: NativeTextProvider | undefined = options.nativeText
     ? {
+        ...(shapeSpans ? { shapeSpans: shapeSpans.bind(bridge, surface) } : {}),
         shape: (...args) => bridge.shapeText(surface, ...args),
         release: (id) => bridge.releaseText(surface, id),
         range: (id, start, end) => bridge.textRange(surface, id, start, end),

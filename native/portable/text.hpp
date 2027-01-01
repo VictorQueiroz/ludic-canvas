@@ -13,11 +13,26 @@ class SkCanvas;
 class SkPaint;
 
 namespace lc {
-struct TextRequest {
-  std::string text;
+struct TextFace {
   std::vector<std::string> families;
+  double size = 16, lineHeight = 1, tracking = 0, weight = 0;
+};
+
+struct TextSpan : TextFace {
+  uint32_t start = 0, end = 0;
+};
+
+struct TextPadding {
+  uint32_t start, end, order;
+  double room;
+};
+
+struct TextRequest : TextFace {
+  std::string text;
+  std::vector<TextSpan> spans;
+  std::vector<TextPadding> padding;
   std::string align = "left";
-  double width = 0, size = 16, lineHeight = 1, tracking = 0, weight = 0;
+  double width = 0;
   uint32_t maxLines = 0;
   bool kerning = true, upper = false, rich = false, ellipsis = false, selection = false;
 };
@@ -29,7 +44,14 @@ struct TextLine {
   std::vector<float> positions;
 };
 
+struct TextFragment {
+  int span;
+  uint32_t line;
+  double x0, x1, baseline, size, ascender, descender, lead, tail;
+};
+
 struct TextRun {
+  std::vector<TextFragment> fragments;
   float width = 0, height = 0;
   // Only selection runs retain UTF-16 offsets. Wrapped lines share a boundary:
   // the caret there belongs to the beginning of the next line.
@@ -38,7 +60,7 @@ struct TextRun {
   TextRun(const TextRun &) = delete;
   TextRun &operator=(const TextRun &) = delete;
   virtual ~TextRun() = default;
-  virtual void paint(SkCanvas &, const SkPaint &, const SkPaint &) const = 0;
+  virtual void paint(SkCanvas &, const SkPaint &, const SkPaint &, uint32_t fragment = 0) const = 0;
 
   [[nodiscard]] std::vector<float> carets() const {
     std::vector<float> result;

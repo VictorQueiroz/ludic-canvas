@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Font, FontBook, type AtlasJson, type ShapedText, type TextStyle } from '../src/gfx/font.ts';
 import { flattenSpans, spanMarks } from '../src/runtime/text-spans.ts';
-import { DrawOp, Text, View, type TextSpan } from '../src/core.ts';
+import { DrawOp, RecordingRenderer, Text, View, type TextSpan } from '../src/core.ts';
 import { commands, createMotionHarness } from './support/motion-harness.ts';
 import { FixedText } from './support/fixed-text.ts';
 import { nth } from './support/narrow.ts';
@@ -136,6 +136,21 @@ describe('text spans in layout', () => {
     expect(at('ß\r\nb', 3, 4)).toBe('B');
   });
 
+  it('keeps surrogate and combining sequences together when wrapping styled text', () => {
+    const { shaped } = shape(
+      '🙂éab',
+      [
+        { start: 0, end: 1, style: { color: '#ff0000' } },
+        { start: 1, end: 4, style: { color: '#00ff00' } },
+        { start: 4, end: 4, style: { fontSize: 80 } },
+      ],
+      10,
+      { wrap: 'normal' },
+    );
+    expect(shaped.glyphs[0]).toMatchObject({ start: 0, end: 2, span: 0 });
+    expect(shaped.selection.lines.some((line) => line.start === 3)).toBe(false);
+    expect(shaped.glyphs.slice(1, 3).map((g) => g.span)).toEqual([1, 1]);
+  });
   it('truncates styled text with an ellipsis inside the limit', () => {
     const { shaped } = shape('aaaa bbbb', [code(5, 9)], 45, { maxLines: 1, ellipsis: true });
     expect(shaped.width).toBeLessThanOrEqual(45);
@@ -287,6 +302,72 @@ describe('painting text spans', () => {
     expect(colors(next)[1]).not.toEqual(first[1]);
     expect(nth(commands(next, DrawOp.Rect), 1).slice(5, 8)).not.toEqual(nth(rects, 1).slice(5, 8));
     expect(commands(await ui.render(paragraph([])), DrawOp.Rect)).toHaveLength(0);
+  });
+
+  it('paints wrapped native fragments from one paragraph and releases the handle', async ({ onTestFinished }) => {
+    class Paragraphs extends FixedText {
+      shapeSpans(text: string, style: TextStyle, width: number) {
+        expect(text).toBe('abcd');
+        expect(style.spans).toEqual([
+          { start: 0, end: 3, font: 'mono', size: 12, tracking: 0.1 },
+          { start: 3, end: 4 },
+        ]);
+        const runs = [0, 0, 1].map((span, i) => ({
+          span,
+          line: i === 0 ? 0 : 1,
+          x0: i === 2 ? 6 : 0,
+          x1: i === 1 ? 6 : 12,
+          baseline: i === 0 ? 10 : 22,
+          lead: 0,
+          tail: 0,
+          size: 12,
+          ascender: -10,
+          descender: 2,
+        }));
+        return { ...this.shape(text, style, width), runs, height: 24 };
+      }
+    }
+    const nativeText = new Paragraphs();
+    const ui = createMotionHarness({ nativeText, renderer: new RecordingRenderer({ version: 2, textSpans: true }) });
+    onTestFinished(ui.destroy);
+    const render = (color: string) =>
+      ui.render(
+        paragraph([
+          { start: 0, end: 0, style: { fontSize: 99 } },
+          {
+            start: 0,
+            end: 3,
+            style: {
+              fontFamily: 'mono',
+              fontSize: 12,
+              letterSpacing: 0.1,
+              color,
+              background: '#0000ff',
+              textDecoration: 'underline',
+            },
+          },
+          { start: 3, end: 4, style: { color: '#00ff00' } },
+        ]),
+      );
+    const frame = await render('#ff0000');
+    const rows = commands(frame, DrawOp.TextRun);
+    expect(rows.map((row) => [row[13], row[14], row[5], row[6]])).toEqual([
+      [2, 1, 1, 0],
+      [2, 2, 1, 0],
+      [2, 3, 0, 1],
+    ]);
+    const id = nth(rows, 0)[1];
+    expect(rows.every((row) => row[1] === id)).toBe(true);
+    expect(commands(frame, DrawOp.Rect).map((row) => [row[3], row[5], row[7]])).toEqual([
+      [12, 0, 1],
+      [6, 0, 1],
+      [12, 1, 0],
+      [6, 1, 0],
+    ]);
+    const updated = nth(commands(await render('#00ff00'), DrawOp.TextRun), 0);
+    expect([updated[1], updated[5], updated[6]]).toEqual([id, 0, 1]);
+    await ui.render(null);
+    expect(nativeText.runs.size).toBe(0);
   });
 
   it('reports hosts whose own text shaping cannot style a span', async ({ onTestFinished }) => {
