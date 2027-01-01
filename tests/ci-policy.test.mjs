@@ -52,7 +52,6 @@ describe('CI applicability', () => {
         'native-macos': false,
         'browser-tests': false,
         'browser-webkit': false,
-        'site-image': false,
       },
     });
   });
@@ -72,7 +71,6 @@ describe('CI applicability', () => {
       'native-macos': true,
       'browser-tests': true,
       'browser-webkit': true,
-      'site-image': true,
     });
   });
   it('defaults to full verification for missing, empty or invalid changes', () => {

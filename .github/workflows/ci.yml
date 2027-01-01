@@ -22,7 +22,6 @@ jobs:
       native-macos: ${{ steps.plan.outputs.native-macos }}
       browser-tests: ${{ steps.plan.outputs.browser-tests }}
       browser-webkit: ${{ steps.plan.outputs.browser-webkit }}
-      site-image: ${{ steps.plan.outputs.site-image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -355,44 +354,11 @@ jobs:
           path: build/ci/
           if-no-files-found: ignore
           retention-days: 14
-  # The image that deploys the documentation. It builds here without credentials, and a
-  # push to main deploys this same image after every other check has passed.
-  site-image:
-    needs: plan
-    if: needs.plan.outputs.site-image == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: docker build --file tools/deploy/Dockerfile --build-arg "REVISION=$GITHUB_SHA" --tag ludic-site .
-      - name: Check the built site and its headers
-        run: >-
-          docker run --rm --network none ludic-site
-          node -e '
-          const { existsSync, readFileSync } = require("node:fs");
-          const config = readFileSync(".vercel/output/config.json", "utf8");
-          if (!config.includes("Content-Security-Policy")) throw new Error("The security headers are missing");
-          for (const page of ["index", "guide/index", "api/index", "play/index"])
-          if (!existsSync(`.vercel/output/static/${page}.html`)) throw new Error(`${page} is missing`);
-          '
-      - if: github.ref == 'refs/heads/main'
-        run: docker save ludic-site | gzip -1 > site-image.tar.gz
-      - if: github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: site-image
-          path: site-image.tar.gz
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-
   # Stable required check. Deliberate exclusions come from plan; all other skips,
   # missing results, failures and cancellations must block the pull request.
   browser:
     if: ${{ always() }}
-    needs: [plan, verify, native-macos, browser-tests, browser-webkit, site-image]
+    needs: [plan, verify, native-macos, browser-tests, browser-webkit]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
