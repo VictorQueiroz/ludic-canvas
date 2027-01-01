@@ -1,6 +1,6 @@
 name: CodeQL
 # Data-flow security analysis. Findings appear in the Security tab and on the pull
-# request; the deterministic gates in ci.yml remain the required checks.
+# request. These jobs and their result are required checks, next to the gates in ci.yml.
 on:
   pull_request:
   push:
