@@ -26,12 +26,7 @@ describe('committed Yoga reactor', () => {
       WebAssembly.Module.imports(module)
         .map((x) => x.module + '.' + x.name)
         .sort(),
-    ).toEqual([
-      'env.lc_log',
-      'env.lcl_measure',
-      'wasi_snapshot_preview1.fd_fdstat_get',
-      'wasi_snapshot_preview1.fd_write',
-    ]);
+    ).toEqual(['env.lc_log', 'env.lcl_measure']);
   });
   it('lays out a fixed and flexible child through a bulk memory read', async () => {
     const layout = await YogaLayout.load(bytes);

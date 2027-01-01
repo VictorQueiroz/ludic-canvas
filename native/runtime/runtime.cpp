@@ -36,6 +36,12 @@ extern "C" [[noreturn]] void __abort_message(const char* format, ...) {
   __builtin_trap();
 }
 
+// std::terminate, through the linker's --wrap. libc++abi's own prints with stdio.
+extern "C" [[noreturn]] void __wrap__ZSt9terminatev() {
+  lc::host::log(lc::host::Level::Error, "std::terminate called");
+  __builtin_trap();
+}
+
 extern "C" [[noreturn]] void __cxa_pure_virtual() {
   lc::host::log(lc::host::Level::Error, "pure virtual function called");
   __builtin_trap();

@@ -96,6 +96,13 @@ shipped modules even when behavior is the same. `native/engine/check.sh` compare
 `assets/engine.wasm` byte for byte. The engine sets `-ffp-contract=off` because its
 motion samples must round as the TypeScript reference does on every architecture.
 
+On Linux x86-64, run `bash tools/ci/check-wasm.sh` after the engine check. It uses
+the same verified WASI SDK for Clang, wasm-ld and the sysroot. On relevant PRs
+and every release, CI compares two clean builds before checking the packaged
+bytes. If the package differs, review the run's `wasm-reference` artifact, copy
+`layout.wasm`, `fontgen.wasm` and `fontgen-provenance.json` together into `assets/`
+and rerun verification.
+
 ## Documentation changes
 
 Edit `tools/docs*.mjs` for guide/page content and `src/` for public API comments or

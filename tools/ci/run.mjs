@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { errorMessage, get, parseJson } from '../lib/json.ts';
-import { planChecks, evaluateChecks, summarizeChecks } from './policy.mjs';
+import { needsWasm, planChecks, evaluateChecks, summarizeChecks } from './policy.mjs';
 
 /**
  * @param {string} name
@@ -40,6 +40,7 @@ if (process.argv[2] === 'plan') {
     }
   }
   const plan = planChecks(files, { full });
+  output('wasm', String(needsWasm(files)));
   output('plan', JSON.stringify(plan));
   for (const [group, required] of Object.entries(plan.required)) output(group, String(required));
   summary(`## CI plan\n\nScope: **${plan.scope}**\n\n${plan.reason}\n`);

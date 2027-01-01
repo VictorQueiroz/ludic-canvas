@@ -2,7 +2,7 @@
   "source": "tools/fontgen/wasm",
   "sourceSha256": "e643842dd6f9f8a82d3db4eed2e934313d79cac8b59b7d3a9049eb15165c7491",
   "target": "wasm32-wasip1 command, SIMD, bulk memory, exception handling",
-  "compiler": "Homebrew clang version 23.1.4",
+  "compiler": "clang version 23.1.0-wasi-sdk (https://github.com/llvm/llvm-project 895aa2c896ada719451be2e3673c83da8ddf1141)",
   "wasiSdk": "wasi-sdk-34",
   "dependencies": {
     "freetype": "2.14.3",
