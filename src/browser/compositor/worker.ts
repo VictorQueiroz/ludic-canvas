@@ -52,9 +52,6 @@ const sketches = new Map<number, TileMessage>();
 let releases: ReleaseImage[] = [];
 /** Answers that wait for the next picture. */
 let tokens: number[] = [];
-/** Whether pictures can be copied from the surface. Chromium's first copy can spoil the ones after it in the
- * same task, which then stay black, so that one is thrown away. */
-let copies = false;
 /** Takes the next picture from the surface. */
 let take: (() => void) | undefined;
 let scheduled = false;
@@ -106,10 +103,8 @@ function draw(now: number) {
   if (!surface || !visible) return;
   const time = clock(now);
   const empty = exchange();
-  if (copies) {
-    for (const [id, one] of carried) if (one.seen && (one.stale || (one.live && one.shown))) capture(id, one, time);
-    drawTiles();
-  }
+  for (const [id, one] of carried) if (one.seen && (one.stale || (one.live && one.shown))) capture(id, one, time);
+  drawTiles();
   surface.compositor.receive({ type: 'present', time });
   answer();
   answerTokens();
@@ -252,26 +247,12 @@ async function support(options: Settings): Promise<FromWorker> {
   }
 }
 
-function prepareCopies(gl: WebGL2RenderingContext) {
-  copies = false;
-  const ready = () => {
-    if (surface?.gl !== gl) return;
-    copies = true;
-    schedule();
-  };
-  // A canvas without a size has nothing to copy.
-  createImageBitmap(gl.canvas).then((bitmap) => {
-    bitmap.close();
-    ready();
-  }, ready);
-}
 async function open(gl: WebGL2RenderingContext) {
   if (!module) throw new Error('The compositor is not loaded');
   const compositor = await openCompositor(module, gl, () => take?.());
   // The context can go while the module starts. The next `webglcontextrestored` tries again.
   if (gl.isContextLost()) return;
   surface = { gl, compositor };
-  prepareCopies(gl);
   send({ type: 'ready' });
 }
 function start(canvas: OffscreenCanvas) {
