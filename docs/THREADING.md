@@ -1,8 +1,8 @@
 # Threaded rendering: a retained compositor in C++23
 
-**Status: approved on 2026-12-31. Phase 1 is being built in
-[native/compositor](../native/compositor/README.md). Nothing in the package uses it
-yet.** Tracker: [#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
+**Status: approved on 2026-12-31. Phase 1 built the core in
+[native/compositor](../native/compositor/README.md). Phase 2 runs it in a worker with
+`createUI({ compositor: true })`, which is experimental and off by default.** Tracker: [#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
 
 ## Recommendation
 
@@ -344,8 +344,9 @@ First versions, from
 | Isolation with `credentialless` embedding |     96 |     119 |  Not supported |
 
 Older browsers keep today's renderer. The root reports the mode it chose and why.
-Smooth motion was measured in Chrome and WebKit. Firefox ran the compositor, but
-only on a machine too slow to judge it.
+Smooth motion was measured in Chrome and WebKit. In CI, Firefox on Linux also drew
+about 60 pictures a second while the page was blocked, without a graphics card. The
+first picture on a new canvas still waits for the page there.
 
 ### What must move from TypeScript to C++, and in what order?
 
@@ -476,7 +477,71 @@ depend on them.
 - **OpenGL functions were global.** Two roots may use different libraries, so each
   painter has its own table.
 
+## What phase 2 found
+
+`createUI({ compositor: true })` runs the packaged module, with the prototype's
+scene. An Apple M3, a 2000 × 1400 canvas, three runs each, in milliseconds between
+submitted pictures:
+
+| Browser | Page                       | Renderer | 95th percentile | Longest in each run |
+| ------- | -------------------------- | -------- | --------------: | ------------------- |
+| Chrome  | Free                       | Today    |            18.3 | 19, 19, 19          |
+|         |                            | Worker   |            18.1 | 19, 19, 19          |
+|         | Blocked 40 of every 100 ms | Today    |            51.4 | 56, 55, 56          |
+|         |                            | Worker   |            18.0 | 19, 19, 18          |
+|         | Blocked once for 1000 ms   | Today    |            18.6 | 1017, 1018, 1005    |
+|         |                            | Worker   |            17.4 | 19, 17, 17          |
+| WebKit  | Free                       | Today    |            18.4 | 19, 19, 20          |
+|         |                            | Worker   |            20.2 | 21, 22, 21          |
+|         | Blocked 40 of every 100 ms | Today    |            54.5 | 58, 58, 57          |
+|         |                            | Worker   |            20.6 | 22, 25, 25          |
+|         | Blocked once for 1000 ms   | Today    |            18.6 | 1012, 1018, 1014    |
+|         |                            | Worker   |            21.4 | 42, 25, 22          |
+
+- **The worker costs the page a little.** The 95th percentile of its work in a frame
+  was 4.9 ms against 4.4 ms in Chrome. Startup took 70 to 84 ms against 61 to 72 ms.
+- **One earlier run in Chrome had a gap of 144 ms** in the worker, on a free page. It
+  did not come back in 18 more runs of the worker, in four new browsers. The cause is
+  unknown.
+- **A software graphics driver pauses** for about 170 ms in the first coast of a page,
+  in Chromium. The option does not use such a driver unless it is asked to.
+- **The phase 1 scroll formula is not used on the web.** The compositor's own fling
+  bounces at an end. The page stops there and hands the rest of the travel to the
+  region around it. With two formulas, hit testing would disagree with the picture. So
+  the page sends the rest of its own path once, as keyframes that stay within 0.1
+  pixels of it. Phase 4 must choose one behavior for native hosts.
+- **WebKit draws by a timer in the worker,** which brought it from about 51 to 59
+  pictures a second. Whether each one reaches the screen needs a real display.
+- **Without a graphics card, the page draws.** Input was up to 17 times slower through
+  a software driver in phase 1. The root reports `compositor:no-graphics-card`.
+- **Input during motion starts from what shows.** A page that was busy is behind the
+  picture. A touch, wheel or key now takes the content from where the worker has it.
+- **Some motion stays on the page:** regions and layers with text fields, until phase 3,
+  native scrolling, regions with rows that are leaving, and coasts over 6000 pixels.
+- **A virtual list prepares every row that a coast will pass,** up to 6000 pixels, when
+  the coast starts. Rows that are expensive to mount cost that frame more than today.
+- **Shared memory was left out.** Messages kept pictures as even as a free page does, so
+  there is nothing measured for it to improve.
+- **The download is 60 KB** for the module and 5 KB for the worker, compressed, and only
+  where the option is on.
+- **Strict security policies work** in Chromium, Firefox and WebKit: files from the
+  package's own URLs, never a blob. A policy without `worker-src` for its origin gives
+  today's renderer and `compositor:worker-blocked`.
+
+These are headless browsers on one Mac. Phones and real displays belong to
+[#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275).
+
 ## Repeat the measurements
+
+The packaged renderer, about a minute for each browser:
+
+```sh
+node tests/benchmarks/threading/package/measure.ts chrome results.json
+node tests/benchmarks/threading/package/measure.ts webkit results.json
+```
+
+The prototype, which also covers text fields and the browser's own scrolling for
+phase 3:
 
 ```sh
 node tests/benchmarks/threading/compositor/measure.ts chrome results.json 3 motion
