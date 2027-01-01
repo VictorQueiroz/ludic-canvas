@@ -586,6 +586,7 @@ for it, and takes three things on itself. It counts what the user types, so that
 of the application does not replace newer text. It asks about a key and lets the text field
 have it only once the application has declined. It ends an application that is still busy five
 seconds after its user has quit. `native:test:compositor` checks these in a real window.
+
 ## Several roots on one context
 
 [#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309) is built as
