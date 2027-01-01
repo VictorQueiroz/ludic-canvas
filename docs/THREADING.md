@@ -472,7 +472,7 @@ depend on them.
   reaches 18 steps at edges, for today's renderer as well.
 - **The download grew.** The module is 54 KB compressed, against 37 KB for the
   prototype with the same compiler options. It now draws images, lines, glows and
-  treated surfaces. Backdrop blur and inner glow will add more, and today's
+  treated surfaces. Backdrop blur and inner glow came later and add more, and today's
   renderer still ships beside it.
 - **OpenGL functions were global.** Two roots may use different libraries, so each
   painter has its own table.

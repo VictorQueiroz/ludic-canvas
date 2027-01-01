@@ -44,21 +44,13 @@ function copyPixels(source: LiveImageSource) {
 
 class LayerRenderer extends CommandRenderer {
   readonly #background: Rgba | undefined;
-  readonly #missing: (feature: string) => void;
-  constructor(submit: (frame: DrawFrame) => void, background: Rgba | undefined, missing: (feature: string) => void) {
-    super(submit, { version: 2, motion: 'layers', surfaceTreatments: true, arcs: true });
+  constructor(submit: (frame: DrawFrame) => void, background: Rgba | undefined) {
+    super(submit, { version: 2, motion: 'layers', surfaceTreatments: true, effects: true, arcs: true });
     this.#background = background;
-    this.#missing = missing;
   }
   override begin(...size: Parameters<CommandRenderer['begin']>) {
     super.begin(...size);
     if (this.#background) this.rect(0, 0, size[0], size[1], this.#background);
-  }
-  innerGlow() {
-    this.#missing('innerGlow');
-  }
-  backdrop() {
-    this.#missing('backdropBlur');
   }
 }
 
@@ -75,7 +67,6 @@ export class CompositorSurface {
   readonly #events: SurfaceEvents;
   readonly #background: Rgba | undefined;
   readonly #motion = new LayerAnimations();
-  readonly #missing = new Set<string>();
   #reports: LayerAnimationEvent[] = [];
   #shown: Picture | undefined;
   #sequence = 0;
@@ -141,15 +132,7 @@ export class CompositorSurface {
   }
   createRenderer(): RenderContext {
     this.reset();
-    return new LayerRenderer(
-      (frame) => this.#submit(frame),
-      this.#background,
-      (feature) => {
-        if (this.#missing.has(feature)) return;
-        this.#missing.add(feature);
-        console.warn(`[ludic-canvas] The compositor does not draw ${feature}`);
-      },
-    );
+    return new LayerRenderer((frame) => this.#submit(frame), this.#background);
   }
   /** Keeps the canvas over the application's, whose content area it covers exactly. */
   place() {

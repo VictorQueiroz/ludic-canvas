@@ -16,6 +16,7 @@ import type {
 } from './contracts.ts';
 
 import { DRAW_COMMAND_STRIDE, DrawOp, textured, checkTextRun, checkTextFragment, patchCode } from './draw-ops.ts';
+import type { Treatments } from '../runtime/treatments.ts';
 import { LayerCache } from './layer-cache.ts';
 export { DRAW_COMMAND_STRIDE, DRAW_COMMAND_VERSION, DrawOp } from './draw-ops.ts';
 
@@ -58,6 +59,8 @@ export interface CommandRendererOptions {
   timelines?: boolean;
   /** Enable treated shape payloads only for a version 2 consumer supporting surface version 1. */
   surfaceTreatments?: boolean;
+  /** Write inner glows and backdrops, which need surface treatments and a consumer that draws them. */
+  effects?: boolean;
   /** A version 2 host that accepts immediate scalar commands and per-frame bindings. */
   values?: (commands: AnimatedValueCommand[]) => void;
   /** Version 2 consumer with the round-capped arc extension. */
@@ -122,6 +125,8 @@ export class CommandRenderer implements RenderContext {
   readonly animatedValues?: (commands: AnimatedValueCommand[]) => void;
   readonly timeline?: (command: TimelineCommand) => void;
   readonly surface?: RenderContext['surface'];
+  readonly innerGlow?: RenderContext['innerGlow'];
+  readonly backdrop?: RenderContext['backdrop'];
   readonly openLayer?: (id: number, layer: LayerProperties) => void;
   readonly closeLayer?: (omitIfEmpty?: boolean) => boolean;
   readonly textFragment?: RenderContext['textFragment'];
@@ -199,16 +204,25 @@ export class CommandRenderer implements RenderContext {
           this.#timelines.push(copyTimelineCommand(command));
         };
       if (options.surfaceTreatments === true) {
+        // Preserve all ordinary fields. Use the reserved tail starting at
+        // float 11 (rect/ring) or 14 (the others), including symmetric padding.
+        const tail = ({ flags, radii, overhang }: Treatments) => [
+          flags,
+          ...radii,
+          Math.max(overhang.left, overhang.right),
+          Math.max(overhang.top, overhang.bottom),
+        ];
+        if (options.effects) {
+          this.innerGlow = (x, y, w, h, color, treatment, light, edgeFade) => {
+            if (color[3] > 0)
+              this.#write(DrawOp.InnerGlow, [x, y, w, h, ...color, ...light, edgeFade, ...tail(treatment)]);
+          };
+          this.backdrop = (x, y, w, h, treatment, sigma, opacity) => {
+            this.#write(DrawOp.Backdrop, [x, y, w, h, 0, 0, 0, opacity, sigma, 0, 0, 0, 0, ...tail(treatment)]);
+          };
+        }
         this.surface = (x, y, w, h, top, bottom, treatment, stroke) => {
-          const { flags, radii, overhang } = treatment;
-          // Preserve all ordinary fields. Use the reserved tail starting at
-          // float 11 (rect/ring) or 14 (gradient), including symmetric padding.
-          const shape = [
-            flags,
-            ...radii,
-            Math.max(overhang.left, overhang.right),
-            Math.max(overhang.top, overhang.bottom),
-          ];
+          const shape = tail(treatment);
           if (stroke > 0) this.#write(DrawOp.Ring, [x, y, w, h, ...top, 0, stroke, ...shape]);
           else if (top === bottom) this.#write(DrawOp.Rect, [x, y, w, h, ...top, 0, 0, ...shape]);
           else this.#write(DrawOp.Gradient, [x, y, w, h, ...top, ...bottom, 0, ...shape]);
