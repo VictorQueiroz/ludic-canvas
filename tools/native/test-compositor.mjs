@@ -3,8 +3,9 @@
 //   npm run native:build -- --renderer compositor
 //
 // It needs a logged-in macOS session and opens a small window for a few seconds.
-import { spawnSync } from 'node:child_process';
-import { match, strictEqual } from 'node:assert';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { match, ok, strictEqual } from 'node:assert';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
@@ -46,12 +47,24 @@ for (const name of ['default-font.png', 'default-font.json'])
  * @param {string} file
  */
 async function run(name, file) {
-  const result = spawnSync(binary, [file, '--test'], { encoding: 'utf8', timeout: 60000 });
-  await writeFile(join(output, `${name}.log`), `${result.stdout ?? ''}${result.stderr ?? ''}`);
-  if (result.error) throw result.error;
-  strictEqual(result.signal, null, `${name}: the host crashed`);
+  const host = spawn(binary, [file, '--test'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const result = { stdout: '', stderr: '' };
+  host.stdout.setEncoding('utf8').on('data', (/** @type {string} */ text) => (result.stdout += text));
+  host.stderr.setEncoding('utf8').on('data', (/** @type {string} */ text) => (result.stderr += text));
+  let stuck = false;
+  const limit = setTimeout(() => {
+    stuck = true;
+    // What every thread waits for, which the log of a stuck host does not tell.
+    spawnSync('sample', [String(host.pid), '1', '-file', join(output, `${name}-stuck.log`)], { timeout: 30000 });
+    host.kill('SIGKILL');
+  }, 60000);
+  await once(host, 'close');
+  clearTimeout(limit);
+  await writeFile(join(output, `${name}.log`), result.stdout + result.stderr);
+  ok(!stuck, `${name}: the host did not end. ${name}-stuck.log has its threads.\n${result.stdout}${result.stderr}`);
+  strictEqual(host.signalCode, null, `${name}: the host crashed`);
   match(result.stdout, /Native host cleanup: layouts=0 nodes=0 surfaces=0/);
-  return result;
+  return { ...result, status: host.exitCode };
 }
 const contract = await run('compositor-host', join(output, 'compositor-host.js'));
 match(contract.stdout, /Compositor host contract passed/, contract.stdout + contract.stderr);
