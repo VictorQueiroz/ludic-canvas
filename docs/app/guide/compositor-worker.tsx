@@ -10,9 +10,9 @@ export function CompositorWorker() {
       <Code title="Opting in to the worker">{`const ui = await createUI({ canvas, compositor: true });
 console.log(ui.rendererInfo);`}</Code>
       <p>
-        React, layout, text, input and accessibility stay on the page, so new input still waits for it. Motion that is
-        already running does not. The worker needs WebGL 2 on an <code>OffscreenCanvas</code> and a graphics card.
-        Otherwise today's renderer draws, and <code>rendererInfo.skipped</code> gives a reason such as{' '}
+        React, layout, text and input stay on the page, so new input still waits for it. Motion that is already running
+        does not. The worker needs WebGL 2 on an <code>OffscreenCanvas</code> and a graphics card. Otherwise today's
+        renderer draws, and <code>rendererInfo.skipped</code> gives a reason such as{' '}
         <code>compositor:no-graphics-card</code>. If a worker fails, a new one takes over on a new canvas. After two
         failures the page draws.
       </p>

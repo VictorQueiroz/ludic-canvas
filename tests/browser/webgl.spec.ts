@@ -1,9 +1,9 @@
-import { test, expect } from '@playwright/test';
+import { control, test, expect } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/tests/browser/');
-  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  await expect(control(page, 'button', { name: 'Below', exact: true })).toBeVisible();
 });
 
 test('auto chooses WebGL 2 on a fresh canvas and reuses an existing WebGL 1 canvas', async ({ page }) => {

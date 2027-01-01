@@ -318,7 +318,7 @@ export async function runBenchmark(canvas: HTMLCanvasElement, options: Benchmark
       },
       measurementNotes: {
         cpuFrameMs:
-          'Elapsed around ui.frame(); includes Yoga, paint, input mirror, GL submission and synchronous virtual-window React commits. Excludes GPU execution and React commits scheduled outside frame().',
+          'Elapsed around ui.frame(); includes Yoga, paint, text fields, GL submission and synchronous virtual-window React commits. Excludes GPU execution and React commits scheduled outside frame().',
         renderToCommitMs: 'Wall-clock scheduling latency through useLayoutEffect; not isolated React CPU time.',
         frameIntervalMs:
           'requestAnimationFrame timestamp intervals; includes browser scheduling and intervening work, not GPU timings or presentation confirmation.',

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { control, test, expect } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 declare global {
@@ -114,9 +114,9 @@ test('synthetic composition preserves drafts, ignores IME Escape and defers exte
   await expect.poll(() => name.evaluate((el) => (el as HTMLInputElement).value)).toBe('に');
   await name.evaluate((el) => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'に' })));
   await expect(name).toHaveValue('External');
-  await page.locator('#first').getByRole('button', { name: 'Open editor', exact: true }).press('Enter');
-  const dialog = page.locator('#first').getByRole('dialog', { name: 'Edit profile', exact: true });
-  const editor = dialog.getByRole('textbox', { name: 'Dialog name', exact: true });
+  await control(page.locator('#first'), 'button', { name: 'Open editor', exact: true }).press('Enter');
+  const dialog = control(page.locator('#first'), 'dialog', { name: 'Edit profile', exact: true });
+  const editor = page.locator('#first').getByRole('textbox', { name: 'Dialog name', exact: true });
   await expect(editor).toBeFocused();
   await editor.evaluate((el) => {
     el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
@@ -130,32 +130,32 @@ test('synthetic composition preserves drafts, ignores IME Escape and defers exte
 
 test('native editors join modal Tab order, nested focus return and background isolation', async ({ page }) => {
   const first = page.locator('#first');
-  await first.getByRole('button', { name: 'Open editor', exact: true }).press('Enter');
-  const dialog = first.getByRole('dialog', { name: 'Edit profile', exact: true });
-  const editor = dialog.getByRole('textbox', { name: 'Dialog name', exact: true });
+  await control(first, 'button', { name: 'Open editor', exact: true }).press('Enter');
+  const dialog = control(first, 'dialog', { name: 'Edit profile', exact: true });
+  const editor = first.getByRole('textbox', { name: 'Dialog name', exact: true });
   await expect(editor).toBeFocused();
   await expect(first.locator('input[aria-label="Player name"]')).toBeHidden();
   await expect(page.locator('#second').getByRole('textbox', { name: 'Player name', exact: true })).toBeEnabled();
   await editor.press('Shift+Tab');
-  await expect(dialog.getByRole('button', { name: 'Close editor', exact: true })).toBeFocused();
+  await expect(control(first, 'button', { name: 'Close editor', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(editor).toBeFocused();
   await editor.press('Tab');
-  const nestedTrigger = dialog.getByRole('button', { name: 'Nested editor', exact: true });
+  const nestedTrigger = control(first, 'button', { name: 'Nested editor', exact: true });
   await expect(nestedTrigger).toBeFocused();
   await nestedTrigger.press('Enter');
   await expect(first.getByRole('textbox', { name: 'Nested name', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(nestedTrigger).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(first.getByRole('button', { name: 'Open editor', exact: true })).toBeFocused();
+  await expect(control(first, 'button', { name: 'Open editor', exact: true })).toBeFocused();
 });
 
 test('a dialog opened by clicking the focused control returns focus to it, as VoiceOver needs in Safari', async ({
   page,
 }) => {
   const first = page.locator('#first');
-  const trigger = first.getByRole('button', { name: 'Open editor', exact: true });
+  const trigger = control(first, 'button', { name: 'Open editor', exact: true });
   const editor = first.getByRole('textbox', { name: 'Dialog name', exact: true });
   const box = present(await trigger.boundingBox(), 'button');
   const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -413,25 +413,24 @@ test('the first frame of a modal scope change updates a stationary editor hint',
   const field = page.locator('#first').getByRole('textbox', { name: 'Player name', exact: true });
   await field.hover();
   await expect.poll(() => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot()?.text)).toBe('Ada');
-  // The compact dialog leaves the field uncovered. Sample the same turn
-  // that updates the mirror, before a second frame can conceal a stale hint.
+  // The compact dialog leaves the field uncovered. Sample the first frame that
+  // paints the change, before a second frame can conceal a stale hint.
   const change = (open: boolean) =>
-    page.evaluate(
-      (open) =>
-        new Promise<string | null>((resolve) => {
-          const { root, controls } = window.firstForm();
-          const first = document.querySelector('#first');
-          if (!first) throw new Error('Missing #first');
-          const observer = new MutationObserver(() => {
-            if (Boolean(first.querySelector('[aria-modal="true"]')) !== open) return;
-            observer.disconnect();
+    page.evaluate((open) => {
+      const { root, controls } = window.firstForm();
+      const canvas = document.querySelector('#first canvas');
+      controls.scope(open);
+      return new Promise<string | null>((resolve) => {
+        const sample = () => {
+          const painted: { role: string }[] = [];
+          canvas?.dispatchEvent(new CustomEvent('ludic-controls', { detail: painted }));
+          if (painted.some(({ role }) => role === 'dialog') === open)
             resolve(root.tooltips.getSnapshot()?.text ?? null);
-          });
-          observer.observe(first, { subtree: true, childList: true, attributes: true });
-          controls.scope(open);
-        }),
-      open,
-    );
+          else requestAnimationFrame(sample);
+        };
+        sample();
+      });
+    }, open);
   expect(await change(true)).toBeNull();
   expect(await change(false)).toBe('Ada');
 });
@@ -455,8 +454,8 @@ test('a disabled editor retains its ancestor hint at the current painted scale',
 test('Escape closes a childless dialog when the canvas owns focus', async ({ page }) => {
   const first = page.locator('#first');
   await page.evaluate(() => window.firstForm().controls.scope(true));
-  const dialog = first.getByRole('dialog', { name: 'Compact' });
-  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  const dialog = control(first, 'dialog', { name: 'Compact' });
+  await expect(dialog).toBeAttached();
   await first.locator('canvas').focus();
   await expect(first.locator('canvas')).toBeFocused();
   await page.keyboard.press('Escape');

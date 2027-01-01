@@ -1,3 +1,4 @@
+import { Code } from '../code.tsx';
 export function Input() {
   return (
     <>
@@ -8,28 +9,36 @@ export function Input() {
         immediately. Solid background and border colors blend over the transitioning base, with press taking precedence
         over hover. Give every pressable a meaningful <code>label</code>; descendant text supplies a fallback. Pointer
         input, vertical wheel scrolling and touch drags are supported. Canvas hotkeys activate only while that canvas or
-        one of its mirrored controls has focus, so roots do not steal each other's keys.
+        one of its text fields has focus, so roots do not steal each other's keys.
       </p>
       <p>
         Use <code>{'<View role="heading" level={2}>'}</code> for a heading (levels 1–6) or{' '}
         <code>{'<View role="link" href="/guide/">'}</code> for a link. Supply a label or child Text. Links accept
         relative URLs, HTTP and HTTPS. A primary click or Enter calls <code>onPress</code> once; call{' '}
-        <code>event?.preventDefault()</code> there to cancel navigation. Space does not activate links. Modified clicks,
-        middle clicks and context menus belong to the browser. Native hosts receive the destination and level;
-        applications handle native navigation.
+        <code>event?.preventDefault()</code> there to cancel navigation. Space does not activate links. Modified and
+        middle clicks open the link as the browser does. The canvas has no anchor element, so a link has no context menu
+        or address preview. Native hosts receive the destination and level; applications handle native navigation.
       </p>
       <p>
-        Each ordinary painted pressable is mirrored by an invisible DOM button in paint order. Tab moves between buttons
-        and Enter/Space activates them; focus is drawn in the canvas. Canvas focus itself enables scoped hotkeys. Set{' '}
-        <code>announce</code> on Text to publish its changed content to a polite live region.
+        The canvas is one Tab stop of the page. Tab moves through its painted controls in paint order and leaves after
+        the last one; Enter and Space activate the focused control, and focus is drawn in the canvas. Canvas focus
+        itself enables scoped hotkeys.
       </p>
       <p>
-        This is a limited control mirror, not complete accessibility semantics. It does not expose all static canvas
-        text as a document. Native text fields are described in <a href="#text-entry">Native text entry</a>. Modal focus
-        scopes and controller action methods are described in <a href="#controls">Controls, modals & controllers</a>.
-        Validate the complete interface with keyboard users and assistive technology. Provide a separate DOM interface
-        where richer semantics are needed.
+        <strong>Screen readers cannot see what the canvas draws.</strong> The browser build creates no elements for
+        controls, groups or text, and <code>announce</code> has no effect there. Accessibility support is planned as
+        separate work; until then, provide a DOM interface where it is needed. Text fields are native elements,
+        described in <a href="#text-entry">Native text entry</a>. Modal focus scopes and controller action methods are
+        described in <a href="#controls">Controls, modals & controllers</a>.
       </p>
+      <p>
+        Automated tests can ask a canvas what it painted. The array holds each control's role, label, state and box in
+        the canvas's CSS pixels, and a <code>focus()</code> function. Nothing is collected until the event arrives.
+      </p>
+      <Code>{`const controls = [];
+canvas.dispatchEvent(new CustomEvent('ludic-controls', { detail: controls }));
+const play = controls.find(({ role, label }) => role === 'button' && label === 'Play');`}</Code>
+      <p>A control's position plus the canvas's position is where to click.</p>
       <p>
         Browser roots follow live changes to <code>prefers-reduced-motion</code>. Portable hosts can supply the current
         preset and updates through <code>subscribeMotion</code>. A true reduction flag from either the host or

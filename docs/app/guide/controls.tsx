@@ -49,9 +49,8 @@ ui.focus('resume');`}</Code>
         For text entry, use controlled TextInput/TextArea inside a topmost panel or Dialog, or open an application-owned
         native DOM dialog. Keep the value in the game's React/store state. See{' '}
         <a href="#text-entry">the native editing contract</a>. This gives the browser responsibility for selection,
-        copy/paste, mobile keyboards, IME and assistive technology. The library's mirror exposes interactive controls
-        and announcements; static canvas text is not a complete accessible document. Provide a DOM alternative when the
-        complete experience needs document semantics.
+        copy/paste, mobile keyboards and IME. Screen readers cannot see the rest of the canvas. Provide a DOM
+        alternative when the experience needs document semantics.
       </p>
     </>
   );

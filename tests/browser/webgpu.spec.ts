@@ -1,6 +1,6 @@
 import { present } from '../../src/present.ts';
 import { graphicsReport, observeAdapter } from './graphics-report.ts';
-import { test, expect, type Page } from '@playwright/test';
+import { control, test, expect, type Page } from '../controls.ts';
 import { renderedColors } from './rendered-pixels.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Requires Chromium software WebGPU');
@@ -49,7 +49,7 @@ test('WebGPU paints batched primitives, clips, updates live images and releases 
 test('a start that fails after WebGPU is ready gives the device back', async ({ page }, info) => {
   test.skip(info.project.name !== 'chromium', 'Uses the Chromium software adapter');
   await page.goto('/tests/browser/');
-  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  await expect(control(page, 'button', { name: 'Below', exact: true })).toBeVisible();
   const result = await page.evaluate(async () => {
     const { destroy } = GPUDevice.prototype;
     let destroyed = 0;
@@ -73,7 +73,7 @@ test('automatic selection upgrades dedicated canvas scrolling and falls back bef
 }, info) => {
   test.skip(info.project.name !== 'chromium', 'Uses the Chromium software adapter');
   await page.goto('/tests/browser/');
-  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  await expect(control(page, 'button', { name: 'Below', exact: true })).toBeVisible();
   const results = await page.evaluate(async () => {
     const { createUI } = window.contract;
     async function render(context?: WebGLRenderingContext) {
@@ -116,7 +116,7 @@ test('automatic selection upgrades dedicated canvas scrolling and falls back bef
 test('cancelling automatic adapter selection never claims the canvas', async ({ page }, info) => {
   test.skip(info.project.name !== 'chromium', 'Uses a secure test origin');
   await page.goto('/tests/browser/');
-  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  await expect(control(page, 'button', { name: 'Below', exact: true })).toBeVisible();
   const result = await page.evaluate(async () => {
     const { createUI } = window.contract;
     const canvas = document.createElement('canvas');
@@ -155,7 +155,7 @@ test('automatic selection propagates operational device failure without claiming
 }, info) => {
   test.skip(info.project.name !== 'chromium', 'Desktop renderer selection');
   await page.goto('/tests/browser/');
-  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  await expect(control(page, 'button', { name: 'Below', exact: true })).toBeVisible();
   const result = await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
     document.body.append(canvas);
@@ -236,7 +236,7 @@ for (const renderer of ['webgl1', 'webgl2', 'webgpu'] as const) {
       expect((await frame()).textureBytes).toBe(16 * 8 * 4);
       await expect(page.locator('canvas')).toHaveCount(1);
       await expect(page.locator('[data-ludic-canvas="accessibility"]')).toHaveCount(1);
-      await expect(page.getByRole('button', { name: 'Action' })).toBeAttached();
+      await expect(control(page, 'button', { name: 'Action' })).toBeAttached();
       await editor.fill('hello');
       await expect(editor).toHaveValue('hello');
       await page.mouse.move(320, 50);
