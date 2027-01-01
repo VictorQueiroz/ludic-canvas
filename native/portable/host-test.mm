@@ -33,7 +33,7 @@ int main() try {
     {
       using namespace lc::wire;
       std::array<uint8_t, Batch::size + Record::size + 6> packet{};
-      Batch::write(packet.data(), version, packet.size(), 1);
+      Batch::write(packet.data(), semanticVersion, packet.size(), 1);
       auto *update = packet.data() + Batch::size;
       Record::write(update, Record::size + 6, Kind::Update, 1, 60, Value::String);
       update[Record::size] = 'A';
@@ -52,7 +52,7 @@ int main() try {
       }
       check(rejected, "truncated accessibility updates must be rejected");
       std::array<uint8_t, Batch::size + Record::size + 8> wrongType{};
-      Batch::write(wrongType.data(), version, wrongType.size(), 1);
+      Batch::write(wrongType.data(), semanticVersion, wrongType.size(), 1);
       Record::write(wrongType.data() + Batch::size, Record::size + 8, Kind::Update, 1, 60, Value::Number);
       rejected = false;
       try {
@@ -65,6 +65,12 @@ int main() try {
     }
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    {
+      LCElement *heading = [LCElement new];
+      heading.nodeInfo = @{@"role" : @"heading", @"label" : @"Results", @"level" : @3};
+      check([heading.accessibilityRole isEqual:@"AXHeading"] && [heading.accessibilityValue isEqual:@3],
+            "a heading reports its level");
+    }
     {
       Engine host;
       auto &rt = host.runtime();
