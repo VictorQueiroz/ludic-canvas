@@ -46,6 +46,28 @@ test('WebGPU paints batched primitives, clips, updates live images and releases 
   expect(errors).toEqual([]);
 });
 
+test('a start that fails after WebGPU is ready gives the device back', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Uses the Chromium software adapter');
+  await page.goto('/tests/browser/');
+  await expect(page.getByRole('button', { name: 'Below', exact: true })).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const { destroy } = GPUDevice.prototype;
+    let destroyed = 0;
+    GPUDevice.prototype.destroy = function () {
+      destroyed++;
+      return destroy.call(this);
+    };
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const error = await window.contract
+      .createUI({ canvas, renderer: 'webgpu', layout: '/missing-layout.wasm' })
+      .then(() => undefined, String);
+    const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
+    return { error, destroyed, configured: !!context?.getConfiguration() };
+  });
+  expect(result).toEqual({ error: expect.any(String), destroyed: 1, configured: false });
+});
+
 test('automatic selection upgrades dedicated canvas scrolling and falls back before claiming the surface', async ({
   page,
 }, info) => {

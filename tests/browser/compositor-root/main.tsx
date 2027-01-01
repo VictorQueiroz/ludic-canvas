@@ -111,6 +111,7 @@ const scene = {
     );
   },
   act: (...names: string[]) => names.forEach((name) => present(actions[name], name)()),
+  info: () => root?.rendererInfo,
   destroy: () => root?.destroy(),
   block(ms: number) {
     const end = performance.now() + ms;

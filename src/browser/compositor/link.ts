@@ -17,7 +17,7 @@ export interface LinkEvents {
   lost(): void;
   /** The context is back, and empty. */
   restored(): void;
-  failed(error: Error): void;
+  failed(error: Error, reason: Unsupported): void;
 }
 /** One worker that draws on one canvas. */
 export interface Link {
@@ -85,7 +85,7 @@ export function connectCompositor(
     const fail = (reason: Unsupported, error: Error) => {
       if (!open) return;
       close();
-      if (connected) events.failed(error);
+      if (connected) events.failed(error, reason);
       else reject(new CompositorUnsupported(reason, error));
     };
     const expect = (within: number, otherwise: string) => {
