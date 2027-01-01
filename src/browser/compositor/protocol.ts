@@ -1,0 +1,45 @@
+import type { Commit, Input, ReleaseImage, Result } from './messages.ts';
+
+/** From the page. Times are on the page's clock, `performance.now()`. */
+export type ToWorker =
+  /** Asks whether this browser can run the compositor in a worker. Nothing is given away yet. */
+  | {
+      type: 'open';
+      /** Where the page loaded compositor.wasm from. */
+      module: string;
+      /** The page's `performance.timeOrigin`. */
+      origin: number;
+      /** Accept drawing without a graphics card. */
+      software: boolean;
+      /** Report every picture, for tests and measurements. */
+      trace: boolean;
+    }
+  | { type: 'start'; canvas: OffscreenCanvas }
+  | { type: 'bitmap'; id: number; bitmap: ImageBitmap; premultiply: boolean }
+  | Commit
+  | ReleaseImage
+  | Input
+  | { type: 'visible'; visible: boolean }
+  | { type: 'ping' };
+
+/** Why a root draws on the page's thread although it asked for the compositor. */
+export type Unsupported =
+  | 'no-worker'
+  | 'no-offscreen-canvas'
+  | 'no-animation-frames'
+  | 'no-webgl2'
+  | 'no-graphics-card'
+  | 'worker-blocked'
+  | 'worker-failed'
+  | 'no-answer';
+
+export type FromWorker =
+  | { type: 'support'; reason: Unsupported }
+  | { type: 'support'; reason?: undefined; maxTextureSize: number }
+  /** The canvas can draw, at the start and after each lost context. It holds no image and no picture. */
+  | { type: 'ready' }
+  | { type: 'lost' }
+  | { type: 'results'; results: Result[] }
+  /** `time` is what the picture shows, `at` is when drawing it was done. */
+  | { type: 'presented'; time: number; at: number }
+  | { type: 'pong' };
