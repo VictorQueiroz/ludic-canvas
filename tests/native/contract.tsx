@@ -76,6 +76,7 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
   a.ui.frame(0);
   b.ui.frame(0);
   const initial = a.ui.inspect();
+  const semantics = [a.host.semantics];
   check(a.renderer.frame.commands.length > 1000, 'No drawing commands');
   check(a.ui.isPointerOverUI({ x: 50, y: 140 }), 'Pointer occupancy');
   a.host.activate('increment');
@@ -97,14 +98,24 @@ export async function contract(createLayout: () => Promise<LayoutBackend> | Layo
   a.host.dispatch({ type: 'edit', key: editor.key, value: 'Ada', composing: false });
   a.ui.frame(80);
   check(JSON.stringify(a.ui.inspect()).includes('Hello, Ada.'), 'Controlled editing');
+  semantics.push(a.host.semantics);
   a.host.resize(480, 400, 1);
   a.ui.frame(96);
   check(a.renderer.frame.width === 480, 'Resize');
   const resized = a.ui.inspect();
+  semantics.push(a.host.semantics);
+  withAnimation(0, () => a.ui.render(null));
+  a.ui.frame(112);
+  check(a.host.semantics.length === 0, 'Editor removal');
+  semantics.push(a.host.semantics);
+  withAnimation(0, () => a.ui.render(<App />));
+  a.ui.frame(128);
+  check(a.host.semantics.find((n) => n.id === 'name')?.editor?.value === 'Explorer', 'Editor reset');
+  semantics.push(a.host.semantics);
   a.ui.destroy();
   b.ui.frame(112);
   b.ui.destroy();
   check(a.host.destroyed && b.host.destroyed && a.renderer.destroyed && b.renderer.destroyed, 'Teardown');
   if (failures.length) throw failures[0];
-  return { initial, resized, checks };
+  return { initial, resized, semantics, checks };
 }

@@ -932,6 +932,44 @@ for (const length of [0, 3])
     expect(result).toEqual({ prevented: false, text: 'Alpha'.slice(0, length) });
   });
 
+test('copy preserves a combining mark and leaves a later selection in the other root intact', async ({ page }) => {
+  for (const [index, text] of ['Cafe\u0301 noir', 'Pin\u0303a'].entries()) {
+    await page.evaluate(
+      ({ index, text }) => {
+        window.paragraphReady = false;
+        window.renderParagraph(window.demoRoot(index), text, 24);
+      },
+      { index, text },
+    );
+    await page.waitForFunction(() => window.paragraphReady);
+  }
+  const p = await point(page, 'one', 10, 12);
+  await page.mouse.dblclick(p.x, p.y);
+  await expect.poll(() => selected(page)).toBe('Cafe\u0301');
+  const result = await page.evaluate(async () => {
+    const a = window.demoSelection(),
+      b = window.demoSelection(1);
+    const copies: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copies.push(text);
+          // The document has one selection. Transfer it before the copy resolves.
+          b.selectAll();
+        },
+      },
+    });
+    await a.copy();
+    const other = b.text();
+    // A stale copy or clear must not claim the second root's selection.
+    await a.copy();
+    a.clear();
+    return { copies, other, retained: b.text(), native: String(getSelection()) };
+  });
+  expect(result).toEqual({ copies: ['Cafe\u0301'], other: 'Pin\u0303a', retained: 'Pin\u0303a', native: 'Pin\u0303a' });
+});
+
 test('root selection controls respect ownership, fallback copy and teardown', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const one = window.demoRoot(),
