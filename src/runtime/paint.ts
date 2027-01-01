@@ -1375,6 +1375,7 @@ export class Painter {
       props,
       dpr,
       id: run.content,
+      scrolls: true,
       cull: across
         ? { ...shown, x: shown.x + before, w: shown.w + along }
         : { ...shown, y: shown.y + before, h: shown.h + along },
