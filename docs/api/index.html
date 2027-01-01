@@ -215,8 +215,8 @@
 <span class="line"><span style="color:#FFA657">    renderer</span><span style="color:#FF7B72">?:</span><span style="color:#A5D6FF"> 'auto'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'webgl1'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'webgl2'</span><span style="color:#FF7B72"> |</span><span style="color:#A5D6FF"> 'webgpu'</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /**</span></span>
 <span class="line"><span style="color:#8B949E">     * Experimental. Draw in a worker, where layers that animate their `opacity`, `translateX`, `translateY`, `scale`,</span></span>
-<span class="line"><span style="color:#8B949E">     * `rotate` or anchor keep moving while the page is busy. Off by default. Where a browser cannot do that, `renderer`</span></span>
-<span class="line"><span style="color:#8B949E">     * draws instead, and `rendererInfo.skipped` says why. It uses canvas scrolling, and cannot use `context`.</span></span>
+<span class="line"><span style="color:#8B949E">     * `rotate` or anchor, touch coasts and smooth scroll steps keep moving while the page is busy. Off by default.</span></span>
+<span class="line"><span style="color:#8B949E">     * Where a browser cannot do that, `renderer` draws instead, and `rendererInfo.skipped` says why. It uses canvas scrolling, and cannot use `context`.</span></span>
 <span class="line"><span style="color:#8B949E">     */</span></span>
 <span class="line"><span style="color:#FFA657">    compositor</span><span style="color:#FF7B72">?:</span><span style="color:#79C0FF"> boolean</span><span style="color:#FF7B72"> |</span><span style="color:#FFA657"> CompositorOptions</span><span style="color:#E6EDF3">;</span></span>
 <span class="line"><span style="color:#8B949E">    /** Existing WebGL 1 or WebGL 2 context. Draw UI last and restore engine state before its next pass. */</span></span>

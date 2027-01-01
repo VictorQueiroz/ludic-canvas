@@ -324,6 +324,16 @@ function frame(now: number, reducedMotion: boolean) {
     )}<p>Use a secure context with an available WebGPU adapter. The root requests a dedicated device, loads its shader on demand and uses the preferred canvas format. Each instance carries a single primitive; changes of clip and image share a vertex upload within a batch. Adapters with <code>shader-f16</code> interpolate colors at half precision. Positions and distance fields remain full precision.</p><p>This opt-in renderer uses canvas scrolling, not native scroll tiles. Do not provide a shared WebGL context or force native scrolling. To choose at runtime, pair <code>renderer: 'auto'</code> with <code>scrollMode: 'canvas'</code> on a dedicated surface. The renderer attempts WebGPU first, then WebGL 2 and WebGL 1 if the adapter is unavailable, blocked by policy, or no WebGPU context is available. Device allocation and pipeline errors propagate. Inspect <code>ui.rendererInfo</code> for the backend, detected features and skipped candidates. Shared WebGL contexts and native scrolling never request a device. If initialization fails, use a fresh canvas to retry with WebGL: a canvas cannot switch context type. Device loss suspends drawing and input. Destroy and recreate the root; automatic context restoration is WebGL-only.</p>`,
   ],
   [
+    'compositor-worker',
+    'Drawing in a worker',
+    `<p>Experimental. Springs on layers, touch coasts and smooth scroll steps can keep moving while your code keeps the page busy.</p>${code(
+      `const ui = await createUI({ canvas, compositor: true });
+console.log(ui.rendererInfo);`,
+      'tsx',
+      'Opting in to the worker',
+    )}<p>React, layout, text, input and accessibility stay on the page, so new input still waits for it. Motion that is already running does not. The worker needs WebGL 2 on an <code>OffscreenCanvas</code> and a graphics card. Otherwise today's renderer draws, and <code>rendererInfo.skipped</code> gives a reason such as <code>compositor:no-graphics-card</code>. If a worker fails, a new one takes over on a new canvas. After two failures the page draws.</p><p>The option uses canvas scrolling and cannot share your WebGL <code>context</code>. Regions and layers with a text field in them move on the page, as before. With a content security policy, allow your own origin in <code>worker-src</code>, <code>script-src</code> and <code>connect-src</code>, and allow <code>'wasm-unsafe-eval'</code>.</p>`,
+  ],
+  [
     'component-timelines',
     'Coordinating component motion',
     `<p>Give mounted primitives refs and bind their entrance and exit to one root clock. The root samples the timeline when it draws each frame, so the motion also moves the hit targets. No React render is needed for each sample.</p>${code(

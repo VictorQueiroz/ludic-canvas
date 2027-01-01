@@ -133,7 +133,7 @@ export function createScene(hosted: boolean) {
             </View>
           </View>
         ) : (
-          <ScrollArea id="rows" label="Rows" scrollHandle={handle} style={area}>
+          <ScrollArea id="rows" label="Rows" touchMomentum scrollHandle={handle} style={area}>
             <View style={{ width: list.contentWidth, height: contentHeight, flexShrink: 0 }}>
               <Rows />
             </View>
