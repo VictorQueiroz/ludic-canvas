@@ -1,4 +1,5 @@
 import { control, expect, test } from '../controls.ts';
+import { decodeScreenshot } from './rendered-pixels.ts';
 import { present } from '../../src/present.ts';
 
 for (const mode of ['canvas', 'native']) {
@@ -43,9 +44,15 @@ for (const mode of ['canvas', 'native']) {
       root.frame();
     });
     await expect(first).toHaveCount(0);
-    // Firefox keeps native offsets in single precision: half a pixel at six million, rounded more than once.
-    const { y } = present(await target.boundingBox());
-    expect(Math.abs(y + 7)).toBeLessThan(mode === 'native' ? 1 : 0.5);
+    // Firefox keeps native offsets in single precision, and half a pixel at six million is rounded more than once. So
+    // look at where the row is painted: its 40 pixels should end at 33.
+    const { y, height } = await target.boundingBox();
+    const clip = { x: 100, y: 0, width: 1, height: 60 };
+    const { pixels, channels } = decodeScreenshot(await page.screenshot({ clip, scale: 'css' }));
+    let end = 0;
+    while (end < clip.height && (pixels[end * channels] ?? 255) < 136) end++;
+    expect(Math.abs(end - 33)).toBeLessThanOrEqual(mode === 'native' ? 1 : 0);
+    expect(Math.abs(y + height - end)).toBeLessThan(1);
     expect(
       await page.evaluate(() => {
         const { root, handle, errors } = window.flow;
