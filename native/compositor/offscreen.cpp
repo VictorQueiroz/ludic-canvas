@@ -30,6 +30,8 @@ void *symbol(void *library, const std::string &name) { return dlsym(library, nam
 // From egl.h and its extensions.
 constexpr int none = 0x3038, heightAttribute = 0x3056, widthAttribute = 0x3057, majorVersion = 0x3098;
 constexpr unsigned angle = 0x3202, angleDisplayKey = 0x34DC, surfaceless = 0x31DD;
+constexpr std::intptr_t angleType = 0x3203, angleDirect3D11 = 0x3208, angleDevice = 0x3209,
+                         angleSoftware = 0x320B;
 } // namespace
 
 template <class Function> Function *Offscreen::entry(const std::string &name) const {
@@ -38,6 +40,9 @@ template <class Function> Function *Offscreen::entry(const std::string &name) co
     for (const char *prefix : {"egl", "EGL_"})
       if (void *found = symbol(library, prefix + name); found != nullptr)
         return reinterpret_cast<Function *>(found);
+  // Extensions and newer functions need not be exported.
+  if (void *get = symbol(egl_, "eglGetProcAddress"); get != nullptr)
+    return reinterpret_cast<Function *>(reinterpret_cast<void *(*)(const char *)>(get)(("egl" + name).c_str()));
   return nullptr;
 }
 
@@ -62,17 +67,31 @@ bool Offscreen::start() {
   const auto initialize = entry<int(void *, int *, int *)>("Initialize");
   const auto choose = entry<int(void *, const int *, void **, int, int *)>("ChooseConfig");
   const auto create = entry<void *(void *, void *, void *, const int *)>("CreateContext");
-  if (getDisplay == nullptr || initialize == nullptr || choose == nullptr || create == nullptr)
+  if (getDisplay == nullptr || initialize == nullptr || choose == nullptr || create == nullptr) {
+    std::fputs("The EGL library lacks functions of version 1.5\n", stderr);
     return false;
+  }
   // ANGLE where the library is ANGLE, otherwise Mesa without a window system. With ANGLE, every surface
   // needs a display of its own. Two threads that draw through one Metal display wait for each other's
   // commands forever, or read wrong pixels.
-  const std::array<std::intptr_t, 3> own{angleDisplayKey, reinterpret_cast<std::intptr_t>(this), none};
-  for (const unsigned platform : {angle, surfaceless}) {
+  const auto key = reinterpret_cast<std::intptr_t>(this);
+  const std::array<std::intptr_t, 3> own{angleDisplayKey, key, none};
+  // A computer without a graphics card, such as a CI machine with Windows, needs Direct3D's software
+  // renderer.
+  const std::array<std::intptr_t, 7> software{
+      angleDisplayKey, key, angleType, angleDirect3D11, angleDevice, angleSoftware, none};
+  struct Attempt {
+    unsigned platform;
+    const std::intptr_t *attributes;
+  };
+  const auto error = entry<int()>("GetError");
+  for (const auto &[platform, attributes] :
+       {Attempt{angle, own.data()}, Attempt{angle, software.data()}, Attempt{surfaceless, nullptr}}) {
     ownDisplay_ = platform == angle;
-    display_ = getDisplay(platform, nullptr, ownDisplay_ ? own.data() : nullptr);
+    display_ = getDisplay(platform, nullptr, attributes);
     if (display_ != nullptr && initialize(display_, nullptr, nullptr) != 0)
       break;
+    std::fprintf(stderr, "EGL platform 0x%x: %s, error 0x%x\n", platform, display_ == nullptr ? "no display" : "no start", error());
     display_ = nullptr;
   }
   if (display_ == nullptr)
@@ -80,13 +99,16 @@ bool Offscreen::start() {
   // Off-screen buffers with 8 bits each of red, green, blue and alpha, for OpenGL ES 3.
   constexpr std::array wanted{0x3033, 1, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, none};
   int count = 0;
-  if (choose(display_, wanted.data(), &config_, 1, &count) == 0 || count == 0)
+  if (choose(display_, wanted.data(), &config_, 1, &count) == 0 || count == 0) {
+    std::fprintf(stderr, "No EGL configuration fits, error 0x%x\n", error());
     return false;
+  }
   constexpr std::array version{majorVersion, 3, none};
   context_ = create(display_, config_, nullptr, version.data());
-  if (context_ == nullptr)
-    return false;
-  resize(1, 1);
+  if (context_ != nullptr)
+    resize(1, 1);
+  if (surface_ == nullptr)
+    std::fprintf(stderr, "No EGL context or surface, error 0x%x\n", error());
   return surface_ != nullptr;
 }
 
