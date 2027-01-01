@@ -73,13 +73,13 @@ Refusal Scene::apply(const Commit &commit, const Reader::Images &images, std::ve
       channels_.forget(change.channel);
   shown_ = commit.sequence;
   size_ = commit.size;
-  regions(commit);
   results.emplace_back(Accepted{commit.sequence});
+  regions(commit, results);
   report(results);
   return Refusal::none;
 }
 
-void Scene::regions(const Commit &commit) {
+void Scene::regions(const Commit &commit, std::vector<Result> &results) {
   std::erase_if(scrolls_, [&](const auto &entry) {
     return std::ranges::none_of(commit.scrolls, [&](const ScrollRegion &region) {
       return Region{region.layer, region.axis} == entry.first;
@@ -90,8 +90,8 @@ void Scene::regions(const Commit &commit) {
     const double own = -header(picture_, region.layer)[static_cast<std::size_t>(property)];
     const auto [entry, added] =
         scrolls_.try_emplace({region.layer, region.axis}, own, region.limit);
-    if (!added)
-      entry->second.resize(region.limit, commit.time);
+    if (!added && entry->second.resize(region.limit, commit.time))
+      results.emplace_back(describe(region.layer, region.axis, entry->second, commit.time));
   }
 }
 

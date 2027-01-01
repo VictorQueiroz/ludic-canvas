@@ -443,7 +443,8 @@ depend on them.
   longer lists it. Input for a region that is gone does nothing, because input
   from another thread can always arrive late.
 - **Shrinking content was not covered.** Content that shrinks while it is scrolled
-  past its new end now springs back.
+  past its new end now springs back, and the main thread is told, because a commit
+  can change a scroll just as input can.
 - **Reduced motion did not reach scrolling.** It now stops coasting, as the
   browser renderer does.
 

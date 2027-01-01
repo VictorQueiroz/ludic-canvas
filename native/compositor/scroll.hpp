@@ -11,8 +11,9 @@ namespace lc::compositor {
 class Scroll {
 public:
   Scroll(double offset, double limit);
-  /** The content or its window changed size. Past the new end, it springs back. */
-  void resize(double limit, double now);
+  /** The content or its window changed size. Past the new end, it springs back. Returns whether the region
+   * changed course or came to rest. */
+  bool resize(double limit, double now);
   void moveTo(double offset, double now);
   void moveBy(double distance, double now);
   /** Rests where it is, or at the end it has passed. */

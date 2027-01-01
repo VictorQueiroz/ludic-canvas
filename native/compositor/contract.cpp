@@ -8,6 +8,7 @@
 
 namespace {
 using lc::commandStride;
+using lc::DrawOp;
 using lc::Refusal;
 using lc::test::expect;
 using lc::test::Writer;
