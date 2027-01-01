@@ -1,5 +1,6 @@
 import { scrollRouteVisible } from './scroll-visibility.ts';
 import { sampleVector } from '../motion/sample.ts';
+import type { ScrollPath } from '../runtime/motion/hosted-scrolls.ts';
 import type { HostNode } from '../runtime/nodes.ts';
 import { horizontal, isScroller, maxScroll, viewportOf } from '../runtime/scroll-axis.ts';
 
@@ -66,13 +67,41 @@ export class TouchGlide {
     node.ctx.invalidate();
   }
 
+  /** Ends the coast where it shows. */
+  stop() {
+    const { ctx } = this.#node;
+    if (ctx.touchGlide !== this) return;
+    ctx.touchGlide = undefined;
+    ctx.hostedScrolls?.catchUp(this.#node);
+  }
   interrupt(node: HostNode) {
     if (node.ctx.touchGlide !== this) return;
     for (let n: HostNode | undefined = this.#node; n; n = n.parent)
       if (n === node) {
-        node.ctx.touchGlide = undefined;
+        this.stop();
         return;
       }
+  }
+
+  #travelAt(elapsed: number) {
+    return sampleVector({ type: 'decay', rate }, [0], [0], elapsed, [this.#speed]).value[0] ?? 0;
+  }
+  /** The rest of this coast in a region, until it stops or arrives at an end. */
+  path(node: HostNode): ScrollPath | undefined {
+    if (node !== this.#node) return;
+    const { scrollY } = node;
+    const log = Math.log(rate);
+    // Pixels per millisecond now, and the distance that a coast without an end has left.
+    const speed = (this.#speed / 1000) * rate ** this.#elapsed * this.#ratio;
+    const end = speed < 0 ? 0 : maxScroll(node);
+    const at = (t: number) => scrollY + (speed * (rate ** t - 1)) / log;
+    const arrival = Math.log(1 + ((end - scrollY) * log) / speed) / log;
+    return {
+      duration: Math.min(this.#duration - this.#elapsed, Number.isFinite(arrival) ? arrival : Infinity),
+      step: 125,
+      at,
+      slope: (t) => speed * rate ** t,
+    };
   }
 
   step(now: number) {
@@ -89,7 +118,7 @@ export class TouchGlide {
     const elapsed = Math.min(this.#duration, now - this.#start);
     if (elapsed <= this.#elapsed) return;
     this.#elapsed = elapsed;
-    const travel = sampleVector({ type: 'decay', rate }, [0], [0], elapsed, [this.#speed]).value[0] ?? 0;
+    const travel = this.#travelAt(elapsed);
     let delta = (travel - this.#travel) * this.#ratio;
     this.#travel = travel;
     while (delta) {

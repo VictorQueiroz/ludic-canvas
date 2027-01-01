@@ -1,3 +1,4 @@
+import type { ScrollPath } from './runtime/motion/hosted-scrolls.ts';
 import { present } from './present.ts';
 import type { HostNode } from './runtime/nodes.ts';
 import type { Dim } from './runtime/types.ts';
@@ -346,6 +347,7 @@ export function interruptGlide(node: HostNode) {
 export function interruptScrollPath(node: HostNode | undefined) {
   for (let n = node; n; n = n.parent) {
     if (n.props.style?.overflow === 'scroll') {
+      n.ctx?.hostedScrolls?.catchUp(n);
       n.scrollSeek = undefined;
       interruptGlide(n);
     }
@@ -440,6 +442,28 @@ export function springAt(from: number, velocity: number, t: number) {
   return (from + velocity * t * amplitude) * Math.exp((-t * stiffness) / period);
 }
 
+/** The rest of a stretched region's spring back. */
+export function springPath(node: HostNode, now: number): ScrollPath | undefined {
+  const spring = node.elastic?.spring;
+  if (!spring) return;
+  const { scrollY } = node;
+  const { from, velocity } = spring;
+  const { stiffness, period, amplitude, restPx } = RUBBER_BAND;
+  const began = Math.max(0, now - spring.at);
+  const at = (t: number) => springAt(from, velocity, (began + t) / 1000);
+  let duration = 0;
+  while (Math.abs(at(duration)) >= restPx || began + duration <= 50) duration += 5;
+  return {
+    duration,
+    step: 20,
+    at: (t) => scrollY + (t < duration ? at(t) : 0),
+    slope: (t) => {
+      const fade = Math.exp((-(began + t) / 1000) * (stiffness / period));
+      return t < duration ? (velocity * amplitude * fade - (stiffness / period) * at(t)) / 1000 : 0;
+    },
+  };
+}
+
 /** A region's wheel stream and rubber band (HostNode.elastic). */
 export interface ElasticState {
   lastInput: number;
@@ -501,6 +525,7 @@ export function wheelScroll(node: HostNode, delta: number, elastic: boolean, now
   const extent = viewportOf(node);
   if (!delta || !Number.isFinite(delta)) return false;
   interruptGlide(node);
+  node.ctx.hostedScrolls?.catchUp(node);
   if (!elastic || node.ctx.motionPreferences?.reducedMotion || node.scrollDriver || max === 0 || extent <= 0) {
     const before = node.scrollY;
     setScrollPosition(node, before + delta);

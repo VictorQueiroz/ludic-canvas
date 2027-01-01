@@ -26,6 +26,8 @@ export class ScrollPart {
   scrollExtentVersion?: number;
   scrollSnapshot?: ScrollSnapshot;
   scrollEventQueued = false;
+  /** The layer that the region's content was painted in while the host scrolls it. */
+  scrollLayer?: import('./presence/origin.ts').PaintedLayer | undefined;
   thumb?: import('./scroll-thumb.ts').ScrollThumb;
 }
 

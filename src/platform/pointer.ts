@@ -571,7 +571,7 @@ export class PointerRouter {
     interruptScrollPath(node.parent);
   }
   #stopGlide() {
-    if (this.#glideRoot) this.#glideRoot.touchGlide = undefined;
+    this.#glideRoot?.touchGlide?.stop();
   }
   protected interruptTouch(e: Pick<HostPointerEvent, 'pointerType' | 'pointerId'>) {
     this.#stopGlide();
@@ -643,6 +643,7 @@ export class PointerRouter {
     if (this.#held) {
       this.#dropDrag();
       const node = this.#held;
+      node.ctx.hostedScrolls?.catchUp(node);
       const point = this.#point(node, x, y);
       if (!point) return;
       const { start, length } = geometry(node, point.box);
