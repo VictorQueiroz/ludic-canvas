@@ -41,11 +41,14 @@ async function fixture(props: ViewProps = {}, exit?: ViewProps['exit']) {
   const scroll = createScrollHandle();
   const regions: HostNode[] = [];
   let drop: () => void = () => undefined;
+  let turn: () => void = () => undefined;
   const across = props.scrollAxis === 'horizontal';
   await new Promise<void>((resolve) => {
     function App() {
       const [rows, setRows] = useState(Array.from({ length: 60 }, (_, i) => i));
+      const [axis, setAxis] = useState(props.scrollAxis);
       useEffect(() => {
+        turn = () => setAxis('horizontal');
         drop = () => setRows((rows) => rows.filter((i) => i !== 2));
         resolve();
       }, []);
@@ -55,6 +58,7 @@ async function fixture(props: ViewProps = {}, exit?: ViewProps['exit']) {
           touchMomentum
           smoothScrollSteps
           {...props}
+          scrollAxis={axis}
           ref={(node: HostNode | null) => {
             if (node) regions.push(node);
           }}
@@ -90,6 +94,7 @@ async function fixture(props: ViewProps = {}, exit?: ViewProps['exit']) {
     played,
     frame,
     drop: () => drop(),
+    turn: () => turn(),
     wheel: (time: number, other: Record<string, unknown>) => send('wheel', time, { y: 40, ...other }),
     touch: (time: number) => send('pointerdown', time, {}),
     scrollBy(time: number, delta: number) {
@@ -200,6 +205,24 @@ it('scrolls by a distance from where the renderer shows the content', async () =
   frame(100);
   expect(node.scrollY).toBeCloseTo(expected + 15, 1);
   expect(frame(300)).toBeCloseTo(expected + 15, 1);
+});
+
+it('moves a region in one direction when it turns and scrolls before the next frame', async () => {
+  const { wheel, frame, played, turn, node } = await fixture();
+  wheel(0, { deltaY: 1, deltaMode: 2 });
+  frame(0);
+  const layers = played.map(({ layer }) => layer);
+  expect(played.map(({ property }) => property)).toEqual(['translateY', 'translateY']);
+  turn();
+  await expect.poll(() => node.props.scrollAxis).toBe('horizontal');
+  wheel(50, { deltaX: 1, deltaMode: 2 });
+  // A turned region starts again, whatever the renderer still shows.
+  expect(node.scrollSeek?.target).toBe(200);
+  frame(50);
+  const across = played.slice(2);
+  expect(across.map(({ property }) => property)).toEqual(['translateX', 'translateX']);
+  // A layer that stays would keep its old motion as well.
+  for (const { layer } of across) expect(layers).not.toContain(layer);
 });
 
 it('copies the rows of a moving region, and places them where they show', async () => {

@@ -29,6 +29,7 @@ export interface ScrollRun {
   /** Everything between these offsets shows at some time. */
   range: { start: number; end: number };
   limit: number;
+  across: boolean;
   content: number;
   thumb: number;
   layer?: PaintedLayer;
@@ -78,7 +79,7 @@ export function pathFrames(path: ScrollPath, from: number, place: (offset: numbe
  */
 export class HostedScrolls {
   readonly #runs = new Map<HostNode, ScrollRun>();
-  readonly #ids = new WeakMap<HostNode, { content: number; thumb: number }>();
+  readonly #ids = new WeakMap<HostNode, { across: boolean; content: number; thumb: number }>();
   readonly #editors = new WeakMap<HostNode, { revision: number; present: boolean }>();
   #batch?: RenderContext;
   #accept: (() => void)[] = [];
@@ -112,7 +113,7 @@ export class HostedScrolls {
   }
   /** Follows a region after this frame has moved it, and before its content is chosen. */
   prepare(node: HostNode, now: number) {
-    const held = this.#runs.get(node);
+    const held = this.#current(node);
     const offset = node.scrollY + node.overscrollY;
     const path = this.#path(node) ?? (node.overscrollY !== 0 ? this.#spring(node, now) : undefined);
     const end = path?.at(path.duration) ?? offset;
@@ -133,10 +134,12 @@ export class HostedScrolls {
       high = Math.max(high, path.at(t));
     }
     let ids = this.#ids.get(node);
-    if (!ids) {
+    const across = horizontal(node);
+    // A layer that stays keeps its motion along the other axis.
+    if (ids?.across !== across) {
       const id = node.ctx.nextNodeId ?? 0;
       node.ctx.nextNodeId = id + 2;
-      this.#ids.set(node, (ids = { content: id + 1, thumb: id + 2 }));
+      this.#ids.set(node, (ids = { across, content: id + 1, thumb: id + 2 }));
     }
     const range = { start: low, end: high + viewportOf(node) };
     this.#runs.set(node, { path, start: now, end, range, limit: maxScroll(node), ...ids });
@@ -153,6 +156,11 @@ export class HostedScrolls {
   }
   get(node: HostNode) {
     return this.#runs.get(node);
+  }
+  /** A region that turned starts again, and nothing of its old motion counts. */
+  #current(node: HostNode) {
+    const run = this.#runs.get(node);
+    return run?.across === horizontal(node) ? run : undefined;
   }
   begin(nodes: readonly HostNode[]) {
     this.#accept = [];
@@ -190,7 +198,7 @@ export class HostedScrolls {
   }
   /** Where the host shows a region now, which can be ahead of the page's last frame. */
   shown(node: HostNode) {
-    const run = this.#runs.get(node);
+    const run = this.#current(node);
     if (!run?.playing) return;
     const { clock, passed } = run.playing;
     const elapsed = (node.ctx.scheduler?.now() ?? clock) - clock;
