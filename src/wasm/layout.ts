@@ -32,7 +32,7 @@ export class YogaLayout {
   }
 
   static async load(
-    source: string | ArrayBuffer | Uint8Array,
+    source: string | ArrayBuffer | Uint8Array | WebAssembly.Module,
     options: { signal?: AbortSignal; maxBytes?: number } = {},
   ): Promise<YogaLayout> {
     let self: YogaLayout | undefined;

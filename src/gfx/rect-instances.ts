@@ -38,18 +38,22 @@ void main() {
 // translated coordinates in the shader would lose precision on thin shapes.
 export const rectFloats = 11;
 
-export function rectInstances(gl: GL, arrays: NonNullable<ReturnType<typeof vertexArrays>>) {
-  const core = isWebGL2(gl) ? gl : undefined;
-  const angle = core ? undefined : gl.getExtension('ANGLE_instanced_arrays');
-  if (!core && !angle) return null;
-  let program: Program;
+export function rectProgram(gl: GL): Program | null {
+  if (!isWebGL2(gl) && !gl.getExtension('ANGLE_instanced_arrays')) return null;
   try {
-    program = createProgram(gl, vertex, fragmentPrecision(gl) + fragment);
+    return createProgram(gl, vertex, fragmentPrecision(gl) + fragment);
   } catch {
     // Instancing is optional. Keep the existing mixed shader if a driver
     // rejects this specialization and don't retry until context restoration.
     return null;
   }
+}
+
+/** The program belongs to the caller. */
+export function rectInstances(gl: GL, arrays: NonNullable<ReturnType<typeof vertexArrays>>, program: Program | null) {
+  const core = isWebGL2(gl) ? gl : undefined;
+  const angle = core ? undefined : gl.getExtension('ANGLE_instanced_arrays');
+  if (!program || (!core && !angle)) return null;
   // -1 is GL's own answer for an attribute the program does not have.
   const { a_corner: corner = -1, a_box: box = -1, a_color: color = -1, a_shape: shape = -1 } = program.attrib;
   const vao = arrays.create();
@@ -57,7 +61,6 @@ export function rectInstances(gl: GL, arrays: NonNullable<ReturnType<typeof vert
   function dispose() {
     if (vao) arrays.release(vao);
     if (corners) gl.deleteBuffer(corners);
-    gl.deleteProgram(program.handle);
   }
   if (!vao || !corners) {
     dispose();

@@ -13,6 +13,7 @@ import { Integration } from './integration.tsx';
 import { Motion } from './motion.tsx';
 import { Webgpu } from './webgpu.tsx';
 import { CompositorWorker } from './compositor-worker.tsx';
+import { SharedHost } from './shared-host.tsx';
 import { ComponentTimelines } from './component-timelines.tsx';
 import { MotionCompositor } from './motion-compositor.tsx';
 import { Presence } from './presence.tsx';
@@ -47,6 +48,7 @@ export const sections: GuideSection[] = [
   { id: 'motion', title: 'Sampling motion', Body: Motion },
   { id: 'webgpu', title: 'WebGPU rendering', Body: Webgpu },
   { id: 'compositor-worker', title: 'Drawing in a worker', Body: CompositorWorker },
+  { id: 'shared-host', title: 'Several roots on one context', Body: SharedHost },
   { id: 'component-timelines', title: 'Coordinating component motion', Body: ComponentTimelines },
   { id: 'motion-compositor', title: 'Composing a motion scene', Body: MotionCompositor },
   { id: 'presence', title: 'Entering and leaving', Body: Presence },
