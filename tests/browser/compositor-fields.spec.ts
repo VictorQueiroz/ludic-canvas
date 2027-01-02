@@ -71,6 +71,32 @@ test('a field and the pixels around it move together', async ({ page }) => {
   expect(await first(page).evaluate((field) => field.parentElement?.getAnimations().length)).toBe(0);
 });
 
+test('the pixels follow the fields that are left when the first one is hidden', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right');
+  await expect.poll(() => surfaces(page)).toBe(1);
+  await moving(page, 60);
+  // The second field takes the first one's place.
+  await act(page, 'alone');
+  await expect(first(page)).toBeHidden();
+  const before = (await second(page).boundingBox())?.x ?? 0;
+  await act(page, 'left');
+  await expect.poll(async () => (await second(page).boundingBox())?.x).toBeLessThan(before - 10);
+  const apart = async () => {
+    const { pixels, field } = await marks(page);
+    return Math.abs((field.left ?? NaN) - (pixels.right ?? NaN));
+  };
+  for (let i = 0; i < 4; i++) expect(await apart()).toBeLessThanOrEqual(1);
+  expect(await surfaces(page)).toBe(1);
+  // The pixels stay under a field that returns.
+  await act(page, 'together');
+  await expect.poll(apart).toBeLessThanOrEqual(1);
+  expect(await surfaces(page)).toBe(1);
+  await expect.poll(() => surfaces(page), { timeout: 8000 }).toBe(0);
+  expect(await marks(page)).toMatchObject({ pixels: { left: 20, right: 40 }, field: { left: 40 } });
+});
+
 test('scale and opacity reach the field as they reach the pixels', async ({ page }) => {
   await open(page);
   // A spring may overshoot below zero, so the page keeps one that scales. A curve that cannot is carried.

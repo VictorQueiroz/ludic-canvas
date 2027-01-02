@@ -33,7 +33,7 @@ interface Shown {
   matrix: LayerTransform;
   opacity: number;
 }
-/** A canvas with the pixels of one layer, in the box of its first editor. */
+/** A canvas with the pixels of one layer, in the box of an editor. */
 interface Surface {
   id: number;
   canvas: HTMLCanvasElement;
@@ -62,6 +62,13 @@ interface Motion {
 const css = (matrix: LayerTransform) => `matrix(${matrix.map((value) => +value.toFixed(6)).join(',')})`;
 const identity: LayerTransform = [1, 0, 0, 1, 0, 0];
 const scaleOf = ([a, b, c, d]: LayerTransform) => Math.sqrt(Math.abs(a * d - b * c));
+
+/** Puts a layer's pixels under all of its editors. The box of an editor that is no longer placed, because it is
+ * hidden for example, does not follow the layer. */
+function hold(canvas: HTMLCanvasElement, boxes: readonly HTMLElement[]) {
+  const lowest = boxes.reduce((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING ? b : a));
+  if (canvas.parentElement !== lowest) lowest.prepend(canvas);
+}
 
 interface Around {
   layer: PaintedLayer;
@@ -94,7 +101,8 @@ export class CompositorFields implements FieldCarrier {
   #turn = 0;
   readonly #moving = new Map<number, Motion>();
   readonly #leaving = new Map<number, Surface>();
-  readonly #seen = new Set<number>();
+  /** The boxes of the editors that each layer was placed with in this frame. */
+  readonly #placed = new Map<number, HTMLElement[]>();
   readonly #answers = new Map<number, boolean>();
   readonly #playing = new WeakMap<HTMLElement, Animation>();
   #ids = 0;
@@ -172,18 +180,21 @@ export class CompositorFields implements FieldCarrier {
       return { box: node.abs, clip: node.clip, opacity: node.paintedOpacity * faded };
     }
     const motion = this.#follow(found.layer, chain.slice(at + 1));
-    this.#seen.add(found.layer.id);
+    const boxes = this.#placed.get(found.layer.id);
+    if (boxes) boxes.push(host.box);
+    else this.#placed.set(found.layer.id, [host.box]);
     poseEditorHost(host, found.layer.clip, motion.matrix, motion.opacity);
     this.#play(host.box, motion);
-    if (motion.surface && !motion.surface.canvas.isConnected) host.box.prepend(motion.surface.canvas);
     return this.#inside(node, chain.slice(0, at), found.layer);
   }
   placed() {
     for (const [id, motion] of this.#moving) {
-      if (this.#seen.has(id) && this.#motion.restsAt(id, placing) > -Infinity) this.#refresh(id, motion);
+      const boxes = this.#placed.get(id);
+      if (boxes && motion.surface && this.#shows(motion.surface)) hold(motion.surface.canvas, boxes);
+      if (boxes && this.#motion.restsAt(id, placing) > -Infinity) this.#refresh(id, motion);
       else this.#leave(id, motion);
     }
-    this.#seen.clear();
+    this.#placed.clear();
   }
 
   readonly #now: Poses = (id, header) => [this.#pose(id, headerOf(header), performance.now()).matrix];
@@ -207,7 +218,11 @@ export class CompositorFields implements FieldCarrier {
   #carried(id: number) {
     if (this.#motion.restsAt(id, placing) > -Infinity) return true;
     const surface = this.#moving.get(id)?.surface;
-    return !!surface && (!surface.leaving || this.#leaving.has(surface.id));
+    return !!surface && this.#shows(surface);
+  }
+  /** Whether the page still needs a canvas. One on its way back stays until the picture holds the layer again. */
+  #shows(surface: Surface) {
+    return !surface.leaving || this.#leaving.has(surface.id);
   }
   /** What the browser has to play for a layer, made once for all of its editors. */
   #follow(layer: PaintedLayer, outside: readonly Around[]): Motion {
@@ -314,7 +329,7 @@ export class CompositorFields implements FieldCarrier {
   }
   #leave(id: number, { surface }: Motion) {
     if (surface) this.#drop(surface);
-    if (surface && this.#leaving.has(surface.id) && this.#seen.has(id)) return;
+    if (surface && this.#leaving.has(surface.id) && this.#placed.has(id)) return;
     this.#moving.delete(id);
   }
   #remove(surface: Surface) {

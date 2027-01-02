@@ -45,6 +45,7 @@ function Scene() {
   const [inner, nudge] = useState(0);
   const [cover, setCover] = useState(false);
   const [shown, show] = useState(true);
+  const [alone, leave] = useState(false);
   Object.assign(actions, {
     slow: () => setPace('slow'),
     right: () => move((was) => ({ ...was, translateX: 200 })),
@@ -54,6 +55,8 @@ function Scene() {
     nudge: () => nudge(20),
     cover: () => setCover(true),
     hide: () => show(false),
+    alone: () => leave(true),
+    together: () => leave(false),
   });
   const transition = pace === 'slow' ? slow : spring;
   return (
@@ -64,7 +67,9 @@ function Scene() {
             transition={transition}
             style={{ width: 160, padding: 10, gap: 10, background: '#2040c0', alignSelf: 'flex-start', ...pose }}
           >
-            <Field name="First" start="one" />
+            <View style={{ display: alone ? 'none' : 'flex' }}>
+              <Field name="First" start="one" />
+            </View>
             <View transition={transition} style={{ translateX: inner }}>
               <Field name="Second" start="two" />
             </View>
