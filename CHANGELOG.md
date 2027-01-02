@@ -1,5 +1,28 @@
 # ludic-canvas
 
+## 0.21.0
+
+### Minor Changes
+
+- b64fc5a: `TextInput` and `TextArea` are drawn on the canvas, with their text, placeholder, caret and selection. Before, each field had a DOM element above the canvas that drew them. Fields now clip, fade, move and stack like everything else, show up in canvas captures, and mounting one creates no element. One invisible input per root, made when a field is first focused, receives the typing, so the platform's keyboard, input methods, clipboard and undo still work.
+
+  Undo covers the field that was typed in last; typing in another field starts a new history. `error` no longer reaches screen readers in a browser. Tests that looked up a field's element can dispatch `ludic-controls` to the canvas, which now also tells each field's `value`, `readOnly`, `selection` and `scroll`.
+
+- 67a1eb5: The C++ compositor draws `backdropBlur` and `innerGlow`, in browsers with `createUI({ compositor: true })` and in native hosts that use it. Before, it left them out with a warning.
+- 77ffa05: Support `createNativeUI({ nativeText: true })` on native hosts that draw with the C++ compositor. The macOS host shapes text with Core Text, as the Skia host does.
+- 598adaa: With the `compositor` option, panels and scroll regions that contain text fields now keep moving while the page is busy. The canvas draws the fields, so the worker moves them with the pixels around them. Typing, composition, the clipboard and focus continue during the motion.
+- ee19c5c: Run native applications on Linux. The experimental host draws with the C++ compositor in a GTK 4 window, and has platform text fields and accessibility. Build it from the repository with `npm run native:build:desktop`.
+- e6f4b74: Support native hosts that draw with the C++ compositor on a thread of its own. `createNativeUI` uses it where the host's bridge has `compositorVersion` 1: the window then scrolls regions by itself, and text fields move together with the picture. The host that draws with Skia stays the default and works as before.
+- 9418dfc: Add `Select`, a controlled choice among options. The canvas draws it closed, and a press opens the picker of the platform: a menu on a desktop, a wheel or sheet on a phone. Keys work as in the platform's own select.
+- 352a787: With the `compositor` option, `scrollMode: 'auto'` and `'native'` now let the browser scroll regions over tiles that the worker draws, also while the page is busy. Text fields scroll with them. `'native'` was refused before, and `'auto'` meant canvas scrolling. Without `scrollMode`, regions still scroll in the canvas. Tiles use the whole `nativeScrollBudgetBytes`, most of it in the direction of the scroll, and several regions share it; where none is ready yet, the background of the region shows.
+- 3fe0e0b: Run native applications on Windows. The experimental host draws with the C++ compositor, and has the system's text fields and accessibility. Build it from the repository with `npm run native:angle` and `npm run native:build:desktop`.
+
+### Patch Changes
+
+- 1737540: `smoothScrollSteps` also eases the notches of a mouse wheel in browsers that report them in pixels, such as Chrome, Edge and Safari. They jumped before. Trackpads still move with the fingers.
+- 3f37b20: Remove the code that moved text field elements with their layers, which nothing used since the canvas draws fields. The compositor's worker checks less on every frame.
+- 33218f7: A root no longer draws frames while a scroll thumb only waits to fade. It rests for that half second and asks for a frame when the fade starts.
+
 ## 0.20.0
 
 ### Minor Changes
