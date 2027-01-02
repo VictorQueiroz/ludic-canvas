@@ -23,7 +23,7 @@ const webkit = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\//.test(nav
 
 let settings: Settings | undefined;
 let module: WebAssembly.Module | undefined;
-let surface: { gl: WebGL2RenderingContext; compositor: Compositor } | undefined;
+let surface: { canvas: OffscreenCanvas; gl: WebGL2RenderingContext; compositor: Compositor } | undefined;
 /** A layer on a canvas of its own. */
 interface Carried {
   layer: number;
@@ -121,15 +121,26 @@ function exchange() {
   }
   return empty;
 }
+/** The top left part of what was just drawn. Chromium can lose the pixels of a bitmap that is made from a WebGL
+ * canvas itself, but not when the whole canvas is taken first. That leaves the canvas empty until the next
+ * picture, which has to follow in the same frame. */
+async function cut(canvas: OffscreenCanvas, width: number, height: number) {
+  const whole = canvas.transferToImageBitmap();
+  try {
+    return await createImageBitmap(whole, 0, 0, width, height);
+  } finally {
+    whole.close();
+  }
+}
 /** Draws a layer alone. The picture that follows in this frame covers it again. */
 function capture(id: number, one: Carried, time: number) {
-  const { compositor, gl } = present(surface, 'surface');
+  const { canvas, compositor, gl } = present(surface, 'surface');
   const { layer, part } = one;
   const width = Math.ceil(part.width * part.scale);
   const height = Math.ceil(part.height * part.scale);
   one.stale = false;
   take = () => {
-    createImageBitmap(gl.canvas, 0, 0, width, height)
+    cut(canvas, width, height)
       .then((bitmap) => {
         one.ready?.close();
         one.ready = undefined;
@@ -189,12 +200,12 @@ async function support(options: Settings): Promise<FromWorker> {
   }
 }
 
-async function open(gl: WebGL2RenderingContext) {
+async function open(canvas: OffscreenCanvas, gl: WebGL2RenderingContext) {
   if (!module) throw new Error('The compositor is not loaded');
   const compositor = await openCompositor(module, gl, () => take?.());
   // The context can go while the module starts. The next `webglcontextrestored` tries again.
   if (gl.isContextLost()) return;
-  surface = { gl, compositor };
+  surface = { canvas, gl, compositor };
   send({ type: 'ready' });
 }
 function start(canvas: OffscreenCanvas) {
@@ -208,9 +219,9 @@ function start(canvas: OffscreenCanvas) {
     send({ type: 'lost' });
   });
   canvas.addEventListener('webglcontextrestored', () => {
-    open(gl).catch(fail);
+    open(canvas, gl).catch(fail);
   });
-  return open(gl);
+  return open(canvas, gl);
 }
 
 self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
