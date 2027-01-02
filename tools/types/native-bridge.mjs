@@ -35,7 +35,7 @@ ${relocate(declaration.replace(/^export /, ''))}
 declare global {
   /** The current proof host, with the \`inspectNative\` hook it installs for these fixtures. */
   var __ludicNative: NativeBridge &
-    Required<Pick<NativeBridge, 'textCaret'>> & { inspectNative(): { layouts: number; nodes: number; surfaces: number }; testQuit?(): void };
+    Required<Pick<NativeBridge, 'textCaret'>> & { inspectNative(): { layouts: number; nodes: number; surfaces: number }; testQuit?(): void; testInput?(surface: number, name: string, x: number, y: number, value: number, delay: number): boolean };
 }
 `,
   command,

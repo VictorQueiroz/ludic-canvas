@@ -1,0 +1,6 @@
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk4>=4.14)
+add_executable(ludic-desktop main.cpp widgets.cpp window.cpp)
+target_link_libraries(ludic-desktop PRIVATE ludic_desktop PkgConfig::GTK)
+set_source_files_properties(main.cpp widgets.cpp window.cpp PROPERTIES COMPILE_OPTIONS "-fexceptions")
+lc_strict_warnings(ludic-desktop)

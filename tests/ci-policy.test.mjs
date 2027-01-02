@@ -52,6 +52,7 @@ describe('CI applicability', () => {
       scope: 'documentation',
       required: {
         verify: true,
+        'native-linux': false,
         'native-macos': false,
         'native-windows': false,
         'browser-tests': false,
@@ -72,6 +73,7 @@ describe('CI applicability', () => {
   ])('requires the full matrix for %s even alongside prose', (path) => {
     expect(planChecks(['README.md', path]).required).toEqual({
       verify: true,
+      'native-linux': true,
       'native-macos': true,
       'native-windows': true,
       'browser-tests': true,

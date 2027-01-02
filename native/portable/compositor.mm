@@ -6,7 +6,7 @@
 // each other.
 #include "app.hpp"
 #include "compositor/macos/window-root.hpp"
-#include "compositor/wire.hpp"
+#include "compositor-bindings.hpp"
 #include "compositor-text.hpp"
 #include "script-thread.hpp"
 #include "text-bindings.hpp"
@@ -34,6 +34,8 @@ using Edits = std::map<uint32_t, uint64_t>;
   std::shared_ptr<Extent> extent;
   /** Sends an event to the application. `declined` runs here, if the application leaves the event alone. */
   std::function<void(NSDictionary *event, uint64_t edit, dispatch_block_t declined)> send;
+  /** The user closes the window while the application does not listen. */
+  std::function<void()> closed;
   Edits typed, seen;
 }
 @property(nonatomic) BOOL listens;
@@ -148,6 +150,7 @@ using Edits = std::map<uint32_t, uint64_t>;
 }
 - (void)dispose {
   send = nullptr;
+  closed = nullptr;
   [super dispose];
   root.reset();
 }
@@ -165,44 +168,17 @@ using Edits = std::map<uint32_t, uint64_t>;
   }
   return NSTerminateCancel;
 }
+- (BOOL)windowShouldClose:(NSWindow *)window {
+  const BOOL closes = [super windowShouldClose:window];
+  LCCompositorView *view = window.contentView;
+  // The window goes at once. The application may be busy.
+  if (closes && [view isKindOfClass:LCCompositorView.class] && view->closed)
+    view->closed();
+  return closes;
+}
 @end
 
 namespace {
-/** The first field of a commit in native/compositor/wire.cpp. */
-constexpr double commitKind = 1;
-
-uint32_t checkedUnsigned(double value) {
-  if (!std::isfinite(value) || value < 0 || value > UINT32_MAX || std::floor(value) != value)
-    throw std::runtime_error("Invalid layer or field");
-  return static_cast<uint32_t>(value);
-}
-
-/** What a typed array of this type holds. */
-template <class Number> std::vector<Number> numbers(jsi::Runtime &rt, const jsi::Value &value) {
-  const auto array = value.asObject(rt);
-  const auto buffer = array.getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-  const auto size = [&](const char *name) {
-    return static_cast<size_t>(array.getProperty(rt, name).asNumber());
-  };
-  const size_t offset = size("byteOffset"), bytes = size("byteLength");
-  if (size("BYTES_PER_ELEMENT") != sizeof(Number) || offset > buffer.size(rt) ||
-      bytes > buffer.size(rt) - offset || bytes > size_t{256} * 1024 * 1024)
-    throw std::runtime_error("Invalid array for the compositor");
-  std::vector<Number> result(bytes / sizeof(Number));
-  if (bytes != 0)
-    std::memcpy(result.data(), buffer.data(rt) + offset, bytes);
-  return result;
-}
-
-template <size_t width> std::vector<std::array<double, width>> rows(const std::vector<double> &values) {
-  if (values.size() % width != 0 || !std::ranges::all_of(values, [](double value) { return std::isfinite(value); }))
-    throw std::runtime_error("Invalid table for the compositor");
-  std::vector<std::array<double, width>> result(values.size() / width);
-  for (size_t i = 0; i < values.size(); i++)
-    result[i / width][i % width] = values[i];
-  return result;
-}
-
 /** Only for what the application cannot go on without, because it waits. */
 void onMain(const std::function<void()> &work) {
   __block std::exception_ptr error;
@@ -268,6 +244,8 @@ public:
   void close(Engine &engine);
   /** What a surface's user has done. */
   void event(Engine &engine, uint32_t id, NSDictionary *event, uint64_t edit, dispatch_block_t declined);
+  /** The user has closed a window that nobody listened to. */
+  void closed(Engine &engine, uint32_t id);
   /** Lets every root end as if its window was closed. */
   void quit(Engine &engine);
 
@@ -279,6 +257,8 @@ private:
     return found->second;
   }
   bool deliver(Engine &engine, uint32_t id, NSDictionary *event);
+  /** Forgets a surface, if it is still there, and then lets its view and window go. */
+  void release(uint32_t id);
   bool focus(Engine &engine, const jsi::Value &id, double key, bool select);
   void bindWindow(Engine &engine);
   void bindCompositor(Engine &engine);
@@ -329,6 +309,28 @@ void Application::event(Engine &engine, uint32_t id, NSDictionary *event, uint64
       found->second.edits[[event[@"key"] unsignedIntValue]] = edit;
     if (!deliver(engine, id, event) && declined)
       dispatch_async(dispatch_get_main_queue(), declined);
+  }
+}
+
+void Application::release(uint32_t id) {
+  const auto found = surfaces_.find(id);
+  if (found == surfaces_.end())
+    return;
+  LCCompositorView *view = found->second.view;
+  surfaces_.erase(found);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSWindow *window = view.window;
+    [view dispose];
+    window.contentView = nil;
+    [window close];
+  });
+}
+
+void Application::closed(Engine &engine, uint32_t id) {
+  @autoreleasepool {
+    // It may listen by now.
+    deliver(engine, id, @{@"type" : @"close"});
+    release(id);
   }
 }
 
@@ -385,6 +387,10 @@ void Application::bindWindow(Engine &engine) {
             this->event(engine, id, event, edit, declined);
           });
       };
+      view->closed = [this, id] {
+        if (thread != nullptr)
+          thread->post([this, id](Engine &engine) { closed(engine, id); });
+      };
       NSWindow *window = makeWindow(title, view, delegate_);
       view->root->scale(window.backingScaleFactor);
       view->extent->scale = window.backingScaleFactor;
@@ -400,14 +406,8 @@ void Application::bindWindow(Engine &engine) {
     return jsi::Value(double(id));
   });
   bind(engine, "destroySurface", 1, [this](auto &, const auto *args, size_t) {
-    LCCompositorView *view = surface(args[0]).view;
-    surfaces_.erase(static_cast<uint32_t>(args[0].asNumber()));
-    dispatch_async(dispatch_get_main_queue(), ^{
-      NSWindow *window = view.window;
-      [view dispose];
-      window.contentView = nil;
-      [window close];
-    });
+    surface(args[0]);
+    release(static_cast<uint32_t>(args[0].asNumber()));
     return jsi::Value::undefined();
   });
   bind(engine, "size", 1, [this](auto &rt, const auto *args, size_t) {
@@ -506,31 +506,7 @@ void Application::bindCompositor(Engine &engine) {
     target.root->send(compositor::AddImage{id, bitmap.width, bitmap.height, std::move(bitmap.pixels)});
     return jsi::Value(std::move(result));
   });
-  bind(engine, "compositorSend", 2, [this](auto &rt, const auto *args, size_t count) {
-    compositor::Packet packet{.fields = numbers<double>(rt, args[1]), .commands = {}, .pixels = {}};
-    if (!packet.fields.empty() && count > 2 && args[2].isObject()) {
-      if (packet.fields[0] == commitKind)
-        packet.commands = numbers<float>(rt, args[2]);
-      else
-        packet.pixels = numbers<std::uint8_t>(rt, args[2]);
-    }
-    auto message = compositor::decode(std::move(packet));
-    if (!message)
-      throw std::runtime_error("Invalid compositor message");
-    surface(args[0]).root->send(std::move(*message));
-    return jsi::Value::undefined();
-  });
-  bind(engine, "compositorResults", 1, [this](auto &rt, const auto *args, size_t) {
-    const auto results = surface(args[0]).root->drain();
-    if (results.empty())
-      return jsi::Value::undefined();
-    std::vector<double> fields;
-    compositor::encode(results, fields);
-    auto array = rt.global().getPropertyAsFunction(rt, "Float64Array").callAsConstructor(rt, double(fields.size()));
-    auto buffer = array.asObject(rt).getPropertyAsObject(rt, "buffer").getArrayBuffer(rt);
-    std::memcpy(buffer.data(rt), fields.data(), fields.size() * sizeof(double));
-    return array;
-  });
+  bindMessages(engine, [this](const jsi::Value &id) -> auto & { return *surface(id).root; });
   bind(engine, "compositorRegions", 2, [this](auto &rt, const auto *args, size_t) {
     std::vector<compositor::RegionArea> regions;
     for (const auto row : rows<7>(numbers<double>(rt, args[1])))
@@ -594,7 +570,8 @@ std::pair<NSPoint, NSString *> shownField(LCCompositorView *surface) {
   throw std::runtime_error("No text field");
 }
 
-/** Does to a surface what its user would do. False for a wheel that is left to the application. */
+/** Does to a surface what its user would do. False for a wheel that is left to the application, and for a window
+ * that is gone. */
 bool act(LCCompositorView *surface, const std::string &name, NSPoint at, double value) {
   if (name == "wheel") {
     CGEventRef turn = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, int(-value));
@@ -603,6 +580,12 @@ bool act(LCCompositorView *surface, const std::string &name, NSPoint at, double 
     const bool taken = surface->root->wheel(at, [NSEvent eventWithCGEvent:turn]);
     CFRelease(turn);
     return taken;
+  }
+  if (name == "close") {
+    if (!surface.window.visible)
+      return false;
+    [surface.window performClose:nil];
+    return true;
   }
   if (name == "activate") {
     for (LCElement *element in surface.elements.allValues)

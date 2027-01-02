@@ -88,6 +88,7 @@ let fields =
   banner +
   "import type { SemanticNode } from './host.ts';\nexport function semanticFields(n: SemanticNode) {\n  return [\n";
 let names = banner + 'switch (tag) {\n';
+let constants = banner + '#pragma once\n#include <cstdint>\nnamespace lc::tag {\n';
 const tags = new Set<number>();
 for (const [path, start, scalar, keys] of semantics) {
   const prefix = path
@@ -103,11 +104,15 @@ for (const [path, start, scalar, keys] of semantics) {
     cpp += `    case ${tag}: return value == Value::Clear || value == Value::${scalar};\n`;
     fields += '    [' + tag + ', n' + prefix + (Number.isNaN(Number(key)) ? key : '[' + key + ']') + '],\n';
     names += 'case ' + tag + ': return {@"' + path + '", @"' + key + '"};\n';
+    const words = [...path.split('.'), key].filter(Boolean);
+    const name = words.map((word, at) => (at ? word.charAt(0).toUpperCase() + word.slice(1) : word)).join('');
+    constants += `inline constexpr std::uint32_t ${name} = ${tag};\n`;
   }
 }
 fields += '  ] as const;\n}\n';
 cpp += '    default: return false;\n  }\n  // NOLINTEND(bugprone-branch-clone)\n}\n}  // namespace lc::wire\n';
 names += 'default: throw std::runtime_error("Invalid semantic field");\n}\n';
+constants += '} // namespace lc::tag\n';
 
 // WebAssembly has no signatures at the JavaScript boundary beyond a function's
 // parameter count. Take the names and types from the C declarations themselves.
@@ -190,6 +195,7 @@ export function has${type}<K extends keyof typeof ${table}>(
 for (const [file, content] of [
   ['src/platform/semantic-fields.ts', fields],
   ['native/portable/semantic-fields.inc', names],
+  ['native/portable/semantic-tags.hpp', constants],
   ['src/runtime/engine/wire.ts', ts],
   ['native/engine/wire.hpp', cpp],
   ...bindings,
