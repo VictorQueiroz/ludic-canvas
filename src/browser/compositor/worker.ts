@@ -122,9 +122,10 @@ function exchange() {
   }
   return empty;
 }
-/** The top left part of what was just drawn. Chromium can lose the pixels of a bitmap that is made from a WebGL
- * canvas itself, but not when the whole canvas is taken first. That leaves the canvas empty until the next
- * picture, which has to follow in the same frame. Firefox would put all of the whole on the layer's canvas. */
+/** The top left part of what was just drawn. With software rendering on Linux, Chromium sometimes had no buffer
+ * behind the WebGL canvas in an early frame, and bitmaps made from the canvas itself came out black. That was not
+ * seen when the whole canvas is taken first; why is not known. It leaves the canvas empty until the next picture,
+ * which has to follow in the same frame. Firefox would put all of the whole on the layer's canvas. */
 async function cut(canvas: OffscreenCanvas, width: number, height: number) {
   if (!chromium) return createImageBitmap(canvas, 0, 0, width, height);
   const whole = canvas.transferToImageBitmap();
