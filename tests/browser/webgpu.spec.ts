@@ -2,17 +2,12 @@ import { present } from '../../src/present.ts';
 import { graphicsReport, observeAdapter } from './graphics-report.ts';
 import { control, test, expect, type Page } from '../controls.ts';
 import { renderedColors } from './rendered-pixels.ts';
+import { webgpuArgs } from './graphics-args.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Requires Chromium software WebGPU');
 test.use({
   launchOptions: {
-    args: [
-      '--enable-unsafe-webgpu',
-      '--use-angle=swiftshader',
-      '--use-vulkan=swiftshader',
-      '--enable-features=Vulkan',
-      '--ignore-gpu-blocklist',
-    ],
+    args: webgpuArgs,
   },
 });
 test('WebGPU paints batched primitives, clips, updates live images and releases the surface', async ({
