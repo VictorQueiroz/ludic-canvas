@@ -91,7 +91,7 @@ fields and scrollbars move in the same transaction as the picture. The differenc
 - Accessibility reports an element where the application last painted it. A region that the
   window has scrolled meanwhile is ahead of that. Text fields are exact.
 - Text comes from font atlases unless `nativeText` is on, as in the host above. The pixels of such text
-  match Skia's on the same Mac. Turned or very large text is filtered, and differs slightly. Small emoji on a
+  match Skia's on the same Mac. Turned or very large text is filtered, and differs from it. Small emoji on a
   Retina display fill their place in the line, where Skia draws them too small.
 - A layer with a rounded clip blurs what is below it only if it has drawn nothing of its own yet.
 - A region stops at its ends, without a rubber band. Trackpad momentum still works, because
