@@ -533,7 +533,8 @@ test('a press in a password never lands inside a character', async ({ page }) =>
     await expect(name).toBeFocused();
     places.add((await name.info()).selection?.[0]);
   }
-  expect([...places]).toEqual([0, 2, 3]);
+  // On touch the first answer can still be the place from before.
+  expect([...places].sort()).toEqual([0, 2, 3]);
 });
 
 test('a caret that the browser puts inside a character of a password moves on to its edge', async ({ page }) => {
@@ -577,6 +578,40 @@ test('hints stay dismissed when the browser does not say that the pointer went t
   expect(await hint()).toBeUndefined();
 });
 
+test('text after a tab shows where the browser puts it in its own fields', async ({ page }) => {
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  const text = 'ab\tcd\t\te';
+  await notes.fill(text);
+  const typing = await notes.typing();
+  const places = await typing.evaluate((input, text) => {
+    const { fontFamily, fontSize, letterSpacing, width } = getComputedStyle(input);
+    const factor = input.getBoundingClientRect().width / parseFloat(width);
+    const own = document.createElement('div');
+    Object.assign(own.style, { position: 'absolute', whiteSpace: 'pre-wrap', fontFamily, fontSize, letterSpacing });
+    own.textContent = text;
+    document.body.append(own);
+    const range = document.createRange();
+    const at = (offset: number) => {
+      range.setStart(own.firstChild ?? own, offset);
+      range.setEnd(own.firstChild ?? own, offset + 1);
+      return (range.getBoundingClientRect().left - own.getBoundingClientRect().left) * factor;
+    };
+    const found = [3, 7].map((offset) => [offset, at(offset)] as const);
+    own.remove();
+    return found;
+  }, text);
+  const box = await notes.boundingBox();
+  for (const [offset, x] of places) {
+    for (const aside of [-3, 2]) {
+      await page.mouse.click(box.x + 10 + x + aside, box.y + 20);
+      await expect(notes).toHaveInfo({ selection: [offset, offset] });
+      // Two presses at one place would select a word.
+      await page.mouse.click(box.x + 11, box.y + 20);
+      await expect(notes).toHaveInfo({ selection: [0, 0] });
+    }
+  }
+});
+
 test('a field measures its text with its own font after another one was drawn', async ({ page }) => {
   const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
   const last = control(page.locator('#first'), 'textbox', { name: 'Last field', exact: true });
@@ -592,6 +627,8 @@ test('a field measures its text with its own font after another one was drawn', 
     }
     await page.mouse.click(box.x + 80, box.y + 20);
     await expect(notes).toBeFocused();
+    // On touch the browser tells where the caret went only after the press. It was at the end.
+    await expect(notes).not.toHaveInfo({ selection: [16, 16] });
     places.push((await notes.info()).selection);
   }
   expect(places[1]).toEqual(places[0]);

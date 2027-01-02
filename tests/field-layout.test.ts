@@ -53,6 +53,35 @@ describe('field lines', () => {
     const tall = `e${'\u0301'.repeat(100)}`;
     expect(wrapped(`${tall}${tall}x`, { width: 30 })).toEqual([tall, tall, 'x']);
   });
+  it('put text after a tab at the next stop', () => {
+    const tabbed = { ...shape, width: 300, tab: [80, 5] as const };
+    const parts = (text: string, more?: Partial<FieldShape>) => {
+      const layout = new FieldLayout(text, { ...tabbed, ...more });
+      return layout.lines.map((line) => layout.parts(line));
+    };
+    expect(parts('a\tb\t\tc')).toEqual([
+      [
+        ['a', 0],
+        ['b', 80],
+        ['c', 240],
+      ],
+    ]);
+    // A stop that is too near does not separate anything, and one that the text ends at is behind it.
+    expect(parts('abcdefgh\ti', { tab: [80.04, 5] })).toEqual([
+      [
+        ['abcdefgh', 0],
+        ['i', 160.08],
+      ],
+    ]);
+    expect(parts('abcdefgh\ti')[0]?.[1]).toEqual(['i', 160]);
+    expect(parts('א\tב', { rtl: true })[0]?.map(([, x]) => x)).toEqual([80, 0]);
+    const layout = new FieldLayout('a\tb', tabbed);
+    expect([0, 1, 2, 3].map((at) => layout.x(at))).toEqual([0, 10, 80, 90]);
+    expect(layout.offset(30, 0)).toBe(1);
+    expect(layout.offset(60, 0)).toBe(2);
+    // It takes the room that it shows when lines break.
+    expect(wrapped('a\tbbb', { ...tabbed, width: 100 })).toEqual(['a\t', 'bbb']);
+  });
   it('never lose or repeat a character', () => {
     const text = 'a-b  c\n  well-known words,  and   spaces \n日本 x';
     for (const width of [5, 10, 35, 60, 200]) {

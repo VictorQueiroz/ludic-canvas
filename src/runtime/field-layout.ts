@@ -14,6 +14,8 @@ export interface FieldShape {
   align: 'left' | 'center' | 'right';
   rtl: boolean;
   measure: (text: string) => number;
+  /** How far apart tab stops are, and the least room that a tab takes. */
+  tab?: readonly [every: number, least: number];
 }
 
 // Where a line may end: after spaces or a hyphen, and around characters of scripts written without spaces.
@@ -55,22 +57,49 @@ export class FieldLayout {
       start = end + 1;
     }
   }
+  /** The width of text that starts a line. */
+  #measure(text: string) {
+    const { measure, tab } = this.#shape;
+    if (!tab || !text.includes('\t')) return measure(text);
+    let width = 0;
+    for (const [index, part] of text.split('\t').entries()) {
+      if (index) width = this.#stop(width, tab);
+      width += part ? measure(part) : 0;
+    }
+    return width;
+  }
+  #stop(from: number, [every, least]: readonly [number, number]) {
+    const next = (Math.floor(from / every + 1e-6) + 1) * every;
+    return next - from < least ? next + every : next;
+  }
+  /** What to draw of a line, and where. Tabs are only room between the parts. */
+  parts(line: FieldLine): [text: string, x: number][] {
+    const text = this.text.slice(line.start, line.end);
+    if (!this.#shape.tab || !text.includes('\t')) return [[text, line.x]];
+    const { measure, rtl } = this.#shape;
+    let at = 0;
+    return text.split('\t').flatMap((part): [string, number][] => {
+      const before = this.#measure(text.slice(0, at));
+      at += part.length + 1;
+      return part ? [[part, line.x + (rtl ? line.width - before - measure(part) : before)]] : [];
+    });
+  }
   #line(start: number, end: number) {
-    const { width, wrap, align, rtl, measure } = this.#shape;
-    const own = measure(this.text.slice(start, end));
-    const seen = wrap ? measure(this.text.slice(start, end).trimEnd()) : own;
+    const { width, wrap, align, rtl } = this.#shape;
+    const own = this.#measure(this.text.slice(start, end));
+    const seen = wrap ? this.#measure(this.text.slice(start, end).trimEnd()) : own;
     // Text wider than a single-line field starts at its own beginning, and scrolls.
     const free = Math.max(0, width - seen);
     const at = align === 'center' ? free / 2 : align === 'right' ? free : 0;
     this.lines.push({ start, end, x: rtl && own > width ? width - own : at, width: own });
   }
   #wrap(from: number, to: number) {
-    const { width, measure } = this.#shape;
+    const { width } = this.#shape;
     let start = from;
     let end = from;
     for (const [piece] of this.text.slice(from, to).matchAll(pieces)) {
       if (!piece) continue;
-      if (end > start && measure(this.text.slice(start, end + piece.length).trimEnd()) > width) {
+      if (end > start && this.#measure(this.text.slice(start, end + piece.length).trimEnd()) > width) {
         this.#line(start, end);
         start = end;
       }
@@ -88,11 +117,11 @@ export class FieldLayout {
    * It looks only a little further than the line before was long, so that a long word costs no more than its length.
    */
   #fit(start: number, end: number) {
-    const { width, measure } = this.#shape;
+    const { width } = this.#shape;
     for (let size = this.#reach; ; size *= 2) {
       const limit = Math.min(end, start + size);
       const text = this.text.slice(start, limit);
-      const fits = measure(text.trimEnd()) <= width;
+      const fits = this.#measure(text.trimEnd()) <= width;
       if (fits && limit === end) return end;
       if (fits) continue;
       const stops = Array.from(graphemes.segment(text), ({ index, segment }) => index + segment.length);
@@ -101,7 +130,7 @@ export class FieldLayout {
       let [low, high] = [0, stops.length - 1];
       while (low < high) {
         const middle = (low + high + 1) >> 1;
-        if (measure(text.slice(0, stops[middle])) <= width) low = middle;
+        if (this.#measure(text.slice(0, stops[middle])) <= width) low = middle;
         else high = middle - 1;
       }
       const length = stops[low] ?? text.length;
@@ -117,7 +146,7 @@ export class FieldLayout {
   x(offset: number, index = this.lineOf(offset)) {
     const line = this.lines[index];
     if (!line) return 0;
-    const before = this.#shape.measure(this.text.slice(line.start, Math.min(offset, line.end)));
+    const before = this.#measure(this.text.slice(line.start, Math.min(offset, line.end)));
     return line.x + (this.#shape.rtl ? line.width - before : before);
   }
   /** The nearest place between characters. `row` counts lines and may be outside them. */

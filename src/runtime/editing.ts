@@ -604,6 +604,11 @@ export class EditorManager {
         return ruler.measureText(part).width + (each ? each * [...graphemes.segment(part)].length : 0);
       },
     };
+    if (text.includes('\t')) {
+      // As in the browser's own fields: a stop every eight spaces, and at least half a digit on.
+      const every = 8 * measured.measure(' ');
+      if (every > 0) measured.tab = [every, measured.measure('0') / 2];
+    }
     const lines = new FieldLayout(text, measured, known);
     entry.layout = { shape, lines };
     return lines;
@@ -719,7 +724,7 @@ export class EditorManager {
       context.globalAlpha = 0.55;
       const placed = this.#lines(node, { ...entry, scroll: [0, 0] }, look, hint);
       for (const [row, line] of placed.lines.entries())
-        write(hint.slice(line.start, line.end), look.padding + line.x, baseline + row * look.height);
+        for (const [part, x] of placed.parts(line)) write(part, look.padding + x, baseline + row * look.height);
       context.globalAlpha = 1;
     }
     // Only the lines that show.
@@ -727,7 +732,7 @@ export class EditorManager {
     const last = Math.min(lines.lines.length, Math.ceil((height - top) / look.height));
     for (let row = first; row < last; row++) {
       const line = present(lines.lines[row], 'line');
-      write(text.slice(line.start, line.end), left + line.x, baseline + row * look.height);
+      for (const [part, x] of lines.parts(line)) write(part, left + x, baseline + row * look.height);
     }
     if (composing)
       for (const [x, row, wide] of lines.range(Math.min(composed, end), end))
