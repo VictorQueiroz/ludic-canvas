@@ -201,7 +201,9 @@ test('input, focus and text stay with their root', async ({ page }) => {
   await expect(field('R0')).toHaveValue('one');
   await expect(field('R1')).toHaveValue('two');
   await click(page, 'R1');
-  await expect.poll(() => log(page)).toEqual(['press R1']);
+  // Copying the first pictures out of the shared canvas can be slow on a busy machine, which is another test's subject.
+  const rest = async () => (await log(page)).filter((entry) => !entry.startsWith('slow '));
+  await expect.poll(rest).toEqual(['press R1']);
 });
 
 test('the input of a focused field follows a canvas that moves', async ({ page }) => {

@@ -135,11 +135,20 @@ async function typeInto(label: string) {
   return steps;
 }
 
+/** Recorded, not judged: hosted machines are too uneven for a limit. */
+async function measure() {
+  page.send('measure');
+  const { costs } = await page.until((state) => 'memory' in state.costs || state.errors.length > 0, 20_000);
+  environment.fieldPictureMs = costs;
+  console.log(`Drawing a field and uploading it, ms (first, median, longest): ${JSON.stringify(costs)}`);
+}
+
 async function input() {
   // Otherwise the input method converts by itself after a pause.
   await sh('defaults', 'write', 'com.apple.inputmethod.Kotoeri', 'JIMPrefLiveConversionKey', '-bool', 'false');
   environment.inputMethod = japanese;
   await open();
+  await measure();
   const plain = await typeInto('Control');
   const own = await typeInto('Camp name');
   await screenshot('typed');

@@ -1,4 +1,4 @@
-import { control, test, expect } from '../controls.ts';
+import { control, test, expect, type Page } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 declare global {
@@ -355,11 +355,34 @@ test('a touch press on an editor dismisses mouse hints through moves and repaint
   await expect.poll(hint).toBe('Updated');
 });
 
+/** What the browser said about the pointer since this was called, for a failure on a machine out of reach. */
+async function tracePointer(page: Page) {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    const name = (target: EventTarget | null) => (target instanceof Element ? target.tagName.toLowerCase() : target);
+    const types = ['over', 'out', 'enter', 'leave', 'down', 'up', 'cancel', 'move'].map((type) => `pointer${type}`);
+    for (const type of [...types, 'gotpointercapture', 'lostpointercapture', 'mousedown', 'blur'])
+      window.addEventListener(
+        type,
+        (event) => {
+          const at = event instanceof MouseEvent ? ` ${event.clientX},${event.clientY}` : '';
+          const from = event instanceof MouseEvent ? ` < ${name(event.relatedTarget)}` : '';
+          const hint = window.firstForm().root.tooltips.getSnapshot()?.text ?? '-';
+          seen.push(`${type} ${name(event.target)}${from}${at} (${hint})`);
+        },
+        true,
+      );
+    Object.assign(window, { seen });
+  });
+  return () => page.evaluate(() => (window as unknown as { seen: string[] }).seen.join('\n'));
+}
+
 test('a pressed tooltip stays dismissed across the editor and its painted container', async ({ page }) => {
   const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   const hint = () => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot()?.text);
   await field.hover();
   await expect.poll(hint).toBe('Ada');
+  const seen = await tracePointer(page);
   await field.click();
   await expect.poll(hint).toBeUndefined();
   const box = present(await field.boundingBox(), 'bounding box');
@@ -367,9 +390,9 @@ test('a pressed tooltip stays dismissed across the editor and its painted contai
     y = box.y + box.height + 24;
   expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })).toBe('CANVAS');
   await page.mouse.move(x, y);
-  expect(await hint()).toBeUndefined();
+  expect(await hint(), await seen()).toBeUndefined();
   await field.hover();
-  expect(await hint()).toBeUndefined();
+  expect(await hint(), await seen()).toBeUndefined();
   await page.mouse.move(2, 2);
   await page.mouse.move(x, y);
   await expect.poll(hint).toBe('Ada');

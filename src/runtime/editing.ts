@@ -434,7 +434,7 @@ export class EditorManager {
       `margin:0;${inset}background:transparent;box-shadow:none;${see}min-width:0;min-height:0;max-width:none;max-height:none;` +
       `left:${x}px;top:${y}px;width:${node.box.w * factor}px;height:${node.box.h * factor}px;` +
       `transform-origin:0 0;transform:matrix(${matrix.join()},0,0);font:400 ${look.size * factor}px sans-serif;` +
-      `line-height:${look.height * factor}px;letter-spacing:${look.spacing * factor}px;` +
+      `line-height:${look.height * factor}px;letter-spacing:${look.spacing * factor + this.#closer(look, factor)}px;` +
       `text-align:${props.textStyle?.textAlign ?? 'left'};text-transform:none;` +
       // A finger scrolls it, and the picture follows. A scrollbar would take room from the text.
       `overflow:${touch && props.multiline ? 'hidden auto' : 'hidden'};scrollbar-width:none;` +
@@ -612,6 +612,17 @@ export class EditorManager {
     const lines = new FieldLayout(text, measured, known);
     entry.layout = { shape, lines };
     return lines;
+  }
+  /** Some fonts, as Apple's own, set larger text closer. Returns what makes up for it in enlarged text. */
+  #closer(look: Look, factor: number) {
+    if (factor === 1) return 0;
+    const ruler = (this.#ruler ??= measuring());
+    this.#ruling = undefined;
+    const wide = (size: number) => {
+      this.#prepare(ruler, { ...look, size, spacing: 0 }, false);
+      return ruler.measureText('n').width;
+    };
+    return +(wide(look.size) * factor - wide(look.size * factor)).toFixed(3);
   }
   #prepare(context: CanvasRenderingContext2D, look: Look, rtl: boolean) {
     context.font = `400 ${look.size}px ${look.font}`;
