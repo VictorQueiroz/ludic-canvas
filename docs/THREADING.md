@@ -589,7 +589,10 @@ No screen reader and no phone was tested.
 With `scrollMode: 'native'` or `'auto'` the browser scrolls a region, and the worker draws
 its tiles. A list of 1,800 pixels scrolled smoothly to its end in about 0.7 seconds, on a
 free page and on one blocked for a second. Each recording has 42 pictures. Chrome on the
-same Mac, headless. Three runs with 128 pixels differed by one picture at most. One run with 256:
+same Mac, headless. Three runs with 128 pixels differed by one picture at most. One run with 256.
+The ranges cover regions that had last scrolled up and regions that had last scrolled down,
+which have most of their tiles behind or ahead of this scroll. A region that never moved
+was not measured:
 
 | Region and budget      | Tile height | Free page: pictures with a gap, largest gap | Blocked page: first gap |
 | ---------------------- | ----------: | ------------------------------------------: | ----------------------: |

@@ -58,7 +58,7 @@ const look = (images: Picture[], height: number) =>
 const rows = [];
 for (let repeat = 0; repeat < Number(times); repeat++)
   for (const { name, width, height, scale, budget } of cases)
-    for (const from of ['rest', 'moving'])
+    for (const last of ['up', 'down'])
       for (const blocked of [false, true]) {
         let scroll: { tiles: number; rasterBytes: number } | undefined;
         const images = await record({
@@ -70,10 +70,10 @@ for (let repeat = 0; repeat < Number(times); repeat++)
             if (info?.backend !== 'compositor') throw new Error(JSON.stringify(info));
             await page.evaluate(() => window.listing.tick());
             await page.waitForTimeout(600);
-            // At rest as much is ready behind as ahead. Once it moved down, most of it is ahead.
+            // Most of what is ready is where the region last went: behind this scroll, or ahead of it.
             await page.evaluate((top) => window.listing.go(top, 0), 3000);
             await page.waitForTimeout(1500);
-            if (from === 'moving') return;
+            if (last === 'down') return;
             await page.evaluate((top) => window.listing.go(top, 0), 2990);
             await page.waitForTimeout(600);
           },
@@ -91,7 +91,7 @@ for (let repeat = 0; repeat < Number(times); repeat++)
         const gaps = moving.filter(({ gap }) => gap > 0.01);
         rows.push({
           name,
-          from,
+          last,
           page: blocked ? 'blocked' : 'free',
           tiles: scroll?.tiles,
           MB: Math.round((scroll?.rasterBytes ?? 0) / MB),
