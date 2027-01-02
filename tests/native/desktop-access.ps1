@@ -270,11 +270,24 @@ try {
   [Input]::Key(8)
   Keys 'xy'
   Heard 'code abx'
+  # With a limit of zero, a user can still take away what the application has put there.
+  Click 'Fixed'
+  [void](Wait "the fixed field's focus" { (Find 'Fixed').Focused })
+  [Input]::Key(0x23) # End
+  Keys 'z'
+  [Input]::Key(8)
+  Heard 'fixed "a"'
+  [Input]::Key(8)
+  Heard 'fixed ""'
+  Set-Clipboard 'p'
+  Keys 'y'
+  [Input]::Hold(0x11, 0x56) # Ctrl and V
   Click 'Name'
   [void](Wait "the field's focus" { (Find 'Name').Focused })
   [Input]::Key(0x23) # End
   Keys ' l'
   Heard 'name ada l'
+  Check (@((Said) | Where-Object { $_.StartsWith('fixed ') }).Count -eq 2) 'no new text in the fixed field'
   Check (-not ((Said) -ccontains 'code abcde') -and -not ((Said) -ccontains 'code abxy')) 'no more than the code may have'
   # No input method is here, so this sends what one does. Its last word can come without another letter.
   $field = (Find 'Name').Window

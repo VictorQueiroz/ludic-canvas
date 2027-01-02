@@ -26,6 +26,7 @@ function App() {
   const [text, setText] = useState('');
   const [notes, setNotes] = useState('');
   const [code, setCode] = useState('abcd');
+  const [fixed, setFixed] = useState('ab');
   const [value, setValue] = useState(3);
   const [checked, setChecked] = useState(false);
   return (
@@ -91,16 +92,28 @@ function App() {
           <Text key={row} style={{ height: 30, flexShrink: 0 }}>{`Row ${row}`}</Text>
         ))}
       </ScrollArea>
-      <TextInput
-        label="Code"
-        value={code}
-        maxLength={3}
-        style={{ height: 40, width: 240 }}
-        onValueChange={(next) => {
-          console.log(`code ${next}`);
-          setCode(next);
-        }}
-      />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TextInput
+          label="Code"
+          value={code}
+          maxLength={3}
+          style={{ height: 40, width: 240 }}
+          onValueChange={(next) => {
+            console.log(`code ${next}`);
+            setCode(next);
+          }}
+        />
+        <TextInput
+          label="Fixed"
+          value={fixed}
+          maxLength={0}
+          style={{ height: 40, width: 120 }}
+          onValueChange={(next) => {
+            console.log(`fixed ${JSON.stringify(next)}`);
+            setFixed(next);
+          }}
+        />
+      </View>
     </View>
   );
 }
