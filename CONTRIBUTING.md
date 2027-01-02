@@ -79,6 +79,7 @@ The `native-macos` CI job builds and tests on macOS 26 ARM64, including
 `npm run native:test:host` and the compositor's host, which need a logged-in macOS GUI session when you
 run it yourself. It covers actual AppKit controls with injected window
 notifications; it does not qualify physical application switching or IME use.
+The `native-windows` job builds ANGLE with `npm run native:angle` and runs the compositor's drawing tests with it.
 
 First-party C++ and Objective-C++ target C++23 and compile with
 `-Wall -Wextra -pedantic -Werror`. Pass each new target to `lc_strict_warnings`
@@ -258,6 +259,16 @@ The policy and CLI regressions run with `npm test -- tests/ci-policy.test.mjs`.
 When changing CI, also run `bash tools/ci/workflows.sh` and verify the exact check names and
 results on the pull request. Changes to the group inventory must update the
 planner, aggregate dependencies and policy tests together.
+
+### Device checks
+
+The `Devices` workflow drives installed browsers with the system's own input, which
+Playwright cannot do. It runs on pull requests that change `src`, the native host or the checks, every
+Tuesday and on request. It is not required for a merge, because the system software on the
+runners changes without notice. Look at a failure before merging all the same.
+[DEVICE_QUALIFICATION.md](docs/DEVICE_QUALIFICATION.md#automated-device-checks) says what
+each job covers and what it does not. The macOS scripts change system settings, so run
+them only on a hosted runner.
 
 ### Browser readiness and failure triage
 

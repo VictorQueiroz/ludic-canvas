@@ -1,9 +1,9 @@
 // Offline analysis only. Pair observations by block, not by arrival order.
 export type Cell = 'ts-main' | 'ts-worker' | 'wasm-main' | 'wasm-worker';
 
-export interface Observation {
+export interface Observation<Name extends string = Cell> {
   block: number;
-  cell: Cell;
+  cell: Name;
   // Identifies the matched workload, version, device, backend, isolation,
   // viewport, DPR, trace and acquisition settings, not the implementation.
   configuration: string;
@@ -14,7 +14,7 @@ export interface Observation {
   // Absolute observations, with units named by the caller.
   guards: Readonly<Record<string, number>>;
 }
-interface Policy {
+export interface Policy {
   blocks: number;
   required: number;
   gain: number;
@@ -32,7 +32,21 @@ function median(values: number[]) {
 const valid = (n: number | undefined): n is number => n !== undefined && Number.isFinite(n) && n >= 0;
 const inconclusive = (reason: string) => ({ status: 'inconclusive' as const, profile: false, reason });
 
+/** Compares two cells of the block design, which may differ in one factor only. */
 export function compare(rows: readonly Observation[], control: Cell, candidate: Cell, policy: Policy) {
+  const [runtime, thread] = control.split('-');
+  if (control === candidate || (candidate.split('-')[0] !== runtime && candidate.split('-')[1] !== thread))
+    throw new Error('Change exactly one factor');
+  return classify(rows, control, candidate, policy);
+}
+
+/** Applies the approved rules to any two matched variants. The caller vouches for what differs between them. */
+export function classify<Name extends string>(
+  rows: readonly Observation<Name>[],
+  control: Name,
+  candidate: Name,
+  policy: Policy,
+) {
   const { blocks, required, gain, maxSpread, ceilings } = policy;
   const limits = Object.entries(ceilings);
   const keys = limits.map(([key]) => key);
@@ -49,11 +63,9 @@ export function compare(rows: readonly Observation[], control: Cell, candidate: 
     limits.some(([, ceiling]) => !valid(ceiling))
   )
     throw new Error('Invalid comparison policy');
-  const [runtime, thread] = control.split('-');
-  if (control === candidate || (candidate.split('-')[0] !== runtime && candidate.split('-')[1] !== thread))
-    throw new Error('Change exactly one factor');
-  const baseline = new Map<number, Observation>(),
-    variant = new Map<number, Observation>();
+  if (control === candidate) throw new Error('Compare two different variants');
+  const baseline = new Map<number, Observation<Name>>(),
+    variant = new Map<number, Observation<Name>>();
   let configuration: string | undefined;
   for (const row of rows) {
     if (row.cell !== control && row.cell !== candidate) continue;

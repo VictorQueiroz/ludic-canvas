@@ -74,7 +74,6 @@ A second macOS host draws with [`native/compositor`](../native/compositor/README
 Skia, on a thread of its own. It is an option; the host above stays the default.
 
 ```sh
-npx playwright install webkit
 npm run native:build -- --renderer compositor
 npm run native:test:compositor
 open build/native/app/ludic-compositor.app
@@ -99,7 +98,8 @@ fields and scrollbars move in the same transaction as the picture. The differenc
   through the application, as before.
 - Content up to 6000 points is painted whole. Of longer content, two screens in each
   direction are ready. Beyond them a region is empty until the application has painted.
-- OpenGL ES comes from the ANGLE that Playwright's WebKit has. `EGL` and `GLES` name another.
+- OpenGL ES comes from ANGLE over Metal, built from pinned sources by `npm run native:angle`. Its two
+  libraries take 4.1 MB. The first build takes minutes and about 1 GB in `.toolchain`.
 
 `native:test:compositor` needs a logged-in session. It scrolls a region, drags its scrollbar,
 types, keeps the application busy meanwhile, and checks that errors leave nothing behind. With
