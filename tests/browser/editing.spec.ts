@@ -595,12 +595,19 @@ test('a press in a password never lands inside a character', async ({ page }) =>
   await expect(name).toHaveValue('\u{1f600}x');
   const box = await name.boundingBox();
   const places = new Set<number | undefined>();
-  for (let x = 8; x < 50; x += 3) {
+  const press = async (x: number) => {
     await page.mouse.click(box.x + x, box.y + box.height / 2);
     await expect(name).toBeFocused();
-    places.add((await name.info()).selection?.[0]);
-  }
-  // On touch the first answer can still be the place from before.
+  };
+  // On touch the first answer can still be the place from before, so go over it again until all were seen.
+  for (let round = 0; round < 4 && places.size < 3; round++)
+    for (let x = 8; x < 50; x += 3) {
+      // Two presses so close together would be a double click, which selects the word.
+      await press(box.width - 12);
+      await expect(name).toHaveInfo({ selection: [3, 3] });
+      await press(x);
+      places.add((await name.info()).selection?.[0]);
+    }
   expect([...places].sort()).toEqual([0, 2, 3]);
 });
 
