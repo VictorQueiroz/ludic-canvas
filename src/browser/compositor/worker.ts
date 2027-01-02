@@ -45,7 +45,9 @@ const dropped = new Map<number, Carried>();
 /** The layers that the picture leaves out. */
 let omitted: number[] = [];
 /** The canvases of tiles. They outlive a lost context. */
-const tiles = new Map<number, ImageBitmapRenderingContext>();
+const tiles = new Map<number, { context: ImageBitmapRenderingContext; shows: number }>();
+/** Counts the times that tiles were drawn. Copies of their pixels can be ready in another order. */
+let round = 0;
 type TileMessage = Extract<ToWorker, { type: 'tile' }>;
 /** Tiles to draw with the next picture. */
 const sketches = new Map<number, TileMessage>();
@@ -184,6 +186,7 @@ function drawTiles() {
   if (!surface || !sketches.size) return;
   const { canvas, compositor, gl } = surface;
   const drawn: Promise<{ id: number; bitmap: ImageBitmap }>[] = [];
+  const now = ++round;
   let turn = 0;
   for (const { id, picture, turn: asked } of sketches.values()) {
     turn = asked;
@@ -203,9 +206,11 @@ function drawTiles() {
   Promise.all(drawn)
     .then((all) => {
       for (const { id, bitmap } of all) {
-        const context = tiles.get(id);
-        if (context) context.transferFromImageBitmap(bitmap);
-        else bitmap.close();
+        const tile = tiles.get(id);
+        if (tile && tile.shows < now) {
+          tile.context.transferFromImageBitmap(bitmap);
+          tile.shows = now;
+        } else bitmap.close();
       }
       send({ type: 'tiled', turn, tiles: all.map(({ id }) => id) });
     })
@@ -223,6 +228,8 @@ function forget() {
   omitted = [];
   sketches.clear();
   releases = [];
+  // Copies under way are older than anything drawn from now on.
+  for (const tile of tiles.values()) tile.shows = round;
   answerTokens();
 }
 /** `turn` is that of the tiles just drawn. */
@@ -338,7 +345,7 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     case 'tile': {
       const { id, canvas } = data;
       const context = canvas?.getContext('bitmaprenderer');
-      if (context) tiles.set(id, context);
+      if (context) tiles.set(id, { context, shows: 0 });
       if (!surface) return;
       sketches.set(id, data);
       break;
