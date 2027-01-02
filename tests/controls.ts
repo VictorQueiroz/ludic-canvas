@@ -65,8 +65,18 @@ export class Control {
     if (name instanceof RegExp) return name.test(info.label);
     return exact ? info.label === name : info.label.toLowerCase().includes(name.toLowerCase());
   }
+  /** Asks the page, and once more for each time that its frame is replaced meanwhile. */
+  async #ask(focus?: { info: Info; index: number }) {
+    for (let left = 5; ; left--)
+      try {
+        return await this.#within.evaluate(ask, focus);
+      } catch (error) {
+        const replaced = error instanceof Error && /Frame was detached|context was destroyed/.test(error.message);
+        if (!replaced || !left) throw error;
+      }
+  }
   async #indexed() {
-    const { found: all } = await this.#within.evaluate(ask, undefined);
+    const { found: all } = await this.#ask();
     const found = all.map((info, index) => ({ info, index })).filter(({ info }) => this.#matches(info));
     return this.#index === undefined ? found : found.slice(this.#index, this.#index + 1);
   }
@@ -101,7 +111,7 @@ export class Control {
   }
   /** From the page's corner, also for a control in a frame. */
   async #offset() {
-    const { origin } = await this.#within.evaluate(ask, undefined);
+    const { origin } = await this.#ask();
     const box = await this.#within.boundingBox();
     return { x: (box?.x ?? origin.x) - origin.x, y: (box?.y ?? origin.y) - origin.y };
   }
@@ -143,7 +153,7 @@ export class Control {
   }
   async focus() {
     await base(async () => {
-      const { focused } = await this.#within.evaluate(ask, await this.#find());
+      const { focused } = await this.#ask(await this.#find());
       if (!focused) throw new Error(`Moved in the list: ${this.toString()}`);
     }).toPass({ intervals: [20, 50, 100], timeout: 5_000 });
   }

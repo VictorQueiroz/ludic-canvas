@@ -99,6 +99,9 @@ const list = {
   info: () => root.rendererInfo,
   offset,
   change: (next: { editor?: boolean; virtual?: 'list' | 'flow' }) => change(next),
+  /** Whether a frame has laid this region out, so that input reaches it. */
+  placed: (virtual: 'list' | 'flow') =>
+    (virtual === 'list' ? listHandle : flowHandle).scroll.getSnapshot().viewportHeight > 0,
   /** A finger that leaves at a speed in pixels per second. */
   fling(speed: number) {
     const time = performance.now() - 64;
