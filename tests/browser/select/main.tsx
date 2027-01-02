@@ -10,6 +10,7 @@ const state = {
   keep: false,
   covers: 0,
   hovers: [] as boolean[],
+  pointers: [] as string[],
   show: (_: boolean) => {},
   move: () => {},
   cover: () => {},
@@ -41,6 +42,9 @@ function Form() {
           value={planet}
           options={planets}
           onFocus={() => state.focuses++}
+          onPointerDown={() => state.pointers.push('down')}
+          onPointerUp={() => state.pointers.push('up')}
+          onPointerCancel={() => state.pointers.push('cancel')}
           onHover={(inside) => state.hovers.push(inside)}
           onValueChange={(value) => {
             state.changes++;
@@ -55,7 +59,7 @@ function Form() {
         </Select>
       )}
       <Select label="Closed" value="" options={planets} onValueChange={() => state.changes++} disabled style={look} />
-      <Button label="After" onPress={() => {}} style={look} />
+      <Button label="After" onPress={() => state.pointers.push('after')} style={look} />
       <ScrollArea label="Rows" scrollHandle={rows} style={{ height: 60, flexShrink: 0 }}>
         {location.search.includes('rows') &&
           ['First', 'Second', 'Third', 'Fourth'].map((label) => (

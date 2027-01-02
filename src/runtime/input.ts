@@ -116,7 +116,7 @@ export class InputSystem extends PointerRouter {
   #pressing: PointerEvent | undefined;
   /** A finger or pen on a text field that has not moved. */
   #tap: { id: number; node: HostNode; x: number; y: number } | undefined;
-  /** A finger or pen that went down on a picker's own element, which goes on to receive it. */
+  /** A pointer that went down on a picker's own element, which goes on to receive it. */
   #onPicker: number | undefined;
   readonly #modalFocus = new Map<HostNode, HostNode | HTMLElement>();
 
@@ -140,7 +140,7 @@ export class InputSystem extends PointerRouter {
       size: () => canvas.getBoundingClientRect(),
       focusSurface: () => {
         // A tap on a field moves the focus there when it ends, without closing the on-screen keyboard in between.
-        // A tap on a picker's element is the browser's.
+        // A press on a picker's element gives that element the focus.
         if (!this.#tap && this.#onPicker === undefined) this.#focusCanvas(undefined);
       },
       setCursor: (cursor) => {
@@ -440,8 +440,8 @@ export class InputSystem extends PointerRouter {
     // Native scroll viewports receive events instead of the canvas. Share text gestures
     // while preserving browser touch panning.
     listen(a11y, 'pointerdown', (event) => {
-      if (event.pointerType !== 'mouse' && picks(event.target) && !this.#native?.containsTarget(event.target)) {
-        // It can be the start of a scroll. The browser opens the picker for a tap.
+      if (picks(event.target)) {
+        // The browser opens the picker. Everything else happens to the control, which can also start to scroll.
         if (event.isPrimary) this.#onPicker = event.pointerId;
         return this.pointerDown(this.#pointerEvent(event));
       }
@@ -450,7 +450,7 @@ export class InputSystem extends PointerRouter {
       // Drop the stationary hover sample without stealing another pointer's capture.
       if (event.pointerType === 'touch' && event.isPrimary) this.pointerLeave();
       else if (overlay(event)) this.overlayTooltip(...this.#local(event), true);
-      if (!this.enabled || picks(event.target)) return;
+      if (!this.enabled) return;
       if (!this.#native?.containsTarget(event.target)) return;
       if (event.target instanceof Element && event.target.closest('input,textarea')) return;
       const field = event.isPrimary ? this.#field(event) : undefined;
@@ -496,13 +496,26 @@ export class InputSystem extends PointerRouter {
       }
       if (this.enabled && this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
     });
-    for (const type of ['pointerup', 'pointercancel'] as const)
-      listen(a11y, type, (event) => {
-        if (event.pointerId !== this.#onPicker) return;
-        if (type === 'pointerup') this.pointerUp(this.#pointerEvent(event));
+    const leavePicker = (event: PointerEvent) => {
+      if (event.pointerId !== this.#onPicker) return;
+      try {
+        if (event.type === 'pointerup') this.pointerUp(this.#pointerEvent(event));
         else this.pointerCancel(this.#pointerEvent(event));
-        this.#onPicker = undefined;
-      });
+      } catch (error) {
+        this.report(error);
+      }
+      this.#onPicker = undefined;
+    };
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, leavePicker, options);
+    // An open menu can keep the release of the mouse to itself.
+    for (const type of ['pointerdown', 'pointermove'] as const)
+      window.addEventListener(
+        type,
+        (event) => {
+          if (event.pointerType === 'mouse' && (type === 'pointerdown' || !(event.buttons & 1))) leavePicker(event);
+        },
+        { ...options, capture: true },
+      );
     listen(a11y, 'pointerup', (event) => {
       // The browser cancels the pointer when it scrolls instead.
       const tap = this.#tap?.id === event.pointerId ? this.#tap.node : undefined;

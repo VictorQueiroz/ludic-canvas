@@ -222,6 +222,32 @@ test('a mouse over an element to press hovers the control', async ({ page }) => 
   await expect.poll(hovers).toEqual([true, false]);
 });
 
+test('a press on an element to press reaches the control, also when its release is lost', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(HTMLSelectElement.prototype, 'showPicker'));
+  await open(page);
+  // The open menu would take what follows.
+  await page.evaluate(() => addEventListener('mousedown', (event) => event.preventDefault(), { capture: true }));
+  const { x, y } = await planet(page).boundingBox();
+  const pointers = () => page.evaluate(() => window.select.state.pointers.splice(0));
+  await page.mouse.move(x + 20, y + 10);
+  await page.mouse.down();
+  await expect.poll(pointers).toEqual(['down']);
+  await page.mouse.up();
+  await expect.poll(pointers).toEqual(['up']);
+  await page.evaluate(() => {
+    const stop = (event: Event) => event.stopImmediatePropagation();
+    addEventListener('pointerup', stop, { capture: true, once: true });
+  });
+  await page.mouse.down();
+  await expect.poll(pointers).toEqual(['down']);
+  await page.mouse.up();
+  await page.mouse.move(x + 24, y + 12);
+  await expect.poll(pointers).toEqual(['cancel']);
+  // Nothing holds the next press.
+  await control(page, 'button', { name: 'After' }).click();
+  await expect.poll(pointers).toEqual(['after']);
+});
+
 for (const mode of ['canvas', 'auto'])
   test(`a finger on an element to press scrolls what is under it (${mode})`, async ({
     page,
