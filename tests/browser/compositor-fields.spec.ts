@@ -161,6 +161,69 @@ test('what moves by itself inside the layer is not cut where the layer ended at 
   expect(await surfaces(page)).toBe(1);
 });
 
+/** Reads one pixel of a canvas in the page. */
+const pixel = (page: Page, kind: 'layer' | 'compositor', x: number, y: number) =>
+  page.evaluate(
+    ([kind, x, y]) => {
+      const source = document.querySelector<HTMLCanvasElement>(`[data-ludic-canvas="${kind}"]`);
+      const pen = document.createElement('canvas').getContext('2d');
+      if (!source || !pen) return;
+      pen.drawImage(source, x < 0 ? source.width + x : x, y < 0 ? source.height + y : y, 1, 1, 0, 0, 1, 1);
+      return [...pen.getImageData(0, 0, 1, 1).data].join();
+    },
+    [kind, x, y] as const,
+  );
+
+for (const [than, size] of [
+  ['smaller', '420px'],
+  ['larger', '120px'],
+] as const)
+  test(`a layer that is ${than} than the picture comes whole, and the picture stays`, async ({ page }) => {
+    await page.evaluate((size) => {
+      const canvas = document.querySelector('canvas');
+      canvas?.style.setProperty('width', size);
+      if (size === '120px') canvas?.style.setProperty('height', '90px');
+    }, size);
+    const info = await page.evaluate(() => window.fields.open());
+    test.skip(!!info?.skipped.includes('compositor:no-webgl2'), 'This browser draws no WebGL 2 in a worker');
+    await page.waitForTimeout(200);
+    const worker = present(page.workers()[0], 'worker');
+    await worker.evaluate(() => {
+      const copiedFrom: string[] = [];
+      const make = self.createImageBitmap.bind(self);
+      const spy = (image: ImageBitmapSource, x: number, y: number, width: number, height: number) => {
+        copiedFrom.push(image.constructor.name);
+        return make(image, x, y, width, height);
+      };
+      Object.assign(self, { copiedFrom, createImageBitmap: spy });
+    });
+    await act(page, 'slow');
+    await act(page, 'right');
+    await expect.poll(() => surfaces(page)).toBe(1);
+    await expect.poll(() => pixel(page, 'layer', 3, -4)).toBe('255,255,0,255');
+    expect(await pixel(page, 'layer', -4, 40)).toBe('32,64,192,255');
+    // What moves inside the layer has it drawn again for each picture, which must not cost the picture a frame.
+    await act(page, 'drift');
+    const seen = await page.evaluate(async () => {
+      const picture = document.querySelector<HTMLCanvasElement>('[data-ludic-canvas="compositor"]');
+      const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const seen = new Set<number>();
+      const end = performance.now() + 900;
+      while (picture && pen && performance.now() < end) {
+        await new Promise(requestAnimationFrame);
+        pen.clearRect(0, 0, 1, 1);
+        pen.drawImage(picture, 2, 2, 1, 1, 0, 0, 1, 1);
+        seen.add(pen.getImageData(0, 0, 1, 1).data[3] ?? NaN);
+      }
+      return [...seen];
+    });
+    expect(seen).toEqual([255]);
+    // In Chromium, bitmaps made from the WebGL canvas itself can come out black.
+    const copied = await worker.evaluate(() => Reflect.get(self, 'copiedFrom') as string[]);
+    expect(copied.length).toBeGreaterThan(5);
+    expect(new Set(copied)).toEqual(new Set(['ImageBitmap']));
+  });
+
 test('a layer goes under what appears on its way', async ({ page }) => {
   await open(page);
   await act(page, 'slow');
