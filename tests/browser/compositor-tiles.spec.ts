@@ -72,7 +72,35 @@ test('draws the content of a native scroller in the worker, and its fields betwe
   expect(await log(page)).toEqual([]);
 });
 
-test('draws a tile again on the same canvas', async ({ page }) => {
+test('gives a tile its own part of what the worker drew', async ({ page }) => {
+  await open(page);
+  await settled(page);
+  const tiles = await page.evaluate(() =>
+    window.tiling.tiles().flatMap((tile) => {
+      const pen = document.createElement('canvas').getContext('2d');
+      if (!(tile instanceof HTMLCanvasElement) || !pen) return [];
+      const box = tile.getBoundingClientRect();
+      const scale = tile.width / box.width;
+      const at = (x: number, y: number) => {
+        pen.drawImage(tile, x * scale, y * scale, 1, 1, 0, 0, 1, 1);
+        return [...pen.getImageData(0, 0, 1, 1).data].join();
+      };
+      const [right, bottom] = [box.width - 3, box.height - 3];
+      return {
+        off: Math.abs(tile.height - box.height * scale),
+        height: box.height,
+        corners: [at(2, 2), at(right, 2), at(2, bottom), at(right, bottom)],
+      };
+    }),
+  );
+  expect(tiles.length).toBeGreaterThan(3);
+  for (const { off } of tiles) expect(off).toBeLessThan(1);
+  // The first tile ends beside the mark of the third row.
+  const row = '32,64,192,255';
+  expect(tiles[0]).toMatchObject({ height: 128, corners: [row, row, '255,0,255,255', row] });
+});
+
+test('draws a tile again on the same canvas', async ({ browserName, page }) => {
   await open(page);
   await settled(page);
   const worker = present(page.workers()[0], 'worker');
@@ -90,7 +118,7 @@ test('draws a tile again on the same canvas', async ({ page }) => {
   await expect.poll(async () => (await column(page, 20, ['changed'])).length).toBeGreaterThan(5);
   // In Chromium, bitmaps made from the WebGL canvas itself can come out black.
   const copied = await worker.evaluate(() => Reflect.get(self, 'copiedFrom') as string[]);
-  expect(new Set(copied)).toEqual(new Set(['ImageBitmap']));
+  expect(new Set(copied)).toEqual(new Set([browserName === 'chromium' ? 'ImageBitmap' : 'OffscreenCanvas']));
   expect(await marks(page)).toEqual([]);
   expect(await before.evaluate((tiles) => tiles.every((tile) => tile.isConnected))).toBe(true);
 });
