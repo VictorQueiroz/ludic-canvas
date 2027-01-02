@@ -59,7 +59,11 @@ export class YogaLayout {
     };
     const module =
       source instanceof WebAssembly.Module ? source : await compile(source, { ...options, label: 'Layout module' });
-    const exports = await start(module, { env }, matches, (loaded) => ({ memory } = loaded));
+    const exports = await start(module, { env }, matches, (loaded) => {
+      // Cancelled while it was instantiated: nothing of the module has run yet.
+      throwIfAborted(options.signal);
+      ({ memory } = loaded);
+    });
     throwIfAborted(options.signal);
     self = new YogaLayout(exports);
     return self;

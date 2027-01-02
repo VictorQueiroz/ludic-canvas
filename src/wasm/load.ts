@@ -1,6 +1,6 @@
 // Compiles and starts every WebAssembly module of the package, on a page, in a worker and in Node.js. The
 // modules stay separate files with separate adapters. imports.ts lists what each one asks of its host.
-import { fetchBytes } from '../resources.ts';
+import { fetchBytes, throwIfAborted } from '../resources.ts';
 import { isReactor, type ReactorExports } from './exports.ts';
 
 type Exports<Own> = WebAssembly.Exports & ReactorExports & Own;
@@ -17,8 +17,10 @@ export async function fetchModule(url: string, options: Options = {}) {
   return WebAssembly.compile(await fetchBytes(url, options));
 }
 /** The same for an application that may bring the bytes itself. */
-export function compile(source: string | ArrayBuffer | Uint8Array, options: Options = {}): Promise<WebAssembly.Module> {
-  return typeof source === 'string' ? fetchModule(source, options) : WebAssembly.compile(source as BufferSource);
+export async function compile(source: string | ArrayBuffer | Uint8Array, options: Options = {}) {
+  if (typeof source === 'string') return fetchModule(source, options);
+  throwIfAborted(options.signal);
+  return WebAssembly.compile(source as BufferSource);
 }
 
 /** `loaded` gets the exports before static constructors run, because those can already call an import. */
