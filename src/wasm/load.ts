@@ -6,12 +6,19 @@ import { isReactor, type ReactorExports } from './exports.ts';
 type Exports<Own> = WebAssembly.Exports & ReactorExports & Own;
 type Matches<Own> = (exports: WebAssembly.Exports) => exports is WebAssembly.Exports & Own;
 
+interface Options {
+  signal?: AbortSignal;
+  maxBytes?: number;
+  label?: string;
+}
+
 /** Fetches and compiles a module, which can then be started any number of times. */
-export async function compile(
-  source: string | ArrayBuffer | Uint8Array,
-  options: { signal?: AbortSignal; maxBytes?: number; label?: string } = {},
-): Promise<WebAssembly.Module> {
-  return WebAssembly.compile((typeof source === 'string' ? await fetchBytes(source, options) : source) as BufferSource);
+export async function fetchModule(url: string, options: Options = {}) {
+  return WebAssembly.compile(await fetchBytes(url, options));
+}
+/** The same for an application that may bring the bytes itself. */
+export function compile(source: string | ArrayBuffer | Uint8Array, options: Options = {}): Promise<WebAssembly.Module> {
+  return typeof source === 'string' ? fetchModule(source, options) : WebAssembly.compile(source as BufferSource);
 }
 
 /** `loaded` gets the exports before static constructors run, because those can already call an import. */

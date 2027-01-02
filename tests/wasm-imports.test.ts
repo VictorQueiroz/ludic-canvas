@@ -36,6 +36,7 @@ it('the WebGL adapter supplies exactly the declared functions', () => {
 
 it('one loader compiles and starts modules', () => {
   const users = readdirSync('src', { recursive: true, encoding: 'utf8' })
+    .map((file) => file.replaceAll('\\', '/'))
     .filter((file) => file.endsWith('.ts') || file.endsWith('.tsx'))
     .filter((file) =>
       /^(?!\s*(?:\/\/|\*)).*WebAssembly\.(?:compile|instantiate|Instance\()/m.test(readFileSync(`src/${file}`, 'utf8')),
