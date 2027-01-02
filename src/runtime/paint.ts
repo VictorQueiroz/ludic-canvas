@@ -17,7 +17,7 @@ import type { RectBatchProps } from './types.ts';
 import type { RectRun, RenderContext, Rgba, ImageProvider, NativeTextRun } from '../platform/contracts.ts';
 import { parseColor } from '../platform/color.ts';
 import { rememberPaint, reusablePaint } from './reusable-paint.ts';
-import { geometry, showThumb, needsThumbPaint, type ScrollThumb } from './scroll-thumb.ts';
+import { geometry, showThumb, needsThumbPaint, restLeft, type ScrollThumb } from './scroll-thumb.ts';
 import type { FontBook, ShapedText, TextStyle } from '../gfx/font.ts';
 import { HostNode, type Box } from './nodes.ts';
 import { horizontal, viewportOf } from './scroll-axis.ts';
@@ -179,9 +179,9 @@ export class Painter {
 
   /** Something painted since this was last cleared changes by itself, so the next frame differs. */
   moving = false;
-  /** Whether a scroll thumb is still going to fade out. */
-  get fading() {
-    return this.#indicators.some(({ visible, rested }) => visible && rested !== undefined);
+  /** How long until a scroll thumb fades: zero while one does, and infinite when none will. */
+  fadesIn(now: number) {
+    return Math.min(...this.#indicators.map((thumb) => restLeft(thumb, now) ?? Infinity));
   }
   #markChanging() {
     this.moving = true;
