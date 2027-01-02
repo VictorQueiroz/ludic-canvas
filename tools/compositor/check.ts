@@ -4,9 +4,10 @@
 //   npm run compositor:test                  an optimized build
 //   npm run compositor:test -- --sanitize    also with the address, undefined and thread sanitizers
 //
-// CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE of Playwright's
-// WebKit on macOS, the one tools/compositor/angle.sh fetches on Windows, and Mesa on Linux. EGL names
-// another library, and GLES its second file if it has one.
+// CXX selects the compiler, which must be Clang. The tests that draw use the ANGLE that npm
+// run native:angle has built, or else that of Playwright's WebKit on macOS and the one that
+// tools/compositor/angle.sh fetches on Windows. Linux has Mesa. EGL names another library, and GLES its second
+// file if it has one.
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
@@ -28,6 +29,7 @@ if (process.argv.includes('--sanitize'))
 
 const run = (command: string, args: string[]) => execFileSync(command, args, { cwd: root, stdio: 'inherit' });
 run(compiler, ['--version']);
+console.log(`The tests that draw load ${egl} and ${gles}`);
 run(process.execPath, ['tools/compositor/shaders.ts', '--check']);
 for (const { name, type, flags } of builds) {
   const build = join('build/compositor', name);

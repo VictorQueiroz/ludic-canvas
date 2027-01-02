@@ -53,6 +53,7 @@ describe('CI applicability', () => {
       required: {
         verify: true,
         'native-macos': false,
+        'native-windows': false,
         'browser-tests': false,
         'browser-webkit': false,
       },
@@ -72,6 +73,7 @@ describe('CI applicability', () => {
     expect(planChecks(['README.md', path]).required).toEqual({
       verify: true,
       'native-macos': true,
+      'native-windows': true,
       'browser-tests': true,
       'browser-webkit': true,
     });

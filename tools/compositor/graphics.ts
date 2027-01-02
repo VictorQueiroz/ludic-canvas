@@ -5,11 +5,16 @@ import { dirname, join, resolve } from 'node:path';
 import { webkit } from '@playwright/test';
 
 const angle = resolve(import.meta.dirname, '../../.toolchain/angle');
+// What npm run native:angle builds, for the applications.
+const built = resolve(import.meta.dirname, '../../.toolchain/native/angle');
 
-/** The ANGLE of Playwright's WebKit on macOS, the one angle.sh fetches on Windows, and Mesa on Linux. EGL names
- * another library, and GLES its second file if it has one. */
+/** ANGLE as npm run native:angle has built it, or else that of Playwright's WebKit on macOS and the one angle.sh
+ * fetches on Windows. Linux has Mesa. EGL names another library, and GLES its second file if it has one. */
 export function graphics(): { egl: string; gles: string } {
   if (process.env.EGL) return { egl: process.env.EGL, gles: process.env.GLES ?? process.env.EGL };
+  const end = process.platform === 'darwin' ? 'dylib' : 'dll';
+  const own = { egl: join(built, `libEGL.${end}`), gles: join(built, `libGLESv2.${end}`) };
+  if (process.platform !== 'linux' && existsSync(own.egl) && existsSync(own.gles)) return own;
   if (process.platform === 'darwin') {
     // The system's own copy cannot give each root a display of its own on macOS 26.
     const library = join(dirname(webkit.executablePath()), 'libANGLE-shared.dylib');

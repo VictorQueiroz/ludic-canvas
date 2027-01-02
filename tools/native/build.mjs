@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { join, resolve, relative, dirname } from 'node:path';
 import { build } from 'vite';
-import { graphics } from '../compositor/graphics.ts';
+import { angle } from './angle.mjs';
 import dependencies from './dependencies.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -177,11 +177,12 @@ for (const name of ['default-font.png', 'default-font.json'])
   await copyFile(join(root, 'assets', name), join(resources, name));
 await copyFile(join(bundle, 'app.hbc'), join(resources, 'app.hbc'));
 if (!skia) {
-  const { egl, gles } = graphics();
+  const libraries = await angle();
   const frameworks = join(resources, '../Frameworks');
   await mkdir(frameworks, { recursive: true });
-  await copyFile(egl, join(frameworks, 'libEGL.dylib'));
-  if (gles !== egl) await copyFile(gles, join(frameworks, 'libGLESv2.dylib'));
+  for (const name of ['libEGL.dylib', 'libGLESv2.dylib']) await copyFile(join(libraries, name), join(frameworks, name));
+  await cp(join(libraries, 'licenses'), join(resources, 'licenses/angle'), { recursive: true });
+  await copyFile(join(libraries, 'angle-build.json'), join(resources, 'angle-build.json'));
 }
 // Include upstream and bundled third-party notices with this standalone application.
 await cp(join(root, 'licenses'), join(resources, 'licenses/ludic'), { recursive: true });

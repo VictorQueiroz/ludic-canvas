@@ -53,9 +53,10 @@ need more than that:
 
 ## Test
 
-It needs Clang and CMake, and Ninja on Windows. The tests that draw use the ANGLE of Playwright's WebKit on
-macOS (`npx playwright install webkit`), the copy that [angle.sh](../../tools/compositor/angle.sh) fetches on Windows, and Mesa on Linux. `--sanitize` adds the address, undefined-behavior and
-thread sanitizers.
+It needs Clang and CMake, and Ninja on Windows. The tests that draw use the ANGLE that `npm run native:angle`
+has built, if there is one. Otherwise they use the one of Playwright's WebKit on macOS
+(`npx playwright install webkit`) and the copy that [angle.sh](../../tools/compositor/angle.sh) fetches on
+Windows. Linux has Mesa. `--sanitize` adds the address, undefined-behavior and thread sanitizers.
 
 ```sh
 npm run compositor:test -- --sanitize
