@@ -23,7 +23,9 @@ printf 'hw.keyboard=no\nhw.ramSize=3072\n' >>"$config"
 nohup emulator -avd ludic -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
   >"$logs/emulator.log" 2>&1 &
 for _ in $(seq 150); do
-  if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then exit 0; fi
+  # Android says that it has booted a little before it unlocks the user's storage, and finds no Chrome until then.
+  if [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 &&
+    $(adb shell am get-started-user-state 0 2>/dev/null | tr -d '\r') == RUNNING_UNLOCKED ]]; then exit 0; fi
   sleep 2
 done
 echo 'The emulator did not boot within five minutes' >&2
