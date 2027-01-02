@@ -19,7 +19,16 @@ public static class Input {
   [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint kind);
   public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); }
-  public static void Click() { mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+  public static void Down() { mouse_event(2, 0, 0, 0, UIntPtr.Zero); }
+  public static void Up() { mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+  public static void Click() { Down(); Up(); }
+  [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wide, IntPtr narrow);
+  /** As Windows does before it shows a dialog. The window lets go of the mouse. */
+  public static void Interrupt(IntPtr window) { SendMessageW(window, 0x1f, IntPtr.Zero, IntPtr.Zero); }
+  /** What an input method tells a field before its first letter and after its last. */
+  public static void Compose(IntPtr field, bool begins) {
+    SendMessageW(field, begins ? 0x10du : 0x10eu, IntPtr.Zero, IntPtr.Zero);
+  }
   public static void Wheel(int notches) { mouse_event(0x800, 0, 0, notches * 120, UIntPtr.Zero); }
   public static void Key(byte key) {
     byte scan = (byte)MapVirtualKey(key, 0);
@@ -62,11 +71,30 @@ public class Listener {
 interface IAutomation {
   void _1(); void _2(); void _3();
   IElement ElementFromHandle(IntPtr window);
-  void _5(); void _6(); void _7(); void _8(); void _9(); void _10(); void _11(); void _12();
+  IElement ElementFromPoint(Place place);
+  void _6(); void _7(); void _8(); void _9(); void _10(); void _11(); void _12();
   void _13(); void _14(); void _15(); void _16(); void _17(); void _18();
   [return: MarshalAs(UnmanagedType.IUnknown)] object CreateTrueCondition();
   void _20();
   [return: MarshalAs(UnmanagedType.IUnknown)] object CreatePropertyCondition(int property, object value);
+  void _22(); void _23(); void _24(); void _25(); void _26(); void _27(); void _28(); void _29(); void _30();
+  void _31(); void _32();
+  void AddPropertyChangedEventHandler(IElement element, int scope, IntPtr cache, IChanges handler,
+    [MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] int[] properties);
+}
+[StructLayout(LayoutKind.Sequential)]
+public struct Place { public int X, Y; }
+[ComImport, ComVisible(true), Guid("40cd37d4-c756-4b0c-8c6f-bddfeeb13b50"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IChanges {
+  void HandlePropertyChangedEvent([MarshalAs(UnmanagedType.IUnknown)] object sender, int property, object value);
+}
+/** What the window tells tools of its own accord. */
+[ComVisible(true), ClassInterface(ClassInterfaceType.None)]
+public class Changes : IChanges {
+  public readonly ConcurrentQueue<string> Lines = new ConcurrentQueue<string>();
+  public void HandlePropertyChangedEvent(object sender, int property, object value) {
+    Lines.Enqueue(property + " " + value);
+  }
 }
 [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IElements {
@@ -106,6 +134,13 @@ public class Element {
   readonly IElement element;
   Element(IElement element) { this.element = element; }
   public static Element Of(IntPtr window) { return new Element(automation.ElementFromHandle(window)); }
+  public static Element At(int x, int y) { return new Element(automation.ElementFromPoint(new Place { X = x, Y = y })); }
+  /** Hears of these properties, here and inside. */
+  public Changes Watch(int[] properties) {
+    Changes changes = new Changes();
+    automation.AddPropertyChangedEventHandler(element, 7, IntPtr.Zero, changes, properties);
+    return changes;
+  }
   /** The first one inside with this name, or null. */
   public Element Find(string name) {
     IElement found = element.FindFirst(descendants, automation.CreatePropertyCondition(30005, name));
@@ -126,6 +161,8 @@ public class Element {
     if (found == null) throw new InvalidOperationException(Get(30005) + " has no pattern " + pattern);
     return found;
   }
+  public string Name { get { return (string)Get(30005); } }
+  public IntPtr Window { get { return new IntPtr((int)Get(30020)); } }
   public int Kind { get { return (int)Get(30003); } }
   public bool Enabled { get { return (bool)Get(30010); } }
   public bool Focused { get { return (bool)Get(30008); } }
@@ -199,9 +236,13 @@ try {
   Check (-not (Find 'Off').Enabled) 'a disabled button'
   $switch = Find 'Wind'
   Check (-not $switch.On) 'a switch that is off'
+  $changes = $top.Watch(@(30010, 30079))
   $switch.Toggle()
   Heard 'wind true'
   [void](Wait 'the switch on' { $switch.On })
+  # Tools may keep what they have read until they are told.
+  [void](Wait 'word of the enabled button' { $changes.Lines.ToArray() -ccontains '30010 True' })
+  [void](Wait 'word of the selected tab' { $changes.Lines.ToArray() -ccontains '30079 True' })
   $slider = Find 'Level'
   Check ($slider.Least -eq 0 -and $slider.Most -eq 10 -and $slider.Value -eq 3) 'a slider from 0 to 10 at 3'
   $slider.Slide(9)
@@ -235,6 +276,14 @@ try {
   Keys ' l'
   Heard 'name ada l'
   Check (-not ((Said) -ccontains 'code abcde') -and -not ((Said) -ccontains 'code abxy')) 'no more than the code may have'
+  # No input method is here, so this sends what one does. Its last word can come without another letter.
+  $field = (Find 'Name').Window
+  [Input]::Compose($field, $true)
+  Keys 'x'
+  Heard 'name ada lx'
+  [Input]::Compose($field, $false)
+  [Input]::Key(13)
+  Heard 'sent ada lx'
   [Input]::Key(9) # Tab
   [void](Wait 'the focus in the notes' { (Find 'Notes').Focused })
   # A line's end counts once, as in JavaScript, and what has no room is cut off.
@@ -275,7 +324,33 @@ try {
   $left, $above, $width, $height = (Find 'Rows').Box
   [Input]::Move([int]($left + $width / 2), [int]($above + $height / 2))
   [Input]::Wheel(-1)
-  [void](Wait 'the rows scroll' { (Said) | Where-Object { $_.StartsWith('scrolled ') } })
+  function Scrolls { , @((Said) | Where-Object { $_.StartsWith('scrolled ') }) }
+  [void](Wait 'the rows scroll' { Scrolls })
+  # Rows are 30 high, and the list shows a part of the last one. The rest of it is not there for a tool.
+  $scale = $height / 120
+  $middle = [int]($left + $width / 2)
+  $last = [Math]::Floor(([int](Scrolls)[-1].Substring(9) + 119) / 30)
+  [void](Wait "row $last at the bottom" { [Element]::At($middle, [int]($above + $height - 3 * $scale)).Name -ceq "Row $last" })
+  Check ([Element]::At($middle, [int]($above + $height + 4 * $scale)).Name -cne "Row $last") 'no row outside the list'
+  # A drag ends when the window loses the mouse, even if no button goes up.
+  $before = (Scrolls).Count
+  [Input]::Wheel(1)
+  [void](Wait 'the rows scroll back' { (Scrolls).Count -gt $before })
+  $edge = [int]($left + $width - 5 * $scale)
+  [Input]::Move($edge, [int]($above + 10 * $scale))
+  [Input]::Down()
+  $before = (Scrolls).Count
+  [Input]::Move($edge, [int]($above + 50 * $scale))
+  [void](Wait 'the scrollbar moves the rows' { (Scrolls).Count -gt $before })
+  [Input]::Interrupt($window)
+  Start-Sleep -Milliseconds 300
+  $before = (Scrolls).Count
+  [Input]::Move($edge, [int]($above + 90 * $scale))
+  Start-Sleep -Milliseconds 500
+  Check ((Scrolls).Count -eq $before) 'rows that stay after the mouse is lost'
+  [Input]::Up()
+  Click 'Press'
+  Heard 'pressed' 4
   [void]$application.CloseMainWindow()
   Check ($application.WaitForExit($limit * 1000)) 'an end after the window is closed'
   Check ($application.ExitCode -eq 0) "a clean end and not $($application.ExitCode)"
