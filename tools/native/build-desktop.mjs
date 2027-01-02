@@ -40,6 +40,7 @@ await run('cmake', [
   ...['-S', join(root, 'native/desktop'), '-B', output, '-G', 'Ninja'],
   '-DCMAKE_BUILD_TYPE=Release',
   ...(windows ? ['-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++'] : []),
+  `-DLC_DESKTOP_WINDOWS=${values.headless ? 'OFF' : 'ON'}`,
 ]);
 const targets = ['ludic-headless', 'ludic-script-test', 'root-contract', ...(values.headless ? [] : ['ludic-desktop'])];
 await run('cmake', ['--build', output, '-j', jobs, '--target', ...targets]);

@@ -196,11 +196,23 @@ try {
   [void](Wait 'the window in front' { [Input]::GetForegroundWindow() -eq $window })
   Click 'Press'
   Heard 'pressed' 2
+  # The application's own text may be longer than the limit of three. A user can only make it shorter.
+  Check ((Find 'Code').Text -ceq 'abcd') "all of the application's text"
+  Click 'Code'
+  [void](Wait "the code's focus" { (Find 'Code').Focused })
+  [Input]::Key(0x23) # End
+  Keys 'e'
+  [Input]::Key(8) # Backspace
+  Heard 'code abc'
+  [Input]::Key(8)
+  Keys 'xy'
+  Heard 'code abx'
   Click 'Name'
   [void](Wait "the field's focus" { (Find 'Name').Focused })
   [Input]::Key(0x23) # End
   Keys ' l'
   Heard 'name ada l'
+  Check (-not ((Said) -ccontains 'code abcde') -and -not ((Said) -ccontains 'code abxy')) 'no more than the code may have'
   [Input]::Key(9) # Tab
   [void](Wait 'the focus in the notes' { (Find 'Notes').Focused })
   Keys 'a'

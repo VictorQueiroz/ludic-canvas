@@ -74,6 +74,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/native/ci
+          # The host without windows needs no GTK, so here it cannot find any.
+          PKG_CONFIG_LIBDIR=/nowhere node tools/ci/gate.ts 'Host without windows, without GTK' -- npm run native:build:desktop -- --headless 2>&1 | tee build/native/ci/headless-build.log
           node tools/ci/gate.ts 'Linux host build' -- npm run native:build:desktop 2>&1 | tee build/native/ci/linux-build.log
       - name: Analyze the Linux host with clang-tidy
         shell: bash
