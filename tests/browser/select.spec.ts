@@ -1,3 +1,4 @@
+import { panTouch } from './touch-pan.ts';
 import { control, expect, test, type Page } from '../controls.ts';
 
 declare global {
@@ -206,6 +207,46 @@ for (const asks of [true, false])
     await expect(element).toHaveValue('earth');
     await answer();
     await expect(planet(page)).toHaveInfo({ valueText: 'Mars' });
+  });
+
+test('a mouse over an element to press hovers the control', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(HTMLSelectElement.prototype, 'showPicker'));
+  await open(page);
+  await expect(elements(page)).toHaveCount(2);
+  const { x, y } = await planet(page).boundingBox();
+  const hovers = () => page.evaluate(() => window.select.state.hovers);
+  await page.mouse.move(x + 20, y + 10);
+  await page.mouse.move(x + 30, y + 20);
+  await expect.poll(hovers).toEqual([true]);
+  await page.mouse.move(x + 30, y - 30);
+  await expect.poll(hovers).toEqual([true, false]);
+});
+
+for (const mode of ['canvas', 'auto'])
+  test(`a finger on an element to press scrolls what is under it (${mode})`, async ({
+    page,
+    browserName,
+    hasTouch,
+  }) => {
+    await page.addInitScript(() => Reflect.deleteProperty(HTMLSelectElement.prototype, 'showPicker'));
+    await page.goto(`/tests/browser/select/?rows&mode=${mode}`);
+    await expect(control(page, 'combobox', { name: 'First' })).toBeVisible();
+    test.skip(browserName !== 'chromium' || !hasTouch, 'Only Chromium can be sent a real touch');
+    const element = page.locator('[data-ludic-picker][aria-label="First"]');
+    await expect(element).toHaveCount(1);
+    const rows = () => control(page, 'combobox', { name: 'First' }).boundingBox();
+    await expect
+      .poll(() => element.evaluate((element) => !!element.closest('[data-ludic-scroll]')))
+      .toBe(mode === 'auto');
+    const before = (await rows()).y;
+    await panTouch(page, element, 36);
+    await expect.poll(async () => (await rows()).y).toBeLessThan(before - 15);
+    await expect(element).not.toBeFocused();
+    // The next one came into view under its element, which still takes a tap.
+    const { x, y, width } = await control(page, 'combobox', { name: 'Second' }).boundingBox();
+    await page.touchscreen.tap(x + width / 2, y + 8);
+    await expect(control(page, 'combobox', { name: 'Second' })).toBeFocused();
+    await expect(page.locator('[data-ludic-picker][aria-label="Second"]')).toBeFocused();
   });
 
 test('removing a focused select or its root leaves nothing behind', async ({ page }) => {

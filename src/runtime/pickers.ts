@@ -18,6 +18,8 @@ export interface PickerPlace {
   clip: Box | undefined;
   /** The parts that a press reaches, as polygons on the surface. */
   reachable: () => Point[][];
+  /** The content of a region that the browser scrolls, and where the control is in it. */
+  region: { content: HTMLElement; x: number; y: number } | undefined;
 }
 
 /** CSS for some polygons, from a corner of the element they clip. */
@@ -130,16 +132,23 @@ export class PickerManager {
     this.#choose(element, node);
     attribute(element, 'aria-label', node.props.label ?? '');
     property(element, 'disabled', Boolean(node.props.disabled));
-    const { abs, clip, reachable } = this.#placeOf(node);
+    const { abs, clip, reachable, region } = this.#placeOf(node);
     const [left, top] = [Math.max(abs.x, clip?.x ?? abs.x), Math.max(abs.y, clip?.y ?? abs.y)];
     const right = Math.min(abs.x + abs.w, clip ? clip.x + clip.w : Infinity);
     const bottom = Math.min(abs.y + abs.h, clip ? clip.y + clip.h : Infinity);
+    // Inside the region, the browser scrolls for a finger that starts on the element.
+    const inside = this.#asks ? undefined : region;
+    const parent = inside?.content ?? this.#container;
+    if (element.parentElement !== parent) parent.append(element);
+    const [x, y] = inside ? [left - abs.x + inside.x, top - abs.y + inside.y] : [left, top];
     // Touch browsers zoom into a control whose text is smaller than 16px.
     const css =
       `position:absolute;box-sizing:border-box;margin:0;border:0;padding:0;opacity:0;font-size:16px;cursor:inherit;` +
-      `left:${left}px;top:${top}px;width:${Math.max(0, right - left)}px;height:${Math.max(0, bottom - top)}px;` +
+      `left:${x}px;top:${y}px;width:${Math.max(0, right - left)}px;height:${Math.max(0, bottom - top)}px;` +
       // An element that takes presses itself does so only where the canvas would give them to the control.
-      (this.#asks ? 'pointer-events:none;' : `pointer-events:auto;clip-path:${pathOf(reachable(), left, top)};`);
+      (this.#asks
+        ? 'pointer-events:none;'
+        : `pointer-events:auto;touch-action:${inside ? 'pan-y pinch-zoom' : 'none'};clip-path:${pathOf(reachable(), left, top)};`);
     const entry = this.#entries.get(node);
     if (!entry || (entry.css === css && element.style.cssText)) return;
     entry.css = css;
@@ -171,7 +180,8 @@ export class PickerManager {
     return false;
   }
   open(node: HostNode) {
-    if (!this.focus(node) || this.#active !== node || !this.#asks) return;
+    // Where it cannot be asked, the browser opens it itself after a press on the element.
+    if (!this.#asks || !this.focus(node) || this.#active !== node) return;
     try {
       this.#elementFor(node).showPicker();
     } catch (error) {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, ScrollArea, Select, Text, View, createUI } from '../../../src/index.ts';
+import { Button, ScrollArea, Select, Text, View, createScrollHandle, createUI } from '../../../src/index.ts';
 import { present } from '../../../src/present.ts';
 
 const errors: string[] = [];
@@ -9,6 +9,7 @@ const state = {
   focuses: 0,
   keep: false,
   covers: 0,
+  hovers: [] as boolean[],
   show: (_: boolean) => {},
   move: () => {},
   cover: () => {},
@@ -21,6 +22,8 @@ const planets = [
   { value: 'mars', label: 'Mars' },
 ];
 const look = { height: 44, width: 200, padding: 10, background: '#304567', flexShrink: 0 } as const;
+
+const rows = createScrollHandle();
 
 function Form() {
   const [planet, setPlanet] = useState(state.planet);
@@ -38,6 +41,7 @@ function Form() {
           value={planet}
           options={planets}
           onFocus={() => state.focuses++}
+          onHover={(inside) => state.hovers.push(inside)}
           onValueChange={(value) => {
             state.changes++;
             if (state.keep) return;
@@ -52,7 +56,12 @@ function Form() {
       )}
       <Select label="Closed" value="" options={planets} onValueChange={() => state.changes++} disabled style={look} />
       <Button label="After" onPress={() => {}} style={look} />
-      <ScrollArea label="Rows" style={{ height: 60 }} />
+      <ScrollArea label="Rows" scrollHandle={rows} style={{ height: 60, flexShrink: 0 }}>
+        {location.search.includes('rows') &&
+          ['First', 'Second', 'Third', 'Fourth'].map((label) => (
+            <Select key={label} label={label} value="" options={planets} onValueChange={() => {}} style={look} />
+          ))}
+      </ScrollArea>
       {covered && (
         <Button
           label="Cover"
@@ -73,6 +82,7 @@ if (location.search.includes('shadow')) {
 const ui = await createUI({
   canvas,
   reducedMotion: false,
+  scrollMode: location.search.includes('mode=auto') ? 'auto' : 'canvas',
   ...(location.search.includes('worker') && { compositor: { software: true } }),
   onError: (error) => errors.push(String(error)),
 });
