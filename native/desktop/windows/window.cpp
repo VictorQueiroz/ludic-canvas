@@ -9,6 +9,7 @@
 #include <cmath>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 
 namespace lc::desktop {
@@ -97,15 +98,35 @@ std::string textOf(HWND field) {
   std::erase(text, L'\r');
   return narrow(text);
 }
-std::wstring withReturns(const std::string &value) {
+std::wstring withReturns(std::wstring_view value) {
   std::wstring result;
-  for (const auto each : wide(value)) {
+  for (const auto each : value) {
     if (each == L'\n')
       result += L'\r';
     if (each != L'\r')
       result += each;
   }
   return result;
+}
+
+/** The text on the clipboard, with line ends as the application has them. */
+std::wstring pasted(HWND field) {
+  std::wstring text;
+  if (OpenClipboard(field) == FALSE)
+    return text;
+  if (auto *const data = GetClipboardData(CF_UNICODETEXT); data != nullptr)
+    if (const auto *const letters = static_cast<const wchar_t *>(GlobalLock(data)); letters != nullptr) {
+      const std::wstring_view all(letters, GlobalSize(data) / sizeof(wchar_t));
+      text = all.substr(0, all.find(L'\0'));
+      GlobalUnlock(data);
+    }
+  CloseClipboard();
+  for (std::size_t at = 0; (at = text.find(L'\r', at)) != std::wstring::npos; at++)
+    if (at + 1 < text.size() && text[at + 1] == L'\n')
+      text.erase(at, 1);
+    else
+      text[at] = L'\n';
+  return text;
 }
 
 int pixels(double points, double scale) { return static_cast<int>(std::lround(points * scale)); }
@@ -319,15 +340,21 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
     if (many)
       return {};
     return SendMessageW(window_, message, wide, narrow);
+  case WM_PASTE:
+    return paste(field) ? std::optional<LRESULT>(0) : std::nullopt;
+  case WM_CHAR:
+    // An emoji comes in two halves.
+    if (!field.longest || (!IS_HIGH_SURROGATE(wide) && !IS_LOW_SURROGATE(wide)))
+      return {};
+    if (IS_HIGH_SURROGATE(wide))
+      field.refused = room(field) < 2;
+    return field.refused ? std::optional<LRESULT>(0) : std::nullopt;
   case WM_GETDLGCODE:
     return DLGC_WANTALLKEYS | DLGC_HASSETSEL | DLGC_WANTCHARS;
   case WM_KEYDOWN: {
-    if (wide == VK_RETURN && many && field.longest) {
-      auto text = rawText(field.handle);
-      std::erase(text, L'\r');
-      // The line's end needs room for its second character.
-      limit(field, text.size() < *field.longest ? 1 : 0);
-    }
+    // The line's end needs room for its second character.
+    if (wide == VK_RETURN && many && field.longest)
+      limit(field, room(field) > 0 ? 1 : 0);
     if (wide >= VK_PRIOR && wide <= VK_DOWN)
       navigated();
     if (field.composing || (wide != VK_TAB && wide != VK_ESCAPE && (wide != VK_RETURN || many)))
@@ -539,6 +566,34 @@ void Win32Window::make(Field &field, const Node &node) {
   SetWindowSubclass(field.handle, receiveField, node.key(), reinterpret_cast<DWORD_PTR>(this));
 }
 
+std::size_t Win32Window::room(const Field &field) {
+  const auto text = rawText(field.handle);
+  DWORD first = 0, last = 0;
+  SendMessageW(field.handle, EM_GETSEL, reinterpret_cast<WPARAM>(&first), reinterpret_cast<LPARAM>(&last));
+  std::size_t kept = 0;
+  for (std::size_t at = 0; at < text.size(); at++)
+    if (text[at] != L'\r' && (at < first || at >= last))
+      kept++;
+  return *field.longest - std::min(*field.longest, kept);
+}
+
+/** Windows would count two characters for the end of a line, and could cut a character in half. */
+bool Win32Window::paste(const Field &field) {
+  if (!field.longest || (GetWindowLongPtrW(field.handle, GWL_STYLE) & ES_READONLY) != 0)
+    return false;
+  auto text = pasted(field.handle);
+  if ((field.style & ES_MULTILINE) == 0)
+    text.resize(std::min(text.size(), text.find(L'\n')));
+  if (const auto most = room(field); text.size() > most)
+    text.resize(most > 0 && IS_HIGH_SURROGATE(text[most - 1]) ? most - 1 : most);
+  if (text.empty())
+    return true;
+  SendMessageW(field.handle, EM_LIMITTEXT, 0, 0);
+  SendMessageW(field.handle, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(withReturns(text).c_str()));
+  limit(field, 0);
+  return true;
+}
+
 void Win32Window::limit(const Field &field, std::size_t more) {
   if (!field.longest)
     return;
@@ -591,7 +646,7 @@ void Win32Window::fill(Field &field, const Node &node) {
   if (!field.composing && !ahead(node.key()) && textOf(field.handle) != value) {
     DWORD first = 0, last = 0;
     SendMessageW(field.handle, EM_GETSEL, reinterpret_cast<WPARAM>(&first), reinterpret_cast<LPARAM>(&last));
-    SetWindowTextW(field.handle, withReturns(value).c_str());
+    SetWindowTextW(field.handle, withReturns(wide(value)).c_str());
     SendMessageW(field.handle, EM_SETSEL, first, last);
   }
   if (field.longest)

@@ -44,10 +44,12 @@ private:
     /** The height of one line, in pixels. */
     int line = 0;
     COLORREF color = 0;
-    /** The most characters that a user may write, if there is a limit. */
+    /** The most UTF-16 units that a user may write, if there is a limit. */
     std::optional<std::size_t> longest;
     /** An input method is at work in it. */
     bool composing = false;
+    /** The first half of a character had no room, so the second has none either. */
+    bool refused = false;
   };
 
   HWND window_ = nullptr;
@@ -82,6 +84,10 @@ private:
   void fill(Field &field, const Node &node);
   /** Lets in as much text as the node allows. Windows counts a line's end as two characters. */
   static void limit(const Field &field, std::size_t more);
+  /** How many UTF-16 units fit in place of the selection of a field with a limit. */
+  static std::size_t room(const Field &field);
+  /** Pastes as much as fits. False leaves it to Windows. */
+  static bool paste(const Field &field);
 
   [[nodiscard]] HWND handle() const override { return window_; }
   [[nodiscard]] const Nodes &accessNodes() const override { return nodes(); }
