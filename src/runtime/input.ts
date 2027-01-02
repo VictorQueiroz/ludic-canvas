@@ -1,3 +1,4 @@
+import { activeElementFor } from '../browser/focus-scope.ts';
 import { present } from '../present.ts';
 import { LightingPointers } from './lighting-pointers.ts';
 import type { TextSelectionOptions } from '../root.ts';
@@ -327,7 +328,7 @@ export class InputSystem extends PointerRouter {
     });
     listen(canvas, 'blur', () => {
       // A window in the background keeps its focus.
-      if (!this.#moving && document.activeElement !== canvas) this.#setFocus(undefined);
+      if (!this.#moving && activeElementFor(this.#canvas) !== canvas) this.#setFocus(undefined);
     });
     document.addEventListener(
       'keydown',
@@ -974,7 +975,7 @@ export class InputSystem extends PointerRouter {
           previousModal && !this.painter.visible.includes(previousModal)
             ? this.#modalFocus.get(previousModal)
             : undefined;
-        const active = document.activeElement;
+        const active = activeElementFor(this.#canvas);
         const outside =
           active instanceof HTMLElement && active !== document.body && active !== document.documentElement
             ? active
@@ -1013,7 +1014,7 @@ export class InputSystem extends PointerRouter {
         else this.#focusNode(own);
       }
     } else if (modal && (this.#pendingModalFocus || lostFocus)) {
-      const active = document.activeElement;
+      const active = activeElementFor(this.#canvas);
       // Enter animations may hide all controls during the first modal frame.
       // Honor a deliberate focus move outside this root while waiting.
       if (active === this.#canvas || (lostFocus && active === document.body)) {

@@ -1,3 +1,4 @@
+import { activeElementFor } from '../browser/focus-scope.ts';
 import { present } from '../present.ts';
 import { editorTakesScroll, interruptScrollPath } from '../scroll.ts';
 import { attribute, property } from './attributes.ts';
@@ -223,10 +224,12 @@ export class EditorManager {
     });
     on('scroll', (node, entry) => this.#scrolled(node, entry, element));
     on('select', () => this.#selected());
+    // This one need not reach the document from inside a shadow root.
+    on('selectionchange', () => this.#selected());
     on('keyup', () => this.#selected());
     on('blur', (node) => {
       // A window in the background keeps its focus.
-      if (!this.#moving && document.activeElement !== element) this.#release(node);
+      if (!this.#moving && activeElementFor(element) !== element) this.#release(node);
     });
     return element;
   }
@@ -379,7 +382,7 @@ export class EditorManager {
     } finally {
       this.#moving = false;
     }
-    if (document.activeElement !== element) {
+    if (activeElementFor(element) !== element) {
       if (this.#active === node) this.#leave(node);
       if (previous && previous !== node) this.#focusChanged(previous, false);
       return false;
@@ -413,7 +416,7 @@ export class EditorManager {
     const element = this.#typingFor(node);
     this.#release(node);
     // Told about it, the application may have moved on to another field, which types into the same element.
-    if (!this.#active && element === document.activeElement) element?.blur();
+    if (!this.#active && element && element === activeElementFor(element)) element.blur();
   }
   /** Gives the input what the platform needs to know, and lies it over the field for input methods to find the caret. */
   #describe(node: HostNode, entry: Entry, element: Typing) {

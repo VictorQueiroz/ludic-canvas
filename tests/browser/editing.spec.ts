@@ -563,6 +563,29 @@ test('a field that is left can hand the focus to another one', async ({ page }) 
   await expect(last).toHaveValue('Last!');
 });
 
+test('a field in a shadow root is pressed, typed into and left', async ({ page }) => {
+  await page.goto('/tests/browser/editing/?shadow');
+  const [first, second] = [page.locator('#first canvas'), page.locator('#second canvas')];
+  const name = control(first, 'textbox', { name: 'Player name', exact: true });
+  await name.click();
+  await expect(name).toBeFocused();
+  await page.keyboard.type(' Lovelace');
+  await expect(name).toHaveValue('Ada Lovelace');
+  // The input says where the caret is now.
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(name).toHaveInfo({ selection: [11, 12] });
+  await page.keyboard.press('Tab');
+  await expect(name).not.toBeFocused();
+  const other = control(second, 'textbox', { name: 'Player name', exact: true });
+  await name.click();
+  await other.click();
+  await expect(other).toBeFocused();
+  await expect(name).not.toBeFocused();
+  await page.keyboard.type('!');
+  await expect(other).toHaveValue('Ada!');
+  await expect(name).toHaveValue('Ada Lovelace');
+});
+
 test('a press in a password never lands inside a character', async ({ page }) => {
   await page.evaluate(() => {
     window.firstForm().controls.mask(true);

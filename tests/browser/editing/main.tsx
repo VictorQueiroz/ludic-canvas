@@ -168,6 +168,15 @@ function Form({ id }: { id: string }) {
 
 for (const id of ['first', 'second']) {
   const canvas = present(document.querySelector<HTMLCanvasElement>(`#${id} canvas`), 'canvas');
+  if (location.search.includes('shadow')) {
+    const host = present(canvas.parentElement, 'host');
+    const style = document.createElement('style');
+    style.textContent = [...document.querySelectorAll('style')].map((each) => each.textContent).join('');
+    const frame = document.createElement('div');
+    frame.style.position = 'relative';
+    frame.append(canvas);
+    host.attachShadow({ mode: 'open' }).append(style, frame);
+  }
   const root = await createUI({
     canvas,
     autoStart: false,
