@@ -2,9 +2,10 @@ import { present } from '../present.ts';
 import { editorTakesScroll, interruptScrollPath } from '../scroll.ts';
 import { attribute, property } from './attributes.ts';
 import { FieldLayout, isRtl, paragraphAt, wordAt, type FieldShape } from './field-layout.ts';
-import type { HostNode } from './nodes.ts';
+import type { Box, HostNode } from './nodes.ts';
 import type { LiveImage } from '../platform/root-types.ts';
 import type { EditorProps } from '../platform/editor-types.ts';
+import type { NodePlace } from '../platform/pointer.ts';
 export type { EditorProps } from '../platform/editor-types.ts';
 
 type Typing = HTMLInputElement | HTMLTextAreaElement;
@@ -65,6 +66,12 @@ function hideHighlight(element: Element) {
   };
 }
 
+/** Where a field is, and the rectangles around it on the surface. */
+export interface FieldPlace extends NodePlace {
+  abs: Box;
+  clip: Box | undefined;
+}
+
 /**
  * @internal Text fields, drawn on the canvas. One invisible input and one invisible textarea, made when they are first
  * needed, receive the typing for whichever field is focused, so the platform's keyboard, input methods, clipboard and
@@ -81,6 +88,7 @@ export class EditorManager {
   readonly #activity: () => void;
   readonly #colors: FieldColors;
   readonly #invalidate: () => void;
+  readonly #placeOf: (node: HostNode) => FieldPlace;
   #ruler: CanvasRenderingContext2D | undefined;
   /** Whose font the ruler has. */
   #ruling: FieldShape | undefined;
@@ -110,7 +118,9 @@ export class EditorManager {
     activity: () => void,
     colors: FieldColors,
     invalidate: () => void,
+    place: (node: HostNode) => FieldPlace,
   ) {
+    this.#placeOf = place;
     this.#container = container;
     this.#commit = commit;
     this.#focusChanged = focusChanged;
@@ -385,21 +395,25 @@ export class EditorManager {
     property(element, 'dir', props.dir ?? 'auto');
     attribute(element, 'aria-label', node.props.label ?? '');
     attribute(element, 'maxlength', props.maxLength === undefined ? undefined : String(props.maxLength));
-    const { abs } = node;
-    const scale = abs.w / node.box.w || 1;
+    const place = this.#placeOf(node);
     const look = this.#look(node);
     const touch = this.#coarse.matches;
     // On touch screens the element is see-through instead of fully transparent, and takes the finger itself. The
     // platform then adds what belongs to it: selection handles, the paste menu and the magnifier.
     const see = touch
-      ? `color:transparent;-webkit-text-fill-color:transparent;caret-color:transparent;clip-path:${this.#clip(node)};`
+      ? `color:transparent;-webkit-text-fill-color:transparent;caret-color:transparent;clip-path:${this.#clip(place)};`
       : 'opacity:0;';
     const factor = this.#enlarged(node);
+    const { box } = place;
+    const [a, b, c, d, tx, ty] = place.matrix;
+    const [wide, tall] = [box.w / node.box.w || 1, box.h / node.box.h || 1];
+    const [x, y] = [a * box.x + c * box.y + tx, b * box.x + d * box.y + ty];
+    const matrix = [a * wide, b * wide, c * tall, d * tall].map((value) => +(value / factor).toFixed(6));
     const css =
       `position:absolute;box-sizing:border-box;pointer-events:${touch ? 'auto' : 'none'};appearance:none;outline:none;resize:none;` +
       `margin:0;border:0;background:transparent;box-shadow:none;${see}min-width:0;min-height:0;max-width:none;max-height:none;` +
-      `left:${abs.x}px;top:${abs.y}px;width:${node.box.w * factor}px;height:${node.box.h * factor}px;` +
-      `transform-origin:0 0;transform:scale(${scale / factor});font:400 ${look.size * factor}px sans-serif;` +
+      `left:${x}px;top:${y}px;width:${node.box.w * factor}px;height:${node.box.h * factor}px;` +
+      `transform-origin:0 0;transform:matrix(${matrix.join()},0,0);font:400 ${look.size * factor}px sans-serif;` +
       `line-height:${look.height * factor}px;letter-spacing:${look.spacing * factor}px;padding:${look.padding * factor}px;` +
       `text-align:${props.textStyle?.textAlign ?? 'left'};text-transform:none;` +
       // A finger scrolls it, and the picture follows. A scrollbar would take room from the text.
@@ -417,12 +431,11 @@ export class EditorManager {
     return size > 0 && size < 16 && this.#coarse.matches ? 16 / size : 1;
   }
   /** The part of the element that shows, after regions around the field have clipped it. */
-  #clip({ abs, box, clip }: HostNode) {
-    if (!clip) return 'none';
-    const scale = abs.w / box.w || 1;
+  #clip({ abs, clip, matrix }: FieldPlace) {
+    // A turned field would need a polygon. Its input takes touches beyond the region's edge instead.
+    if (!clip || matrix[1] || matrix[2]) return 'none';
     const inset = [clip.y - abs.y, abs.x + abs.w - clip.x - clip.w, abs.y + abs.h - clip.y - clip.h, clip.x - abs.x];
-    const size = [box.h, box.w, box.h, box.w];
-    return `inset(${inset.map((cut, i) => `${(Math.max(0, cut / scale) / (size[i] || 1)) * 100}%`).join(' ')})`;
+    return `inset(${inset.map((cut, i) => `${(Math.max(0, cut) / ((i % 2 ? abs.w : abs.h) || 1)) * 100}%`).join(' ')})`;
   }
 
   // ---- Pointer ----

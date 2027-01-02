@@ -188,6 +188,49 @@ test('a field is pressed where it shows', async ({ page }) => {
   await expect(first(page)).toBeFocused();
 });
 
+for (const [turn, radians] of [
+  ['quarter', Math.PI / 2],
+  ['half', Math.PI],
+] as const)
+  test(`a field that is turned by a ${turn} takes presses and drags where its text shows`, async ({ page }) => {
+    await open(page);
+    const flat = await first(page).boundingBox();
+    await act(page, turn);
+    // The layer's middle does not turn, and the field keeps its place from there.
+    const [panel, pad] = [{ width: 160, height: 90 }, 10];
+    const pivot = { x: pad + 100 + panel.width / 2, y: pad + panel.height / 2 };
+    const from = { x: flat.x - pad - panel.width / 2, y: flat.y + flat.height / 2 - pad - panel.height / 2 };
+    /** A place in the field, `along` from its own left edge, on its middle line. */
+    const at = (along: number) => {
+      const [x, y] = [from.x + along, from.y];
+      const [sin, cos] = [Math.sin(radians), Math.cos(radians)];
+      return [pivot.x + x * cos - y * sin, pivot.y + x * sin + y * cos] as const;
+    };
+    const ends = [at(0), at(flat.width)];
+    const left = Math.min(...ends.map(([x]) => x)) - (turn === 'quarter' ? flat.height / 2 : 0);
+    await expect.poll(async () => (await first(page).boundingBox()).x, { timeout: 8000 }).toBeCloseTo(left, 0);
+    await page.mouse.click(...at(5));
+    await expect(first(page)).toBeFocused();
+    await expect(first(page)).toHaveInfo({ selection: [0, 0] });
+    await page.mouse.click(...at(60));
+    await expect(first(page)).toHaveInfo({ selection: [3, 3] });
+    await page.mouse.move(...at(5));
+    await page.mouse.down();
+    await page.mouse.move(...at(30), { steps: 3 });
+    await page.mouse.move(...at(60), { steps: 3 });
+    await page.mouse.up();
+    await expect(first(page)).toHaveInfo({ selection: [0, 3] });
+    // The input lies over the picture, for touches and the windows of input methods.
+    const input = await page.locator('[data-ludic-editor]:focus').evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const { a, b } = new DOMMatrix(getComputedStyle(element).transform);
+      return { x, y, width, height, angle: Math.atan2(b, a) };
+    });
+    const box = await first(page).boundingBox();
+    for (const side of ['x', 'y', 'width', 'height'] as const) expect(input[side]).toBeCloseTo(box[side], 0);
+    expect(Math.abs(input.angle)).toBeCloseTo(radians, 2);
+  });
+
 test('two layers that move, one inside the other, both take their fields along', async ({ page }) => {
   await open(page);
   await act(page, 'slow');

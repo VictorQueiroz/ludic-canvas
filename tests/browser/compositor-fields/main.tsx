@@ -15,6 +15,7 @@ interface Pose {
   translateX?: number;
   translateY?: number;
   scale?: number;
+  rotate?: number;
   opacity?: number;
 }
 function Field({ name, start, bare }: { name: string; start: string; bare: boolean }) {
@@ -36,7 +37,7 @@ function Field({ name, start, bare }: { name: string; start: string; bare: boole
   );
 }
 function Scene() {
-  const [pose, move] = useState<Pose>({ translateX: 0, translateY: 0, scale: 1, opacity: 1 });
+  const [pose, move] = useState<Pose>({ translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1 });
   const [pace, setPace] = useState<'spring' | 'slow'>('spring');
   const [inner, nudge] = useState(0);
   const [cover, setCover] = useState(false);
@@ -50,6 +51,8 @@ function Scene() {
     left: () => move((was) => ({ ...was, translateX: 0 })),
     grow: () => move((was) => ({ ...was, translateX: 100, translateY: 60, scale: 1.25 })),
     fade: () => move((was) => ({ ...was, translateX: 200, opacity: 0.5 })),
+    quarter: () => move((was) => ({ ...was, translateX: 100, rotate: Math.PI / 2 })),
+    half: () => move((was) => ({ ...was, translateX: 100, rotate: Math.PI })),
     nudge: () => nudge(20),
     cover: () => setCover(true),
     hide: () => show(false),

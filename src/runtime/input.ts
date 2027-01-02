@@ -213,6 +213,7 @@ export class InputSystem extends PointerRouter {
       () => this.onActivity(),
       { selection: (typeof selection === 'object' ? selection.color : undefined) ?? 'rgba(41,92,191,0.75)' },
       () => painter.visible[0]?.ctx.invalidate(),
+      (node) => ({ ...this.placeOf(node), abs: this.#placement(node).abs, clip: this.#placement(node).clip }),
     );
     const options = { signal: this.#events.signal };
     const listen = <K extends keyof HTMLElementEventMap>(
@@ -242,7 +243,11 @@ export class InputSystem extends PointerRouter {
       if (this.#tap?.id === e.pointerId && Math.hypot(e.clientX - this.#tap.x, e.clientY - this.#tap.y) > 10)
         this.#tap = undefined;
       const field = this.#editors.dragging;
-      if (field) return this.#editors.drag(...this.#within(field, e), e);
+      if (field) {
+        const at = this.pointIn(field, ...this.#local(e));
+        if (at) this.#editors.drag(...at, e);
+        return;
+      }
       if (!this.#selection.pointerMove(e)) {
         this.pointerMove(sample(e));
       }
@@ -462,20 +467,14 @@ export class InputSystem extends PointerRouter {
       : undefined;
     return node?.props.editor ? node : undefined;
   }
-  /** A pointer's place in a field's layout pixels. */
-  #within(node: HostNode, e: MouseEvent): [number, number] {
-    const { abs } = this.#placement(node);
-    const scale = abs.w / node.box.w || 1;
-    const [x, y] = this.#local(e);
-    return [(x - abs.x) / scale, (y - abs.y) / scale];
-  }
   #pressField(node: HostNode, e: PointerEvent, clicks = 1) {
     const [x, y] = this.#local(e);
     this.onActivity();
     this.#selection.controls.clear();
     if (e.pointerType !== 'touch') this.overlayTooltip(x, y, true);
     if (e.button === 2) return this.#editors.menu(node);
-    if (e.button === 0 && this.#editors.press(node, ...this.#within(node, e), e, clicks) && this.#editors.dragging)
+    const at = this.pointIn(node, x, y);
+    if (e.button === 0 && at && this.#editors.press(node, ...at, e, clicks) && this.#editors.dragging)
       this.#canvas.setPointerCapture(e.pointerId);
   }
   /** Draws text fields, for the painter. */

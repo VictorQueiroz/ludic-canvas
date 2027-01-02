@@ -6,11 +6,12 @@ import {
   overlapsPresentedClips,
   unproject,
   type PresentedTransforms,
+  type LayerTransform,
 } from './layer-geometry.ts';
 import { TooltipTracker } from './tooltip.ts';
 import { canGlide, TouchGlide } from './touch-glide.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
-import { HostNode } from '../runtime/nodes.ts';
+import { HostNode, type Box } from '../runtime/nodes.ts';
 import { interruptAncestorSeeks, scrollStep, stepTarget } from './scroll-steps.ts';
 import { interruptScrollPath, setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -65,6 +66,10 @@ export interface PointerSurface {
   capturePointer(id: number): void;
   hasPointerCapture(id: number): boolean;
   releasePointer(id: number): void;
+}
+export interface NodePlace {
+  box: Box;
+  matrix: LayerTransform;
 }
 interface ScrollDrag {
   momentum: boolean;
@@ -276,6 +281,19 @@ export class PointerRouter {
       y = point.y;
     }
     return { x: x - box.x, y: y - box.y, box, matrix };
+  }
+  /** Where a node is: its box in the layer it is drawn in, and that layer's way to the surface. */
+  protected placeOf(n: HostNode): NodePlace {
+    this.#readPresentation();
+    const matrix = n.hitLayer === undefined ? undefined : this.#transforms?.[n.hitLayer];
+    return matrix && n.layerBox ? { box: n.layerBox, matrix } : { box: n.abs, matrix: [1, 0, 0, 1, 0, 0] };
+  }
+  /** A point of the surface in a node's own layout pixels, through every layer around it. */
+  protected pointIn(n: HostNode, x: number, y: number): [x: number, y: number] | undefined {
+    const { box, matrix } = this.placeOf(n);
+    const point = unproject(matrix, x, y);
+    if (!point || !box.w || !box.h) return;
+    return [((point.x - box.x) * n.box.w) / box.w, ((point.y - box.y) * n.box.h) / box.h];
   }
   #insideBox(n: HostNode, x: number, y: number) {
     const point = this.#point(n, x, y);
