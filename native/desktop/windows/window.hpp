@@ -47,6 +47,8 @@ private:
     COLORREF color = 0;
     /** The most UTF-16 units that a user may write, if there is a limit. */
     std::optional<std::size_t> longest;
+    /** That limit is zero: the user can only take text away. */
+    bool closed = false;
     /** An input method is at work in it. */
     bool composing = false;
     /** The application has last heard of a text that the input method could still change. */

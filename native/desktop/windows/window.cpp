@@ -382,6 +382,9 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
         put(field, L"\n");
       return 0;
     }
+    // Those below the space delete, select, copy and cut.
+    if (field.closed && wide >= VK_SPACE && wide != 0x7F)
+      return 0;
     // An emoji comes in two halves.
     if (!field.longest || (!IS_HIGH_SURROGATE(wide) && !IS_LOW_SURROGATE(wide)))
       return {};
@@ -626,7 +629,8 @@ void Win32Window::limit(const Field &field) {
     return;
   const auto text = rawText(field.handle);
   const auto returns = static_cast<std::size_t>(std::ranges::count(text, L'\r'));
-  SendMessageW(field.handle, EM_LIMITTEXT, *field.longest + returns, 0);
+  // Windows takes a limit of zero for none. WM_CHAR and WM_PASTE let nothing in then.
+  SendMessageW(field.handle, EM_LIMITTEXT, std::max<std::size_t>(1, *field.longest + returns), 0);
 }
 
 void Win32Window::fill(Field &field, const Node &node) {
@@ -663,9 +667,10 @@ void Win32Window::fill(Field &field, const Node &node) {
   if (node.has(tag::editorMaxLength))
     field.longest = static_cast<std::size_t>(std::clamp(node.number(tag::editorMaxLength), 0.0, 1e9));
   EnableWindow(field.handle, enabled ? TRUE : FALSE);
-  // Windows takes a limit of zero for none.
-  SendMessageW(field.handle, EM_SETREADONLY,
-               !enabled || node.flag(tag::editorReadOnly) || field.longest == 0U ? TRUE : FALSE, 0);
+  SendMessageW(field.handle, EM_SETREADONLY, !enabled || node.flag(tag::editorReadOnly) ? TRUE : FALSE, 0);
+  // Where nothing can be written, no input method has work.
+  if (const bool closed = field.longest == 0U; std::exchange(field.closed, closed) != closed)
+    ImmAssociateContextEx(field.handle, nullptr, closed ? 0 : IACE_DEFAULT);
   if ((field.style & ES_MULTILINE) == 0)
     SendMessageW(field.handle, EM_SETCUEBANNER, TRUE,
                  reinterpret_cast<LPARAM>(wide(node.text(tag::editorPlaceholder)).c_str()));
