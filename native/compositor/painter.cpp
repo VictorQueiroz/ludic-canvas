@@ -638,6 +638,10 @@ int toneOf(const std::array<float, 4> &color) {
   const float shown = light <= 0.0031308F ? light * 12.92F : (1.055F * std::pow(light, 1 / 2.4F)) - 0.055F;
   return std::min(7, static_cast<int>(shown * 255) / 32);
 }
+/** No face draws further than this from a glyph's origin, or nearly none. */
+Rect reach(const Glyph &glyph, float size) {
+  return Rect{.left = glyph.x, .top = glyph.y, .right = glyph.x, .bottom = glyph.y}.grow(size * 2);
+}
 } // namespace
 
 Rect GlPainter::textBounds(const Scene &scene, const Transform &place, Scene::Record r) {
@@ -647,9 +651,7 @@ Rect GlPainter::textBounds(const Scene &scene, const Transform &place, Scene::Re
   const auto at = place.of({.a = r[4], .d = r[4], .x = r[2], .y = r[3]});
   for (const auto &fragment : fragments(scene.text(static_cast<std::uint32_t>(r[1])), r))
     for (const auto &glyph : fragment.glyphs)
-      // No face draws further than this from a glyph's origin, or nearly none.
-      result = result.join(at.bounds(Rect{.left = glyph.x, .top = glyph.y, .right = glyph.x, .bottom = glyph.y}.grow(
-          fragment.size * 2)));
+      result = result.join(at.bounds(reach(glyph, fragment.size)));
   return result;
 }
 
@@ -670,11 +672,9 @@ void GlPainter::text(const Scene &scene, const Level &level, Scene::Record r) {
     const float drawn = std::min(scale, largestGlyph / fragment.size);
     const int tone = toneOf(color);
     for (const auto &glyph : fragment.glyphs) {
-      const float x = (at.a * glyph.x) + (at.c * glyph.y) + at.x, y = (at.b * glyph.x) + (at.d * glyph.y) + at.y;
-      if (Rect{.left = x, .top = y, .right = x, .bottom = y}.grow(fragment.size * scale * 2)
-              .intersect(level.current)
-              .empty())
+      if (at.bounds(reach(glyph, fragment.size)).intersect(level.current).empty())
         continue;
+      const float x = (at.a * glyph.x) + (at.c * glyph.y) + at.x, y = (at.b * glyph.x) + (at.d * glyph.y) + at.y;
       const bool exact = upright && drawn == scale;
       // The nearest quarter of a pixel across, and the nearest pixel down.
       const float quarters = exact ? std::floor((x * 4) + 0.5F) : 0;

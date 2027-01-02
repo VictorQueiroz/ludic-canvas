@@ -424,6 +424,13 @@ void textRuns(Root &root) {
   turned.close();
   const auto &q = root.show(turned);
   expect(near(q.at(55, 55), blue) && q.at(45, 55) == clear && q.at(55, 45) == clear);
+  // A glyph that starts far to the left still reaches the picture when its layer is stretched only across.
+  Writer stretched;
+  open(stretched, 1, {.x = -100, .scaleX = 10, .scaleY = 0.2F});
+  write(stretched, 2, 0, 0, 1, 1);
+  stretched.close();
+  const auto &s = root.show(stretched);
+  expect(s.at(20, 49) == blue && s.at(20, 45) == clear && s.at(55, 49) == clear);
   // More sizes than the atlas keeps.
   for (int step = 0; step < 90; step++) {
     Writer many;
