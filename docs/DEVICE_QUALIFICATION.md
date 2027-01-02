@@ -32,6 +32,30 @@ Record each target as **not run**, **passed**, **failed** or **partial**. A part
 result must identify the missing workload or evidence. Do not fill absent results
 from emulation or infer results from another browser using the same engine.
 
+## Automated device checks
+
+`.github/workflows/devices.yml` runs these on hosted runners. Each job keeps a
+`report.json` with the versions, every check and what was observed, and screenshots.
+None of them fills a row of the table above: there is no physical phone, screen reader or
+listener.
+
+| Job                             | What it drives                                                                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Safari and Google Chrome, macOS | The installed browser with system keys: Japanese input, emoji, the clipboard, and destroying a root in the middle of a word. A plain field is the reference |
+| Native macOS host               | The same on two windows of the native host                                                                                                                  |
+| Chrome, Android emulator        | Taps, a drag and the keys of the on-screen keyboard, injected by `adb`                                                                                      |
+| Renderers, Mac graphics         | The rendering specs in Chromium on Metal instead of software graphics                                                                                       |
+| Timing verdicts, hosted runner  | The rules of [COMPARISONS.md](COMPARISONS.md): the release against itself, this revision, and a revision slowed by 4 ms, which must be found                |
+
+Limits:
+
+- The Android emulator draws in software and has no finger, so it says nothing about
+  speed, memory pressure or how scrolling feels.
+- The Macs are virtual. Safari there stalls for about 15 seconds when a page reads a
+  canvas back, so its page uses canvas scrolling.
+- Timing from a shared runner shows that the comparison can tell a change apart. It is
+  not evidence about a player's hardware.
+
 ## Workloads
 
 1. Open `/components/`. Exercise both roots independently: slider drag and

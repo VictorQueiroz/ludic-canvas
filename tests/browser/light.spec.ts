@@ -1,17 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
 import { present } from '../../src/present.ts';
+import { webgpuArgs } from './graphics-args.ts';
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Uses Chromium software adapters');
 test.use({
   launchOptions: {
-    args: [
-      '--enable-unsafe-webgpu',
-      '--use-angle=swiftshader',
-      '--use-vulkan=swiftshader',
-      '--enable-features=Vulkan',
-      '--ignore-gpu-blocklist',
-    ],
+    args: webgpuArgs,
   },
 });
 for (const backend of ['webgl1', 'webgl2', 'webgpu']) {
