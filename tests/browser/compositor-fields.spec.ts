@@ -134,6 +134,25 @@ test('what moves by itself inside the layer is not cut where the layer ended at 
   expect(await surfaces(page)).toBe(1);
 });
 
+test('a layer goes under what appears on its way', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right');
+  await page.waitForFunction(() => window.fields.surfaces() === 1);
+  // They do not touch yet. Watched from inside, because the motion does not wait for the test.
+  const at = await first(page).evaluate(async (field) => {
+    window.fields.act('cover');
+    while (window.fields.surfaces()) await new Promise(requestAnimationFrame);
+    return field.getBoundingClientRect().x;
+  });
+  // Touching starts at 170.
+  expect(at).toBeLessThan(160);
+  await moving(page, 190);
+  expect(await surfaces(page)).toBe(0);
+  const { width, channels, pixels } = decodeScreenshot(await page.screenshot({ clip: view, scale: 'css' }));
+  expect([...pixels.subarray((14 * width + 320) * channels).subarray(0, 3)]).toEqual([255, 255, 255]);
+});
+
 test('scale and opacity reach the field as they reach the pixels', async ({ page }) => {
   await open(page);
   // A spring may overshoot below zero, so the page keeps one that scales. A curve that cannot is carried.

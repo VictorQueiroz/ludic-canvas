@@ -12,7 +12,19 @@ import { intersect, layerBounds, layerTransform, type LayerTransform } from '../
 import type { Box, HostNode } from '../../runtime/nodes.ts';
 import type { PaintedLayer } from '../../runtime/presence/origin.ts';
 import type { Part } from './messages.ts';
-import { clocked, covers, extentOf, headerOf, sameBody, within, type Layers, type Poses } from './picture.ts';
+import {
+  above,
+  clocked,
+  covers,
+  extentOf,
+  headerOf,
+  join,
+  reaches,
+  sameBody,
+  within,
+  type Layers,
+  type Poses,
+} from './picture.ts';
 import type { ToWorker } from './protocol.ts';
 
 /** What moves or fades a layer as a whole. */
@@ -32,6 +44,7 @@ const refill = 1000;
 const largest = 16 * 1024 * 1024;
 
 interface Shown {
+  time: number;
   matrix: LayerTransform;
   opacity: number;
 }
@@ -53,6 +66,9 @@ interface Motion {
   layer: PaintedLayer;
   turn: number;
   frames: Keyframe[];
+  shown: readonly Shown[];
+  /** The picture has changed since its way was last found free. */
+  unchecked: boolean;
   start: number;
   /** When the frames run out before the motion does. */
   until: number;
@@ -124,8 +140,10 @@ export class CompositorFields implements FieldCarrier {
   submitted(layers: Layers, images: readonly number[], moved: boolean) {
     const before = this.#layers;
     const other = images.length !== this.#images.length || images.some((id, i) => id !== this.#images[i]);
-    for (const [id, { surface }] of this.#moving)
-      if (surface && (other || !sameBody(before, layers, id))) surface.stale = true;
+    for (const [id, motion] of this.#moving) {
+      motion.unchecked = true;
+      if (motion.surface && (other || !sameBody(before, layers, id))) motion.surface.stale = true;
+    }
     this.#answers.clear();
     this.#layers = layers;
     this.#images = images;
@@ -197,13 +215,18 @@ export class CompositorFields implements FieldCarrier {
     for (const [id, motion] of this.#moving) {
       const boxes = this.#placed.get(id);
       if (boxes && motion.surface && this.#shows(motion.surface)) hold(motion.surface.canvas, boxes);
-      if (boxes && this.#motion.restsAt(id, placing) > -Infinity) this.#refresh(id, motion);
-      else this.#leave(id, motion);
+      if (boxes && this.#motion.restsAt(id, placing) > -Infinity) {
+        this.#recheck(motion);
+        this.#refresh(id, motion);
+      } else this.#leave(id, motion);
     }
     this.#placed.clear();
   }
 
-  readonly #now: Poses = (id, header) => [this.#pose(id, headerOf(header), performance.now()).matrix];
+  #at(time: number): Poses {
+    return (id, header) => [this.#pose(id, headerOf(header), time).matrix];
+  }
+  readonly #now: Poses = (id, header) => this.#at(performance.now())(id, header);
   /** Everywhere a layer will be while its motion is handed over. */
   readonly #ahead: Poses = (id, header) => {
     const now = performance.now();
@@ -222,7 +245,7 @@ export class CompositorFields implements FieldCarrier {
       const value = this.#motion.ahead(id, property, time);
       if (typeof value === 'number') shown[property] = value;
     }
-    return { matrix: layerTransform(shown, dpr, parent), opacity: Math.max(0, Math.min(1, shown.opacity)) };
+    return { time, matrix: layerTransform(shown, dpr, parent), opacity: Math.max(0, Math.min(1, shown.opacity)) };
   }
   #onSurface(id: number, box: Box) {
     for (let at: number | undefined = id; at; at = this.#layers.get(at)?.parent) {
@@ -253,7 +276,7 @@ export class CompositorFields implements FieldCarrier {
     const around = outside.reduce((all, { withheld }) => all * withheld, outer?.alpha ?? 1);
     const at = (time: number) => {
       const { matrix, opacity } = this.#pose(layer.id, layer.props, time, layer.dpr, outer?.matrix);
-      return { matrix, opacity: opacity * around };
+      return { time, matrix, opacity: opacity * around };
     };
     const count = end === -Infinity ? 0 : Math.max(1, Math.ceil((until - now) / step));
     const shown = Array.from({ length: count + 1 }, (_, i) => at(now + (count && ((until - now) * i) / count)));
@@ -261,6 +284,8 @@ export class CompositorFields implements FieldCarrier {
     const motion: Motion = {
       layer,
       turn: this.#turn,
+      shown,
+      unchecked: false,
       frames: count ? shown.map(({ matrix, opacity }) => ({ transform: css(matrix), opacity })) : [],
       ...{ start: now, until, matrix: css(last.matrix), opacity: last.opacity },
       ...(old?.surface && { surface: old.surface }),
@@ -271,21 +296,11 @@ export class CompositorFields implements FieldCarrier {
   }
   /** Gives a layer that starts to move a canvas, unless something is drawn over its way. */
   #cover(layer: PaintedLayer, motion: Motion, shown: readonly Shown[]) {
-    const { id, dpr } = layer;
     const scale = Math.min(2, Math.max(1, ...shown.map(({ matrix }) => scaleOf(matrix))));
-    const part = this.#partOf(id, scale);
+    const part = this.#partOf(layer.id, scale);
     const before = motion.surface?.leaving ? undefined : motion.surface;
     if (!part) return;
-    const whole = { x: part.x / dpr, y: part.y / dpr, w: part.width / dpr, h: part.height / dpr };
-    const free =
-      part.width * part.height * scale * scale * 4 <= largest &&
-      !shown.some(({ matrix }) => {
-        const box = layerBounds(matrix, whole);
-        const seen = layer.clip ? intersect(box, layer.clip) : box;
-        const area = { x: seen.x * dpr, y: seen.y * dpr, w: seen.w * dpr, h: seen.h * dpr };
-        return area.w > 0 && area.h > 0 && covers(this.#layers, id, area, this.#now);
-      });
-    if (!free) {
+    if (!this.#fits(layer, part, shown)) {
       if (before) this.#drop(before);
       return;
     }
@@ -298,6 +313,40 @@ export class CompositorFields implements FieldCarrier {
     canvas.dataset.ludicCanvas = 'layer';
     canvas.setAttribute('aria-hidden', 'true');
     motion.surface = { id: ++this.#ids, canvas, part, live: false, sent: false, stale: true, leaving: false };
+  }
+  /** Whether a layer can have a canvas, which lies over everything in the picture, all the way. */
+  #fits({ id, dpr, clip }: PaintedLayer, part: Part, shown: readonly Shown[]) {
+    if (part.width * part.height * part.scale * part.scale * 4 > largest) return false;
+    const whole = { x: part.x / dpr, y: part.y / dpr, w: part.width / dpr, h: part.height / dpr };
+    const way = shown.flatMap(({ time, matrix }) => {
+      const box = layerBounds(matrix, whole);
+      const seen = clip ? intersect(box, clip) : box;
+      const area = { x: seen.x * dpr, y: seen.y * dpr, w: seen.w * dpr, h: seen.h * dpr };
+      return area.w > 0 && area.h > 0 ? [{ time, area }] : [];
+    });
+    const all = way.reduce<Box | undefined>((sum, { area }) => join(sum, area), undefined);
+    if (!all) return true;
+    // Most of a picture is nowhere near. Only the rest is worth following in time.
+    return !above(this.#layers, id, this.#ahead)
+      .filter((item) => reaches(this.#layers, item, all, this.#ahead))
+      .some((item) => way.some(({ time, area }) => reaches(this.#layers, item, area, this.#at(time))));
+  }
+  /** Gives the canvas up if the picture has changed so that the rest of the way is no longer free. */
+  #recheck(motion: Motion) {
+    const { layer, surface, shown } = motion;
+    if (!motion.unchecked) return;
+    motion.unchecked = false;
+    const part = surface && !surface.leaving && this.#partOf(layer.id, surface.part.scale);
+    const now = performance.now() - step;
+    if (
+      part &&
+      !this.#fits(
+        layer,
+        part,
+        shown.filter(({ time }) => time >= now),
+      )
+    )
+      this.#drop(surface);
   }
   /** All that a layer draws from now on, on whole pixels so that it looks the same at rest. */
   #partOf(id: number, scale: number): Part | undefined {

@@ -61,7 +61,7 @@ export function headerOf(header: Float32Array): LayerProperties {
   };
 }
 
-const join = (a: Box | undefined, b: Box | undefined): Box | undefined => {
+export const join = (a: Box | undefined, b: Box | undefined): Box | undefined => {
   if (!a || !b) return a ?? b;
   const x = Math.min(a.x, b.x);
   const y = Math.min(a.y, b.y);
@@ -91,70 +91,92 @@ function drawn(body: Float32Array, at: number): Box | undefined {
   return { x: a - x, y: b - y, w: c + 2 * x, h: d + 2 * y };
 }
 
-/** Calls `visit` with the box of each record and each layer directly inside a layer, in its coordinates. */
-function items(layers: Layers, id: number, poses: Poses, visit: (box: Box | undefined, layer: number) => void) {
+/** A record or a layer in another layer, which cuts it to `clip`. A layer's box is in its own coordinates. */
+interface Item {
+  box: Box;
+  /** Zero for a record. */
+  layer: number;
+  clip: Box | undefined;
+}
+/** Calls `visit` with each record and each layer directly inside a layer. Without a box it draws nothing. */
+function items(layers: Layers, id: number, poses: Poses, visit: (item: Item | undefined, layer: number) => void) {
   const body = layers.get(id)?.body;
   if (!body) return;
   let clip: Box | undefined;
+  const report = (box: Box | undefined, layer: number) => {
+    visit(box && box.w > 0 && box.h > 0 ? { box, layer, clip } : undefined, layer);
+  };
   for (let at = 0, depth = 0; at < body.length; at += DRAW_COMMAND_STRIDE) {
     const op = body[at];
     if (op === DrawOp.LayerClose) depth--;
     else if (opens(op)) {
-      if (!depth) {
-        const child = body[at + 1] ?? 0;
-        const extent = extentOf(layers, child, poses);
-        const box =
-          extent && poses(child, layers.get(child)?.header ?? nothing).map((pose) => layerBounds(pose, extent));
-        const whole = box?.reduce<Box | undefined>(join, undefined);
-        visit(whole && clip ? intersect(whole, clip) : whole, child);
-      }
+      const child = body[at + 1] ?? 0;
+      if (!depth) report(extentOf(layers, child, poses), child);
       if (op === DrawOp.LayerOpen) depth++;
     } else if (depth) continue;
     else if (op === DrawOp.Clip)
       clip = body[at + 1]
         ? { x: body[at + 2] ?? 0, y: body[at + 3] ?? 0, w: body[at + 4] ?? 0, h: body[at + 5] ?? 0 }
         : undefined;
-    else {
-      const box = drawn(body, at);
-      visit(box && clip ? intersect(box, clip) : box, surface);
-    }
+    else report(drawn(body, at), surface);
   }
+}
+/** The room that an item takes in the layer around it. */
+function roomOf(layers: Layers, { box, layer, clip }: Item, poses: Poses): Box | undefined {
+  const header = layers.get(layer)?.header ?? nothing;
+  const whole =
+    layer === surface
+      ? box
+      : poses(layer, header)
+          .map((pose) => layerBounds(pose, box))
+          .reduce<Box | undefined>(join, undefined);
+  const seen = whole && clip ? intersect(whole, clip) : whole;
+  return seen && seen.w > 0 && seen.h > 0 ? seen : undefined;
 }
 
 /** Everything that a layer draws, in its own coordinates. */
 export function extentOf(layers: Layers, id: number, poses: Poses): Box | undefined {
   let whole: Box | undefined;
-  items(layers, id, poses, (box) => {
-    if (box && box.w > 0 && box.h > 0) whole = join(whole, box);
+  items(layers, id, poses, (item) => {
+    whole = join(whole, item && roomOf(layers, item, poses));
   });
   return whole;
 }
 
-/** Whether something is drawn over an area of the surface after a layer. */
-export function covers(layers: Layers, id: number, area: Box, poses: Poses): boolean {
-  let found = false;
-  for (let at = id; at !== surface && !found;) {
+/** Something that is drawn after a layer, and the layers around it from the inside out. */
+export interface Above extends Item {
+  around: readonly number[];
+}
+/** Everything that is drawn after a layer and not inside it. */
+export function above(layers: Layers, id: number, poses: Poses): Above[] {
+  const found: Above[] = [];
+  for (let at = id; at !== surface;) {
     const parent = layers.get(at)?.parent;
-    if (parent === undefined) return false;
-    const chain: LayerTransform[] = [];
-    for (let up = parent; up !== surface; up = layers.get(up)?.parent ?? surface) {
-      const pose = poses(up, layers.get(up)?.header ?? nothing)[0];
-      if (pose) chain.push(pose);
-    }
+    if (parent === undefined) break;
+    const around: number[] = [];
+    for (let up = parent; up !== surface; up = layers.get(up)?.parent ?? surface) around.push(up);
     let after = false;
     const child = at;
-    items(layers, parent, poses, (box, layer) => {
-      if (after && box && box.w > 0 && box.h > 0)
-        found ||= overlap(
-          chain.reduce((inner, pose) => layerBounds(pose, inner), box),
-          area,
-        );
+    items(layers, parent, poses, (item, layer) => {
+      if (after && item) found.push({ ...item, around });
       if (layer === child) after = true;
     });
     at = parent;
   }
   return found;
 }
+/** Whether it is drawn over an area of the surface. */
+export function reaches(layers: Layers, item: Above, area: Box, poses: Poses): boolean {
+  let box = roomOf(layers, item, poses);
+  for (const up of item.around) {
+    const pose = poses(up, layers.get(up)?.header ?? nothing)[0];
+    if (box && pose) box = layerBounds(pose, box);
+  }
+  return !!box && overlap(box, area);
+}
+/** Whether something is drawn over an area of the surface after a layer. */
+export const covers = (layers: Layers, id: number, area: Box, poses: Poses) =>
+  above(layers, id, poses).some((item) => reaches(layers, item, area, poses));
 
 const sameNumbers = (a: Float32Array, b: Float32Array) =>
   a === b || (a.length === b.length && a.every((v, i) => v === b[i]));

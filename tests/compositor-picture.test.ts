@@ -1,9 +1,11 @@
 import { expect, it } from 'vitest';
 import {
+  above,
   clocked,
   covers,
   extentOf,
   headerOf,
+  reaches,
   readLayers,
   sameBody,
   within,
@@ -59,6 +61,31 @@ it('tells what is drawn over a layer later', () => {
   // The bar is over the inner layer too, and the panel under it is not.
   expect(covers(layers, 2, { x: 120, y: 0, w: 60, h: 60 }, poses)).toBe(false);
   expect(covers(layers, 2, { x: 280, y: 0, w: 60, h: 60 }, poses)).toBe(true);
+});
+
+it('follows what is drawn later while it moves', () => {
+  const layers = readLayers(
+    picture((to) => {
+      to.openLayer?.(1, layer());
+      to.rect(0, 0, 60, 40, white);
+      to.closeLayer?.();
+      to.openLayer?.(2, layer({ translateX: 300 }));
+      to.rect(0, 0, 10, 40, white);
+      to.closeLayer?.();
+    }),
+  );
+  const at =
+    (...places: number[]): Poses =>
+    (id, header) =>
+      (id === 2 ? places : [0]).map((translateX) => layerTransform({ ...headerOf(header), translateX }, 1));
+  const [later, ...more] = above(layers, 1, poses);
+  expect(more).toEqual([]);
+  if (!later) throw new Error('Nothing is drawn later');
+  const area = { x: 100, y: 0, w: 20, h: 40 };
+  expect([300, 105, 0].map((x) => reaches(layers, later, area, at(x)))).toEqual([false, true, false]);
+  // Every place at once.
+  expect(reaches(layers, later, area, at(300, 200, 0))).toBe(true);
+  expect(above(layers, 2, poses)).toEqual([]);
 });
 
 it('compares what layers draw, not where they are', () => {
