@@ -60,11 +60,25 @@ separate operation.
 
 ## Deploy the documentation
 
-The documentation is deployed by hand. Vercel does not deploy from Git: `vercel.json` turns
-that off, and preview deployments stay disabled. No workflow deploys either, so merging to
-`main` and publishing to npm leave the site as it is.
+Each push to `main` deploys the site once its full checks have passed. The `deploy` job in the
+[release workflow](../.github/workflows/release.yml) does this. Vercel does not deploy from Git:
+`vercel.json` turns that off, and preview deployments stay disabled.
 
-From a clean checkout of the head of `main`, whose checks have passed:
+A newer push cancels the run before it, checks included. So a series of pushes deploys only the
+last commit, when its checks finish, about 12 to 30 minutes after the push. A release commit's run
+is never cancelled, because that would skip its npm publication; its job deploys nothing if `main`
+has moved on. A failed check or deployment leaves the live site as it is.
+
+The job needs, in the repository's settings:
+
+- An environment `production` whose deployment branches are limited to `main`, with the secret
+  `VERCEL_TOKEN`. Create the token at <https://vercel.com/account/tokens>, scoped to the team that
+  owns the project, and replace it before it expires. Only the upload step receives it.
+- The repository variables `VERCEL_PROJECT_ID` and `VERCEL_ORG_ID`. They are not secret.
+
+To deploy the head of `main` again, run `gh workflow run release.yml --ref main`. That repeats
+the whole workflow, including its version or publish step. To deploy from your own machine, use a clean checkout of
+the head of `main` whose checks have passed, after `gh auth login` and `npx vercel login`:
 
 ```sh
 npm run docs:deploy
@@ -73,11 +87,8 @@ npm run docs:deploy
 [tools/deploy/site.ts](../tools/deploy/site.ts) refuses any other commit, uncommitted
 changes and a commit whose `checks / browser` check has not passed. It builds the site with
 the Vercel CLI, checks the security headers and main pages, then uploads the finished files
-to production. Vercel builds nothing. Add `-- --dry-run` to stop before the upload.
-
-It needs `gh auth login` and `npx vercel login` on that machine. The script reads the
-project and team identifiers from the repository variables `VERCEL_PROJECT_ID` and
-`VERCEL_ORG_ID`; the repository stores no Vercel secret.
+to production. Vercel builds nothing. Add `-- --dry-run` to stop before the upload, and
+`-- --prebuilt` to upload what a dry run built.
 
 ## Verify the documentation deployment
 

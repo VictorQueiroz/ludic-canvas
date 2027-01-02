@@ -2,8 +2,10 @@
 //
 //   npm run docs:deploy               build, check and deploy the head of main
 //   npm run docs:deploy -- --dry-run  the same, without uploading
+//   npm run docs:deploy -- --prebuilt upload what the dry run built
 //
-// It uses the signed-in `gh` and Vercel CLIs and never reads their credentials.
+// It uses the signed-in `gh` and Vercel CLIs and never reads their credentials. The release workflow
+// runs the last two as separate steps, so that only the upload has the Vercel token.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -65,21 +67,24 @@ function checkedOut() {
   return head;
 }
 
-function deploy(dryRun: boolean) {
+/** CI passes the variables in; its token may not read them. */
+const variable = (name: string) => process.env[name] || read('gh', ['variable', 'get', name]);
+
+function deploy({ dryRun, prebuilt }: { dryRun: boolean; prebuilt: boolean }) {
   const head = checkedOut();
   const runs = read('gh', ['api', `repos/{owner}/{repo}/commits/${head}/check-runs?per_page=100`]);
   checkRuns(parseJson(runs), ['checks / browser']);
 
   // The same identifiers `vercel link` writes. They are not secrets.
   const project = {
-    projectId: read('gh', ['variable', 'get', 'VERCEL_PROJECT_ID']),
-    orgId: read('gh', ['variable', 'get', 'VERCEL_ORG_ID']),
+    projectId: variable('VERCEL_PROJECT_ID'),
+    orgId: variable('VERCEL_ORG_ID'),
   };
   mkdirSync('.vercel', { recursive: true });
   writeFileSync('.vercel/project.json', JSON.stringify({ ...project, settings: { framework: 'vite' } }));
 
   // Runs the install and build commands in vercel.json and applies its headers.
-  show('npx', [...vercel, 'build', '--prod', '--yes']);
+  if (!prebuilt) show('npx', [...vercel, 'build', '--prod', '--yes']);
   checkOutput(readFileSync('.vercel/output/config.json', 'utf8'), (page) =>
     existsSync(`.vercel/output/static/${page}.html`),
   );
@@ -95,9 +100,11 @@ function deploy(dryRun: boolean) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean', default: false } } });
+  const { values } = parseArgs({
+    options: { 'dry-run': { type: 'boolean', default: false }, prebuilt: { type: 'boolean', default: false } },
+  });
   try {
-    deploy(values['dry-run']);
+    deploy({ dryRun: values['dry-run'], prebuilt: values.prebuilt });
   } catch (error) {
     console.error(errorMessage(error));
     process.exitCode = 1;
