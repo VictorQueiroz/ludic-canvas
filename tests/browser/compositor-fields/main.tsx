@@ -46,6 +46,7 @@ function Scene() {
   const [cover, setCover] = useState(false);
   const [shown, show] = useState(true);
   const [glass, blur] = useState(false);
+  const [alone, leave] = useState(false);
   Object.assign(actions, {
     slow: () => setPace('slow'),
     right: () => move((was) => ({ ...was, translateX: 200 })),
@@ -56,6 +57,8 @@ function Scene() {
     cover: () => setCover(true),
     hide: () => show(false),
     glass: () => blur(true),
+    alone: () => leave(true),
+    together: () => leave(false),
   });
   const transition = pace === 'slow' ? slow : spring;
   return (
@@ -74,7 +77,9 @@ function Scene() {
               ...(glass && { backdropBlur: 6 }),
             }}
           >
-            <Field name="First" start="one" />
+            <View style={{ display: alone ? 'none' : 'flex' }}>
+              <Field name="First" start="one" />
+            </View>
             <View transition={transition} style={{ translateX: inner }}>
               <Field name="Second" start="two" />
             </View>

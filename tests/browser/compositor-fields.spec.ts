@@ -71,19 +71,19 @@ test('a field and the pixels around it move together', async ({ page }) => {
   expect(await first(page).evaluate((field) => field.parentElement?.getAnimations().length)).toBe(0);
 });
 
-test('a panel that blurs what is behind it stays in the picture, with its field beside the pixels', async ({
-  page,
-}) => {
+test('a panel that blurs what is behind it gets no canvas of its own', async ({ page }) => {
   await open(page);
   await act(page, 'glass', 'slow');
   await act(page, 'right');
   await moving(page, 45);
   for (let i = 0; i < 4; i++) {
-    const { pixels, field } = await marks(page);
-    expect(Math.abs((field.left ?? NaN) - (pixels.right ?? NaN))).toBeLessThanOrEqual(1);
     expect(await surfaces(page)).toBe(0);
+    await page.waitForTimeout(100);
   }
+  // The page moves the field and the worker draws the panel, so they only have to meet where the panel rests.
   await expect.poll(async () => (await first(page).boundingBox())?.x, { timeout: 8000 }).toBe(240);
+  await expect.poll(async () => (await marks(page)).pixels).toEqual({ left: 220, right: 240 });
+  expect((await marks(page)).field.left).toBe(240);
 });
 
 test('a panel that starts to blur on its way gives its canvas back', async ({ page }) => {
@@ -96,6 +96,32 @@ test('a panel that starts to blur on its way gives its canvas back', async ({ pa
   expect((await first(page).boundingBox())?.x).toBeLessThan(240);
   await expect.poll(async () => (await first(page).boundingBox())?.x, { timeout: 8000 }).toBe(240);
   expect(await marks(page)).toMatchObject({ pixels: { left: 220, right: 240 }, field: { left: 240 } });
+});
+
+test('the pixels follow the fields that are left when the first one is hidden', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right');
+  await expect.poll(() => surfaces(page)).toBe(1);
+  await moving(page, 60);
+  // The second field takes the first one's place.
+  await act(page, 'alone');
+  await expect(first(page)).toBeHidden();
+  const before = (await second(page).boundingBox())?.x ?? 0;
+  await act(page, 'left');
+  await expect.poll(async () => (await second(page).boundingBox())?.x).toBeLessThan(before - 10);
+  const apart = async () => {
+    const { pixels, field } = await marks(page);
+    return Math.abs((field.left ?? NaN) - (pixels.right ?? NaN));
+  };
+  for (let i = 0; i < 4; i++) expect(await apart()).toBeLessThanOrEqual(1);
+  expect(await surfaces(page)).toBe(1);
+  // The pixels stay under a field that returns.
+  await act(page, 'together');
+  await expect.poll(apart).toBeLessThanOrEqual(1);
+  expect(await surfaces(page)).toBe(1);
+  await expect.poll(() => surfaces(page), { timeout: 8000 }).toBe(0);
+  expect(await marks(page)).toMatchObject({ pixels: { left: 20, right: 40 }, field: { left: 40 } });
 });
 
 test('scale and opacity reach the field as they reach the pixels', async ({ page }) => {
