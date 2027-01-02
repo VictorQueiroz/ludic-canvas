@@ -37,6 +37,22 @@ describe('field lines', () => {
     expect(measured).toBeLessThan(20);
     expect(after.lines).toEqual(new FieldLayout(edited, counted).lines);
   });
+  it('measure a long word without spaces in proportion to its length', () => {
+    const cost = (length: number) => {
+      let characters = 0;
+      const counted = { ...shape, measure: (text: string) => ((characters += text.length), text.length * 10) };
+      const { lines } = new FieldLayout('x'.repeat(length), counted);
+      expect(lines.length).toBe(length / 10);
+      expect(lines.every(({ start, end }) => end - start === 10)).toBe(true);
+      return characters;
+    };
+    expect(cost(20_000)).toBeLessThan(20_000 * 12);
+    expect(cost(40_000)).toBeLessThan(cost(20_000) * 2.1);
+  });
+  it('keep a character of many code units whole when it is wider than the field', () => {
+    const tall = `e${'\u0301'.repeat(100)}`;
+    expect(wrapped(`${tall}${tall}x`, { width: 30 })).toEqual([tall, tall, 'x']);
+  });
   it('never lose or repeat a character', () => {
     const text = 'a-b  c\n  well-known words,  and   spaces \n日本 x';
     for (const width of [5, 10, 35, 60, 200]) {

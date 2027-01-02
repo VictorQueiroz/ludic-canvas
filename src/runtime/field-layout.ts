@@ -37,6 +37,8 @@ export class FieldLayout {
   readonly #shape: FieldShape;
   /** Lines of each paragraph, counted from its start. */
   readonly #paragraphs = new Map<string, FieldLine[]>();
+  /** How many characters to look at first when a word has to break. */
+  #reach = 32;
   /** Takes paragraphs that did not change from a `previous` layout of the same shape, so typing measures only one. */
   constructor(text: string, shape: FieldShape, previous?: FieldLayout) {
     this.text = text;
@@ -74,23 +76,38 @@ export class FieldLayout {
       }
       end += piece.length;
       // A word wider than the field breaks where it must.
-      while (measure(this.text.slice(start, end).trimEnd()) > width) {
-        const cut = this.#fit(start, end);
-        if (cut >= end) break;
+      for (let cut = this.#fit(start, end); cut < end; cut = this.#fit(start, end)) {
         this.#line(start, cut);
         start = cut;
       }
     }
     this.#line(start, end);
   }
+  /**
+   * The last place up to `end` where a line from `start` can break inside a word, and at least one character on.
+   * It looks only a little further than the line before was long, so that a long word costs no more than its length.
+   */
   #fit(start: number, end: number) {
-    let cut = start;
-    for (const { index, segment } of graphemes.segment(this.text.slice(start, end))) {
-      const next = start + index + segment.length;
-      if (cut > start && this.#shape.measure(this.text.slice(start, next)) > this.#shape.width) break;
-      cut = next;
+    const { width, measure } = this.#shape;
+    for (let size = this.#reach; ; size *= 2) {
+      const limit = Math.min(end, start + size);
+      const text = this.text.slice(start, limit);
+      const fits = measure(text.trimEnd()) <= width;
+      if (fits && limit === end) return end;
+      if (fits) continue;
+      const stops = Array.from(graphemes.segment(text), ({ index, segment }) => index + segment.length);
+      // The only character may go on after the limit.
+      if (stops.length < 2 && limit < end) continue;
+      let [low, high] = [0, stops.length - 1];
+      while (low < high) {
+        const middle = (low + high + 1) >> 1;
+        if (measure(text.slice(0, stops[middle])) <= width) low = middle;
+        else high = middle - 1;
+      }
+      const length = stops[low] ?? text.length;
+      this.#reach = length + 8;
+      return start + length;
     }
-    return cut;
   }
   lineOf(offset: number) {
     const index = this.lines.findLastIndex((line) => line.start <= offset);
