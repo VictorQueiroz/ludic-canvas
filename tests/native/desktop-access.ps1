@@ -26,6 +26,28 @@ public static class Input {
     keybd_event(key, scan, 0, UIntPtr.Zero);
     keybd_event(key, scan, 2, UIntPtr.Zero);
   }
+  /** A key while another is held. The arrows and their neighbors need the flag that tells them from the number pad. */
+  public static void Hold(byte held, byte key) {
+    uint far = key >= 0x21 && key <= 0x28 ? 1u : 0u;
+    keybd_event(held, (byte)MapVirtualKey(held, 0), 0, UIntPtr.Zero);
+    keybd_event(key, (byte)MapVirtualKey(key, 0), far, UIntPtr.Zero);
+    keybd_event(key, (byte)MapVirtualKey(key, 0), far | 2, UIntPtr.Zero);
+    keybd_event(held, (byte)MapVirtualKey(held, 0), 2, UIntPtr.Zero);
+  }
+  [StructLayout(LayoutKind.Explicit, Size = 40)]
+  struct Event {
+    [FieldOffset(0)] public uint type;
+    [FieldOffset(10)] public ushort letter;
+    [FieldOffset(12)] public uint flags;
+  }
+  [DllImport("user32.dll")] static extern uint SendInput(uint count, Event[] events, int size);
+  /** Letters that no key has, as the emoji panel sends them. */
+  public static void Letters(string text) {
+    Event[] events = new Event[text.Length * 2];
+    for (int at = 0; at < events.Length; at++)
+      events[at] = new Event { type = 1, letter = text[at / 2], flags = at % 2 == 0 ? 4u : 6u };
+    if (SendInput((uint)events.Length, events, 40) != events.Length) throw new Exception("No input");
+  }
 }
 /** Lines of a program's output, which arrive on threads that PowerShell cannot use. */
 public class Listener {
@@ -215,6 +237,27 @@ try {
   Check (-not ((Said) -ccontains 'code abcde') -and -not ((Said) -ccontains 'code abxy')) 'no more than the code may have'
   [Input]::Key(9) # Tab
   [void](Wait 'the focus in the notes' { (Find 'Notes').Focused })
+  # A line's end counts once, as in JavaScript, and what has no room is cut off.
+  Set-Clipboard "x`r`nyz"
+  [Input]::Hold(0x11, 0x56) # Ctrl and V
+  Heard 'notes "x\ny"'
+  # There is room again where the selection was.
+  [Input]::Hold(0x10, 0x25) # Shift and Left
+  [Input]::Key(13)
+  Heard 'notes "x\n\n"'
+  foreach ($each in 1..3) { [Input]::Key(8) }
+  Heard 'notes ""'
+  # An emoji counts as two and is never cut in half.
+  $emoji = [char]::ConvertFromUtf32(0x1F600)
+  Set-Clipboard "$emoji$emoji"
+  [Input]::Hold(0x11, 0x56)
+  [void](Wait 'one emoji' { (Find 'Notes').Text -ceq $emoji })
+  [Input]::Letters($emoji)
+  Keys 'q'
+  [void](Wait 'no second emoji' { (Find 'Notes').Text -ceq "${emoji}q" })
+  [Input]::Hold(0x10, 0x24) # Shift and Home
+  [Input]::Key(8)
+  Heard 'notes ""' 2
   Keys 'a'
   [Input]::Key(13) # Enter
   Keys 'b'
