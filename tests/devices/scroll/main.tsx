@@ -1,5 +1,5 @@
 // A list that fills the page. The color of a row tells its number, so a picture of the screen tells how far
-// the list has scrolled. The fields are colored by the browser, and yellow shows where no tile is ready.
+// the list has scrolled. Yellow shows where no tile is ready.
 import { createUI, ScrollArea, TextInput, View } from '../../../src/index.ts';
 import { present } from '../../../src/present.ts';
 import { rowColor, ROW_HEIGHT, ROWS } from './rows.ts';
@@ -26,7 +26,7 @@ root.render(
           label={`Field ${index}`}
           value=""
           onValueChange={() => {}}
-          style={{ marginLeft: 80, width: 80, height: 40 }}
+          style={{ marginLeft: 80, width: 80, height: 40, background: '#00ff00' }}
         />
       </View>
     ))}
