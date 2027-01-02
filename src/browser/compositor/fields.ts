@@ -295,7 +295,11 @@ export class CompositorFields implements FieldCarrier {
     if (!surface?.stale || surface.leaving) return;
     surface.stale = false;
     const part = this.#partOf(id, surface.part.scale);
-    if (!part) return;
+    if (!part) {
+      // With nothing to draw, the canvas would keep its last pixels.
+      this.#drop(surface);
+      return;
+    }
     surface.part = part;
     const { x, y } = part;
     surface.live =

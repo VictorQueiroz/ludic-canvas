@@ -97,6 +97,25 @@ test('the pixels follow the fields that are left when the first one is hidden', 
   expect(await marks(page)).toMatchObject({ pixels: { left: 20, right: 40 }, field: { left: 40 } });
 });
 
+test('nothing stays on the screen of a layer that has only fields left', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right');
+  await expect.poll(() => surfaces(page)).toBe(1);
+  await moving(page, 60);
+  await expect.poll(async () => (await marks(page)).pixels.left).toBeGreaterThan(40);
+  await act(page, 'bare');
+  await expect.poll(async () => (await marks(page)).pixels.left).toBeUndefined();
+  await expect.poll(() => surfaces(page)).toBe(0);
+  expect((await first(page).boundingBox())?.x).toBeLessThan(240);
+  // What is drawn again goes along with the fields.
+  await act(page, 'drawn');
+  await expect.poll(async () => (await marks(page)).pixels.left).toBeGreaterThan(40);
+  await expect.poll(async () => (await first(page).boundingBox())?.x, { timeout: 8000 }).toBe(240);
+  await expect.poll(async () => (await marks(page)).pixels).toEqual({ left: 220, right: 240 });
+  expect(await surfaces(page)).toBe(0);
+});
+
 test('scale and opacity reach the field as they reach the pixels', async ({ page }) => {
   await open(page);
   // A spring may overshoot below zero, so the page keeps one that scales. A curve that cannot is carried.
