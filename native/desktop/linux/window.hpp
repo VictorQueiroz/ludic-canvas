@@ -36,8 +36,8 @@ private:
     GtkWidget *text = nullptr;
     /** An input method is at work in it. */
     bool composing = false;
-    /** The most characters that a user may write, if there is a limit. */
-    std::optional<int> longest;
+    /** The most UTF-16 units that a user may write, if there is a limit. */
+    std::optional<std::size_t> longest;
   };
 
   Paint paint_;
