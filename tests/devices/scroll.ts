@@ -31,6 +31,7 @@ const isReport = object({
   tiles: optional(number),
   scale: optional(number),
   viewport: optional(array(number)),
+  input: optional(array(string)),
 });
 type Report = ReturnType<typeof readReport>;
 const readReport = (text: string) => expectShape(parseJson(text), isReport, 'page report');
@@ -39,6 +40,8 @@ let order = 0;
 /** Android keeps the pages of earlier tests open in other tabs, and they still report and ask for orders. */
 let current = 0;
 const strays = new Set<string>();
+/** Turns whose swipe never got to the browser. */
+const lost: string[] = [];
 const server = await createServer({
   configFile: 'vite.browser.config.ts',
   logLevel: 'error',
@@ -199,7 +202,7 @@ async function open(mode: string) {
     }
   }
 }
-async function measure(mode: string, name: string, scale: number) {
+async function measure(mode: string, name: string, scale: number, tries = 0) {
   device.point();
   await wait(500);
   const before = read(`${name}-before`, scale);
@@ -217,7 +220,13 @@ async function measure(mode: string, name: string, scale: number) {
   let after = read(`${name}-after`, scale);
   for (; after.missing > 0 && Date.now() - free < 10_000; await wait(200)) after = read(`${name}-after`, scale);
   const settled = Date.now() - free;
-  const seen = { blocked, during: moved(before.top, during.top), after: moved(before.top, after.top) };
+  const { input = [] } = await until('heard', 5000);
+  // A new emulator now and then loses a swipe before it gets to the browser. One that got there has to count.
+  if (target === 'android' && !input.length && moved(before.top, after.top) === 0 && tries < 2) {
+    lost.push(name);
+    return measure(mode, name, scale, tries + 1);
+  }
+  const seen = { blocked, during: moved(before.top, during.top), after: moved(before.top, after.top), input };
   check(`${mode}: the picture was taken while the page was blocked`, blocked, blocked);
   return { seen, during, after: { ...after, settled } };
 }
@@ -244,11 +253,12 @@ try {
 }
 writeFileSync(
   join(output, 'scroll.json'),
-  `${JSON.stringify({ environment, checks, strays: [...strays] }, null, 2)}\n`,
+  `${JSON.stringify({ environment, checks, strays: [...strays], lost }, null, 2)}\n`,
 );
 device.close();
 await server.close();
 for (const stray of strays) console.log(stray);
+for (const turn of lost) console.log(`${turn}: the swipe was lost and repeated`);
 const failed = checks.filter(({ passed }) => !passed);
 console.log(`${checks.length - failed.length} of ${checks.length} checks passed`);
 process.exit(failed.length ? 1 : 0);
