@@ -1,10 +1,11 @@
+import { present } from '../../present.ts';
+import type { compositorImports, ImportsOf } from '../../wasm/imports.ts';
+import { start } from '../../wasm/load.ts';
 import type { Message, Result } from './messages.ts';
 import { webgl } from './webgl.ts';
 import { decode, encode } from './wire.ts';
 
 type Exports = {
-  memory: WebAssembly.Memory;
-  _initialize(): void;
   lc_open(): number;
   lc_fields(count: number): number;
   lc_commands(count: number): number;
@@ -16,14 +17,11 @@ type Exports = {
   lc_close(): void;
 };
 const functions = [
-  ...['_initialize', 'lc_open', 'lc_fields', 'lc_commands', 'lc_pixels', 'lc_receive'],
+  ...['lc_open', 'lc_fields', 'lc_commands', 'lc_pixels', 'lc_receive'],
   ...['lc_drain', 'lc_results', 'lc_due', 'lc_close'],
 ];
-function check(exports: WebAssembly.Exports): asserts exports is WebAssembly.Exports & Exports {
-  if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error('compositor.wasm exports no memory');
-  for (const name of functions)
-    if (typeof exports[name] !== 'function') throw new Error(`compositor.wasm exports no ${name}`);
-}
+const matches = (exports: WebAssembly.Exports): exports is WebAssembly.Exports & Exports =>
+  functions.every((name) => typeof exports[name] === 'function');
 
 /** native/compositor for one WebGL 2 context. Every call belongs to the thread that owns the context. */
 export interface Compositor {
@@ -45,12 +43,9 @@ export async function openCompositor(
   gl: WebGL2RenderingContext,
   presented: () => void = () => {},
 ): Promise<Compositor> {
-  const loaded: { memory?: WebAssembly.Memory } = {};
-  const { calls, live, adopt, abandon, close } = webgl(gl, () => {
-    if (!loaded.memory) throw new Error('compositor.wasm is not ready');
-    return loaded.memory;
-  });
-  const surface = {
+  let memory: WebAssembly.Memory | undefined;
+  const { calls, live, adopt, abandon, close } = webgl(gl, () => present(memory));
+  const surface: ImportsOf<typeof compositorImports>['surface'] = {
     resize(width: number, height: number) {
       if (gl.canvas.width !== width) gl.canvas.width = width;
       if (gl.canvas.height !== height) gl.canvas.height = height;
@@ -61,11 +56,7 @@ export async function openCompositor(
       return 1;
     },
   };
-  const { exports } = await WebAssembly.instantiate(module, { gl: calls, surface });
-  check(exports);
-  const { memory } = exports;
-  loaded.memory = memory;
-  exports._initialize();
+  const exports = await start(module, { gl: calls, surface }, matches, (loaded) => ({ memory } = loaded));
   if (!exports.lc_open()) {
     exports.lc_close();
     throw new Error('The compositor could not use this WebGL 2 context');
@@ -76,14 +67,14 @@ export async function openCompositor(
       const { fields, commands, pixels } = encode(message, (texture) => (adopted = adopt(texture)));
       // Each pointer is used before the next call, which may grow the memory and detach its buffer.
       const at = exports.lc_fields(fields.length);
-      new Float64Array(memory.buffer, at, fields.length).set(fields);
+      new Float64Array(exports.memory.buffer, at, fields.length).set(fields);
       if (commands) {
         const commandsAt = exports.lc_commands(commands.length);
-        new Float32Array(memory.buffer, commandsAt, commands.length).set(commands);
+        new Float32Array(exports.memory.buffer, commandsAt, commands.length).set(commands);
       }
       if (pixels) {
         const pixelsAt = exports.lc_pixels(pixels.length);
-        new Uint8Array(memory.buffer, pixelsAt, pixels.length).set(pixels);
+        new Uint8Array(exports.memory.buffer, pixelsAt, pixels.length).set(pixels);
       }
       if (exports.lc_receive()) return;
       // The module never saw this texture, so it will not free it.
@@ -92,7 +83,7 @@ export async function openCompositor(
     },
     results() {
       const count = exports.lc_drain();
-      return count ? decode(new Float64Array(memory.buffer, exports.lc_results(), count)) : [];
+      return count ? decode(new Float64Array(exports.memory.buffer, exports.lc_results(), count)) : [];
     },
     due: () => exports.lc_due() !== 0,
     close() {

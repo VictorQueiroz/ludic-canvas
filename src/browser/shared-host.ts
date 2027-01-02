@@ -8,7 +8,7 @@ import { acquireWebGL, isWebGL2 } from '../gfx/webgl.ts';
 import type { FontSource } from '../platform/root-types.ts';
 import { positive, resourceLimits, throwIfAborted, type ResourceLimits } from '../resources.ts';
 import { defaultAssets } from '../defaults.ts';
-import { compile } from '../wasm/host.ts';
+import { compile } from '../wasm/load.ts';
 import { FrameLoop } from './frame-loop.ts';
 
 /** A frame that took longer than `slowFrameMs`. The other roots of the host waited for it. */
@@ -122,7 +122,7 @@ export class SharedHost implements UIHost {
     options.signal?.addEventListener('abort', abort, { once: true });
     try {
       const [layout, loaded] = await Promise.all([
-        compile(options.layout ?? defaultAssets.layout, { signal, maxBytes: limits.maxBytes }),
+        compile(options.layout ?? defaultAssets.layout, { signal, maxBytes: limits.maxBytes, label: 'Layout module' }),
         loadFonts(sources, signal, limits),
       ]);
       throwIfAborted(signal);

@@ -1,4 +1,5 @@
 import { exportsFunction, isReactor, type ReactorExports } from '../exports.ts';
+import { startNow } from '../load.ts';
 
 const arity = {
   lc_lane_version: 0,
@@ -18,10 +19,7 @@ export function matches(exports: WebAssembly.Exports): exports is Api {
   return isReactor(exports) && Object.entries(arity).every(([name, n]) => exportsFunction(exports, name, n));
 }
 export function instance(module: WebAssembly.Module) {
-  if (WebAssembly.Module.imports(module).length) throw new Error('Lane module must have no imports');
-  const { exports: e } = new WebAssembly.Instance(module);
-  if (!matches(e) || !(e.memory.buffer instanceof ArrayBuffer)) throw new Error('Invalid lane reactor');
-  e._initialize();
+  const e = startNow(module, matches);
   if (e.lc_lane_version() !== 1) throw new Error('Unsupported lane version');
   const reserve = (size: number) => {
     const ptr = e.lc_lane_reserve(size);

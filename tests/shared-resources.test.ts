@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BatchResources, UiBatch } from '../src/gfx/batch.ts';
 import { fontSources } from '../src/gfx/font-loading.ts';
 import { resourceLimits } from '../src/resources.ts';
-import { compile } from '../src/wasm/host.ts';
+import { compile } from '../src/wasm/load.ts';
 import { YogaLayout } from '../src/wasm/layout.ts';
 import { fake } from './support/narrow.ts';
 import { glConstants } from './support/webgl-constants.ts';

@@ -8,5 +8,5 @@ export function exportsFunction(exports: WebAssembly.Exports, name: string, para
 export type ReactorExports = { memory: WebAssembly.Memory; _initialize(): void };
 
 export function isReactor(exports: WebAssembly.Exports): exports is ReactorExports {
-  return exports.memory instanceof WebAssembly.Memory && exportsFunction(exports, '_initialize', 0);
+  return exports.memory instanceof WebAssembly.Memory && typeof exports._initialize === 'function';
 }

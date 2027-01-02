@@ -1,6 +1,6 @@
 # One C++23 core, thin platform adapters
 
-**Status: proposal. The first slice, lanes, is built and tested but nothing in the package uses it yet.**
+**Status: in progress. Steps 1 and 2 below are done. Lanes are built and tested, but nothing in the package uses them yet.**
 Tracker: [#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
 
 ## Recommendation
@@ -62,16 +62,20 @@ Adapters                                                as thin as possible
 An adapter may translate, wait and report. It may not decide: rules about order, placement and limits belong to the core,
 where one test covers every platform.
 
-| Capability        | Today                                         | Next                                                                              |
-| ----------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
-| Threads, messages | Written for the compositor only               | Lanes, for every service                                                          |
-| WebGL 2, GLES 3   | The C++ painter calls a table of GL functions | Unchanged                                                                         |
-| WebGL 1           | TypeScript only                               | The same C++ painter: it uses only functions and shaders that WebGL 1 has         |
-| WebGPU            | TypeScript only, a separate batch and shader  | A second `Gpu` under the same painter                                             |
-| Shared memory     | Measured, not shipped                         | An optional transport that only replaces how bytes travel                         |
-| WebAssembly       | Three modules with three loaders              | One loader with a declared import list for each module. The modules stay separate |
+| Capability        | Today                                                                | Next                                                                      |
+| ----------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Threads, messages | Written for the compositor only                                      | Lanes, for every service                                                  |
+| WebGL 2, GLES 3   | The C++ painter calls a table of GL functions                        | Unchanged                                                                 |
+| WebGL 1           | TypeScript only                                                      | The same C++ painter: it uses only functions and shaders that WebGL 1 has |
+| WebGPU            | TypeScript only, a separate batch and shader                         | A second `Gpu` under the same painter                                     |
+| Shared memory     | Measured, not shipped                                                | An optional transport that only replaces how bytes travel                 |
+| WebAssembly       | One loader, and a declared import list for each of the three modules | Unchanged. The modules stay separate                                      |
 
 Audio is out of scope.
+
+[src/wasm/load.ts](../src/wasm/load.ts) is the only code that compiles and starts modules, on a page, in a worker and in
+Node.js. [src/wasm/imports.ts](../src/wasm/imports.ts) lists what each module asks of its host. The compiler holds the
+adapters to those lists, and a test holds the packaged modules to them, so a new import cannot appear unnoticed.
 
 ## What stays outside C++
 
