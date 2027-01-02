@@ -714,6 +714,11 @@ of the application does not replace newer text. It asks about a key and lets the
 have it only once the application has declined. It ends an application that is still busy five
 seconds after its user has quit. `native:test:compositor` checks these in a real window.
 
+The [Linux](PORTABILITY.md#the-linux-host) and [Windows](PORTABILITY.md#the-windows-host) hosts work the
+same way. What they share is in [native/desktop](../native/desktop), which also runs without a window.
+CI checks both with real input events and an accessibility client, on displays that nobody sees. So it
+is not measured whether their text fields stay in step with moving content.
+
 ## Several roots on one context
 
 [#309](https://github.com/VictorQueiroz/ludic-canvas/issues/309) is built as

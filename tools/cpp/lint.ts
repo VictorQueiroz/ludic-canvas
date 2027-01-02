@@ -136,6 +136,16 @@ const projects: Record<string, Project> = {
         : { missing: 'needs the dependencies `npm run native:build:desktop` prepares' };
     },
   },
+  'desktop-windows': {
+    source: 'native/desktop',
+    sources: ['native/desktop/windows/*.cpp'],
+    configure: () => {
+      if (process.platform !== 'win32') return { missing: 'needs Windows' };
+      return existsSync(join(toolchain, 'native/hermes-build'))
+        ? { args: ['-G', 'Ninja', '-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++'] }
+        : { missing: 'needs the dependencies `npm run native:build:desktop` prepares' };
+    },
+  },
   portable: {
     source: 'native/portable',
     sources: ['native/portable/*.cpp', 'native/portable/*.mm'],
@@ -187,11 +197,13 @@ function clangTidy(): string {
   let binary = process.env.CLANG_TIDY;
   if (!binary) {
     const environment = join(toolchain, `clang-tidy-${version}`);
-    binary = join(environment, 'bin/clang-tidy');
+    const windows = process.platform === 'win32';
+    const programs = join(environment, windows ? 'Scripts' : 'bin');
+    binary = join(programs, windows ? 'clang-tidy.exe' : 'clang-tidy');
     if (!existsSync(binary)) {
-      execFileSync('python3', ['-m', 'venv', '--clear', environment], { stdio: 'inherit' });
+      execFileSync(windows ? 'python' : 'python3', ['-m', 'venv', '--clear', environment], { stdio: 'inherit' });
       execFileSync(
-        join(environment, 'bin/python3'),
+        join(programs, windows ? 'python.exe' : 'python3'),
         ['-m', 'pip', 'install', '--quiet', '--require-hashes', '--only-binary', ':all:', '-r', requirements],
         { stdio: 'inherit' },
       );

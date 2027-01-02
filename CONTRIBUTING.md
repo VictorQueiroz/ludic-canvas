@@ -82,6 +82,8 @@ notifications; it does not qualify physical application switching or IME use.
 The `native-linux` job builds the GTK host and tests it on a virtual display, with real X events and an
 accessibility client. [PORTABILITY.md](docs/PORTABILITY.md#the-linux-host) says what it cannot show.
 The `native-windows` job builds ANGLE with `npm run native:angle` and runs the compositor's drawing tests with it.
+It also builds the Windows host and tests it with real input events and a UI Automation client.
+[PORTABILITY.md](docs/PORTABILITY.md#the-windows-host) says what it cannot show.
 
 First-party C++ and Objective-C++ target C++23 and compile with
 `-Wall -Wextra -pedantic -Werror`. Pass each new target to `lc_strict_warnings`

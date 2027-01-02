@@ -188,7 +188,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.native-windows == 'true'
     runs-on: windows-2025
-    timeout-minutes: 60
+    # Without its caches it builds ANGLE and Hermes.
+    timeout-minutes: 90
     env:
       LUDIC_NATIVE_JOBS: 4
     defaults:
@@ -208,6 +209,14 @@ jobs:
         with:
           path: .toolchain/native/angle
           key: angle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/native/angle.*') }}
+      - name: Cache Hermes and Yoga
+        id: hermes-cache
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: |
+            .toolchain/native
+            !.toolchain/native/angle
+          key: native-windows-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/native/dependencies.json', 'tools/native/parts.mjs') }}
       - name: Build ANGLE from its pinned sources
         run: |
           set -euo pipefail
@@ -221,12 +230,29 @@ jobs:
           set -euo pipefail
           test -f .toolchain/native/angle/libEGL.dll
           node tools/ci/gate.ts 'C++23 compositor with the built ANGLE' -- npm run compositor:test 2>&1 | tee build/native/ci/compositor-test.log
+      - name: Build Hermes, Yoga and the Windows host
+        id: build
+        run: |
+          set -euo pipefail
+          node tools/ci/gate.ts 'Windows host build' -- npm run native:build:desktop 2>&1 | tee build/native/ci/windows-build.log
+      - name: Analyze the Windows host with clang-tidy
+        run: |
+          set -euo pipefail
+          node tools/ci/gate.ts 'C++23 static analysis (clang-tidy)' -- npm run lint:cpp -- desktop-windows 2>&1 | tee build/native/ci/windows-lint.log
+      # In the runner's own session. It proves no timing.
+      - name: Check windows, input, text fields and accessibility
+        # What the analysis finds does not hide what the tests find.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          node tools/ci/gate.ts 'Windows host' -- npm run native:test:desktop 2>&1 | tee build/native/ci/windows-test.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
           name: native-windows-report
           path: |
             build/native/ci/
+            build/native/desktop-contracts/*.log
             .toolchain/native/angle/angle-build.json
           include-hidden-files: true
           retention-days: 14

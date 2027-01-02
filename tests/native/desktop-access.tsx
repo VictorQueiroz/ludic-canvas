@@ -1,7 +1,18 @@
 // An application for the tests that act from outside, as a user or an accessibility tool does. It says what it
 // hears. See tests/native/desktop-access.py.
 import { useState } from 'react';
-import { Button, createScrollHandle, ScrollArea, Slider, Switch, Text, TextArea, TextInput, View } from 'ludic-canvas';
+import {
+  Button,
+  createScrollHandle,
+  ScrollArea,
+  Slider,
+  Switch,
+  Tab,
+  Text,
+  TextArea,
+  TextInput,
+  View,
+} from 'ludic-canvas';
 import { createNativeUI } from 'ludic-canvas/native';
 
 const rows = createScrollHandle();
@@ -15,6 +26,7 @@ function App() {
   const [text, setText] = useState('');
   const [notes, setNotes] = useState('');
   const [code, setCode] = useState('abcd');
+  const [fixed, setFixed] = useState('ab');
   const [value, setValue] = useState(3);
   const [checked, setChecked] = useState(false);
   return (
@@ -22,9 +34,14 @@ function App() {
       <Button label="Press" style={{ height: 32, width: 120 }} onPress={() => console.log('pressed')}>
         <Text>Press</Text>
       </Button>
-      <Button label="Off" disabled style={{ height: 32, width: 120 }} onPress={() => console.log('never')}>
-        <Text>Off</Text>
-      </Button>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button label="Off" disabled={!checked} style={{ height: 32, width: 120 }} onPress={() => console.log('never')}>
+          <Text>Off</Text>
+        </Button>
+        <Tab label="Storm" value="storm" selected={checked} style={{ height: 32, width: 120 }} onSelect={() => {}}>
+          <Text>Storm</Text>
+        </Tab>
+      </View>
       <Switch
         label="Wind"
         checked={checked}
@@ -58,6 +75,7 @@ function App() {
           console.log(`name ${next}`);
           setText(next);
         }}
+        onSubmit={(last) => console.log(`sent ${last}`)}
       />
       <TextArea
         label="Notes"
@@ -74,16 +92,28 @@ function App() {
           <Text key={row} style={{ height: 30, flexShrink: 0 }}>{`Row ${row}`}</Text>
         ))}
       </ScrollArea>
-      <TextInput
-        label="Code"
-        value={code}
-        maxLength={3}
-        style={{ height: 40, width: 240 }}
-        onValueChange={(next) => {
-          console.log(`code ${next}`);
-          setCode(next);
-        }}
-      />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TextInput
+          label="Code"
+          value={code}
+          maxLength={3}
+          style={{ height: 40, width: 240 }}
+          onValueChange={(next) => {
+            console.log(`code ${next}`);
+            setCode(next);
+          }}
+        />
+        <TextInput
+          label="Fixed"
+          value={fixed}
+          maxLength={0}
+          style={{ height: 40, width: 120 }}
+          onValueChange={(next) => {
+            console.log(`fixed ${JSON.stringify(next)}`);
+            setFixed(next);
+          }}
+        />
+      </View>
     </View>
   );
 }
