@@ -14,6 +14,7 @@ rows.subscribe(() => {
 function App() {
   const [text, setText] = useState('');
   const [notes, setNotes] = useState('');
+  const [code, setCode] = useState('abcd');
   const [value, setValue] = useState(3);
   const [checked, setChecked] = useState(false);
   return (
@@ -73,6 +74,16 @@ function App() {
           <Text key={row} style={{ height: 30, flexShrink: 0 }}>{`Row ${row}`}</Text>
         ))}
       </ScrollArea>
+      <TextInput
+        label="Code"
+        value={code}
+        maxLength={3}
+        style={{ height: 40, width: 240 }}
+        onValueChange={(next) => {
+          console.log(`code ${next}`);
+          setCode(next);
+        }}
+      />
     </View>
   );
 }

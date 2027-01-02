@@ -112,6 +112,27 @@ def tools(top):
     text = Atspi.Text.get_text(name, 0, length)
     check(text == "Ada", f"the field's text and not {text!r} with {length} characters")
 
+    # GTK takes the length in bytes.
+    insert = lambda field, at, text: field.insert_text(at, text, len(text.encode()))  # noqa: E731
+    # The application's own text may be longer than the limit of three. A user can only make it shorter.
+    code = find("Code")
+    text = Atspi.Text.get_text(code, 0, Atspi.Text.get_character_count(code))
+    check(text == "abcd", f"all of the application's text and not {text!r}")
+    insert(code, 4, "e")
+    code.delete_text(0, 2)
+    heard("code cd")
+    # An emoji counts as two, as in JavaScript, and is never cut in half.
+    insert(code, 2, "\U0001f600")
+    code.delete_text(0, 1)
+    heard("code d")
+    insert(code, 1, "\U0001f600x")
+    heard("code d\U0001f600")
+    notes = find("Notes")
+    insert(notes, 0, "\U0001f600\U0001f600")
+    heard('notes "\U0001f600"')
+    notes.delete_text(0, 1)
+    heard('notes ""')
+
 
 def user(top):
     window = wait("the window", lambda: xdotool("search", "--name", "^Ludic access$")).splitlines()[-1]
