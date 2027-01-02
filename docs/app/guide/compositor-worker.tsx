@@ -17,8 +17,8 @@ console.log(ui.rendererInfo);`}</Code>
         failures the page draws.
       </p>
       <p>
-        The option uses canvas scrolling and cannot share your WebGL <code>context</code>. Regions and layers with a
-        text field in them move on the page, as before. With a content security policy, allow your own origin in{' '}
+        The option uses canvas scrolling and cannot share your WebGL <code>context</code>. Text fields move with their
+        layers and scroll regions, and can be edited meanwhile. With a content security policy, allow your own origin in{' '}
         <code>worker-src</code>, <code>script-src</code> and <code>connect-src</code>, and allow{' '}
         <code>'wasm-unsafe-eval'</code>.
       </p>

@@ -9,11 +9,13 @@ import type {
 } from '../../platform/contracts.ts';
 import { LayerAnimations } from '../../platform/layer-animations.ts';
 import { layerTransform, type LayerTransform, type PresentedTransforms } from '../../platform/layer-geometry.ts';
-import { layersIn, sameNumbers } from '../../platform/layers-in.ts';
+import { sameNumbers } from '../../platform/layers-in.ts';
 import { present } from '../../present.ts';
 import type { HostNode } from '../../runtime/nodes.ts';
+import { CompositorFields } from './fields.ts';
 import { connectCompositor, type Link, type LinkOptions } from './link.ts';
 import type { Result } from './messages.ts';
+import { readLayers, type Layers } from './picture.ts';
 import type { Unsupported } from './protocol.ts';
 
 export interface SurfaceEvents {
@@ -21,13 +23,14 @@ export interface SurfaceEvents {
   lost(): void;
   /** Uploads work again. The next renderer starts from nothing. */
   restored(): void;
+  /** Where editors go has changed. */
+  changed(): void;
   /** Nothing more will be drawn. */
   failed(error: Error, reason: Unsupported): void;
 }
 interface Picture extends Pick<DrawFrame, 'width' | 'height' | 'physicalWidth' | 'physicalHeight' | 'commands'> {
   images: readonly number[];
-  /** The layers directly inside each layer. */
-  inside: ReadonlyMap<number, readonly number[]>;
+  layers: Layers;
 }
 
 const moved = [
@@ -45,10 +48,17 @@ function copyPixels(source: LiveImageSource) {
 class LayerRenderer extends CommandRenderer {
   readonly #background: Rgba | undefined;
   readonly #missing: (feature: string) => void;
-  constructor(submit: (frame: DrawFrame) => void, background: Rgba | undefined, missing: (feature: string) => void) {
+  readonly carriesEditors: (layer: number) => boolean;
+  constructor(
+    submit: (frame: DrawFrame) => void,
+    background: Rgba | undefined,
+    missing: (feature: string) => void,
+    carriesEditors: (layer: number) => boolean,
+  ) {
     super(submit, { version: 2, motion: 'layers', surfaceTreatments: true, arcs: true });
     this.#background = background;
     this.#missing = missing;
+    this.carriesEditors = carriesEditors;
   }
   override begin(...size: Parameters<CommandRenderer['begin']>) {
     super.begin(...size);
@@ -69,6 +79,7 @@ class LayerRenderer extends CommandRenderer {
  */
 export class CompositorSurface {
   readonly uploader: TextureUploader;
+  readonly fields: CompositorFields;
   readonly #link: Link;
   readonly #canvas: HTMLCanvasElement;
   readonly #anchor: HTMLCanvasElement;
@@ -106,6 +117,11 @@ export class CompositorSurface {
       },
       restored: events.restored,
       failed: events.failed,
+      prepared: (id) => surface?.fields.prepared(id),
+      dropped: (id) => {
+        surface?.fields.dropped(id);
+        events.changed();
+      },
     });
     surface = new CompositorSurface(link, canvas, anchor, options.background, events);
     return surface;
@@ -122,6 +138,7 @@ export class CompositorSurface {
     this.#anchor = anchor;
     this.#background = background;
     this.#events = events;
+    this.fields = new CompositorFields(this.#motion, link.send);
     anchor.after(canvas);
     document.addEventListener('visibilitychange', this.#visibility);
     this.#visibility();
@@ -135,6 +152,7 @@ export class CompositorSurface {
   /** Starts over with a picture that depends on nothing sent before. Motion continues on the page. */
   reset() {
     this.#motion.clear();
+    this.fields.reset();
     this.#reports.push(...this.#motion.takeEvents());
     this.#shown = undefined;
     this.#renewed = this.#sequence;
@@ -149,6 +167,7 @@ export class CompositorSurface {
         this.#missing.add(feature);
         console.warn(`[ludic-canvas] The compositor does not draw ${feature}`);
       },
+      (layer) => this.fields.carries(layer),
     );
   }
   /** Keeps the canvas over the application's, whose content area it covers exactly. */
@@ -180,9 +199,9 @@ export class CompositorSurface {
     style.left = `${anchor.offsetLeft + left + (shown.left - placed.left) / zoom + left}px`;
     style.top = `${anchor.offsetTop + top + (shown.top - placed.top) / zoom + top}px`;
   }
-  /** Whether layers move, or came to rest since the last `settle`. */
+  /** Whether layers move, or came to rest and someone has yet to learn of it. */
   get moving() {
-    return this.#motion.running() || this.#reports.length > 0;
+    return this.#motion.running() || this.#reports.length > 0 || this.fields.moving;
   }
   /** Hands over what has happened to the motion of layers. */
   settle(report: (event: LayerAnimationEvent) => void) {
@@ -206,6 +225,7 @@ export class CompositorSurface {
     return transforms;
   }
   close() {
+    this.fields.reset();
     document.removeEventListener('visibilitychange', this.#visibility);
     this.#link.close();
     this.#canvas.remove();
@@ -265,14 +285,15 @@ export class CompositorSurface {
       sameNumbers(before.images, images) &&
       sameNumbers(before.commands, commands);
     if (!still) {
-      const inside = layersIn(commands, before?.inside);
-      const time = performance.now();
-      this.#motion.submit(animations, new Set(inside.keys()), time);
       // The renderer writes the next picture over this one.
       const picture = { ...size, images, commands: commands.slice() };
+      const layers = readLayers(picture.commands, before?.layers);
+      const time = performance.now();
+      this.#motion.submit(animations, new Set(layers.keys()), time);
       const base = before ? this.#sequence : 0;
       this.#link.send({ type: 'commit', sequence: ++this.#sequence, base, time, ...picture, animations, scrolls: [] });
-      this.#shown = { ...picture, inside };
+      this.#shown = { ...picture, layers };
+      this.fields.submitted(layers, images, animations.length > 0);
     }
     for (const id of this.#released)
       if (!images.includes(id)) {

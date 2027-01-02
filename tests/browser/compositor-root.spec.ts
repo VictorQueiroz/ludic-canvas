@@ -76,38 +76,63 @@ test('shows what the page would draw', async ({ page }) => {
   expect(differences(local, worker)).toEqual({ different: 0, where: {} });
 });
 
-test('a spring goes on while the page is blocked', async ({ page }) => {
+for (const content of ['', ' with a text field'])
+  test(`a spring${content} goes on while the page is blocked`, async ({ page }) => {
+    await open(page);
+    if (content) {
+      await page.evaluate(() => window.scene.act('name'));
+      await expect.poll(async () => (await control(page, 'textbox', { name: 'Name' }).boundingBox())?.x).toBe(10);
+    }
+    await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+    const worker = present(page.workers()[0], 'worker');
+    await worker.evaluate(() => {
+      const { clear } = WebGL2RenderingContext.prototype;
+      const drawn: number[] = [];
+      Object.assign(self, { drawn });
+      WebGL2RenderingContext.prototype.clear = function (mask) {
+        drawn.push(performance.now() + performance.timeOrigin);
+        clear.call(this, mask);
+      };
+    });
+    const [start, end] = await page.evaluate(async () => {
+      window.scene.act('right');
+      // Two frames: React commits, then the picture leaves with its motion.
+      for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+      const start = performance.now() + performance.timeOrigin;
+      window.scene.block(400);
+      return [start, performance.now() + performance.timeOrigin];
+    });
+    const during = await worker.evaluate(
+      ([start, end]) => {
+        const drawn: unknown = Reflect.get(self, 'drawn');
+        return Array.isArray(drawn) ? drawn.filter((at) => at > start && at < end).length : 0;
+      },
+      [start ?? 0, end ?? 0] as const,
+    );
+    // About 24 with a graphics card. Software on a busy machine draws fewer.
+    expect(during).toBeGreaterThan(4);
+    await expect.poll(() => columns(page, red)).toEqual({ left: 210, count: 100 });
+    await expect.poll(async () => (await mover(page).boundingBox())?.x).toBe(210);
+    if (content) {
+      await control(page, 'textbox', { name: 'Name' }).press('End');
+      await page.keyboard.type('s');
+      await expect.poll(() => page.evaluate(() => window.scene.log)).toContain('Camps');
+    }
+  });
+
+test('a control rests exactly where its layer does', async ({ page }) => {
   await open(page);
-  await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
-  const worker = present(page.workers()[0], 'worker');
-  await worker.evaluate(() => {
-    const { clear } = WebGL2RenderingContext.prototype;
-    const drawn: number[] = [];
-    Object.assign(self, { drawn });
-    WebGL2RenderingContext.prototype.clear = function (mask) {
-      drawn.push(performance.now() + performance.timeOrigin);
-      clear.call(this, mask);
-    };
+  // With a clock that advances at every look, motion also ends in the middle of a frame.
+  await page.evaluate(() => {
+    const now = performance.now.bind(performance);
+    let ahead = 0;
+    performance.now = () => now() + (ahead += 3);
   });
-  const [start, end] = await page.evaluate(async () => {
-    window.scene.act('right');
-    // Two frames: React commits, then the picture leaves with its motion.
-    for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
-    const start = performance.now() + performance.timeOrigin;
-    window.scene.block(400);
-    return [start, performance.now() + performance.timeOrigin];
-  });
-  const during = await worker.evaluate(
-    ([start, end]) => {
-      const drawn: unknown = Reflect.get(self, 'drawn');
-      return Array.isArray(drawn) ? drawn.filter((at) => at > start && at < end).length : 0;
-    },
-    [start ?? 0, end ?? 0] as const,
-  );
-  // About 24 with a graphics card. Software on a busy machine draws fewer.
-  expect(during).toBeGreaterThan(4);
-  await expect.poll(() => columns(page, red)).toEqual({ left: 210, count: 100 });
-  await expect.poll(async () => (await mover(page).boundingBox())?.x).toBe(210);
+  for (let turn = 0; turn < 12; turn++) {
+    const x = turn % 2 ? 50 : 210;
+    await page.evaluate((way) => window.scene.act(way), x === 50 ? 'back' : 'right');
+    await expect.poll(async () => (await mover(page).boundingBox())?.x).toBe(x);
+  }
 });
 
 test('controls and presses follow a layer that moves', async ({ page }) => {

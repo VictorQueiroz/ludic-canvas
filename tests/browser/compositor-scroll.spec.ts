@@ -182,24 +182,35 @@ for (const [place, y] of [
     expect(await page.evaluate(() => window.list.log)).toEqual(place === 'on it' ? [`press ${row}`] : []);
   });
 
-test('rows answer where they are after a scroll, and regions with text fields stay on the page', async ({ page }) => {
+test('rows answer where they are after a scroll, and a text field moves with them', async ({ page }) => {
   await open(page);
   await page.evaluate(() => window.list.wheel(2, 2));
   await expect.poll(() => offset(page)).toBe(400);
   await expect.poll(() => offsetShown(page)).toBe(400);
   await page.mouse.click(60, 30);
   expect(await page.evaluate(() => window.list.log)).toEqual(['press 10']);
-  await page.evaluate(() => window.list.change({ editor: true }));
+  await page.evaluate(async () => {
+    window.list.change({ editor: true });
+    await window.list.frames(3);
+  });
+  // The field is in row 11, which starts 40 pixels below the region's top.
+  await page.mouse.click(80, 75);
+  await page.keyboard.press('End');
+  await page.keyboard.type('s');
+  await expect.poll(() => page.evaluate(() => window.list.log)).toContain('name Camps');
   const [from, to] = await page.evaluate(async () => {
-    window.list.wheel(1, 2);
+    window.list.fling(2000);
     await window.list.frames(3);
     const from = performance.now() + performance.timeOrigin;
-    window.list.block(300);
+    window.list.block(600);
     return [from, performance.now() + performance.timeOrigin] as const;
   });
-  // A picture that the page sent before the block can arrive during it.
-  const during = (await drawn(page)).filter(({ time }) => time > from + 150 && time < to);
-  expect(new Set(during.map(({ offset }) => offset)).size).toBeLessThan(2);
+  // The page is blocked, so only the worker can draw these. What the page sent before can arrive first.
+  const during = (await drawn(page)).filter(
+    ({ time, offset }) => time > from + 30 && time < to && !Number.isNaN(offset),
+  );
+  expect(new Set(during.map(({ offset }) => offset)).size).toBeGreaterThan(5);
+  await expect.poll(() => apart(page), { timeout: 8000 }).toBeLessThan(2);
 });
 
 for (const [virtual, distance] of [

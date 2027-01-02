@@ -446,6 +446,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
               textures?.invalidate();
               contextRestored();
             },
+            changed: () => runtime?.frames.request(),
             failed: replaceCompositor,
           },
         );
@@ -750,9 +751,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             dt,
             options.profile,
           );
+          // What comes to rest only now was placed a moment too early, and needs another frame.
+          const placedEarly = compositor?.moving;
           // A layer that disappeared with this picture has stopped.
           compositor?.settle(settled);
-          resting = !ui.moving && !compositor?.moving;
+          resting = !ui.moving && !placedEarly && !compositor?.moving;
           if (target && !destroyed) hosted?.present(target, width, height);
         } catch (error) {
           // Drawing the same thing again would fail again. Wait for a change.

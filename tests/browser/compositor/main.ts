@@ -46,6 +46,8 @@ const controls = {
           results: (results) => log.push(...results.map(({ type }) => type)),
           lost: () => log.push('lost'),
           restored: () => log.push('restored'),
+          prepared: (id) => log.push(`prepared ${id}`),
+          dropped: (id) => log.push(`dropped ${id}`),
           failed: (error) => log.push(`failed: ${error.message}`),
         },
       );

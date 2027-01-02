@@ -91,6 +91,8 @@ export class HostedScrolls {
     return !!animate && !!openLayer && !patch;
   }
   #hasEditor(node: HostNode): boolean {
+    // The canvas draws these fields, so they move with everything else.
+    if (node.ctx.fields) return false;
     if (node.props.editor) return true;
     if (!node.children.length) return false;
     const cached = this.#editors.get(node);
@@ -112,7 +114,7 @@ export class HostedScrolls {
     )
       return;
     const path = node.ctx.touchGlide?.path(node) ?? seekPath(node);
-    // Nothing else may move a text field yet: the browser places its element.
+    // A host's own editor would need a surface as tall as everything that passes, which rarely fits in memory.
     return path && path.duration > 0 && !this.#hasEditor(node) ? path : undefined;
   }
   /** Follows a region after this frame has moved it, and before its content is chosen. */

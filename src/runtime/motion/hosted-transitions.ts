@@ -112,10 +112,12 @@ export class HostedTransitions {
       return typeof policy === 'object' && 'type' in policy && policy.type === 'spring' && !!policy.repeat;
     });
   }
-  // External editors consume paintedOpacity, not the host layer's sampled alpha.
+  // Most hosts leave editors to the platform, which follows paintedOpacity, not the layer's sampled alpha.
   // Reuse unchanged branches when a transition retargets or a child is inserted.
   readonly #editors = new WeakMap<HostNode, { revision: number; present: boolean }>();
   #hasEditor(node: HostNode): boolean {
+    // The canvas draws these fields, so they move with everything else.
+    if (node.ctx.fields) return false;
     if (node.props.editor) return true;
     if (!node.children.length) return false;
     const cached = this.#editors.get(node);
@@ -172,7 +174,7 @@ export class HostedTransitions {
       !this.#repeatsInDeviceUnits(node) &&
       this.#safeScale(node, held) &&
       (!held || this.#dpr === this.#frame.dpr) &&
-      !this.#hasEditor(node);
+      (!this.#hasEditor(node) || !!this.#frame.batch.carriesEditors?.(node.id));
     if (!eligible && held) {
       // The local painter consumes pending policies and replaces tweens in
       // place. Only a successful handoff may publish that new state.

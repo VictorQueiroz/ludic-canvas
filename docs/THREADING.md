@@ -2,7 +2,8 @@
 
 **Status: approved on 2026-12-31. Phase 1 built the core in
 [native/compositor](../native/compositor/README.md). Phase 2 runs it in a worker with
-`createUI({ compositor: true })`, which is experimental and off by default.** Tracker: [#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
+`createUI({ compositor: true })`, which is experimental and off by default. Phase 3 moves
+text fields with it.** Tracker: [#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
 
 ## Recommendation
 
@@ -534,6 +535,62 @@ submitted pictures:
 These are headless browsers on one Mac. Phones and real displays belong to
 [#275](https://github.com/VictorQueiroz/ludic-canvas/issues/275).
 
+## What phase 3 found
+
+### Text fields that move
+
+**Superseded: the canvas draws text fields now, so the worker moves them like everything else,**
+in layers and in canvas-scrolled regions, without a canvas of their own and without the limits
+below. The results stay here for editors that a host leaves to its platform. The modules that
+carry those (`src/browser/compositor/fields.ts`, `src/browser/field-carrier.ts`) remain, but no
+browser root uses them.
+
+A half transparent panel with a text field springs across 550 pixels, turns back before
+it arrives, and goes out again. Recordings compare the field, which the browser draws,
+with a square beside it that the worker draws. A busy page is blocked for most of each
+way. Distance in CSS pixels, over every image in which the panel moved:
+
+| Browser | Page    | Runs | 95th percentile | Longest in each run                     | Images without the panel |
+| ------- | ------- | ---: | --------------: | --------------------------------------- | -----------------------: |
+| Chrome  | Free    |   12 |               1 | 1 in all                                |                        0 |
+|         | Blocked |   12 |               1 | 1 in 11 runs, and 89 for one image once |                        0 |
+| WebKit  | Free    |    6 |               2 | 2 in 4 runs, then 4 and 18              |                        0 |
+|         | Blocked |    6 |               2 | 2 in 5 runs, and 21 once                |                        0 |
+
+The same Apple M3, headless, while other work kept it busy. WebKit was read from video with
+25 images a second, so one image is up to 100 pixels of travel.
+
+- **The first version had a flash.** Chrome shows the first picture of a new canvas only
+  after the page has painted. The worker had already left the layer out of its own
+  picture, so the panel was missing for one image on a free page and for 15 on a blocked
+  one. Now the worker waits until the page shows the new canvas.
+- **Two canvases do not always change together.** Even then, 4 of 24 runs in Chrome lost the
+  panel for one image. So the layer shows on both canvases for one picture, when it leaves
+  the worker's picture and when it returns. Nothing is ever missing. A half transparent
+  layer is denser for that one picture.
+- **Until the handover the two move separately.** That takes about three pictures in Chrome.
+  The browser already plays the field's motion, but it can be a frame or two away from the
+  pixels. If the page is blocked before the handover, this lasts until the page is free.
+  WebKit does not wait for the page, and hands over at once. Waiting there kept the two up to 170
+  pixels apart during a block.
+- **An interrupted motion keeps its canvas.** Only the browser's animation is replaced.
+- **The canvas is released when the layer rests.** It costs the layer's size in pixels, at
+  twice the size at most if the layer grows, and never more than 16 MB.
+- **The page still moves some layers with fields,** as before: under something else that is
+  drawn over them, inside or around another moving layer with the same field, or too large
+  for 16 MB. If only the way leads under something, the worker moves the layer without a
+  canvas of its own, and the two can be a frame or two apart.
+- **A coast through a canvas-scrolled region with fields stays on the page.** Its surface would
+  need to hold everything that passes, which rarely fits in 16 MB.
+- **Editing goes on.** Typing, the caret, selection, undo, the clipboard, focus and
+  composition work in a field that moves, turns back and comes to rest, in Chromium, Firefox
+  and WebKit. Real composition input comes from Chromium's test interface. The other two get the
+  same events from a script.
+- **A worker that fails during the motion costs the focus, not the text.** Nothing can be drawn until
+  another one is ready, so fields are suspended, as after any lost context.
+
+No screen reader and no phone was tested.
+
 ## What phase 4 found
 
 **An AppKit text field stays in step with moving pixels, also while the main thread is
@@ -650,8 +707,15 @@ node tests/benchmarks/threading/package/measure.ts chrome results.json
 node tests/benchmarks/threading/package/measure.ts webkit results.json
 ```
 
-The prototype, which also covers text fields and the browser's own scrolling for
-phase 3:
+Text fields that move, from recordings of the screen. It needs the revision `598adaa`, where the browser
+still drew them:
+
+```sh
+node tests/benchmarks/threading/package/fields.ts chrome results.json
+node tests/benchmarks/threading/package/fields.ts webkit results.json
+```
+
+The prototype:
 
 ```sh
 node tests/benchmarks/threading/compositor/measure.ts chrome results.json 3 motion
