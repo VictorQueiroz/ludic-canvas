@@ -34,6 +34,8 @@ using Edits = std::map<uint32_t, uint64_t>;
   std::shared_ptr<Extent> extent;
   /** Sends an event to the application. `declined` runs here, if the application leaves the event alone. */
   std::function<void(NSDictionary *event, uint64_t edit, dispatch_block_t declined)> send;
+  /** The user closes the window while the application does not listen. */
+  std::function<void()> closed;
   Edits typed, seen;
 }
 @property(nonatomic) BOOL listens;
@@ -148,6 +150,7 @@ using Edits = std::map<uint32_t, uint64_t>;
 }
 - (void)dispose {
   send = nullptr;
+  closed = nullptr;
   [super dispose];
   root.reset();
 }
@@ -164,6 +167,14 @@ using Edits = std::map<uint32_t, uint64_t>;
     self.quit();
   }
   return NSTerminateCancel;
+}
+- (BOOL)windowShouldClose:(NSWindow *)window {
+  const BOOL closes = [super windowShouldClose:window];
+  LCCompositorView *view = window.contentView;
+  // The window goes at once. The application may be busy.
+  if (closes && [view isKindOfClass:LCCompositorView.class] && view->closed)
+    view->closed();
+  return closes;
 }
 @end
 
@@ -233,6 +244,8 @@ public:
   void close(Engine &engine);
   /** What a surface's user has done. */
   void event(Engine &engine, uint32_t id, NSDictionary *event, uint64_t edit, dispatch_block_t declined);
+  /** The user has closed a window that nobody listened to. */
+  void closed(Engine &engine, uint32_t id);
   /** Lets every root end as if its window was closed. */
   void quit(Engine &engine);
 
@@ -244,6 +257,8 @@ private:
     return found->second;
   }
   bool deliver(Engine &engine, uint32_t id, NSDictionary *event);
+  /** Forgets a surface, if it is still there, and then lets its view and window go. */
+  void release(uint32_t id);
   bool focus(Engine &engine, const jsi::Value &id, double key, bool select);
   void bindWindow(Engine &engine);
   void bindCompositor(Engine &engine);
@@ -294,6 +309,28 @@ void Application::event(Engine &engine, uint32_t id, NSDictionary *event, uint64
       found->second.edits[[event[@"key"] unsignedIntValue]] = edit;
     if (!deliver(engine, id, event) && declined)
       dispatch_async(dispatch_get_main_queue(), declined);
+  }
+}
+
+void Application::release(uint32_t id) {
+  const auto found = surfaces_.find(id);
+  if (found == surfaces_.end())
+    return;
+  LCCompositorView *view = found->second.view;
+  surfaces_.erase(found);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSWindow *window = view.window;
+    [view dispose];
+    window.contentView = nil;
+    [window close];
+  });
+}
+
+void Application::closed(Engine &engine, uint32_t id) {
+  @autoreleasepool {
+    // It may listen by now.
+    deliver(engine, id, @{@"type" : @"close"});
+    release(id);
   }
 }
 
@@ -350,6 +387,10 @@ void Application::bindWindow(Engine &engine) {
             this->event(engine, id, event, edit, declined);
           });
       };
+      view->closed = [this, id] {
+        if (thread != nullptr)
+          thread->post([this, id](Engine &engine) { closed(engine, id); });
+      };
       NSWindow *window = makeWindow(title, view, delegate_);
       view->root->scale(window.backingScaleFactor);
       view->extent->scale = window.backingScaleFactor;
@@ -365,14 +406,8 @@ void Application::bindWindow(Engine &engine) {
     return jsi::Value(double(id));
   });
   bind(engine, "destroySurface", 1, [this](auto &, const auto *args, size_t) {
-    LCCompositorView *view = surface(args[0]).view;
-    surfaces_.erase(static_cast<uint32_t>(args[0].asNumber()));
-    dispatch_async(dispatch_get_main_queue(), ^{
-      NSWindow *window = view.window;
-      [view dispose];
-      window.contentView = nil;
-      [window close];
-    });
+    surface(args[0]);
+    release(static_cast<uint32_t>(args[0].asNumber()));
     return jsi::Value::undefined();
   });
   bind(engine, "size", 1, [this](auto &rt, const auto *args, size_t) {
@@ -535,7 +570,8 @@ std::pair<NSPoint, NSString *> shownField(LCCompositorView *surface) {
   throw std::runtime_error("No text field");
 }
 
-/** Does to a surface what its user would do. False for a wheel that is left to the application. */
+/** Does to a surface what its user would do. False for a wheel that is left to the application, and for a window
+ * that is gone. */
 bool act(LCCompositorView *surface, const std::string &name, NSPoint at, double value) {
   if (name == "wheel") {
     CGEventRef turn = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, int(-value));
@@ -544,6 +580,12 @@ bool act(LCCompositorView *surface, const std::string &name, NSPoint at, double 
     const bool taken = surface->root->wheel(at, [NSEvent eventWithCGEvent:turn]);
     CFRelease(turn);
     return taken;
+  }
+  if (name == "close") {
+    if (!surface.window.visible)
+      return false;
+    [surface.window performClose:nil];
+    return true;
   }
   if (name == "activate") {
     for (LCElement *element in surface.elements.allValues)
