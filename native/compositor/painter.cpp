@@ -722,6 +722,8 @@ bool GlPainter::copyBehind(const Shape &shape, const Rect &region) {
     from--;
   if (from != depth_)
     gl_.BindFramebuffer(gl::framebuffer, from == 0 ? 0 : targets_[from - 1].framebuffer);
+  // The copy goes to the active unit, and a texture that is bound already does not make its own active.
+  gl_.ActiveTexture(gl::texture0);
   bind(0, snapshot_);
   const int left = static_cast<int>(area.left), bottom = height_ - static_cast<int>(area.bottom);
   gl_.CopyTexSubImage2D(gl::texture2d, 0, left, bottom, left, bottom, static_cast<int>(area.right - area.left),

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { webglArgs } from './tests/browser/graphics-args.ts';
 // On macOS, recording the trace's screencast makes WebKit's GPU memory grow with every test, to over 4 GB in a
 // shard, until a page loses its WebGL context (#306). WebKit traces keep everything else.
 const webkitTrace = { mode: 'retain-on-failure', screenshots: false } as const;
@@ -39,7 +40,7 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        launchOptions: { args: ['--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] },
+        launchOptions: { args: webglArgs },
       },
     },
     {
@@ -52,7 +53,7 @@ export default defineConfig({
       use: {
         ...devices['Pixel 7'],
         defaultBrowserType: 'chromium',
-        launchOptions: { args: ['--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] },
+        launchOptions: { args: webglArgs },
       },
     },
     { name: 'mobile-webkit', use: { ...devices['iPhone 13'], trace: webkitTrace } },
