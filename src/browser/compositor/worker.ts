@@ -20,6 +20,7 @@ const refresh = 1000 / 60;
 // WebKit gives a worker about 51 animation frames a second. Its page draws at most 60, so a timer is
 // enough there. Browsers on iOS are WebKit too, whatever their name.
 const webkit = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
+const chromium = /Chrome\//.test(navigator.userAgent);
 
 let settings: Settings | undefined;
 let module: WebAssembly.Module | undefined;
@@ -123,8 +124,9 @@ function exchange() {
 }
 /** The top left part of what was just drawn. Chromium can lose the pixels of a bitmap that is made from a WebGL
  * canvas itself, but not when the whole canvas is taken first. That leaves the canvas empty until the next
- * picture, which has to follow in the same frame. */
+ * picture, which has to follow in the same frame. Firefox would put all of the whole on the layer's canvas. */
 async function cut(canvas: OffscreenCanvas, width: number, height: number) {
+  if (!chromium) return createImageBitmap(canvas, 0, 0, width, height);
   const whole = canvas.transferToImageBitmap();
   try {
     return await createImageBitmap(whole, 0, 0, width, height);

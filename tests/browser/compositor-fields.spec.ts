@@ -151,7 +151,7 @@ for (const [than, size] of [
   ['smaller', '420px'],
   ['larger', '120px'],
 ] as const)
-  test(`a layer that is ${than} than the picture comes whole, and the picture stays`, async ({ page }) => {
+  test(`a layer that is ${than} than the picture comes whole, and the picture stays`, async ({ browserName, page }) => {
     await page.evaluate((size) => {
       const canvas = document.querySelector('canvas');
       canvas?.style.setProperty('width', size);
@@ -194,7 +194,7 @@ for (const [than, size] of [
     // In Chromium, bitmaps made from the WebGL canvas itself can come out black.
     const copied = await worker.evaluate(() => Reflect.get(self, 'copiedFrom') as string[]);
     expect(copied.length).toBeGreaterThan(5);
-    expect(new Set(copied)).toEqual(new Set(['ImageBitmap']));
+    expect(new Set(copied)).toEqual(new Set([browserName === 'chromium' ? 'ImageBitmap' : 'OffscreenCanvas']));
   });
 
 test('a layer goes under what appears on its way', async ({ page }) => {
