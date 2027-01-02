@@ -200,6 +200,32 @@ it('scrolls, coasts, and stops for reduced motion', async () => {
   compositor.close();
 });
 
+it('draws a layer alone, and leaves it out of the picture', async () => {
+  const { gl, canvas, drawElements } = context();
+  const presented = vi.fn();
+  const compositor = await openCompositor(module, gl, presented);
+  const capture = { type: 'capture', layer: 7, x: 0, y: 0, width: 300, height: 50, scale: 1, time: 0 } as const;
+  compositor.receive(commit(1));
+  compositor.receive(capture);
+  expect(drawElements).toHaveBeenCalledOnce();
+  expect(presented).toHaveBeenCalledOnce();
+  // The layer is wider than the picture, which has to come back at its own size.
+  expect(canvas).toEqual({ width: 300, height: 100 });
+  expect(compositor.due()).toBe(true);
+  compositor.receive({ type: 'omit', layers: [7] });
+  compositor.receive({ type: 'present', time: 0 });
+  expect(canvas).toEqual({ width: 200, height: 100 });
+  expect(drawElements).toHaveBeenCalledOnce();
+  compositor.receive({ type: 'omit', layers: [] });
+  compositor.receive({ type: 'present', time: 0 });
+  expect(drawElements).toHaveBeenCalledTimes(2);
+  presented.mockClear();
+  for (const wrong of [{ layer: 8 }, { width: 0 }, { scale: NaN }]) compositor.receive({ ...capture, ...wrong });
+  expect(presented).not.toHaveBeenCalled();
+  expect(compositor.results()).toEqual([{ type: 'accepted', sequence: 1 }]);
+  compositor.close();
+});
+
 it('rejects what it cannot encode or read', () => {
   const animate = (change: LayerAnimation) => () => encode(commit(1, { animations: [change] }));
   expect(animate({ layer: 7, property: 'background', target: [0, 0, 0, 1] })).toThrow('background');

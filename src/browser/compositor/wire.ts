@@ -95,6 +95,12 @@ export function encode(message: Message, name?: (texture: AddImage['source']) =>
       return { fields: [7, Number(message.enabled), message.time] };
     case 'present':
       return { fields: [8, message.time] };
+    case 'omit':
+      return { fields: [9, message.layers.length, ...message.layers] };
+    case 'capture': {
+      const { layer, x, y, width, height, scale, time } = message;
+      return { fields: [10, layer, x, y, width, height, scale, time] };
+    }
   }
 }
 

@@ -7,9 +7,13 @@ import type { HostNode } from './nodes.ts';
 import type { EditorProps } from '../platform/editor-types.ts';
 export type { EditorProps } from '../platform/editor-types.ts';
 
+import { createEditorHost, restEditorHost, type EditorHost, type FieldCarrier } from '../browser/field-carrier.ts';
+
 export type EditorElement = HTMLInputElement | HTMLTextAreaElement;
 interface Entry {
   element: EditorElement;
+  /** Only with a compositor. */
+  host: EditorHost | undefined;
   description: HTMLSpanElement;
   events: AbortController;
   composing: boolean;
@@ -32,6 +36,7 @@ export class EditorManager {
   }
   readonly #local: (event: PointerEvent) => [number, number];
   readonly #lighting: LightingPointers;
+  readonly #hosted: boolean;
   readonly #prefix = `ludic-editor-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
   readonly container: HTMLElement;
   readonly commit: (callback: () => void) => void;
@@ -44,7 +49,9 @@ export class EditorManager {
     activity: () => void,
     lighting: LightingPointers,
     local: (event: PointerEvent) => [number, number],
+    hosted = false,
   ) {
+    this.#hosted = hosted;
     this.container = container;
     this.commit = commit;
     this.focusChanged = focusChanged;
@@ -107,6 +114,7 @@ export class EditorManager {
     this.container.appendChild(description);
     const entry: Entry = {
       element,
+      host: this.#hosted ? createEditorHost() : undefined,
       description,
       events: new AbortController(),
       composing: false,
@@ -115,6 +123,7 @@ export class EditorManager {
       binding: props.binding,
       eligible: false,
     };
+    entry.host?.box.append(element);
     element.value = props.value;
     element.dataset.ludicEditor = props.multiline ? 'textarea' : 'input';
     const options = { signal: entry.events.signal };
@@ -191,7 +200,12 @@ export class EditorManager {
     return entry;
   }
 
-  sync(node: HostNode, eligible: boolean, visible: boolean): EditorElement {
+  /** What holds a node's editor in the document: the editor itself, or the frame around it. */
+  root(node: HostNode): HTMLElement | undefined {
+    const entry = this.#entries.get(node);
+    return entry?.host?.frame ?? entry?.element;
+  }
+  sync(node: HostNode, eligible: boolean, visible: boolean, carrier?: FieldCarrier): EditorElement {
     const entry = this.#entries.get(node) ?? this.#create(node);
     const props = present(node.props.editor, 'editor props');
     const el = entry.element;
@@ -238,9 +252,10 @@ export class EditorManager {
       el.removeAttribute('aria-describedby');
     }
     this.#reconcile(node, entry);
-    const a = node.abs,
-      c = node.clip,
-      scale = a.w / node.box.w || 1;
+    const place = entry.host && carrier?.place(node, entry.host);
+    if (entry.host && !place) restEditorHost(entry.host);
+    const { box: a, clip: c, opacity } = place ?? { box: node.abs, clip: node.clip, opacity: node.paintedOpacity };
+    const scale = a.w / node.box.w || 1;
     const text = props.textStyle ?? {},
       textScale = node.ctx.textScale;
     // Touch browsers can zoom a small field on focus. Enlarge local CSS
@@ -259,7 +274,7 @@ export class EditorManager {
       `position:absolute;box-sizing:border-box;pointer-events:auto;appearance:none;outline:none;resize:none;` +
       `margin:0;border:0;background:transparent;box-shadow:none;min-width:0;min-height:0;max-width:none;max-height:none;` +
       `left:${a.x}px;top:${a.y}px;width:${node.box.w * factor}px;height:${node.box.h * factor}px;transform-origin:0 0;transform:scale(${scale / factor});` +
-      `opacity:${node.paintedOpacity};visibility:${visible ? 'visible' : 'hidden'};clip-path:inset(${inset.map((v) => `${v}px`).join(' ')});` +
+      `opacity:${opacity};visibility:${visible ? 'visible' : 'hidden'};clip-path:inset(${inset.map((v) => `${v}px`).join(' ')});` +
       `font-family:${text.fontFamily ?? 'system-ui, sans-serif'};font-size:${fontSize * factor}px;` +
       `font-weight:400;line-height:${text.lineHeight ?? 1.4};letter-spacing:${(text.letterSpacing ?? 0) * textScale * factor}px;` +
       `color:${text.color ?? '#edf2ff'};text-align:${text.textAlign ?? 'left'};padding:${(text.padding ?? 10) * factor}px;` +
@@ -310,7 +325,7 @@ export class EditorManager {
     if (entry.element === document.activeElement) this.#detachedFocus = true;
     entry.events.abort();
     entry.binding.current = null;
-    entry.element.remove();
+    (entry.host?.frame ?? entry.element).remove();
     entry.description.remove();
     this.#entries.delete(node);
     node.releaseEditor = undefined;

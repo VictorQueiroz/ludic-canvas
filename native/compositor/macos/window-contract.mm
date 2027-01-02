@@ -53,6 +53,7 @@ public:
     log_.drawn++;
     return true;
   }
+  bool capture(const Scene & /*scene*/, const Capture & /*capture*/) override { return true; }
 
 private:
   Log &log_;
