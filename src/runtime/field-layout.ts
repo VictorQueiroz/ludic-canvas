@@ -18,11 +18,50 @@ export interface FieldShape {
   tab?: readonly [every: number, least: number];
 }
 
-// Where a line may end: after spaces or a hyphen, and around characters of scripts written without spaces.
-const pieces =
-  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}][\p{M}\uff9e\uff9f]*|[^\s\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}-]*-?[^\S\n]*/gu;
+// Where a line may end, close to what browsers do. Pieces of a text that stay on one line:
+const space = String.raw`\t\v\f\r \u1680\u2000-\u2006\u2008-\u200b\u205f\u3000`;
+const ideograph = String.raw`\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\u30fc\uff70`;
+const opening = '「『（【〔〈《｛［｢';
+const closing = '、。，．：；！？）」』】〕〉》｝］｡｣､・';
+const pieces = new RegExp(
+  [
+    // A character of a script written without spaces, with the marks and punctuation that belong to it.
+    String.raw`[${opening}]*[${ideograph}][\p{M}\uff9e\uff9f]*[${closing})\]},.!?:;%]*[${space}]*`,
+    // A word, up to a hyphen that is no sign, or a question mark as in addresses.
+    String.raw`[${opening}]*-*(?:[^\n\-?${space}${ideograph}${opening}]|-(?=\d)|\?(?![\p{L}\p{N}(]))*[\-?]?[${space}]*`,
+  ].join('|'),
+  'gu',
+);
+const hangs = new RegExp(`[${space}]`);
+/** No line ends before or after these. */
+const glue = /[\u00a0\u2007\u202f\u2060\ufeff]/;
+/** Nor after these, without a space. */
+const holds = new RegExp(`${glue.source}|[.,:;]`);
+const follows = new RegExp(String.raw`^[${space}${closing})\],.!?:;%]`);
+/** Scripts whose words only a dictionary tells apart. */
+const unspaced = /[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const words = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+/** Without the spaces that hang past the edge. */
+function trimmed(text: string) {
+  let end = text.length;
+  while (end && hangs.test(text.charAt(end - 1))) end--;
+  return text.slice(0, end);
+}
+function* piecesOf(text: string) {
+  let held = '';
+  for (const [found] of text.matchAll(pieces))
+    for (const piece of unspaced.test(found) ? Array.from(words.segment(found), ({ segment }) => segment) : [found]) {
+      const first = piece.charAt(0);
+      if (held && !holds.test(held.slice(-1)) && !glue.test(first) && !follows.test(first)) {
+        yield held;
+        held = '';
+      }
+      held += piece;
+    }
+  if (held) yield held;
+}
 
 const moved = (line: FieldLine, by: number) => ({ ...line, start: line.start + by, end: line.end + by });
 
@@ -87,7 +126,7 @@ export class FieldLayout {
   #line(start: number, end: number) {
     const { width, wrap, align, rtl } = this.#shape;
     const own = this.#measure(this.text.slice(start, end));
-    const seen = wrap ? this.#measure(this.text.slice(start, end).trimEnd()) : own;
+    const seen = wrap ? this.#measure(trimmed(this.text.slice(start, end))) : own;
     // Text wider than a single-line field starts at its own beginning, and scrolls.
     const free = Math.max(0, width - seen);
     const at = align === 'center' ? free / 2 : align === 'right' ? free : 0;
@@ -97,9 +136,8 @@ export class FieldLayout {
     const { width } = this.#shape;
     let start = from;
     let end = from;
-    for (const [piece] of this.text.slice(from, to).matchAll(pieces)) {
-      if (!piece) continue;
-      if (end > start && this.#measure(this.text.slice(start, end + piece.length).trimEnd()) > width) {
+    for (const piece of piecesOf(this.text.slice(from, to))) {
+      if (end > start && this.#measure(trimmed(this.text.slice(start, end + piece.length))) > width) {
         this.#line(start, end);
         start = end;
       }
@@ -121,7 +159,7 @@ export class FieldLayout {
     for (let size = this.#reach; ; size *= 2) {
       const limit = Math.min(end, start + size);
       const text = this.text.slice(start, limit);
-      const fits = this.#measure(text.trimEnd()) <= width;
+      const fits = this.#measure(trimmed(text)) <= width;
       if (fits && limit === end) return end;
       if (fits) continue;
       const stops = Array.from(graphemes.segment(text), ({ index, segment }) => index + segment.length);

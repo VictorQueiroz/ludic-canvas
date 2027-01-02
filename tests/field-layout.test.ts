@@ -55,6 +55,21 @@ describe('field lines', () => {
     const tall = `e${'\u0301'.repeat(100)}`;
     expect(wrapped(`${tall}${tall}x`, { width: 30 })).toEqual([tall, tall, 'x']);
   });
+  it('break where browsers do', () => {
+    const rows = (text: string, characters: number) => wrapped(text, { width: characters * 10 });
+    expect(rows('a b\u00a0c', 4)).toEqual(['a ', 'b\u00a0c']);
+    expect(rows('日\u00a0本語', 3)).toEqual(['日\u00a0本', '語']);
+    // A no-break space takes its room at the end of a row too.
+    expect(rows('abc\u00a0 d', 4)).toEqual(['abc\u00a0 ', 'd']);
+    expect(rows('日本、語です。終', 3)).toEqual(['日本、', '語で', 'す。終']);
+    expect(rows('「日」「本」', 4)).toEqual(['「日」', '「本」']);
+    expect(rows('한국어 단어', 5)).toEqual(['한국어 단', '어']);
+    expect(rows('カーテン', 2)).toEqual(['カー', 'テン']);
+    expect(rows('on 2020-10-12 -5', 13)).toEqual(['on 2020-10-12 ', '-5']);
+    expect(rows('on 2020-10-12', 11)).toEqual(['on ', '2020-10-12']);
+    expect(rows('a.b?c=d', 5)).toEqual(['a.b?', 'c=d']);
+    expect(rows('ภาษาไทยง่าย', 8)).toEqual(['ภาษาไทย', 'ง่าย']);
+  });
   it('reach the end of a row that goes on in the next one', () => {
     const layout = new FieldLayout('abcdefghijklmnopqrst', shape);
     expect(layout.offset(100, 0)).toBe(10);
