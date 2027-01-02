@@ -17,14 +17,9 @@ struct Texture {
 };
 using Image = std::shared_ptr<const Texture>;
 
-/** A text run of the platform. This compositor draws glyphs from atlases, so no run is ever known. */
-struct NoRun {
-  std::span<const float> fragments;
-};
-
 class Scene {
 public:
-  using Reader = FrameReader<Image, std::shared_ptr<const NoRun>>;
+  using Reader = FrameReader<Image, std::shared_ptr<const Run>>;
   using Record = std::span<const float, commandStride>;
 
   Scene() = default;
@@ -34,7 +29,8 @@ public:
   ~Scene() = default;
 
   /** Applies all of a commit, or none of it. */
-  Refusal apply(const Commit &commit, const Reader::Images &images, std::vector<Result> &results);
+  Refusal apply(const Commit &commit, const Reader::Images &images, const Reader::Texts &texts,
+                std::vector<Result> &results);
   void input(const ScrollBy &, std::vector<Result> &results);
   void input(const ScrollTo &, std::vector<Result> &results);
   void input(const Fling &, std::vector<Result> &results);
@@ -49,6 +45,7 @@ public:
   [[nodiscard]] bool moving() const;
   [[nodiscard]] std::span<const float> commands() const { return picture_.commands; }
   [[nodiscard]] const std::vector<Image> &images() const { return picture_.images; }
+  [[nodiscard]] const Run &text(std::uint32_t id) const { return *picture_.text.at(id); }
   [[nodiscard]] const Size &size() const { return size_; }
   [[nodiscard]] bool contains(std::uint32_t layer) const { return picture_.layers.contains(layer); }
   [[nodiscard]] bool omits(std::uint32_t layer) const { return omitted_.contains(layer); }

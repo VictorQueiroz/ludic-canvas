@@ -14,6 +14,7 @@ import type { PaintedLayer } from '../../runtime/presence/origin.ts';
 import type { Part } from './messages.ts';
 import {
   above,
+  blurs,
   clocked,
   covers,
   extentOf,
@@ -158,6 +159,7 @@ export class CompositorFields implements FieldCarrier {
   #free(id: number) {
     const layers = this.#layers;
     if (!layers.has(id)) return true;
+    if (blurs(layers, id)) return false;
     // One browser animation moves an editor, so only one layer around it may move.
     for (let up = layers.get(id)?.parent; up; up = layers.get(up)?.parent)
       if (this.#motion.restsAt(up, placing) > -Infinity) return false;
@@ -316,7 +318,7 @@ export class CompositorFields implements FieldCarrier {
   }
   /** Whether a layer can have a canvas, which lies over everything in the picture, all the way. */
   #fits({ id, dpr, clip }: PaintedLayer, part: Part, shown: readonly Shown[]) {
-    if (part.width * part.height * part.scale * part.scale * 4 > largest) return false;
+    if (blurs(this.#layers, id) || part.width * part.height * part.scale * part.scale * 4 > largest) return false;
     const whole = { x: part.x / dpr, y: part.y / dpr, w: part.width / dpr, h: part.height / dpr };
     const way = shown.flatMap(({ time, matrix }) => {
       const box = layerBounds(matrix, whole);

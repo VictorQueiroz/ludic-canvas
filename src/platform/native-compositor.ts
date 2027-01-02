@@ -31,24 +31,19 @@ const background: Rgba = [16 / 255, 22 / 255, 32 / 255, 1];
 const moved = ['anchorX', 'anchorY', 'translateX', 'translateY', 'scaleX', 'scaleY', 'rotation'] as const;
 
 class LayerRenderer extends CommandRenderer {
-  readonly #missing = new Set<string>();
   constructor(submit: (frame: DrawFrame) => void) {
-    super(submit, { version: 2, motion: 'layers', surfaceTreatments: true, arcs: true });
+    super(submit, {
+      version: 2,
+      motion: 'layers',
+      surfaceTreatments: true,
+      effects: true,
+      arcs: true,
+      textSpans: true,
+    });
   }
   override begin(...size: Parameters<CommandRenderer['begin']>) {
     super.begin(...size);
     this.rect(0, 0, size[0], size[1], background);
-  }
-  innerGlow() {
-    this.#miss('innerGlow');
-  }
-  backdrop() {
-    this.#miss('backdropBlur');
-  }
-  #miss(feature: string) {
-    if (this.#missing.has(feature)) return;
-    this.#missing.add(feature);
-    console.warn(`[ludic-canvas] The compositor does not draw ${feature}`);
   }
 }
 

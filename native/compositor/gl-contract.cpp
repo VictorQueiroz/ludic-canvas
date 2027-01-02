@@ -3,6 +3,7 @@
 //   gl-contract <EGL library> [OpenGL ES library]
 #include "check.hpp"
 #include "executor.hpp"
+#include "glyphs.hpp"
 #include "offscreen.hpp"
 
 #include <array>
@@ -64,7 +65,7 @@ std::unique_ptr<Painter> openPainter(Picture &picture) {
   functions.DeleteTextures = drop<&gl::Functions::DeleteTextures>;
   functions.DeleteBuffers = drop<&gl::Functions::DeleteBuffers>;
   functions.DeleteFramebuffers = drop<&gl::Functions::DeleteFramebuffers>;
-  return GlPainter::create(std::move(surface), functions);
+  return GlPainter::create(std::move(surface), functions, std::make_unique<GlyphAtlas>(functions));
 }
 
 using Color = std::array<int, 4>;
@@ -185,7 +186,6 @@ void images(Root &root) {
   expect(root.present(1).at(21, 25) == Color{40, 0, 0, 255});
 }
 
-/** Overlapping shapes fade as one, at any depth. */
 /** A browser uploads a decoded image itself and hands over the texture. */
 void adoptsATexture(Root &root) {
   const auto filled = [] {
@@ -212,6 +212,7 @@ void adoptsATexture(Root &root) {
   expect(live == before);
 }
 
+/** Overlapping shapes fade as one, at any depth. */
 void groups(Root &root) {
   Writer frame;
   open(frame, 1, {.opacity = 0.5F});
@@ -302,6 +303,134 @@ void placement(Root &root) {
   root.compositor.receive(std::move(commit));
   const auto &p = root.present(0);
   expect(p.at(20, 20) == white && p.at(39, 39) == white && p.at(19, 20) == clear && p.at(40, 39) == clear);
+}
+
+/** A backdrop with square corners. */
+Writer &blur(Writer &frame, float x, float y, float w, float h, float sigma, float opacity = 1) {
+  return frame.write(DrawOp::backdrop, {x, y, w, h, 0, 0, 0, opacity, sigma, 0, 0, 0, 0, 4096});
+}
+
+/** A backdrop blurs what is already drawn, and nothing outside its shape. */
+void backdrops(Root &root) {
+  const auto halves = [] {
+    Writer frame;
+    box(frame, 0, 0, 50, 100, {1, 0, 0, 1});
+    box(frame, 50, 0, 50, 100, {0, 0, 1, 1});
+    return frame;
+  };
+  // What the shader's seven samples give for the first blue pixel.
+  const Color mixed{93, 0, 162, 255};
+  const auto sharp = [](const Picture &p) { return p.at(48, 10) == red && p.at(51, 10) == blue; };
+  auto plain = halves();
+  blur(plain, 20, 20, 60, 60, 4);
+  box(plain, 45, 70, 10, 5);
+  const auto blurred = root.show(plain);
+  expect(near(blurred.at(50, 50), mixed, 4) && blurred.at(45, 50)[2] > 10 && sharp(blurred));
+  expect(near(blurred.at(25, 50), red) && near(blurred.at(75, 50), blue) && blurred.at(50, 72) == white);
+  // A layer that fades or cuts still sees what is below it.
+  for (const auto &layer : {Layer{.opacity = 0.5F}, Layer{.x = 20, .y = 20, .w = 60, .h = 60, .radius = 10, .clip = true}}) {
+    auto frame = halves();
+    open(frame, 1, layer);
+    blur(frame, 20 - layer.x, 20 - layer.y, 60, 60, 4);
+    frame.close();
+    const auto &p = root.show(frame);
+    expect(p.at(45, 50)[2] > 5 && near(p.at(25, 50), red, 2) && sharp(p));
+  }
+  // The next copy is right too after glyphs, which use another texture.
+  root.image(7, {255, 255, 255, 255});
+  Writer again;
+  box(again, 0, 0, 100, 100, {1, 0, 0, 1});
+  blur(again, 10, 10, 20, 20, 4);
+  again.write(DrawOp::glyph, {40, 10, 10, 10, 1, 1, 1, 1, 0, 0, 1, 1, 0, 4});
+  box(again, 0, 50, 100, 50, {0, 1, 0, 1});
+  blur(again, 10, 60, 80, 30, 4);
+  again.write(DrawOp::glyph, {60, 10, 10, 10, 1, 1, 1, 1, 0, 0, 1, 1, 0, 4});
+  const auto &next = root.show(again, {7});
+  expect(near(next.at(50, 75), {0, 255, 0, 255}) && near(next.at(20, 20), red));
+  expect(next.at(45, 15) == white && next.at(65, 15) == white);
+  // Its copy follows the size of the surface.
+  Commit commit;
+  commit.sequence = ++root.sequence;
+  commit.size = {.width = 100, .height = 100, .pixelWidth = 200, .pixelHeight = 200};
+  commit.commands = plain.data;
+  root.compositor.receive(std::move(commit));
+  const auto &large = root.present(0);
+  expect(near(large.at(100, 100), mixed, 4) && large.at(97, 20) == red && large.at(102, 20) == blue);
+}
+
+/** An inner glow is brightest at its center, and stays inside its shape. */
+void innerGlows(Root &root) {
+  Writer frame;
+  frame.write(DrawOp::innerGlow, {10, 20, 60, 60, 1, 1, 1, 1, 30, 30, 10, 0, 0, 4096});
+  // The next one has another light, and a floor that never fades.
+  frame.write(DrawOp::innerGlow, {75, 20, 20, 60, 1, 1, 1, 1, 10, 0, 5, 0.5F, 0, 4096});
+  const auto &p = root.show(frame);
+  expect(near(p.at(40, 50), white, 3) && std::abs(p.at(50, 50)[3] - 155) < 12 && p.at(67, 50)[3] < 12);
+  expect(p.at(5, 50) == clear && p.at(40, 15) == clear && near(p.at(85, 75), {128, 128, 128, 128}, 2));
+}
+
+/** Every glyph is a full square of its size, except glyph 0. Glyph 2 is red, whatever color the text has. */
+struct Squares final : Font {
+  mutable int drawn = 0;
+  float side;
+  explicit Squares(float size) : side(size) {}
+  [[nodiscard]] GlyphPicture draw(std::uint16_t glyph, float scale, float, int) const override {
+    drawn++;
+    if (glyph == 0)
+      return {};
+    const int size = static_cast<int>(side * scale);
+    GlyphPicture picture{.top = -size, .width = size, .height = size, .colored = glyph == 2, .pixels = {}};
+    const std::uint8_t other = glyph == 2 ? 0 : 255;
+    for (int pixel = 0; pixel < size * size; pixel++)
+      picture.pixels.insert(picture.pixels.end(), {255, other, other, 255});
+    return picture;
+  }
+};
+
+/** Runs that a platform has shaped. */
+void textRuns(Root &root) {
+  const auto font = std::make_shared<Squares>(10.0F);
+  const auto add = [&](std::uint32_t id, std::vector<Glyph> glyphs) {
+    Run run;
+    run.fragments.push_back({.font = font, .size = 10, .emphasis = false, .glyphs = std::move(glyphs)});
+    run.fragments.push_back({.font = font, .size = 10, .emphasis = true, .glyphs = {{.id = 1, .x = 60, .y = 10}}});
+    root.compositor.receive(AddText{.id = id, .run = std::make_shared<const Run>(std::move(run))});
+  };
+  const auto write = [](Writer &frame, float id, float x, float y, float scale = 1, float fragment = 0) {
+    frame.write(DrawOp::textRun,
+                {id, x, y, scale, 0, 0, 1, 1, 0.5F, 0.5F, 0.5F, 0.5F, fragment == 0 ? 0.0F : 2.0F, fragment});
+  };
+  add(1, {{.id = 1, .x = 0, .y = 10}, {.id = 0, .x = 20, .y = 10}, {.id = 2, .x = 30, .y = 10}});
+  Writer frame;
+  write(frame, 1, 10.1F, 10.4F);
+  write(frame, 1, 5, 40, 2, 1);
+  write(frame, 1, 10, 80, 1, 2);
+  const Color half{128, 128, 128, 128};
+  const auto &p = root.show(frame);
+  // Whole pixels, whatever the position.
+  expect(p.at(10, 10) == blue && p.at(19, 19) == blue && p.at(9, 15) == clear && p.at(20, 15) == clear);
+  expect(p.at(45, 15) == red && p.at(33, 15) == clear && near(p.at(75, 15), half));
+  expect(p.at(5, 40) == blue && p.at(24, 59) == blue && p.at(25, 50) == clear && p.at(75, 50) == red);
+  expect(near(p.at(75, 85), half) && p.at(15, 85) == clear);
+  // The picture keeps a run that the application has let go, and its glyphs are not drawn again.
+  const int drawn = font->drawn;
+  root.compositor.receive(ReleaseText{1});
+  expect(root.present(1).at(15, 15) == blue && font->drawn == drawn);
+  // A turned glyph lies around its own origin: one square right of and above (50, 50), turned by a quarter.
+  add(2, {{.id = 1, .x = 50, .y = 50}});
+  Writer turned;
+  open(turned, 1, {.rotation = std::numbers::pi_v<float> / 2});
+  write(turned, 2, 0, 0, 1, 1);
+  turned.close();
+  const auto &q = root.show(turned);
+  expect(near(q.at(55, 55), blue) && q.at(45, 55) == clear && q.at(55, 45) == clear);
+  // More sizes than the atlas keeps.
+  for (int step = 0; step < 90; step++) {
+    Writer many;
+    write(many, 2, 0, 0, 20 + (static_cast<float>(step) / 100), 1);
+    write(many, 2, -40, -40, 1, 1);
+    expect(root.show(many).at(15, 5) == blue);
+  }
 }
 
 /** A layer can show on a surface of its own, and the picture leaves it out meanwhile. */
@@ -435,7 +564,8 @@ int main(int count, char **arguments) {
   if (!drawsAtAll())
     return 1;
   expect(live == 0);
-  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, apart, once, manyShapes}) {
+  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, backdrops, innerGlows,
+                           textRuns, apart, once, manyShapes}) {
     {
       Root root;
       test(root);

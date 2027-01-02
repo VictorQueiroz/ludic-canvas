@@ -128,8 +128,30 @@ const clipped: Paint = (context, { photo }, { x, y, s, color }) => {
 const one: Paint = (context, _assets, { x, y, s, color }) =>
   context.rect(x(20.5), y(20.5), s(120), s(80), color(0.9, 0.3, 0.6), s(16));
 
+const effects: Paint = (context, _assets, { x, y, s, color }) => {
+  const round = treated(0, [s(12), s(12), s(12), s(12)]);
+  for (let stripe = 0; stripe < 10; stripe++)
+    context.rect(x(stripe * 20), y(0), s(10), s(200), stripe % 2 ? color(1, 0.8, 0.1) : color(0.1, 0.5, 1));
+  context.backdrop?.(x(20), y(20), s(90), s(70), round, s(6), color(0, 0, 0)[3]);
+  context.surface?.(x(20), y(20), s(90), s(70), color(1, 1, 1, 0.2), color(1, 1, 1, 0.2), round, 0);
+  // Over the first one, and up to the edge of the picture.
+  context.backdrop?.(
+    x(90),
+    y(70),
+    s(110),
+    s(50),
+    treated(1, [s(20), s(4), s(0), s(9)]),
+    s(2.5),
+    color(0, 0, 0, 0.7)[3],
+  );
+  const dark = color(0.05, 0.05, 0.1);
+  context.surface?.(x(10), y(130), s(80), s(60), dark, dark, round, 0);
+  context.innerGlow?.(x(10), y(130), s(80), s(60), color(0.3, 0.9, 1), round, [s(20), s(15), s(18), 0.1], 0);
+  context.innerGlow?.(x(110), y(130), s(80), s(60), color(1, 0.4, 0.2), round, [s(40), s(60), s(25), 0.25], s(10));
+};
+
 const moved: Place = { x: 7.25, y: 11.5, scale: 0.85, opacity: 1 };
-const all = { boxes, pictures, lights, surfaces, clipped };
+const all = { boxes, pictures, lights, surfaces, clipped, effects };
 export const scenes: Scene[] = [
   ...Object.entries(all).map(([name, paint]): Scene => ({ name, paint, time: 1234 })),
   // The same through a layer that moves and scales its content.

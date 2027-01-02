@@ -90,8 +90,10 @@ fields and scrollbars move in the same transaction as the picture. The differenc
   never returns cannot react to its window's close button.
 - Accessibility reports an element where the application last painted it. A region that the
   window has scrolled meanwhile is ahead of that. Text fields are exact.
-- Text comes from font atlases. `nativeText` needs the Skia host.
-- `backdropBlur` and `innerGlow` are not drawn, and a warning says so once.
+- Text comes from font atlases unless `nativeText` is on, as in the host above. The pixels of such text
+  match Skia's on the same Mac. Turned or very large text is filtered, and differs from it. Small emoji on a
+  Retina display fill their place in the line, where Skia draws them too small.
+- A layer with a rounded clip blurs what is below it only if it has drawn nothing of its own yet.
 - A region stops at its ends, without a rubber band. Trackpad momentum still works, because
   macOS sends it as scrolling.
 - Nested regions, sideways regions, and regions with `onWheel` or `scrollContent` scroll
@@ -673,8 +675,8 @@ custom caret rectangles to screen points for range queries; AppKit still
 owns text input and composition for the native editors.
 
 The macOS proof host defaults to the atlas path. Pass `nativeText: true`
-to `createNativeUI` to shape with Core Text and draw positioned glyphs
-through Skia instead. Use installed font names or leave the family empty
+to `createNativeUI` to shape with Core Text instead. Skia or the compositor then
+draws the positioned glyphs. Use installed font names or leave the family empty
 for the system font. Font metrics and wrapping can differ from atlas
 text. The native path supports line limits, emphasis, shadow and selection;
 use plain text without uppercase transformation or rich markup for selection.

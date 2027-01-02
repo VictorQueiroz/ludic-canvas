@@ -98,7 +98,7 @@ WebAssembly to JavaScript for every graphics call, and about 60 KB compressed fo
 
 A TypeScript renderer is removed only when its replacement:
 
-1. draws everything it draws. Backdrop blur, inner glow and platform-shaped text are missing today;
+1. draws everything it draws. Browsers have no platform-shaped text today;
 2. matches its pixels within the limits used today, including on a supplied context and after a lost one;
 3. is no slower on real devices, including a phone, as
    [#134](https://github.com/VictorQueiroz/ludic-canvas/issues/134) requires;

@@ -1,26 +1,7 @@
-import { CommandRenderer, type CommandRendererOptions, type DrawFrame } from '../../platform/commands.ts';
+import { CommandRenderer, type DrawFrame } from '../../platform/commands.ts';
 import type { TextureResource } from '../../platform/contracts.ts';
 import type { Tile, TileContent, TileRaster, TileStats } from '../native-tiles.ts';
 import type { ToWorker } from './protocol.ts';
-
-/** Writes pictures for the worker, and says what it leaves out. */
-export class PictureRenderer extends CommandRenderer {
-  readonly #missing: (feature: string) => void;
-  constructor(
-    submit: (frame: DrawFrame) => void,
-    missing: (feature: string) => void,
-    options: Pick<CommandRendererOptions, 'motion'> = {},
-  ) {
-    super(submit, { version: 2, surfaceTreatments: true, arcs: true, ...options });
-    this.#missing = missing;
-  }
-  innerGlow() {
-    this.#missing('innerGlow');
-  }
-  backdrop() {
-    this.#missing('backdropBlur');
-  }
-}
 
 interface WorkerTile extends Tile {
   readonly id: number;
@@ -29,7 +10,6 @@ type Message = Extract<ToWorker, { type: 'tile' | 'drop-tiles' }>;
 interface Options {
   send: (message: Message, transfer?: Transferable[]) => void;
   imageIds: (resources: readonly TextureResource[]) => number[];
-  missing: (feature: string) => void;
   /** Tiles are on the screen. */
   changed: () => void;
 }
@@ -47,10 +27,14 @@ export class CompositorTiles implements TileRaster {
   }
 
   draw({ width, height, exact, time, paint }: TileContent, old: Tile | undefined, stats: TileStats): Tile {
-    const { send, imageIds, missing } = this.#options;
+    const { send, imageIds } = this.#options;
     const sent: DrawFrame[] = [];
     // Nothing is left from the tile before, so every layer is written in full.
-    const batch = new PictureRenderer((frame) => sent.push(frame), missing);
+    const batch = new CommandRenderer((frame) => sent.push(frame), {
+      version: 2,
+      surfaceTreatments: true,
+      arcs: true,
+    });
     batch.begin(exact.width, exact.height, time, width, height);
     try {
       paint(batch);

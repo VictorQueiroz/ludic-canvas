@@ -36,7 +36,7 @@ export function record(): Message[] {
   });
   const layer = 1;
   for (const [index, { time = 0, place = still, paint, motion }] of scenes.entries()) {
-    const renderer = new RecordingRenderer({ version: 2, surfaceTreatments: true, arcs: true });
+    const renderer = new RecordingRenderer({ version: 2, surfaceTreatments: true, effects: true, arcs: true });
     renderer.begin(size, size, time / 1000);
     renderer.openLayer?.(layer, {
       ...{ x: place.x, y: place.y, w: size, h: size, anchorX: 0, anchorY: 0, opacity: place.opacity },

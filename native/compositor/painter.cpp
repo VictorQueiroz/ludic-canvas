@@ -12,11 +12,13 @@ namespace lc::compositor {
 namespace {
 // The shader's modes and vertex layout, from src/gfx/batch.ts.
 constexpr float fillMode = 0, ringMode = 1, imageMode = 2, glyphMode = 3, glowMode = 4, lineMode = 5,
-                gradientMode = 6, surfaceMode = 7;
+                gradientMode = 6, surfaceMode = 7, innerGlowMode = 8, backdropMode = 9;
 constexpr std::size_t floats = 18, maximumQuads = 8192;
 constexpr std::array<int, 6> sizes{2, 2, 4, 4, 4, 2};
 constexpr std::array<const char *, 6> names{"a_pos", "a_uv", "a_color", "a_params", "a_shape", "a_local"};
 constexpr float treated = 4096;
+// The browser's limit for the copy that a backdrop needs.
+constexpr std::int64_t maximumSnapshot = std::int64_t{16} * 1024 * 1024;
 
 DrawOp operation(float code) { return static_cast<DrawOp>(code); }
 
@@ -39,18 +41,22 @@ Rect clipped(const Transform &place, const Rect &inherited, Scene::Record r) {
 }
 } // namespace
 
-std::unique_ptr<Painter> GlPainter::create(std::unique_ptr<Surface> surface, const gl::Functions &functions) {
-  std::unique_ptr<GlPainter> painter(new GlPainter(std::move(surface), functions));
+std::unique_ptr<Painter> GlPainter::create(std::unique_ptr<Surface> surface, const gl::Functions &functions,
+                                           std::unique_ptr<Glyphs> glyphs) {
+  std::unique_ptr<GlPainter> painter(new GlPainter(std::move(surface), functions, std::move(glyphs)));
   if (!painter->initialize())
     return {};
   return painter;
 }
 
-GlPainter::GlPainter(std::unique_ptr<Surface> surface, const gl::Functions &functions)
-    : surface_(std::move(surface)), gl_(functions) {}
+GlPainter::GlPainter(std::unique_ptr<Surface> surface, const gl::Functions &functions,
+                     std::unique_ptr<Glyphs> glyphs)
+    : surface_(std::move(surface)), gl_(functions), glyphs_(std::move(glyphs)) {}
 
 GlPainter::~GlPainter() {
   release(0);
+  if (snapshot_ != 0)
+    gl_.DeleteTextures(1, &snapshot_);
   gl_.DeleteTextures(1, &blank_);
   gl_.DeleteBuffers(static_cast<int>(buffers_.size()), buffers_.data());
   gl_.DeleteProgram(program_);
@@ -78,6 +84,7 @@ bool GlPainter::initialize() {
   gl_.UseProgram(program_);
   viewport_ = gl_.GetUniformLocation(program_, "u_viewport");
   time_ = gl_.GetUniformLocation(program_, "u_time");
+  lightAt_ = gl_.GetUniformLocation(program_, "u_light");
   int unit = 0;
   for (const char *name : {"u_image", "u_font0", "u_font1", "u_font2", "u_font3"})
     gl_.Uniform1i(gl_.GetUniformLocation(program_, name), unit++);
@@ -201,12 +208,17 @@ bool GlPainter::capture(const Scene &scene, const Capture &capture) {
 void GlPainter::start(int width, int height, const Rect &shown, double now) {
   if (width != width_ || height != height_) {
     release(0);
+    if (snapshot_ != 0)
+      gl_.DeleteTextures(1, &snapshot_);
+    snapshot_ = 0;
     width_ = width;
     height_ = height;
   }
   surface_->resize(width_, height_);
   counts_ = {};
   quads_ = 0;
+  if (glyphs_)
+    glyphs_->begin();
   // An upload since the last picture may have changed a unit, or reused a deleted name.
   bound_.fill(0);
   wanted_.fill(0);
@@ -214,6 +226,7 @@ void GlPainter::start(int width, int height, const Rect &shown, double now) {
   gl_.Uniform2f(viewport_, static_cast<float>(width_), static_cast<float>(height_));
   gl_.Uniform1f(time_, static_cast<float>(now / 1000));
   clip_ = shown;
+  painted_.assign(1, false);
   begin(0);
   scissor(shown);
   gl_.Clear(gl::colorBufferBit);
@@ -238,6 +251,8 @@ bool GlPainter::draw(const Scene &scene, std::size_t from, std::size_t to, const
     } else if (op == DrawOp::clip) {
       clip(levels, record);
       deepest = std::max(deepest, depth_);
+    } else if (op == DrawOp::textRun) {
+      text(scene, level, record);
     } else if (const auto drawn = shape(level.place, record, scene.images())) {
       emit(*drawn, level.alpha, level.current);
     }
@@ -281,7 +296,9 @@ bool GlPainter::open(const Scene &scene, std::vector<Level> &levels, Scene::Reco
     if (content.shapes == 0)
       return false;
     // One shape fades alike on its own.
-    if (cut || content.shapes > 1) {
+    // What is behind a backdrop is not on the layer's own texture, so its shapes fade on their own, as in the
+    // browser. A cut layer's first backdrop finds it below.
+    if (cut || (content.shapes > 1 && !content.backdrop)) {
       level.pass = Pass{.region = content.bounds.intersect(inside).pixels(),
                         .alpha = level.alpha,
                         .cut = cut,
@@ -299,6 +316,8 @@ bool GlPainter::open(const Scene &scene, std::vector<Level> &levels, Scene::Reco
 void GlPainter::divert(const Pass &pass) {
   flush();
   begin(depth_ + 1);
+  painted_.resize(depth_);
+  painted_.push_back(false);
   scissor(pass.region);
   gl_.Clear(gl::colorBufferBit);
   counts_.passes++;
@@ -388,11 +407,19 @@ GlPainter::Content GlPainter::measure(const Scene &scene, std::span<const float>
       levels.pop_back();
     } else if (op == DrawOp::clip) {
       level.current = clipped(level.place, level.inherited, record);
+    } else if (op == DrawOp::textRun) {
+      const auto seen = textBounds(scene, level.place, record).intersect(level.current);
+      if (!seen.empty()) {
+        result.bounds = result.bounds.join(seen);
+        // Its glyphs may overlap.
+        result.shapes += 2;
+      }
     } else if (const auto drawn = shape(level.place, record, scene.images())) {
       const auto seen = bounds(*drawn).intersect(level.current);
       if (!seen.empty()) {
         result.bounds = result.bounds.join(seen);
         result.shapes++;
+        result.backdrop |= drawn->params[0] == backdropMode;
       }
     }
     return 0;
@@ -423,6 +450,16 @@ std::optional<GlPainter::Shape> GlPainter::shape(const Transform &place, Scene::
                   .bottom = r[2] + r[4] + r[tail + 6]};
   };
   switch (operation(r[0])) {
+  case DrawOp::innerGlow:
+    surface(14, -r[13]);
+    result.params[0] = innerGlowMode;
+    result.light = {r[9] * scale, r[10] * scale, r[11] * scale, r[12]};
+    break;
+  case DrawOp::backdrop:
+    surface(14, 0);
+    result.params[0] = backdropMode;
+    result.light = {0, 0, r[9] * scale, r[9] * scale};
+    break;
   case DrawOp::rect:
     if (r[11] >= treated)
       surface(11, 0);
@@ -512,7 +549,11 @@ Rect GlPainter::bounds(const Shape &shape) {
 void GlPainter::emit(const Shape &shape, float alpha, const Rect &region) {
   if (bounds(shape).intersect(region).empty())
     return;
+  if (shape.params[0] == backdropMode && !copyBehind(shape, region))
+    return;
   clip(region);
+  if (shape.params[0] == innerGlowMode)
+    light(shape.light);
   // A shape needs up to three quads, all with the same textures.
   if (quads_ + 3 > maximumQuads)
     flush();
@@ -578,12 +619,132 @@ void GlPainter::begin(std::size_t depth) {
   gl_.BindFramebuffer(gl::framebuffer, depth == 0 ? 0 : targets_[depth - 1].framebuffer);
 }
 
+namespace {
+/** The fragments that a record draws: one of them, counted from 1, or all. */
+std::span<const Run::Fragment> fragments(const Run &run, Scene::Record r) {
+  const std::span all(run.fragments);
+  return r[14] == 0 ? all : all.subspan(static_cast<std::size_t>(r[14]) - 1, 1);
+}
+/** Larger glyphs are stretched from this many pixels. */
+constexpr float largestGlyph = 256, farEdge = 4096;
+
+/** The luminance of a premultiplied color, in eight steps. */
+int toneOf(const std::array<float, 4> &color) {
+  const auto linear = [&](std::size_t channel) {
+    const float value = std::clamp(color.at(channel) / color[3], 0.0F, 1.0F);
+    return value <= 0.04045F ? value / 12.92F : std::pow((value + 0.055F) / 1.055F, 2.4F);
+  };
+  const float light = (0.2126F * linear(0)) + (0.7152F * linear(1)) + (0.0722F * linear(2));
+  const float shown = light <= 0.0031308F ? light * 12.92F : (1.055F * std::pow(light, 1 / 2.4F)) - 0.055F;
+  return std::min(7, static_cast<int>(shown * 255) / 32);
+}
+} // namespace
+
+Rect GlPainter::textBounds(const Scene &scene, const Transform &place, Scene::Record r) {
+  Rect result;
+  if (r[8] <= 0 && r[12] <= 0)
+    return result;
+  const auto at = place.of({.a = r[4], .d = r[4], .x = r[2], .y = r[3]});
+  for (const auto &fragment : fragments(scene.text(static_cast<std::uint32_t>(r[1])), r))
+    for (const auto &glyph : fragment.glyphs)
+      // No face draws further than this from a glyph's origin, or nearly none.
+      result = result.join(at.bounds(Rect{.left = glyph.x, .top = glyph.y, .right = glyph.x, .bottom = glyph.y}.grow(
+          fragment.size * 2)));
+  return result;
+}
+
+void GlPainter::text(const Scene &scene, const Level &level, Scene::Record r) {
+  if (!glyphs_)
+    return;
+  const auto at = level.place.of({.a = r[4], .d = r[4], .x = r[2], .y = r[3]});
+  const float scale = at.scale();
+  if (!(scale > 0))
+    return;
+  const Color normal{r[5], r[6], r[7], r[8]}, emphasis{r[9], r[10], r[11], r[12]};
+  // Glyphs that stand upright are drawn pixel by pixel. Others are filtered.
+  const bool upright = at.a > 0 && at.a == at.d && at.b == 0 && at.c == 0;
+  for (const auto &fragment : fragments(scene.text(static_cast<std::uint32_t>(r[1])), r)) {
+    const Color &color = fragment.emphasis ? emphasis : normal;
+    if (color[3] <= 0 || !(fragment.size > 0))
+      continue;
+    const float drawn = std::min(scale, largestGlyph / fragment.size);
+    const int tone = toneOf(color);
+    for (const auto &glyph : fragment.glyphs) {
+      const float x = (at.a * glyph.x) + (at.c * glyph.y) + at.x, y = (at.b * glyph.x) + (at.d * glyph.y) + at.y;
+      if (Rect{.left = x, .top = y, .right = x, .bottom = y}.grow(fragment.size * scale * 2)
+              .intersect(level.current)
+              .empty())
+        continue;
+      const bool exact = upright && drawn == scale;
+      // The nearest quarter of a pixel across, and the nearest pixel down.
+      const float quarters = exact ? std::floor((x * 4) + 0.5F) : 0;
+      const float left = std::floor(quarters / 4);
+      const auto *placed =
+          glyphs_->find(fragment.font, glyph.id, drawn, static_cast<int>(quarters - (left * 4)), tone);
+      if (placed == nullptr)
+        continue;
+      Shape shape{.place = {.x = left, .y = std::floor(y + 0.5F)}, .box = placed->box, .pad = 0, .top = color};
+      if (!exact)
+        shape.place = at.of({.a = 1 / drawn, .d = 1 / drawn, .x = glyph.x, .y = glyph.y});
+      if (placed->colored)
+        shape.top.fill(color[3]);
+      shape.bottom = shape.top;
+      shape.params = {imageMode};
+      // Far edges leave the corners alone.
+      shape.shape = {farEdge, farEdge, 0, 0};
+      shape.uv = placed->uv;
+      shape.texture = placed->page;
+      emit(shape, level.alpha, level.current);
+    }
+  }
+}
+
 void GlPainter::image(unsigned texture) {
   if (wanted_[0] == texture)
     return;
   if (wanted_[0] != 0)
     flush();
   wanted_[0] = texture;
+}
+
+void GlPainter::light(const Color &light) {
+  if (light == wantedLight_)
+    return;
+  flush();
+  wantedLight_ = light;
+}
+
+bool GlPainter::copyBehind(const Shape &shape, const Rect &region) {
+  const auto width = static_cast<float>(width_), height = static_cast<float>(height_);
+  // Each sample reaches two sigmas, and a filtered one the next pixel too.
+  const float reach = (2 * shape.light[3]) + 2;
+  const Rect area = bounds(shape)
+                        .intersect(region)
+                        .grow(reach)
+                        .intersect({.left = 0, .top = 0, .right = width, .bottom = height})
+                        .pixels();
+  if (area.empty() || std::int64_t{width_} * height_ > maximumSnapshot || std::max(width_, height_) > maximumSize_)
+    return false;
+  flush();
+  if (snapshot_ == 0)
+    snapshot_ = texture(width_, height_, nullptr);
+  // A layer that has drawn nothing yet shows what is below it.
+  std::size_t from = depth_;
+  while (from > 0 && !painted_[from])
+    from--;
+  if (from != depth_)
+    gl_.BindFramebuffer(gl::framebuffer, from == 0 ? 0 : targets_[from - 1].framebuffer);
+  // The copy goes to the active unit, and a texture that is bound already does not make its own active.
+  gl_.ActiveTexture(gl::texture0);
+  bind(0, snapshot_);
+  const int left = static_cast<int>(area.left), bottom = height_ - static_cast<int>(area.bottom);
+  gl_.CopyTexSubImage2D(gl::texture2d, 0, left, bottom, left, bottom, static_cast<int>(area.right - area.left),
+                        static_cast<int>(area.bottom - area.top));
+  if (from != depth_)
+    gl_.BindFramebuffer(gl::framebuffer, depth_ == 0 ? 0 : targets_[depth_ - 1].framebuffer);
+  image(snapshot_);
+  light({width, height, shape.light[2], shape.light[3]});
+  return true;
 }
 
 float GlPainter::unit(unsigned texture) {
@@ -627,6 +788,11 @@ void GlPainter::flush() {
   for (std::size_t unit = 0; unit < wanted_.size(); unit++)
     bind(unit, wanted_.at(unit) == 0 ? blank_ : wanted_.at(unit));
   wanted_[0] = 0;
+  if (light_ != wantedLight_) {
+    light_ = wantedLight_;
+    gl_.Uniform4f(lightAt_, light_[0], light_[1], light_[2], light_[3]);
+  }
+  painted_[depth_] = true;
   scissor(clip_);
   gl_.BufferData(gl::arrayBuffer, static_cast<std::intptr_t>(quads_ * 4 * floats * sizeof(float)), vertices_.data(),
                  gl::streamDraw);

@@ -31,6 +31,7 @@ constexpr int linear = 0x2601, clampToEdge = 0x812F;
   X(void, Uniform1i, (int location, int value))                                                              \
   X(void, Uniform1f, (int location, float value))                                                            \
   X(void, Uniform2f, (int location, float x, float y))                                                       \
+  X(void, Uniform4f, (int location, float x, float y, float z, float w))                                      \
   X(void, GenBuffers, (int count, unsigned *names))                                                          \
   X(void, BindBuffer, (unsigned target, unsigned buffer))                                                    \
   X(void, BufferData, (unsigned target, std::intptr_t size, const void *data, unsigned usage))               \
@@ -45,6 +46,11 @@ constexpr int linear = 0x2601, clampToEdge = 0x812F;
   X(void, TexImage2D,                                                                                        \
     (unsigned target, int level, int internal, int width, int height, int border, unsigned format,           \
      unsigned type, const void *pixels))                                                                     \
+  X(void, TexSubImage2D,                                                                                     \
+    (unsigned target, int level, int x, int y, int width, int height, unsigned format, unsigned type,        \
+     const void *pixels))                                                                                    \
+  X(void, CopyTexSubImage2D,                                                                                 \
+    (unsigned target, int level, int x, int y, int left, int bottom, int width, int height))                 \
   X(void, TexParameteri, (unsigned target, unsigned name, int value))                                        \
   X(void, DeleteTextures, (int count, const unsigned *names))                                                \
   X(void, GenFramebuffers, (int count, unsigned *names))                                                     \

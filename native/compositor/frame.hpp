@@ -28,7 +28,9 @@ enum class DrawOp : std::uint8_t {
   textRun,
   layerOpen,
   layerReuse,
-  layerClose
+  layerClose,
+  innerGlow,
+  backdrop
 };
 
 /** Why a frame cannot replace the one before it. */
@@ -41,6 +43,7 @@ enum class Refusal : std::uint8_t {
   surfaceHeader,
   surfaceRadius,
   surfaceJoin,
+  surfaceEffect,
   layerHeader,
   duplicateLayer,
   unmatchedClose,
@@ -77,6 +80,8 @@ constexpr const char *describe(Refusal refusal) {
     return "Invalid surface radius";
   case Refusal::surfaceJoin:
     return "Invalid surface join padding";
+  case Refusal::surfaceEffect:
+    return "Invalid inner glow or backdrop";
   case Refusal::layerHeader:
     return "Invalid layer header";
   case Refusal::duplicateLayer:
@@ -185,14 +190,23 @@ private:
     return value >= 1 && value <= 0xffffff && std::floor(value) == value;
   }
 
+  static bool effect(Record record) { return record[0] > static_cast<float>(DrawOp::layerClose); }
+
+  /** An inner glow has its center, sigma, floor and edge fade before its shape, and a backdrop its sigma. */
+  static Refusal light(Record record) {
+    const bool glow = record[0] == static_cast<float>(DrawOp::innerGlow);
+    const bool valid = glow ? record[11] > 0 && record[12] >= 0 && record[12] <= 1 && record[13] >= 0 : record[9] > 0;
+    return valid ? surface(record) : Refusal::surfaceEffect;
+  }
+
   // Version 2 may carry surface version 1 in the reserved shape tail. Check the float header before
   // converting it.
   static Refusal surface(Record record) {
-    const bool gradient = record[0] == static_cast<float>(DrawOp::gradient);
+    const bool tail = record[0] == static_cast<float>(DrawOp::gradient) || effect(record);
     const bool ring = record[0] == static_cast<float>(DrawOp::ring);
-    const auto shape = record.subspan(gradient ? 14 : 11);
+    const auto shape = record.subspan(tail ? 14 : 11);
     if (shape[0] == 0)
-      return Refusal::none;
+      return effect(record) ? Refusal::surfaceHeader : Refusal::none;
     const float w = record[3], h = record[4];
     if (shape[0] < 4096 || shape[0] >= 8192 || std::floor(shape[0]) != shape[0] || w <= 0 || h <= 0 ||
         shape[5] < 0 || shape[6] < 0 || (ring && record[10] <= 0))
@@ -278,7 +292,7 @@ private:
       if (!std::isfinite(field))
         return Refusal::notFinite;
     const float code = record[0];
-    const auto last = next_.version == 2 ? DrawOp::layerClose : DrawOp::textRun;
+    const auto last = next_.version == 2 ? DrawOp::backdrop : DrawOp::textRun;
     if (code < 0 || code > static_cast<float>(last) || std::floor(code) != code)
       return Refusal::operation;
     const auto at = next_.commands.size();
@@ -288,6 +302,9 @@ private:
     case DrawOp::ring:
     case DrawOp::gradient:
       return next_.version == 2 ? surface(record) : Refusal::none;
+    case DrawOp::innerGlow:
+    case DrawOp::backdrop:
+      return light(record);
     case DrawOp::image:
     case DrawOp::glyph:
       return image(record, at, retained);

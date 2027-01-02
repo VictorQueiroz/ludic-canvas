@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   above,
+  blurs,
   clocked,
   covers,
   extentOf,
@@ -17,6 +18,7 @@ import { DrawOp } from '../src/platform/draw-ops.ts';
 import { layerTransform } from '../src/platform/layer-geometry.ts';
 
 const white = [1, 1, 1, 1] as const;
+const none = { left: 0, right: 0, top: 0, bottom: 0 };
 const layer = (more: Partial<LayerProperties> = {}) => ({
   ...{ x: 0, y: 0, w: 50, h: 50, anchorX: 0, anchorY: 0, opacity: 1, translateX: 0, translateY: 0 },
   ...{ scaleX: 1, scaleY: 1, rotation: 0, cornerRadius: 0, clip: false },
@@ -24,7 +26,7 @@ const layer = (more: Partial<LayerProperties> = {}) => ({
 });
 const poses: Poses = (_, header) => [layerTransform(headerOf(header), 1)];
 function picture(draw: (renderer: RecordingRenderer) => void) {
-  const renderer = new RecordingRenderer({ version: 2 });
+  const renderer = new RecordingRenderer({ version: 2, surfaceTreatments: true, effects: true });
   renderer.begin(400, 200, 0);
   draw(renderer);
   renderer.end();
@@ -106,6 +108,22 @@ it('keeps the layers that a later picture only names', () => {
   expect([...layers.keys()].sort()).toEqual([0, 1, 2]);
   expect(layers.get(2)?.parent).toBe(1);
   expect(extentOf(layers, 1, poses)).toEqual({ x: -1, y: -1, w: 82, h: 62 });
+});
+
+it('knows layers that blur what is behind them', () => {
+  const layers = readLayers(
+    picture((to) => {
+      to.openLayer?.(1, layer());
+      to.openLayer?.(2, layer());
+      to.backdrop?.(10, 20, 30, 40, { flags: 4096, radii: [0, 0, 0, 0], overhang: none }, 4, 1);
+      to.closeLayer?.();
+      to.closeLayer?.();
+      to.openLayer?.(3, layer());
+      to.closeLayer?.();
+    }),
+  );
+  expect([1, 2, 3].map((id) => blurs(layers, id))).toEqual([true, true, false]);
+  expect(extentOf(layers, 2, poses)).toEqual({ x: 9, y: 19, w: 32, h: 42 });
 });
 
 it('knows layers that change by themselves', () => {

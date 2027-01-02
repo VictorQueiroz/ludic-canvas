@@ -1,5 +1,5 @@
 import type { LiveImageSource, TextureUploader } from '../../gfx/textures.ts';
-import type { DrawFrame } from '../../platform/commands.ts';
+import { CommandRenderer, type DrawFrame } from '../../platform/commands.ts';
 import type {
   LayerAnimationEvent,
   LayerProperties,
@@ -17,7 +17,7 @@ import { connectCompositor, type Link, type LinkOptions } from './link.ts';
 import type { Result } from './messages.ts';
 import { readLayers, type Layers } from './picture.ts';
 import type { Unsupported } from './protocol.ts';
-import { CompositorTiles, PictureRenderer } from './tiles.ts';
+import { CompositorTiles } from './tiles.ts';
 
 export interface SurfaceEvents {
   /** Everything uploaded is gone. */
@@ -46,20 +46,19 @@ function copyPixels(source: LiveImageSource) {
   return copy.transferToImageBitmap();
 }
 
-class LayerRenderer extends PictureRenderer {
+class LayerRenderer extends CommandRenderer {
   readonly #background: Rgba | undefined;
   readonly carriesEditors: (layer: number) => boolean;
   constructor(
     submit: (frame: DrawFrame) => void,
     background: Rgba | undefined,
-    missing: (feature: string) => void,
     carriesEditors: (layer: number) => boolean,
   ) {
-    super(submit, missing, { motion: 'layers' });
+    super(submit, { version: 2, motion: 'layers', surfaceTreatments: true, effects: true, arcs: true });
     this.#background = background;
     this.carriesEditors = carriesEditors;
   }
-  override begin(...size: Parameters<PictureRenderer['begin']>) {
+  override begin(...size: Parameters<CommandRenderer['begin']>) {
     super.begin(...size);
     if (this.#background) this.rect(0, 0, size[0], size[1], this.#background);
   }
@@ -81,7 +80,6 @@ export class CompositorSurface {
   readonly #events: SurfaceEvents;
   readonly #background: Rgba | undefined;
   readonly #motion = new LayerAnimations();
-  readonly #missing = new Set<string>();
   #reports: LayerAnimationEvent[] = [];
   #shown: Picture | undefined;
   #sequence = 0;
@@ -144,7 +142,6 @@ export class CompositorSurface {
     this.tiles = new CompositorTiles({
       send: link.send,
       imageIds: (resources) => this.#imageIds(resources),
-      missing: this.#warn,
       changed: events.changed,
     });
     anchor.after(canvas);
@@ -171,7 +168,6 @@ export class CompositorSurface {
     return new LayerRenderer(
       (frame) => this.#submit(frame),
       this.#background,
-      this.#warn,
       (layer) => this.fields.carries(layer),
     );
   }
@@ -237,11 +233,6 @@ export class CompositorSurface {
     this.#canvas.remove();
   }
 
-  readonly #warn = (feature: string) => {
-    if (this.#missing.has(feature)) return;
-    this.#missing.add(feature);
-    console.warn(`[ludic-canvas] The compositor does not draw ${feature}`);
-  };
   readonly #visibility = () => this.#link.send({ type: 'visible', visible: document.visibilityState === 'visible' });
   #sample() {
     this.#motion.sample(performance.now());

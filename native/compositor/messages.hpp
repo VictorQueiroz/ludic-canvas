@@ -5,6 +5,7 @@
 
 #include "frame.hpp"
 #include "motion/channels.hpp"
+#include "run.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -87,6 +88,16 @@ struct ReleaseImage {
   std::uint32_t id = 0;
 };
 
+/** A run for later commits, under an id that no other run has had. */
+struct AddText {
+  std::uint32_t id = 0;
+  std::shared_ptr<const Run> run;
+};
+/** As ReleaseImage. */
+struct ReleaseText {
+  std::uint32_t id = 0;
+};
+
 /** Input. It can come from any thread, so it may meet a commit that has just removed its region. It then
  * has no effect. */
 struct ScrollBy {
@@ -137,7 +148,8 @@ struct Present {
 };
 
 using Message =
-    std::variant<Commit, AddImage, ReleaseImage, ScrollBy, ScrollTo, Fling, ReduceMotion, Omit, Capture, Sketch, Present>;
+    std::variant<Commit, AddImage, ReleaseImage, AddText, ReleaseText, ScrollBy, ScrollTo, Fling, ReduceMotion, Omit,
+                 Capture, Sketch, Present>;
 
 struct Accepted {
   std::uint64_t sequence = 0;
