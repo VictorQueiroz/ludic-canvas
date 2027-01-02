@@ -9,10 +9,11 @@ test('a press goes to the control that was found, also when others move in front
     let focused = 'nothing';
     const canvas = document.querySelector('canvas');
     canvas?.addEventListener('ludic-controls', (event) => {
-      if (!(event instanceof CustomEvent)) return;
+      const list: unknown = event instanceof CustomEvent ? event.detail : undefined;
+      if (!Array.isArray(list)) return;
       asked++;
       for (const label of asked < 2 ? ['Sites'] : ['Marker', 'Sites'])
-        event.detail.push({ role: 'button', label, x: 0, y: 0, width: 10, height: 10, focus: () => (focused = label) });
+        list.push({ role: 'button', label, x: 0, y: 0, width: 10, height: 10, focus: () => (focused = label) });
     });
     addEventListener('keydown', () => {
       pressed.push(focused);
