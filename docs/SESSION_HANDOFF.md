@@ -1,4 +1,19 @@
-# Session handoff — 2027-01-01
+# Session handoff — 2027-01-02
+
+## 2027-01-02 Published 0.21.0
+
+| State        | Revision                                                             |
+| ------------ | -------------------------------------------------------------------- |
+| npm `latest` | 0.21.0, tag and `gitHead` `1065a22e1ec8c5f9e97291ba1f96790884783a3d` |
+| Website      | Not deployed again, and not checked against 0.21.0                   |
+
+- **0.19.0 and 0.20.0 were never published.** A changeset reached `main` after their version commit was prepared, so the
+  workflow prepared another version instead of publishing. 0.21.0 contains both. Before merging the release pull
+  request, check that the merged tree has no changeset left, and leave auto-merge off.
+- **Release verifier.** It passed for the tag, registry metadata, tarball and the standalone survey. Provenance was read
+  as metadata; its signature was not checked.
+- **Published consumers.** The counter, both starters and the survey passed in development and production in headless
+  Chromium on macOS, at 0.21.0. Firefox, WebKit and a rollback were not tried with the published package.
 
 ## 2027-01-01 Published 0.18.0, rollback and live site
 
