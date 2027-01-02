@@ -35,6 +35,8 @@ private:
     HWND handle = nullptr;
     /** The parts of its window style that cannot change. */
     DWORD style = 0;
+    /** What tools call it. */
+    std::optional<std::string> label;
     /** What its font was made from. */
     std::wstring family;
     int size = 0;

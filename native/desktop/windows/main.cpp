@@ -14,8 +14,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <deque>
-#include <iostream>
 #include <map>
 #include <mutex>
 #include <system_error>
@@ -189,7 +189,8 @@ int main(int argc, char **argv) {
   try {
     return start({argv + 1, argv + argc});
   } catch (const std::exception &error) {
-    std::cerr << error.what() << '\n';
+    std::fputs(error.what(), stderr);
+    std::fputs("\n", stderr);
     return 1;
   }
 }

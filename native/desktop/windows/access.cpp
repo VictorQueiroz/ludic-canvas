@@ -109,7 +109,7 @@ public:
   // IRawElementProviderSimple
   HRESULT STDMETHODCALLTYPE get_ProviderOptions(ProviderOptions *result) override {
     // The calls come on the window's thread.
-    *result = std::bit_cast<ProviderOptions>(int{ProviderOptions_ServerSideProvider} | int{ProviderOptions_UseComThreading});
+    *result = std::bit_cast<ProviderOptions>(unsigned{ProviderOptions_ServerSideProvider} | unsigned{ProviderOptions_UseComThreading});
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetPatternProvider(PATTERNID pattern, IUnknown **result) override {
@@ -444,8 +444,9 @@ void AccessTree::name(HWND control, const std::string &label) {
     return;
   Microsoft::WRL::ComPtr<IAccPropServices> service;
   service.Attach(static_cast<IAccPropServices *>(made));
-  service->SetHwndPropStr(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME,
-                          wide(label).c_str());
+  // The first is for UI Automation, and the second for tools that use its predecessor.
+  for (const auto &property : {Name_Property_GUID, PROPID_ACC_NAME})
+    service->SetHwndPropStr(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, property, wide(label).c_str());
 }
 
 void AccessTree::announce(const std::string &text) {

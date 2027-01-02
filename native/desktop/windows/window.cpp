@@ -631,7 +631,10 @@ void Win32Window::show() {
       make(field, node);
     fill(field, node);
     // Tools find it by the application's name for it.
-    AccessTree::name(field.handle, node.text(tag::label));
+    if (const auto &label = node.text(tag::label); field.label != label) {
+      AccessTree::name(field.handle, label);
+      field.label = label;
+    }
     // The order of the Tab key.
     SetWindowPos(field.handle, before, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW);
     before = field.handle;

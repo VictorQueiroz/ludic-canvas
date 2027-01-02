@@ -60,7 +60,11 @@ function Heard([string]$line, [int]$times = 1) {
 }
 function Find([string]$name) {
   $wanted = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
-  Wait "an element $name" { $top.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $wanted) }
+  try { Wait "an element $name" { $top.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $wanted) } }
+  catch {
+    $all = $top.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    throw "$_ It has: $(@($all | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" }) -join ', ')"
+  }
 }
 function Pattern($element, $pattern) { $element.GetCurrentPattern($pattern::Pattern) }
 function Click([string]$name) {
