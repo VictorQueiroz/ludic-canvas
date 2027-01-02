@@ -15,6 +15,7 @@ mkdir -p build/native/ci
   ninja --version
   python3 --version
   node --version
+  node tools/native/angle.mjs --recipe
   # CMake's cached paths must match the restoring workspace.
   pwd -P
 } | tee build/native/ci/toolchain.txt

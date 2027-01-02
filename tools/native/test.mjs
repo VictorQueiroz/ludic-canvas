@@ -48,9 +48,11 @@ for (const target of ['hermes', 'wasm'])
     },
   });
 const compiler = join(root, '.toolchain/native/hermes-build/bin/hermes');
-execFileSync(compiler, ['-O', '-emit-binary', '-out', join(output, 'contract.hbc'), join(output, 'hermes.js')], {
-  stdio: 'inherit',
-});
+execFileSync(
+  compiler,
+  ['-O', '-Xes6-block-scoping', '-emit-binary', '-out', join(output, 'contract.hbc'), join(output, 'hermes.js')],
+  { stdio: 'inherit' },
+);
 const native = parseJson(
   execFileSync(join(root, 'build/native/app/ludic-contract'), [join(output, 'contract.hbc')], {
     encoding: 'utf8',

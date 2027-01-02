@@ -76,9 +76,10 @@ project and portable entry points without DOM libs. Native changes also require
 evidence. Preserve the separation between native contract tests and actual
 platform/editor/device qualification.
 The `native-macos` CI job builds and tests on macOS 26 ARM64, including
-`npm run native:test:host`, which needs a logged-in macOS GUI session when you
+`npm run native:test:host` and the compositor's host, which need a logged-in macOS GUI session when you
 run it yourself. It covers actual AppKit controls with injected window
 notifications; it does not qualify physical application switching or IME use.
+The `native-windows` job builds ANGLE with `npm run native:angle` and runs the compositor's drawing tests with it.
 
 First-party C++ and Objective-C++ target C++23 and compile with
 `-Wall -Wextra -pedantic -Werror`. Pass each new target to `lc_strict_warnings`

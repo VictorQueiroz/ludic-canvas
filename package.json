@@ -1,6 +1,6 @@
 {
   "name": "ludic-canvas",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "React interfaces for browser games, powered by Yoga WebAssembly and WebGL.",
   "type": "module",
   "license": "MIT",
@@ -112,6 +112,8 @@
     "native:build": "node tools/native/build.mjs",
     "native:test": "node tools/native/test.mjs",
     "native:test:host": "node tools/native/test-host.mjs",
+    "native:angle": "node tools/native/angle.mjs",
+    "native:test:compositor": "node tools/native/test-compositor.mjs",
     "precommit": "lint-staged"
   },
   "peerDependencies": {
