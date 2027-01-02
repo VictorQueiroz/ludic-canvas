@@ -618,10 +618,12 @@ say whether WebKit scrolls then.
   picture with 36. WebKit often shows rows before their fields, in up to five of the
   six pictures. Chrome did so for one picture in 3 of 36 recordings.
 - **New content is a frame or two late.** A tile keeps its old pixels until then.
-- **Open: black tiles in Chromium with software rendering.** On GitHub's Linux machines, 12 of
-  580 pages opened with every tile but the first one black, and it stayed so until the content
-  changed. It did not happen in 700 openings on a Mac, also with software rendering. The cause is not
-  known. The compositor does not run without a graphics card unless it is told to.
+- **Chromium copies a tile through the whole canvas.** With software rendering on GitHub's Linux
+  machines, some pages opened with several tiles black, and they stayed so until the content changed.
+  In each case that was logged, the browser's graphics process had no buffer behind the WebGL canvas
+  for that frame, so what was drawn in it was lost. Bitmaps made from the canvas itself gave 39 such
+  pages of 2,000. Taking the whole canvas first and cutting the tile from that gave none of 2,000.
+  Why that helps is not proven. Firefox and WebKit copy straight from the canvas.
 - **A layer that passes over a region makes it scroll in the canvas.** If the page is blocked
   before it can arrange that, the layer passes under the tiles.
 
