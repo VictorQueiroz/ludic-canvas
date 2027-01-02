@@ -209,6 +209,8 @@ for (const [virtual, distance] of [
   test(`a virtual ${virtual} has the rows that a scroll passes`, async ({ page }) => {
     await open(page);
     await page.evaluate((virtual) => window.list.change({ virtual }), virtual);
+    // The region before it also shows its first row, and would leave the input to nobody.
+    await page.waitForFunction((virtual) => window.list.placed(virtual), virtual);
     await expect.poll(() => offsetShown(page)).toBe(0);
     const [from, to] = await page.evaluate(async (virtual) => {
       // Two pages at once, which is farther than the rows that a still region has.

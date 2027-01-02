@@ -2,20 +2,13 @@ import { test, expect } from '@playwright/test';
 import { decodeScreenshot } from './rendered-pixels.ts';
 import { present } from '../../src/present.ts';
 import { graphicsReport, observeAdapter } from './graphics-report.ts';
+import { webgpuArgs } from './graphics-args.ts';
 
 const hardware = process.env.LUDIC_GPU_PROBE === 'hardware';
 const sample = hardware || process.env.LUDIC_GPU_PROBE === 'software';
 test.use({
   launchOptions: {
-    args: hardware
-      ? ['--enable-features=Vulkan', '--use-angle=vulkan', '--enable-unsafe-webgpu']
-      : [
-          '--enable-unsafe-webgpu',
-          '--use-angle=swiftshader',
-          '--use-vulkan=swiftshader',
-          '--enable-features=Vulkan',
-          '--ignore-gpu-blocklist',
-        ],
+    args: hardware ? ['--enable-features=Vulkan', '--use-angle=vulkan', '--enable-unsafe-webgpu'] : webgpuArgs,
   },
 });
 for (let block = 0; block < (sample ? 5 : 1); block++) {

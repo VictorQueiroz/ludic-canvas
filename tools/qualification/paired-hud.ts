@@ -61,7 +61,7 @@ const isRun = object({
 export type Run = Checked<typeof isRun>;
 /** Checks acquired files; `pairedHud` then decides whether each run is eligible. */
 export const isRuns = array(isRun);
-function p95(values: number[], length: number) {
+export function p95(values: number[], length: number) {
   if (values.length !== length || !values.every((v) => Number.isFinite(v) && v >= 0))
     throw new Error('Invalid raw samples');
   const value = [...values].sort((a, b) => a - b)[Math.ceil(length * 0.95) - 1];
