@@ -33,6 +33,7 @@ export class CompositorTiles implements TileRaster {
     const batch = new CommandRenderer((frame) => sent.push(frame), {
       version: 2,
       surfaceTreatments: true,
+      effects: true,
       arcs: true,
     });
     batch.begin(exact.width, exact.height, time, width, height);

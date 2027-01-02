@@ -72,6 +72,26 @@ test('draws the content of a native scroller in the worker, and its fields betwe
   expect(await log(page)).toEqual([]);
 });
 
+test('draws an inner glow on a tile', async ({ page }) => {
+  await open(page);
+  await settled(page);
+  const lit = () => column(page, 260, ['sheet']);
+  expect(await lit()).toEqual([]);
+  await act(page, 'light');
+  await expect.poll(async () => (await lit()).length).toBeGreaterThan(4);
+  const rows = (await marks(page)).filter(([, , height]) => height === 30);
+  const lights = (await lit()).filter(([, , height]) => height > 10);
+  // Each light is round its row's middle, where the mark has its own, and ends before the edge of the row.
+  for (const [, y, height] of rows)
+    expect(lights.some(([, top, size]) => Math.abs(top + size / 2 - y - height / 2) <= 1)).toBe(true);
+  for (const [, , height] of lights) expect(height).toBeLessThan(30);
+  expect((await column(page, 320, ['sheet', 'row'])).every(([color]) => color === 'row')).toBe(true);
+  expect(await page.evaluate(() => window.tiling.scrolls().map(({ presentation }) => presentation))).toEqual([
+    'native',
+  ]);
+  expect(await log(page)).toEqual([]);
+});
+
 test('gives a tile its own part of what the worker drew', async ({ page }) => {
   await open(page);
   await settled(page);

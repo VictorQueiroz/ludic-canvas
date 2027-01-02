@@ -14,10 +14,18 @@ const style = document.createElement('style');
 style.textContent = '[data-ludic-editor] { background: #00ff00 !important }';
 document.head.append(style);
 
-function Row({ index, mark }: { index: number; mark: string }) {
+/** White in the middle of the free part of a row, and gone well before its end. */
+const light = { color: '#ffffff', x: 250, y: 25, sigma: 12, floor: 0 } as const;
+
+function Row({ index, mark, lit }: { index: number; mark: string; lit: boolean }) {
   const [value, setValue] = useState(`row ${index}`);
   return (
-    <View style={{ height: 50, flexDirection: 'row', alignItems: 'center', background: '#2040c0' }}>
+    <View
+      style={{
+        ...{ height: 50, flexDirection: 'row', alignItems: 'center', background: '#2040c0' },
+        innerGlow: lit ? light : undefined,
+      }}
+    >
       <View style={{ width: 20, height: 30, background: mark }} />
       <TextInput
         label={`Field ${index}`}
@@ -42,12 +50,14 @@ function Row({ index, mark }: { index: number; mark: string }) {
 function Scene({ rows }: { rows: number }) {
   const [x, move] = useState(0);
   const [mark, setMark] = useState('#ff00ff');
+  const [lit, setLit] = useState(false);
   const [cover, setCover] = useState(false);
   const [sheet, slide] = useState(0);
   const [shown, show] = useState(true);
   Object.assign(actions, {
     right: () => move(60),
     mark: () => setMark('#ff8800'),
+    light: () => setLit(true),
     cover: () => setCover(true),
     uncover: () => setCover(false),
     slide: () => slide(-320),
@@ -59,7 +69,7 @@ function Scene({ rows }: { rows: number }) {
         {shown && (
           <ScrollArea label="Rows" style={{ height: 300, background: '#804000' }}>
             {Array.from({ length: rows }, (_, index) => (
-              <Row key={index} index={index} mark={mark} />
+              <Row key={index} index={index} mark={mark} lit={lit} />
             ))}
           </ScrollArea>
         )}
