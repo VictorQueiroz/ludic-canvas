@@ -3,6 +3,7 @@ import { control, expect, test, type Page } from '../controls.ts';
 declare global {
   interface Window {
     opened: string[];
+    loss?: WEBGL_lose_context | null;
   }
 }
 const planet = (page: Page) => control(page, 'combobox', { name: 'Planet' });
@@ -165,6 +166,47 @@ test('an element to press has the outline of a control that was turned', async (
   expect(await at(60, -60)).toBe(false);
   expect(await at(70, 0)).toBe(false);
 });
+
+for (const asks of [true, false])
+  test(`no choice arrives while the canvas has lost its context${asks ? '' : ', where the element takes the press'}`, async ({
+    page,
+  }) => {
+    if (asks) await record(page);
+    else await page.addInitScript(() => Reflect.deleteProperty(HTMLSelectElement.prototype, 'showPicker'));
+    await page.addInitScript(() => {
+      const original = Reflect.get(HTMLCanvasElement.prototype, 'getContext') as (...args: unknown[]) => unknown;
+      Reflect.set(HTMLCanvasElement.prototype, 'getContext', function (this: HTMLCanvasElement, ...args: unknown[]) {
+        const context = original.apply(this, args);
+        if (context instanceof WebGLRenderingContext || context instanceof WebGL2RenderingContext)
+          window.loss ??= context.getExtension('WEBGL_lose_context');
+        return context;
+      });
+    });
+    await open(page);
+    await planet(page).focus();
+    const element = elements(page).first();
+    await expect(element).toBeFocused();
+    await page.evaluate(() => window.loss?.loseContext());
+    await expect(element).not.toBeFocused();
+    // A picker that was open can still answer.
+    const answer = () =>
+      element.evaluate((element: HTMLSelectElement) => {
+        element.selectedIndex = 3;
+        element.dispatchEvent(new Event('change'));
+      });
+    await answer();
+    expect(await page.evaluate(() => window.select.state.changes)).toBe(0);
+    await page.evaluate(() => window.loss?.restoreContext());
+    await expect
+      .poll(async () => {
+        await planet(page).focus();
+        return element.evaluate((element) => element.matches(':focus'));
+      })
+      .toBe(true);
+    await expect(element).toHaveValue('earth');
+    await answer();
+    await expect(planet(page)).toHaveInfo({ valueText: 'Mars' });
+  });
 
 test('removing a focused select or its root leaves nothing behind', async ({ page }) => {
   await record(page);

@@ -579,7 +579,9 @@ export class InputSystem extends PointerRouter {
       this.resetHover();
     }
     if (this.#events.signal.aborted) return;
-    if (!enabled) this.#editors.suspend();
+    if (enabled) return;
+    this.#editors.suspend();
+    this.#pickers.suspend();
   }
   afterPaint() {
     if (

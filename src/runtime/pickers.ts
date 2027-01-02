@@ -72,7 +72,9 @@ export class PickerManager {
         const picker = node?.props.picker;
         if (!node || !picker || node.unmounted || node.props.disabled) return;
         const chosen = picker.options[element.selectedIndex];
-        if (chosen && chosen.value !== picker.value) this.#commit(() => picker.onValueChange(chosen.value));
+        // A picker that is open can still answer after the root stopped taking input.
+        if (this.#entries.get(node)?.eligible && chosen && chosen.value !== picker.value)
+          this.#commit(() => picker.onValueChange(chosen.value));
         // The application decides. Show its answer.
         if (!node.unmounted) this.#choose(element, node);
       },
@@ -182,6 +184,14 @@ export class PickerManager {
     return event.target instanceof HTMLSelectElement && event.key !== 'Tab' && event.key !== 'Escape';
   }
 
+  /** Takes no input until the next paint. */
+  suspend() {
+    for (const [node, entry] of this.#entries) {
+      entry.eligible = false;
+      this.#release(node);
+      if (entry.element) property(entry.element, 'inert', true);
+    }
+  }
   /** Follows what was painted. */
   sync(nodes: ReadonlyMap<HostNode, boolean>) {
     for (const node of this.#entries.keys()) if (!nodes.has(node)) this.#remove(node);
