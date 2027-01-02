@@ -16,21 +16,28 @@ interface Query {
 type Scope = Page | Locator | FrameLocator;
 type Position = { x: number; y: number };
 
-/** Runs in the page. Positions become relative to the viewport of its frame. */
-function ask(within: Element, focus: number | undefined) {
+/**
+ * Runs in the page. Positions become relative to the viewport of its frame. Focuses a control that was found before,
+ * unless another one has taken its place in the list since.
+ */
+function ask(within: Element, focus: { info: Info; index: number } | undefined) {
   const found: Info[] = [];
+  let focused = false;
   const canvases = within instanceof HTMLCanvasElement ? [within] : within.querySelectorAll('canvas');
   for (const canvas of canvases) {
     const list: ControlInfo[] = [];
     canvas.dispatchEvent(new CustomEvent('ludic-controls', { detail: list }));
     const { x, y } = canvas.getBoundingClientRect();
     for (const { focus: take, ...info } of list) {
-      if (focus === found.length) take();
+      if (focus?.index === found.length && focus.info.role === info.role && focus.info.label === info.label) {
+        take();
+        focused = true;
+      }
       found.push({ ...info, x: info.x + x, y: info.y + y });
     }
   }
   const { x, y } = within.getBoundingClientRect();
-  return { found, origin: { x, y } };
+  return { found, focused, origin: { x, y } };
 }
 
 export class Control {
@@ -135,8 +142,10 @@ export class Control {
     await this.#page.touchscreen.tap(...(await this.#point()));
   }
   async focus() {
-    const { index } = await this.#find();
-    await this.#within.evaluate(ask, index);
+    await base(async () => {
+      const { focused } = await this.#within.evaluate(ask, await this.#find());
+      if (!focused) throw new Error(`Moved in the list: ${this.toString()}`);
+    }).toPass({ intervals: [20, 50, 100], timeout: 5_000 });
   }
   async press(key: string) {
     await this.focus();
