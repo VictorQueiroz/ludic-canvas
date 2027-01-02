@@ -53,6 +53,7 @@ function Scene() {
     grow: () => move((was) => ({ ...was, translateX: 100, translateY: 60, scale: 1.25 })),
     fade: () => move((was) => ({ ...was, translateX: 200, opacity: 0.5 })),
     quarter: () => move((was) => ({ ...was, translateX: 100, translateY: 50, rotate: Math.PI / 2 })),
+    edge: () => move((was) => ({ ...was, translateX: 100, translateY: 100, rotate: Math.PI / 2 })),
     half: () => move((was) => ({ ...was, translateX: 100, translateY: 50, rotate: Math.PI })),
     nudge: () => nudge(20),
     cover: () => setCover(true),
@@ -100,7 +101,10 @@ function Scene() {
         )}
       </View>
       {cover && (
-        <View style={{ position: 'absolute', left: 300, top: 0, width: 40, height: 200, background: '#ffffff' }} />
+        <View
+          onPress={() => log.push('cover')}
+          style={{ position: 'absolute', left: 300, top: 0, width: 40, height: 200, background: '#ffffff' }}
+        />
       )}
     </View>
   );

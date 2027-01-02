@@ -22,6 +22,8 @@ describe('field lines', () => {
   });
   it('break between characters of scripts without spaces', () => {
     expect(wrapped('日本語テキスト', { width: 30 })).toEqual(['日本語', 'テキス', 'ト']);
+    // A halfwidth mark stays with its letter.
+    expect(wrapped('ﾊﾟﾊﾞ', { width: 30 })).toEqual(['ﾊﾟ', 'ﾊﾞ']);
   });
   it('stay on one line in a single-line field', () => {
     expect(wrapped('alpha beta gamma', { wrap: false })).toEqual(['alpha beta gamma']);
@@ -137,5 +139,6 @@ it('finds words, paragraphs and direction', () => {
   expect(wordAt('', 0)).toEqual([0, 0]);
   expect(paragraphAt('ab\ncd\nef', 4)).toEqual([3, 5]);
   expect(paragraphAt('ab', 0)).toEqual([0, 2]);
+  expect(paragraphAt('\nab', 0)).toEqual([0, 0]);
   expect([isRtl('123 שלום'), isRtl('abc שלום'), isRtl(''), isRtl('abc', 'rtl')]).toEqual([true, false, false, true]);
 });

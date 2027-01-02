@@ -52,12 +52,12 @@ test('a field and the pixels around it move together, without a canvas of their 
   await act(page, 'slow');
   await act(page, 'right');
   let furthest = 0;
-  for (let i = 0; i < 8; i++) {
+  // A fast machine takes eight pictures before it has gone anywhere.
+  for (let i = 0; i < 8 || furthest < 60; i++) {
     const seen = await marks(page);
     expect(apart(seen)).toBeLessThanOrEqual(1);
     furthest = Math.max(furthest, seen.field.left ?? 0);
   }
-  expect(furthest).toBeGreaterThan(45);
   expect(await surfaces(page)).toBe(0);
   await rests(page, 240);
   await expect.poll(() => marks(page)).toMatchObject({ pixels: { left: 220, right: 240 }, field: { left: 240 } });
@@ -307,4 +307,31 @@ test('a field keeps its text and can be edited after a worker fails while it mov
   await expect
     .poll(async () => marks(page), { timeout: 8000 })
     .toMatchObject({ pixels: { left: 20, right: 40 }, field: { left: 40 } });
+});
+
+test('a control over a focused field takes its own presses', async ({ page }) => {
+  await open(page);
+  await act(page, 'right', 'cover');
+  await rests(page, 240);
+  await page.mouse.click(260, 35);
+  await expect(first(page)).toBeFocused();
+  await page.mouse.click(320, 35);
+  await expect.poll(() => page.evaluate(() => window.fields.log)).toEqual(['cover']);
+});
+
+test('the input of a turned field takes no touches where its region hides it', async ({ page }) => {
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  test.skip(!coarse, 'Only there does the input take the pointer.');
+  await open(page);
+  await act(page, 'edge');
+  // The field goes from 105 to 225, and the region ends at 210.
+  await expect.poll(async () => (await first(page).boundingBox()).y, { timeout: 8000 }).toBeCloseTo(105, 0);
+  const box = await first(page).boundingBox();
+  const x = box.x + box.width / 2;
+  await page.mouse.click(x, 150);
+  await expect(first(page)).toBeFocused();
+  const at = (y: number) =>
+    page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.matches('[data-ludic-editor]'), [x, y] as const);
+  expect(await at(200)).toBe(true);
+  expect(await at(218)).toBe(false);
 });

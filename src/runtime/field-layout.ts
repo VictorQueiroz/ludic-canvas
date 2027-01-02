@@ -20,7 +20,7 @@ export interface FieldShape {
 
 // Where a line may end: after spaces or a hyphen, and around characters of scripts written without spaces.
 const pieces =
-  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]\p{M}*|[^\s\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}-]*-?[^\S\n]*/gu;
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}][\p{M}\uff9e\uff9f]*|[^\s\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}-]*-?[^\S\n]*/gu;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const words = new Intl.Segmenter(undefined, { granularity: 'word' });
 
@@ -194,5 +194,6 @@ export function wordAt(text: string, offset: number): [start: number, end: numbe
 /** The lines of text between newlines around an offset. */
 export function paragraphAt(text: string, offset: number): [start: number, end: number] {
   const end = text.indexOf('\n', offset);
-  return [text.lastIndexOf('\n', offset - 1) + 1, end < 0 ? text.length : end];
+  // Before the first character there is nothing to search, but a negative place counts as the first one.
+  return [offset ? text.lastIndexOf('\n', offset - 1) + 1 : 0, end < 0 ? text.length : end];
 }

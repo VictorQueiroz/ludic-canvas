@@ -13,6 +13,8 @@ declare global {
       editor(): NonNullable<Window['editing']['handles'][string]['current']>;
     };
     detachedEditor: Element;
+    /** Where the last text that was drawn ends, and the last rectangle starts. */
+    inked: { text: number; rect: number };
   }
 }
 
@@ -583,6 +585,46 @@ test('hints stay dismissed when the browser says that the pointer left for what 
   }, at);
   await page.mouse.move(at.clientX, y + height + 24);
   expect(await hint()).toBeUndefined();
+});
+
+test('the caret follows the drawn letters where a canvas cannot space them itself', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { prototype } = CanvasRenderingContext2D;
+    Reflect.deleteProperty(prototype, 'letterSpacing');
+    const { fillText, fillRect } = prototype;
+    window.inked = { text: 0, rect: 0 };
+    prototype.fillText = function (text, x, y) {
+      window.inked.text = x + this.measureText(text).width;
+      fillText.call(this, text, x, y);
+    };
+    prototype.fillRect = function (x, y, width, height) {
+      window.inked.rect = x;
+      fillRect.call(this, x, y, width, height);
+    };
+  });
+  await page.reload();
+  await expect(control(page.locator('#first'), 'textbox', { name: 'Last field', exact: true })).toHaveValue('Last');
+  await page.evaluate(() => window.firstForm().controls.space(3));
+  const last = control(page.locator('#first'), 'textbox', { name: 'Last field', exact: true });
+  // These move closer together when they are drawn as one.
+  await last.fill('AVAVAVAV');
+  await last.press('End');
+  await expect.poll(() => page.evaluate(() => window.inked.rect - window.inked.text)).toBeCloseTo(3, 1);
+});
+
+test('a wheel that counts in pages scrolls a field by its height', async ({ page }) => {
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  await notes.fill('line\n'.repeat(60));
+  await notes.hover();
+  const top = async () => (await notes.info()).scroll?.[1] ?? 0;
+  const before = await top();
+  const { x, y, width, height } = await notes.boundingBox();
+  const turn = { deltaY: -1, deltaMode: 2, clientX: x + width / 2, clientY: y + height / 2 };
+  await page.evaluate((turn) => {
+    const event = new WheelEvent('wheel', { ...turn, bubbles: true, cancelable: true });
+    document.elementFromPoint(turn.clientX, turn.clientY)?.dispatchEvent(event);
+  }, turn);
+  await expect.poll(async () => before - (await top())).toBeCloseTo(height, 0);
 });
 
 test('text after a tab shows where the browser puts it in its own fields', async ({ page }) => {

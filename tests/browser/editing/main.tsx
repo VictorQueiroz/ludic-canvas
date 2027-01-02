@@ -33,6 +33,8 @@ const controls: Record<
     mask(value: boolean): void;
     /** Leaving the first field goes to the last one. */
     pass(value: boolean): void;
+    /** Between the letters of the last field. */
+    space(value: number): void;
   }
 > = {};
 const handles: Record<string, { current: TextInputHandle | null }> = {};
@@ -53,6 +55,7 @@ function Form({ id }: { id: string }) {
   const [playerHidden, hidePlayer] = useState(false);
   const [masked, mask] = useState(false);
   const [passed, pass] = useState(false);
+  const [letterSpacing, space] = useState(0);
   const end = useRef<TextInputHandle>(null);
   const [reject, setReject] = useState(false);
   const [error, setError] = useState('');
@@ -78,6 +81,7 @@ function Form({ id }: { id: string }) {
     hidePlayer,
     mask,
     pass,
+    space,
   };
   handles[id] = handle;
   values[id] = { name, notes, hotkeys, submits };
@@ -119,7 +123,7 @@ function Form({ id }: { id: string }) {
             label="Last field"
             value={last}
             onValueChange={setLast}
-            textStyle={{ fontSize: 24 }}
+            textStyle={{ fontSize: 24, letterSpacing }}
           />
         </ScrollArea>
       </View>

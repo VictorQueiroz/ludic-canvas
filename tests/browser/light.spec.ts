@@ -104,7 +104,9 @@ test('pointer lighting follows text fields, whose selection drags are their own'
     const moves = await page.evaluate(() => window.canvasMoves());
     await page.mouse.down();
     await page.mouse.move(290, y, { steps: 3 });
+    expect(await light(313, y)).toBeLessThan(90);
     await page.mouse.move(313, y);
+    expect(await light(313, y)).toBeGreaterThan(246);
     await page.mouse.up();
     expect(await page.evaluate(() => window.canvasMoves())).toBe(moves);
     await expect(field).toBeFocused();
@@ -113,6 +115,30 @@ test('pointer lighting follows text fields, whose selection drags are their own'
   }
   await page.mouse.move(390, 90);
   expect(await light(313, 90)).toBeCloseTo(26, -1);
+});
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('pointer lighting follows what touches the input of a focused field', async ({ page }, info) => {
+    test.skip(info.project.name !== 'chromium', 'Uses Chromium software adapters');
+    await page.goto('/tests/browser/light/?backend=webgl1&editors');
+    await expect(page.locator('output')).toHaveText('webgl1');
+    const light = sampleLight(page);
+    for (const [label, y] of [
+      ['Name', 40],
+      ['Notes', 90],
+    ] as const) {
+      await control(page, 'textbox', { name: label }).focus();
+      const input = page.locator('[data-ludic-editor]:focus');
+      const touch = { pointerId: 9, pointerType: 'touch', isPrimary: true, buttons: 1, bubbles: true };
+      await input.dispatchEvent('pointerdown', { ...touch, clientX: 290, clientY: y });
+      expect(await light(313, y)).toBeLessThan(90);
+      await input.dispatchEvent('pointermove', { ...touch, clientX: 313, clientY: y });
+      expect(await light(313, y)).toBeGreaterThan(246);
+      await input.dispatchEvent('pointercancel', { ...touch, buttons: 0, clientX: 313, clientY: y });
+      expect(await light(313, y)).toBeCloseTo(26, -1);
+    }
+  });
 });
 
 test('selection capture moves the light without dispatching a canvas drag', async ({ page }, info) => {

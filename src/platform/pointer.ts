@@ -4,6 +4,7 @@ import {
   intersect,
   layerBounds,
   overlapsPresentedClips,
+  presentedOutline,
   unproject,
   type PresentedTransforms,
   type LayerTransform,
@@ -287,6 +288,27 @@ export class PointerRouter {
     this.#readPresentation();
     const matrix = n.hitLayer === undefined ? undefined : this.#transforms?.[n.hitLayer];
     return matrix && n.layerBox ? { box: n.layerBox, matrix } : { box: n.abs, matrix: [1, 0, 0, 1, 0, 0] };
+  }
+  /** The corners of what shows of a node, in its own box as fractions. Empty when nothing does. */
+  protected outlineOf(n: HostNode): [x: number, y: number][] {
+    const { box, matrix } = this.placeOf(n);
+    return presentedOutline(n, box, this.#transforms ?? {}).flatMap(({ x, y }): [number, number][] => {
+      const point = unproject(matrix, x, y);
+      return point ? [[(point.x - box.x) / (box.w || 1), (point.y - box.y) / (box.h || 1)]] : [];
+    });
+  }
+  /** Whether something that takes presses itself lies over a part of a node. */
+  protected covered(n: HostNode, boxOf: (n: HostNode) => Box): boolean {
+    const nodes = this.painter.hitList;
+    const box = boxOf(n);
+    for (let i = nodes.length - 1; i >= 0 && nodes[i] !== n; i--) {
+      const over = nodes[i];
+      if (!over || !(pointerTarget(over) || over.props.editor || over.props.block || over.props.disabled)) continue;
+      let { w, h, ...at } = intersect(boxOf(over), box);
+      if (over.clip) ({ w, h } = intersect(over.clip, { ...at, w, h }));
+      if (w > 0 && h > 0) return true;
+    }
+    return false;
   }
   /** A point of the surface in a node's own layout pixels, through every layer around it. */
   protected pointIn(n: HostNode, x: number, y: number): [x: number, y: number] | undefined {

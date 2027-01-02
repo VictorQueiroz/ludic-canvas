@@ -70,6 +70,10 @@ function hideHighlight(element: Element) {
 export interface FieldPlace extends NodePlace {
   abs: Box;
   clip: Box | undefined;
+  /** The corners of what shows of it, as fractions of its box. */
+  outline: () => [x: number, y: number][];
+  /** Whether another control lies over a part of it. */
+  covered: () => boolean;
 }
 
 /**
@@ -412,7 +416,8 @@ export class EditorManager {
     attribute(element, 'maxlength', props.maxLength === undefined ? undefined : String(props.maxLength));
     const place = this.#placeOf(node);
     const look = this.#look(node);
-    const touch = this.#coarse.matches;
+    // Under another control the canvas finds out who is pressed.
+    const touch = this.#coarse.matches && !place.covered();
     // On touch screens the element is see-through instead of fully transparent, and takes the finger itself. The
     // platform then adds what belongs to it: selection handles, the paste menu and the magnifier.
     const see = touch
@@ -451,9 +456,12 @@ export class EditorManager {
     return size > 0 && size < 16 && this.#coarse.matches ? 16 / size : 1;
   }
   /** The part of the element that shows, after regions around the field have clipped it. */
-  #clip({ abs, clip, matrix }: FieldPlace) {
-    // A turned field would need a polygon. Its input takes touches beyond the region's edge instead.
-    if (!clip || matrix[1] || matrix[2]) return 'none';
+  #clip({ abs, clip, matrix, outline }: FieldPlace) {
+    if (!clip) return 'none';
+    if (matrix[1] || matrix[2]) {
+      const corners = outline().map((corner) => corner.map((part) => `${+(part * 100).toFixed(3)}%`).join(' '));
+      return corners.length ? `polygon(${corners.join()})` : 'inset(50%)';
+    }
     const inset = [clip.y - abs.y, abs.x + abs.w - clip.x - clip.w, abs.y + abs.h - clip.y - clip.h, clip.x - abs.x];
     return `inset(${inset.map((cut, i) => `${(Math.max(0, cut) / ((i % 2 ? abs.w : abs.h) || 1)) * 100}%`).join(' ')})`;
   }
@@ -601,7 +609,12 @@ export class EditorManager {
         // The fields share the ruler, and a layout goes on measuring after another field has used it.
         if (this.#ruling !== measured) this.#prepare(ruler, look, rtl);
         this.#ruling = measured;
-        return ruler.measureText(part).width + (each ? each * [...graphemes.segment(part)].length : 0);
+        if (!each) return ruler.measureText(part).width;
+        // As they are drawn then: one by one, without the kerning between them.
+        return [...graphemes.segment(part)].reduce(
+          (sum, { segment }) => sum + ruler.measureText(segment).width + each,
+          0,
+        );
       },
     };
     if (text.includes('\t')) {

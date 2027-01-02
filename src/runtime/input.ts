@@ -213,7 +213,13 @@ export class InputSystem extends PointerRouter {
       () => this.onActivity(),
       { selection: (typeof selection === 'object' ? selection.color : undefined) ?? 'rgba(41,92,191,0.75)' },
       () => painter.visible[0]?.ctx.invalidate(),
-      (node) => ({ ...this.placeOf(node), abs: this.#placement(node).abs, clip: this.#placement(node).clip }),
+      (node) => ({
+        ...this.placeOf(node),
+        abs: this.#placement(node).abs,
+        clip: this.#placement(node).clip,
+        outline: () => this.outlineOf(node),
+        covered: () => this.covered(node, (n) => this.#placement(n).abs),
+      }),
     );
     const options = { signal: this.#events.signal };
     const listen = <K extends keyof HTMLElementEventMap>(
@@ -244,6 +250,7 @@ export class InputSystem extends PointerRouter {
         this.#tap = undefined;
       const field = this.#editors.dragging;
       if (field) {
+        sample(e);
         const at = this.pointIn(field, ...this.#local(e));
         if (at) this.#editors.drag(...at, e);
         return;
@@ -373,6 +380,17 @@ export class InputSystem extends PointerRouter {
         (this.#native?.containsTarget(target) && !target.hasAttribute('data-ludic-selection-handle')));
     const overlay = (event: PointerEvent) =>
       event.pointerType !== 'touch' && event.isPrimary && tracksHover(event.target);
+    // The input of a focused field can take the pointer. Its light belongs to the canvas all the same.
+    const edits = (event: PointerEvent) =>
+      event.target instanceof HTMLElement && event.target.dataset.ludicEditor !== undefined;
+    const light = (event: PointerEvent) => {
+      if (this.enabled && edits(event)) this.#lighting.update(a11y, event, this.#local(event));
+    };
+    for (const type of ['pointerover', 'pointerdown', 'pointermove', 'pointerup'] as const) listen(a11y, type, light);
+    const dark = (event: PointerEvent) => {
+      if (edits(event)) this.#lighting.release(a11y, event);
+    };
+    for (const type of ['pointerout', 'pointercancel', 'lostpointercapture'] as const) listen(a11y, type, dark);
     // Selection menus and drag handles don't forward hover samples. Watch
     // entry even from an editor or browser-scrolled region within the same container.
     listen(a11y, 'pointerover', (event) => {
@@ -602,8 +620,9 @@ export class InputSystem extends PointerRouter {
       nativeScroll: () => {
         const field = this.#field(e);
         if (!field || e.ctrlKey) return false;
-        const [x, y] = deltaMode ? [e.deltaX * 32, e.deltaY * 32] : [e.deltaX, e.deltaY];
-        const moved = this.#editors.wheel(field, x, y);
+        // In pixels, lines or pages.
+        const [across, down] = deltaMode === 2 ? [field.box.w, field.box.h] : deltaMode ? [32, 32] : [1, 1];
+        const moved = this.#editors.wheel(field, e.deltaX * across, e.deltaY * down);
         if (moved) e.preventDefault();
         return moved;
       },
