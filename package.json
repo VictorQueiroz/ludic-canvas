@@ -112,6 +112,8 @@
     "native:build": "node tools/native/build.mjs",
     "native:test": "node tools/native/test.mjs",
     "native:test:host": "node tools/native/test-host.mjs",
+    "native:build:desktop": "node tools/native/build-desktop.mjs",
+    "native:test:desktop": "node tools/native/test-desktop.mjs",
     "native:angle": "node tools/native/angle.mjs",
     "native:test:compositor": "node tools/native/test-compositor.mjs",
     "precommit": "lint-staged"

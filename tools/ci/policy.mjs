@@ -4,7 +4,7 @@ import { get, isArray, isObject } from '../lib/json.ts';
 /** @typedef {{ group: string; required: unknown; result: unknown; accepted: boolean }} CheckRow */
 /** @typedef {{ passed: boolean; errors: string[]; rows: CheckRow[] }} CheckReport */
 
-export const groups = ['verify', 'native-macos', 'native-windows', 'browser-tests', 'browser-webkit'];
+export const groups = ['verify', 'native-linux', 'native-macos', 'native-windows', 'browser-tests', 'browser-webkit'];
 
 const wasmInputs = [
   'native/layout/',

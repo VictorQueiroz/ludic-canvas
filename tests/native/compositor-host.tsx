@@ -1,9 +1,12 @@
-// Runs inside the macOS host of native/compositor, with its test functions. See tools/native/test-compositor.mjs.
+// Runs inside each host of native/compositor, with its test functions. See tools/native/test-compositor.mjs and
+// tools/native/test-desktop.mjs.
 import { useState } from 'react';
 import { Button, createScrollHandle, ScrollArea, Text, TextInput, View } from 'ludic-canvas';
 import { createNativeUI } from 'ludic-canvas/native';
 
 interface TestHost {
+  /** Only a host that shapes text itself has one. */
+  textVersion?: number;
   /** An action of the user at a point: wheel, press, drag, release, activate through
    * accessibility, or `type` with the character `value`. False
    * for a wheel that the window does not take. With a delay in milliseconds, this thread does not wait. */
@@ -139,7 +142,11 @@ async function contract() {
   await until('a press through accessibility', () => presses === 2);
   await until('all of the text', () => text === 'abcdef');
   await scrolledTo(30);
-  // A frame with text that macOS has shaped. The window only scrolls what it shows.
+  if (__ludicNative.textVersion) await nativeText();
+}
+
+/** A frame with text that the host has shaped. The window only scrolls what it shows. */
+async function nativeText() {
   const rows = createScrollHandle();
   const native = createNativeUI({ title: 'Native text', width: 200, height: 120, nativeText: true });
   native.render(
