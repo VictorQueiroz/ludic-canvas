@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace lc::desktop {
 namespace {
@@ -266,6 +267,13 @@ std::optional<LRESULT> Win32Window::handle(UINT message, WPARAM wide, LPARAM nar
   case WM_RBUTTONUP:
     mouse(Pointer::up, 2, wide, narrow);
     return 0;
+  case WM_CAPTURECHANGED:
+    // This also follows each button that went up.
+    if (from<HWND>(narrow) != window_) {
+      interrupted();
+      compose();
+    }
+    return 0;
   case WM_MOUSELEAVE:
     inside_ = false;
     left();
@@ -283,13 +291,14 @@ std::optional<LRESULT> Win32Window::handle(UINT message, WPARAM wide, LPARAM nar
     return {};
   case WM_COMMAND:
     if (HIWORD(wide) == EN_CHANGE)
-      for (const auto &[key, field] : fields_)
+      for (auto &[key, field] : fields_)
         if (field.handle == from<HWND>(narrow)) {
           if (field.replacing)
             break;
           limit(field);
           // The old text may be under the new one.
           InvalidateRect(field.handle, nullptr, TRUE);
+          field.drafted = field.composing;
           edited(key, textOf(field.handle), field.composing);
           break;
         }
@@ -323,6 +332,7 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
     return {};
   auto &field = found->second;
   const bool many = (field.style & ES_MULTILINE) != 0;
+  LRESULT answer = 0;
   switch (message) {
   case WM_SETFOCUS:
     focusChanged(key);
@@ -336,7 +346,11 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
     return {};
   case WM_IME_ENDCOMPOSITION:
     field.composing = false;
-    return {};
+    // The field may still put in the last text.
+    answer = DefSubclassProc(field.handle, message, wide, narrow);
+    if (std::exchange(field.drafted, false))
+      edited(key, textOf(field.handle), false);
+    return answer;
   case WM_MOUSEWHEEL:
   case WM_MOUSEHWHEEL:
     if (many)

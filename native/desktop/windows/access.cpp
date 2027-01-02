@@ -39,6 +39,16 @@ const Node *nodeOf(const Nodes &nodes, std::uint32_t key) {
   return found == nodes.end() || !shown(*found) ? nullptr : &*found;
 }
 
+/** Whether the node shows there. The part that a scrolled list cuts off does not. */
+bool covers(const Node &node, double x, double y) {
+  const auto within = [&](std::uint32_t left, std::uint32_t top, std::uint32_t width, std::uint32_t height) {
+    return x >= node.number(left) && x < node.number(left) + node.number(width) && y >= node.number(top) &&
+           y < node.number(top) + node.number(height);
+  };
+  return shown(node) && within(tag::x, tag::y, tag::width, tag::height) &&
+         (!node.has(tag::clipX) || within(tag::clipX, tag::clipY, tag::clipW, tag::clipH));
+}
+
 /** Zero for the window. */
 std::uint32_t parentOf(const Nodes &nodes, const Node &node) {
   const auto parent = node.parent();
@@ -266,8 +276,7 @@ public:
     std::uint32_t found = 0;
     // The last one is on top.
     for (const auto &node : host->accessNodes())
-      if (shown(node) && left >= node.number(tag::x) && left < node.number(tag::x) + node.number(tag::width) &&
-          top >= node.number(tag::y) && top < node.number(tag::y) + node.number(tag::height))
+      if (covers(node, left, top))
         found = node.key();
     *result = new Provider(link_, found);
     return S_OK;
@@ -412,6 +421,8 @@ void AccessTree::changed() {
     if (shown(node))
       now[node.key()] = {.label = node.text(tag::label),
                          .checked = node.flag(tag::checked),
+                         .selected = node.flag(tag::selected),
+                         .disabled = node.flag(tag::disabled),
                          .value = node.number(tag::valueNow),
                          .parent = parentOf(nodes, node)};
   const auto before = std::exchange(seen_, std::move(now));
@@ -430,6 +441,10 @@ void AccessTree::changed() {
     raise(*provider, UIA_NamePropertyId, old->second.label, each.label);
     raise(*provider, UIA_ToggleToggleStatePropertyId, old->second.checked ? 1 : 0, each.checked ? 1 : 0);
     raise(*provider, UIA_RangeValueValuePropertyId, old->second.value, each.value);
+    raise(*provider, UIA_IsEnabledPropertyId, !old->second.disabled, !each.disabled);
+    raise(*provider, UIA_SelectionItemIsSelectedPropertyId, old->second.selected, each.selected);
+    if (each.selected && !old->second.selected)
+      UiaRaiseAutomationEvent(provider.get(), UIA_SelectionItem_ElementSelectedEventId);
   }
 }
 

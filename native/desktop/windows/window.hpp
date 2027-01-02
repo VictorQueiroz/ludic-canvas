@@ -49,6 +49,8 @@ private:
     std::optional<std::size_t> longest;
     /** An input method is at work in it. */
     bool composing = false;
+    /** The application has last heard of a text that the input method could still change. */
+    bool drafted = false;
     /** The first half of a character had no room, so the second has none either. */
     bool refused = false;
     /** Its text is being replaced. Windows tells of the deletion first, and of the new text after it. */

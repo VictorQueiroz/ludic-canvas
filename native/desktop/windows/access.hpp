@@ -47,7 +47,7 @@ public:
 private:
   struct Seen {
     std::string label;
-    bool checked = false;
+    bool checked = false, selected = false, disabled = false;
     double value = 0;
     std::uint32_t parent = 0;
     bool operator==(const Seen &) const = default;
