@@ -31,6 +31,8 @@ const controls: Record<
     hide(value: boolean): void;
     hidePlayer(value: boolean): void;
     mask(value: boolean): void;
+    /** Leaving the first field goes to the last one. */
+    pass(value: boolean): void;
   }
 > = {};
 const handles: Record<string, { current: TextInputHandle | null }> = {};
@@ -50,6 +52,8 @@ function Form({ id }: { id: string }) {
   const [hidden, hide] = useState(false);
   const [playerHidden, hidePlayer] = useState(false);
   const [masked, mask] = useState(false);
+  const [passed, pass] = useState(false);
+  const end = useRef<TextInputHandle>(null);
   const [reject, setReject] = useState(false);
   const [error, setError] = useState('');
   const [scale, transform] = useState(1);
@@ -73,6 +77,7 @@ function Form({ id }: { id: string }) {
     hide,
     hidePlayer,
     mask,
+    pass,
   };
   handles[id] = handle;
   values[id] = { name, notes, hotkeys, submits };
@@ -85,6 +90,7 @@ function Form({ id }: { id: string }) {
             <TextInput
               id="player"
               ref={handle}
+              onBlur={() => passed && end.current?.focus()}
               label="Player name"
               value={name}
               onValueChange={(value) => {
@@ -107,7 +113,14 @@ function Form({ id }: { id: string }) {
             />
           )}
           <View style={{ height: 190, flexShrink: 0 }} />
-          <TextInput id="last" label="Last field" value={last} onValueChange={setLast} textStyle={{ fontSize: 24 }} />
+          <TextInput
+            id="last"
+            ref={end}
+            label="Last field"
+            value={last}
+            onValueChange={setLast}
+            textStyle={{ fontSize: 24 }}
+          />
         </ScrollArea>
       </View>
       <TextArea label="Notes" value={notes} onValueChange={setNotes} style={{ height: 100, background: '#263d5f' }} />

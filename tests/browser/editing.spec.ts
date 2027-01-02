@@ -498,6 +498,19 @@ test('the painted text follows a finger that scrolls the focused field', async (
   await expect.poll(scroll).toBeGreaterThan(before - 5);
 });
 
+test('a field that is left can hand the focus to another one', async ({ page }) => {
+  await page.evaluate(() => window.firstForm().controls.pass(true));
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
+  const last = control(page.locator('#first'), 'textbox', { name: 'Last field', exact: true });
+  await name.focus();
+  await expect(name).toBeFocused();
+  await page.evaluate(() => window.firstForm().editor().blur());
+  await expect(last).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await expect(last).toHaveValue('Last!');
+});
+
 test('a press in a password never lands inside a character', async ({ page }) => {
   await page.evaluate(() => {
     window.firstForm().controls.mask(true);

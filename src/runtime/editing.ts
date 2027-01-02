@@ -382,7 +382,8 @@ export class EditorManager {
     if (this.#active !== node) return;
     const element = this.#typingFor(node);
     this.#release(node);
-    if (element === document.activeElement) element?.blur();
+    // Told about it, the application may have moved on to another field, which types into the same element.
+    if (!this.#active && element === document.activeElement) element?.blur();
   }
   /** Gives the input what the platform needs to know, and lies it over the field for input methods to find the caret. */
   #describe(node: HostNode, entry: Entry, element: Typing) {
