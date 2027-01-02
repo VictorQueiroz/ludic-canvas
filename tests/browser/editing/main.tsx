@@ -30,6 +30,7 @@ const controls: Record<
     scope(value: boolean): void;
     hide(value: boolean): void;
     hidePlayer(value: boolean): void;
+    mask(value: boolean): void;
   }
 > = {};
 const handles: Record<string, { current: TextInputHandle | null }> = {};
@@ -48,6 +49,7 @@ function Form({ id }: { id: string }) {
   const [show, setShow] = useState(true);
   const [hidden, hide] = useState(false);
   const [playerHidden, hidePlayer] = useState(false);
+  const [masked, mask] = useState(false);
   const [reject, setReject] = useState(false);
   const [error, setError] = useState('');
   const [scale, transform] = useState(1);
@@ -70,6 +72,7 @@ function Form({ id }: { id: string }) {
     scope,
     hide,
     hidePlayer,
+    mask,
   };
   handles[id] = handle;
   values[id] = { name, notes, hotkeys, submits };
@@ -92,6 +95,7 @@ function Form({ id }: { id: string }) {
               disabled={disabled}
               readOnly={readOnly}
               maxLength={40}
+              type={masked ? 'password' : 'text'}
               placeholder="Your name"
               error={error}
               style={{

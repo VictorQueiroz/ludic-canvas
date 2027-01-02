@@ -394,6 +394,41 @@ test('small fields on touch surfaces type into an element with a focus-safe CSS 
   }
 });
 
+test('the wheel scrolls the focused input as far as the painted text', async ({ page }) => {
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  const typing = await notes.typing();
+  await notes.fill('line\n'.repeat(20));
+  const before = (await notes.info()).scroll?.[1] ?? 0;
+  const { x, y } = await notes.boundingBox();
+  await page.evaluate(
+    ([clientX, clientY]) =>
+      document
+        .querySelector('#first canvas')
+        ?.dispatchEvent(new WheelEvent('wheel', { clientX, clientY, deltaY: -60, bubbles: true, cancelable: true })),
+    [x + 40, y + 40] as const,
+  );
+  await expect.poll(async () => (await notes.info()).scroll?.[1]).toBeCloseTo(before - 60, -0.5);
+  const top = (await notes.info()).scroll?.[1] ?? NaN;
+  expect(await typing.evaluate((input) => input.scrollTop)).toBeCloseTo(top, -0.5);
+});
+
+test('a press in a password never lands inside a character', async ({ page }) => {
+  await page.evaluate(() => {
+    window.firstForm().controls.mask(true);
+    window.firstForm().controls.reset('\u{1f600}x');
+  });
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
+  await expect(name).toHaveValue('\u{1f600}x');
+  const box = await name.boundingBox();
+  const places = new Set<number | undefined>();
+  for (let x = 8; x < 50; x += 3) {
+    await page.mouse.click(box.x + x, box.y + box.height / 2);
+    await expect(name).toBeFocused();
+    places.add((await name.info()).selection?.[0]);
+  }
+  expect([...places]).toEqual([0, 2, 3]);
+});
+
 test('a field measures its text with its own font after another one was drawn', async ({ page }) => {
   const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
   const last = control(page.locator('#first'), 'textbox', { name: 'Last field', exact: true });

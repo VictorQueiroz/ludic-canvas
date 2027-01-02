@@ -272,12 +272,15 @@ export class EditorManager {
   #show(node: HostNode, entry: Entry) {
     this.#beat();
     this.#draw(node, entry);
-    // A touch lands on the element, so its text has to be where the picture shows it.
+    this.#align(node, entry);
+  }
+  /** A touch lands on the input, so its text has to be where the picture shows it. */
+  #align(node: HostNode, { scroll }: Entry) {
     const element = this.#active === node ? this.#typingFor(node) : undefined;
     if (!element) return;
     const larger = this.#enlarged(node);
-    element.scrollLeft = entry.scroll[0] * larger;
-    element.scrollTop = entry.scroll[1] * larger;
+    element.scrollLeft = scroll[0] * larger;
+    element.scrollTop = scroll[1] * larger;
   }
   #beat() {
     clearInterval(this.#blink);
@@ -409,7 +412,13 @@ export class EditorManager {
     const look = this.#look(node);
     const lines = this.#lines(node, entry, look);
     const [left, top] = this.#origin(node, entry, look);
-    return lines.offset(x - left, (y - top) / look.height);
+    const offset = lines.offset(x - left, (y - top) / look.height);
+    if (node.props.editor?.type !== 'password') return offset;
+    // A character can take several dots, and the caret cannot go between them.
+    const inside = graphemes.segment(entry.draft).containing(offset);
+    if (!inside) return offset;
+    const { index, segment } = inside;
+    return offset - index < segment.length / 2 ? index : index + segment.length;
   }
   #reach(text: string, offset: number, unit: Unit): [number, number] {
     return unit === 'word' ? wordAt(text, offset) : unit === 'paragraph' ? paragraphAt(text, offset) : [offset, offset];
@@ -423,9 +432,10 @@ export class EditorManager {
     if (!entry?.eligible) return false;
     interruptScrollPath(node);
     const offset = this.#at(node, entry, x, y);
-    const unit = (['character', 'word', 'paragraph'] as const)[(Math.max(1, clicks) - 1) % 3] ?? 'character';
-    const password = node.props.editor?.type === 'password';
-    const [start, end] = this.#reach(entry.draft, offset, password && unit === 'word' ? 'paragraph' : unit);
+    const counted = (['character', 'word', 'paragraph'] as const)[(Math.max(1, clicks) - 1) % 3] ?? 'character';
+    // Where a password's words end is part of the secret.
+    const unit = counted === 'word' && node.props.editor?.type === 'password' ? 'paragraph' : counted;
+    const [start, end] = this.#reach(entry.draft, offset, unit);
     if (event.shiftKey && this.#active === node) {
       const anchor = entry.backward ? entry.end : entry.start;
       this.#drag = { id: event.pointerId, node, from: [anchor, anchor], unit: 'character' };
@@ -486,6 +496,7 @@ export class EditorManager {
     entry.scroll = this.#within(node, entry, [x + dx, y + dy]);
     if (entry.scroll[0] === x && entry.scroll[1] === y) return false;
     this.#draw(node, entry);
+    this.#align(node, entry);
     return true;
   }
 
@@ -588,8 +599,10 @@ export class EditorManager {
     if (!props || !this.images || !(width > 0 && height > 0 && entry.scale > 0)) return;
     const look = this.#look(node);
     const focused = this.#active === node;
+    const before = entry.scroll;
     entry.scroll = entry.follow && focused ? this.#reveal(node, entry, look) : this.#within(node, entry, entry.scroll);
     entry.follow = false;
+    if (focused && !same(entry.scroll, before)) this.#align(node, entry);
     const text = this.#shown(node, entry);
     const hint = text ? '' : (props.placeholder ?? '');
     const { start, end, composing, composed, scroll } = entry;
