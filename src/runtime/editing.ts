@@ -333,6 +333,7 @@ export class EditorManager {
     const { scrollLeft, scrollTop } = element;
     // Setting it to where the picture is says so as well. It can have less room than the picture.
     if (scrollLeft === this.#aligned[0] && scrollTop === this.#aligned[1]) return;
+    this.#aligned = [scrollLeft, scrollTop];
     interruptScrollPath(node);
     const larger = this.#enlarged(node);
     entry.scroll = this.#within(node, entry, [scrollLeft / larger, scrollTop / larger]);

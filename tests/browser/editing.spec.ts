@@ -536,6 +536,20 @@ test('the painted text follows a finger that scrolls the focused field', async (
   await expect.poll(scroll).toBeGreaterThan(before - 5);
 });
 
+test('the painted text follows its input away and back again', async ({ page }) => {
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  const typing = await notes.typing();
+  await notes.fill('line\n'.repeat(40));
+  const scroll = async () => (await notes.info()).scroll?.[1] ?? NaN;
+  await expect.poll(scroll).toBeGreaterThan(200);
+  const before = await scroll();
+  const start = await typing.evaluate((input) => input.scrollTop);
+  for (const by of [-100, 0]) {
+    await typing.evaluate((input, top) => input.scrollTo({ top }), start + by);
+    await expect.poll(async () => Math.abs((await scroll()) - before - by)).toBeLessThan(3);
+  }
+});
+
 test('a field that is left can hand the focus to another one', async ({ page }) => {
   await page.evaluate(() => window.firstForm().controls.pass(true));
   const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
