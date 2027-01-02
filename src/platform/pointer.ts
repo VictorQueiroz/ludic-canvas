@@ -301,16 +301,21 @@ export class PointerRouter {
   }
   /** Whether something that takes presses itself lies over a part of a node. */
   protected covered(n: HostNode, boxOf: (n: HostNode) => Box): boolean {
+    return this.covering(n, boxOf).length > 0;
+  }
+  /** The parts of a node's box where something in front of it takes the presses. */
+  protected covering(n: HostNode, boxOf: (n: HostNode) => Box): Box[] {
     const nodes = this.painter.hitList;
     const box = boxOf(n);
+    const parts: Box[] = [];
     for (let i = nodes.length - 1; i >= 0 && nodes[i] !== n; i--) {
       const over = nodes[i];
       if (!over || !(pointerTarget(over) || over.props.editor || over.props.block || over.props.disabled)) continue;
-      let { w, h, ...at } = intersect(boxOf(over), box);
-      if (over.clip) ({ w, h } = intersect(over.clip, { ...at, w, h }));
-      if (w > 0 && h > 0) return true;
+      let part = intersect(boxOf(over), box);
+      if (over.clip) part = intersect(over.clip, part);
+      if (part.w > 0 && part.h > 0) parts.push(part);
     }
-    return false;
+    return parts;
   }
   /** A point of the surface in a node's own layout pixels, through every layer around it. */
   protected pointIn(n: HostNode, x: number, y: number): [x: number, y: number] | undefined {

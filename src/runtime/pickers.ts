@@ -1,7 +1,7 @@
 import { activeElementFor } from '../browser/focus-scope.ts';
 import { present } from '../present.ts';
 import { attribute, property } from './attributes.ts';
-import type { HostNode } from './nodes.ts';
+import type { Box, HostNode } from './nodes.ts';
 import type { PickerProps } from '../platform/editor-types.ts';
 
 interface Entry {
@@ -9,6 +9,40 @@ interface Entry {
   /** Its own element, in browsers that cannot be asked to open one. */
   element?: HTMLSelectElement;
   css?: string;
+}
+
+/** Where a Select shows on the surface. */
+export interface PickerPlace {
+  abs: Box;
+  clip: Box | undefined;
+  /** The parts that something in front of it covers. */
+  covering: () => Box[];
+}
+
+/** A CSS path around what is left of a box without some parts of it. */
+function pathWithout({ x, y, w, h }: Box, parts: Box[]) {
+  const edges = (from: number, size: number, ends: number[]) =>
+    [...new Set([from, from + size, ...ends.filter((end) => end > from && end < from + size)])].sort((a, b) => a - b);
+  const columns = edges(
+    x,
+    w,
+    parts.flatMap((part) => [part.x, part.x + part.w]),
+  );
+  const rows = edges(
+    y,
+    h,
+    parts.flatMap((part) => [part.y, part.y + part.h]),
+  );
+  let path = '';
+  for (const [i, top] of rows.slice(0, -1).entries())
+    for (const [j, left] of columns.slice(0, -1).entries()) {
+      const [right, bottom] = [present(columns[j + 1]), present(rows[i + 1])];
+      const [cx, cy] = [(left + right) / 2, (top + bottom) / 2];
+      if (parts.some((part) => cx > part.x && cx < part.x + part.w && cy > part.y && cy < part.y + part.h)) continue;
+      path += `M${left - x} ${top - y}H${right - x}V${bottom - y}H${left - x}Z`;
+    }
+  // An empty path would not clip at all in every browser.
+  return `path('${path || 'M0 0Z'}')`;
 }
 
 /**
@@ -26,6 +60,7 @@ export class PickerManager {
   readonly #container: HTMLElement;
   readonly #commit: (callback: () => void) => void;
   readonly #focusChanged: (node: HostNode, focused: boolean) => void;
+  readonly #placeOf: (node: HostNode) => PickerPlace;
   #shared: HTMLSelectElement | undefined;
   #active: HostNode | undefined;
   #moving = false;
@@ -34,10 +69,12 @@ export class PickerManager {
     container: HTMLElement,
     commit: (callback: () => void) => void,
     focusChanged: (node: HostNode, focused: boolean) => void,
+    placeOf: (node: HostNode) => PickerPlace,
   ) {
     this.#container = container;
     this.#commit = commit;
     this.#focusChanged = focusChanged;
+    this.#placeOf = placeOf;
   }
 
   #create(owner: () => HostNode | undefined) {
@@ -109,15 +146,19 @@ export class PickerManager {
     this.#choose(element, node);
     attribute(element, 'aria-label', node.props.label ?? '');
     property(element, 'disabled', Boolean(node.props.disabled));
-    const { abs, clip } = node;
+    const { abs, clip, covering } = this.#placeOf(node);
     const [left, top] = [Math.max(abs.x, clip?.x ?? abs.x), Math.max(abs.y, clip?.y ?? abs.y)];
     const right = Math.min(abs.x + abs.w, clip ? clip.x + clip.w : Infinity);
     const bottom = Math.min(abs.y + abs.h, clip ? clip.y + clip.h : Infinity);
+    const shown = { x: left, y: top, w: Math.max(0, right - left), h: Math.max(0, bottom - top) };
+    // An element that takes presses itself leaves those to whatever lies over the control on the canvas.
+    const covered = this.#asks ? [] : covering();
     // Touch browsers zoom into a control whose text is smaller than 16px.
     const css =
       `position:absolute;box-sizing:border-box;margin:0;border:0;padding:0;opacity:0;font-size:16px;cursor:inherit;` +
-      `left:${left}px;top:${top}px;width:${Math.max(0, right - left)}px;height:${Math.max(0, bottom - top)}px;` +
-      `pointer-events:${this.#asks ? 'none' : 'auto'};`;
+      `left:${left}px;top:${top}px;width:${shown.w}px;height:${shown.h}px;` +
+      `pointer-events:${this.#asks ? 'none' : 'auto'};` +
+      (covered.length ? `clip-path:${pathWithout(shown, covered)};` : '');
     const entry = this.#entries.get(node);
     if (!entry || (entry.css === css && element.style.cssText)) return;
     entry.css = css;

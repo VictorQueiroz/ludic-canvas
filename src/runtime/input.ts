@@ -232,6 +232,11 @@ export class InputSystem extends PointerRouter {
         if (focused) this.#setFocus(node);
         else if (this.#focused === node) this.#setFocus(undefined);
       },
+      (node) => ({
+        abs: this.#placement(node).abs,
+        clip: this.#placement(node).clip,
+        covering: () => this.covering(node, (n) => this.#placement(n).abs),
+      }),
     );
     const options = { signal: this.#events.signal };
     const listen = <K extends keyof HTMLElementEventMap>(

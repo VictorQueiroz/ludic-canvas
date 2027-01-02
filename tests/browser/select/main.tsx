@@ -3,7 +3,16 @@ import { Button, ScrollArea, Select, Text, View, createUI } from '../../../src/i
 import { present } from '../../../src/present.ts';
 
 const errors: string[] = [];
-const state = { planet: 'earth', changes: 0, focuses: 0, keep: false, show: (_: boolean) => {} };
+const state = {
+  planet: 'earth',
+  changes: 0,
+  focuses: 0,
+  keep: false,
+  covers: 0,
+  show: (_: boolean) => {},
+  move: () => {},
+  cover: () => {},
+};
 const planets = [
   { value: 'mercury', label: 'Mercury' },
   { value: 'venus', label: 'Venus', disabled: true },
@@ -15,7 +24,9 @@ const look = { height: 44, width: 200, padding: 10, background: '#304567', flexS
 function Form() {
   const [planet, setPlanet] = useState(state.planet);
   const [shown, show] = useState(true);
-  state.show = show;
+  const [moved, move] = useState(false);
+  const [covered, cover] = useState(false);
+  Object.assign(state, { show, move: () => move(true), cover: () => cover(true) });
   return (
     <View style={{ width: '100%', height: '100%', padding: 20, gap: 12, background: '#18263c' }}>
       <Button label="Before" onPress={() => {}} style={look} />
@@ -31,7 +42,8 @@ function Form() {
             state.planet = value;
             setPlanet(value);
           }}
-          style={look}
+          transition={{ type: 'timing', duration: 3000, curve: 'linear' }}
+          style={{ ...look, translateX: moved ? 80 : 0 }}
         >
           {(chosen) => <Text>{chosen?.label ?? 'None'}</Text>}
         </Select>
@@ -39,6 +51,13 @@ function Form() {
       <Select label="Closed" value="" options={planets} onValueChange={() => state.changes++} disabled style={look} />
       <Button label="After" onPress={() => {}} style={look} />
       <ScrollArea label="Rows" style={{ height: 60 }} />
+      {covered && (
+        <Button
+          label="Cover"
+          onPress={() => state.covers++}
+          style={{ position: 'absolute', left: 120, top: 60, width: 60, height: 80, background: '#904040' }}
+        />
+      )}
     </View>
   );
 }
@@ -51,6 +70,8 @@ if (location.search.includes('shadow')) {
 }
 const ui = await createUI({
   canvas,
+  reducedMotion: false,
+  ...(location.search.includes('worker') && { compositor: { software: true } }),
   onError: (error) => errors.push(String(error)),
 });
 ui.render(<Form />);

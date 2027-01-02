@@ -99,6 +99,51 @@ test('a browser that cannot open one on request gets an element to press', async
   await expect(elements(page)).toHaveCount(1);
 });
 
+test('an element to press leaves the presses to what covers its control', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(HTMLSelectElement.prototype, 'showPicker'));
+  await open(page);
+  await expect(elements(page)).toHaveCount(2);
+  await page.evaluate(() => window.select.state.cover());
+  const cover = control(page, 'button', { name: 'Cover' });
+  await expect(cover).toBeVisible();
+  const { x, y, width, height } = await planet(page).boundingBox();
+  const at = (left: number) =>
+    page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.hasAttribute('data-ludic-picker'), [
+      x + left,
+      y + height / 2,
+    ] as const);
+  // The cover lies over the middle. Both sides still open the picker.
+  await expect.poll(() => at(130)).toBe(false);
+  expect(await at(20)).toBe(true);
+  expect(await at(width - 10)).toBe(true);
+  await page.mouse.click(x + 130, y + height / 2);
+  await expect.poll(() => page.evaluate(() => window.select.state.covers)).toBe(1);
+  await expect(elements(page).first()).not.toBeFocused();
+});
+
+for (const asks of [true, false])
+  test(`the picker's element follows a control that moves${asks ? '' : ', where it takes the press'}`, async ({
+    page,
+  }) => {
+    if (asks) await record(page);
+    else await page.addInitScript(() => Reflect.deleteProperty(HTMLSelectElement.prototype, 'showPicker'));
+    await page.goto('/tests/browser/select/?worker');
+    await planet(page).focus();
+    const before = (await planet(page).boundingBox()).x;
+    await page.evaluate(() => window.select.state.move());
+    const gap = async () => {
+      // The control can go on between the two answers, but by far less than it has moved.
+      const element = await elements(page).first().boundingBox();
+      const { x } = await planet(page).boundingBox();
+      return { moved: x - before, gap: x - (element?.x ?? NaN) };
+    };
+    await expect.poll(async () => (await gap()).moved).toBeGreaterThan(30);
+    const seen = await gap();
+    expect(seen.moved).toBeLessThan(80);
+    expect(Math.abs(seen.gap)).toBeLessThan(15);
+    await expect.poll(gap, { timeout: 8000 }).toEqual({ moved: 80, gap: 0 });
+  });
+
 test('removing a focused select or its root leaves nothing behind', async ({ page }) => {
   await record(page);
   await open(page);
