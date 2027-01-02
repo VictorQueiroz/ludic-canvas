@@ -40,6 +40,7 @@ const files = [
   'document',
   'doc-text',
   'text-input',
+  'select',
   'virtual/range',
   'gfx/font',
   'resources',

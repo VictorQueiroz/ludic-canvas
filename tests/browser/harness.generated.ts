@@ -12,6 +12,7 @@ import type { Harness as Light } from './light/main.tsx';
 import type { Harness as Motion } from './motion/main.ts';
 import type { Harness as NativeScrolling } from './native-scrolling/main.tsx';
 import type { Harness as Scroll } from './scroll/main.tsx';
+import type { Harness as Select } from './select/main.tsx';
 import type { Harness as SelectionHits } from './selection/hits.tsx';
 import type { Harness as Typography } from './typography/main.tsx';
 import type { Harness as Vector } from './vector/main.tsx';
@@ -51,6 +52,8 @@ declare global {
     nativeScrolling: NativeScrolling['nativeScrolling'];
     // tests/browser/scroll/main.tsx
     scrolling: Scroll['scrolling'];
+    // tests/browser/select/main.tsx
+    select: Select['select'];
     // tests/browser/selection/hits.tsx
     renderHint: SelectionHits['renderHint'];
     renderTrack: SelectionHits['renderTrack'];

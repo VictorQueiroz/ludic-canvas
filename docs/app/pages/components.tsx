@@ -104,6 +104,14 @@ function Settings() {
             <a href="/api/#ScrollAreaProps">ScrollArea API →</a>
           </article>
           <article>
+            <h3>Select</h3>
+            <p>
+              Draw the closed control yourself. A press opens the platform's own picker, and the focused control takes
+              its keys, such as arrows and the first letter of an option.
+            </p>
+            <a href="/api/#SelectProps">Select API →</a>
+          </article>
+          <article>
             <h3>TextInput and TextArea</h3>
             <p>
               Choose Edit profile in either preview to try single-line and multiline editing inside a scrolling dialog.

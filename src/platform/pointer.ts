@@ -5,7 +5,9 @@ import {
   layerBounds,
   overlapsPresentedClips,
   presentedOutline,
+  subtract,
   unproject,
+  type Point,
   type PresentedTransforms,
   type LayerTransform,
 } from './layer-geometry.ts';
@@ -301,16 +303,44 @@ export class PointerRouter {
   }
   /** Whether something that takes presses itself lies over a part of a node. */
   protected covered(n: HostNode, boxOf: (n: HostNode) => Box): boolean {
-    const nodes = this.painter.hitList;
     const box = boxOf(n);
-    for (let i = nodes.length - 1; i >= 0 && nodes[i] !== n; i--) {
-      const over = nodes[i];
-      if (!over || !(pointerTarget(over) || over.props.editor || over.props.block || over.props.disabled)) continue;
+    for (const over of this.#over(n)) {
       let { w, h, ...at } = intersect(boxOf(over), box);
       if (over.clip) ({ w, h } = intersect(over.clip, { ...at, w, h }));
       if (w > 0 && h > 0) return true;
     }
     return false;
+  }
+  /** The parts of a node, as polygons on the surface, where a press reaches it. */
+  protected reachable(n: HostNode): Point[][] {
+    const outline = (node: HostNode) => {
+      const { box } = this.placeOf(node);
+      if (this.#transforms && node.hitLayer !== undefined) return presentedOutline(node, box, this.#transforms);
+      const { x, y, w, h } = node.clip ? intersect(node.clip, box) : box;
+      return w > 0 && h > 0
+        ? [
+            { x, y },
+            { x: x + w, y },
+            { x: x + w, y: y + h },
+            { x, y: y + h },
+          ]
+        : [];
+    };
+    let parts = [outline(n)].filter((part) => part.length);
+    for (const over of this.#over(n)) {
+      if (!parts.length) break;
+      const cut = outline(over);
+      parts = parts.flatMap((part) => subtract(part, cut));
+    }
+    return parts;
+  }
+  /** What takes presses itself and lies in front of a node, from the front. */
+  #over(n: HostNode) {
+    const nodes = this.painter.hitList;
+    return nodes
+      .slice(nodes.lastIndexOf(n) + 1)
+      .filter((over) => pointerTarget(over) || over.props.editor || over.props.block || over.props.disabled)
+      .reverse();
   }
   /** A point of the surface in a node's own layout pixels, through every layer around it. */
   protected pointIn(n: HostNode, x: number, y: number): [x: number, y: number] | undefined {

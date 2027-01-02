@@ -11,7 +11,8 @@ Controlled **Button**, **Switch**, **Slider**, **Tab**, **Tabs**, **Dialog** and
 colors and contents to your game. Explore the [component catalogue](https://libraries.ludic-canvas.victorqueiroz.dev/components/).
 
 Controlled **TextInput** and **TextArea** fields are drawn on the canvas and typed into
-with the platform's own keyboard, input methods and clipboard. See
+with the platform's own keyboard, input methods and clipboard. A **Select** opens
+the platform's picker. See
 [the editing contract](docs/NATIVE_EDITING.md) for fonts, composition and
 qualification limits.
 

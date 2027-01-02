@@ -6,7 +6,7 @@ import type { AnimationSpec, KeyframesSpec } from '../motion/spec.ts';
 import type { ReactNode, Ref } from 'react';
 import type { FontFamily } from '../gfx/font.ts';
 import type { ScrollHandle, ScrollSnapshot, ScrollMode } from '../scroll.ts';
-import type { EditorProps } from '../platform/editor-types.ts';
+import type { EditorProps, PickerProps } from '../platform/editor-types.ts';
 import type { Transition, TransitionSpec } from './motion/transition-spec.ts';
 
 export interface PlatformMotion {
@@ -545,5 +545,6 @@ export type HostType = 'view' | 'text' | 'image' | 'line' | 'rects' | 'texts';
 export type AnyProps = ViewProps &
   Omit<TextProps & Partial<ImageProps> & Partial<LineProps>, 'role' | 'onPress'> & {
     editor?: EditorProps;
+    picker?: PickerProps;
     batch?: TextBatchHandle;
   };

@@ -71,6 +71,15 @@ const [notes, setNotes] = useState('');
       </p>
 
       <p>
+        <strong>Choosing from a list.</strong> <code>Select</code> works the same way: you draw the closed control, and
+        a press opens the platform's picker, which is a menu on a desktop and a wheel or sheet on a phone. Pass{' '}
+        <code>options</code>, <code>value</code> and <code>onValueChange</code>, and render the chosen option as its
+        content. The open list is the platform's, so it does not take your styles. Safari cannot open a picker when
+        asked. There, an invisible <code>&lt;select&gt;</code> lies over each control and takes the press. The native
+        macOS host has no picker yet, and a press chooses the next option.
+      </p>
+
+      <p>
         The <a href="/components/">catalogue's Edit profile dialog</a> demonstrates both fields in two independent
         roots. See{' '}
         <a href="https://github.com/VictorQueiroz/ludic-canvas/blob/main/docs/NATIVE_EDITING.md">
