@@ -80,6 +80,8 @@ export class EditorManager {
   readonly #colors: FieldColors;
   readonly #invalidate: () => void;
   #ruler: CanvasRenderingContext2D | undefined;
+  /** Whose font the ruler has. */
+  #ruling: FieldShape | undefined;
   #unstyle: (() => void) | undefined;
   readonly #css = new WeakMap<Typing, string>();
   /** The field that last typed into an element, whose undo history the element holds. */
@@ -272,7 +274,10 @@ export class EditorManager {
     this.#draw(node, entry);
     // A touch lands on the element, so its text has to be where the picture shows it.
     const element = this.#active === node ? this.#typingFor(node) : undefined;
-    if (element) [element.scrollLeft, element.scrollTop] = entry.scroll;
+    if (!element) return;
+    const larger = this.#enlarged(node);
+    element.scrollLeft = entry.scroll[0] * larger;
+    element.scrollTop = entry.scroll[1] * larger;
   }
   #beat() {
     clearInterval(this.#blink);
@@ -369,8 +374,7 @@ export class EditorManager {
     const see = touch
       ? `color:transparent;-webkit-text-fill-color:transparent;caret-color:transparent;clip-path:${this.#clip(node)};`
       : 'opacity:0;';
-    // Touch browsers zoom into a small field that gets the focus. Enlarge the element and scale it back.
-    const factor = look.size > 0 && look.size < 16 && touch ? 16 / look.size : 1;
+    const factor = this.#enlarged(node);
     const css =
       `position:absolute;box-sizing:border-box;pointer-events:${touch ? 'auto' : 'none'};appearance:none;outline:none;resize:none;` +
       `margin:0;border:0;background:transparent;box-shadow:none;${see}min-width:0;min-height:0;max-width:none;max-height:none;` +
@@ -385,6 +389,11 @@ export class EditorManager {
     element.style.fontFamily = look.font;
   }
 
+  /** Touch browsers zoom into a small field that gets the focus. Its element is this much larger, and scaled back. */
+  #enlarged(node: HostNode) {
+    const { size } = this.#look(node);
+    return size > 0 && size < 16 && this.#coarse.matches ? 16 / size : 1;
+  }
   /** The part of the element that shows, after regions around the field have clipped it. */
   #clip({ abs, box, clip }: HostNode) {
     if (!clip) return 'none';
@@ -506,14 +515,18 @@ export class EditorManager {
     const known = entry.layout && same(entry.layout.shape, shape) ? entry.layout.lines : undefined;
     if (known?.text === text) return known;
     const ruler = (this.#ruler ??= measuring());
-    this.#prepare(ruler, look, rtl);
     const each = look.spacing && !spaces(ruler) ? look.spacing : 0;
     const measured: FieldShape = {
       width,
       wrap: multiline,
       align: textStyle?.textAlign ?? 'left',
       rtl,
-      measure: (part) => ruler.measureText(part).width + (each ? each * [...graphemes.segment(part)].length : 0),
+      measure: (part) => {
+        // The fields share the ruler, and a layout goes on measuring after another field has used it.
+        if (this.#ruling !== measured) this.#prepare(ruler, look, rtl);
+        this.#ruling = measured;
+        return ruler.measureText(part).width + (each ? each * [...graphemes.segment(part)].length : 0);
+      },
     };
     const lines = new FieldLayout(text, measured, known);
     entry.layout = { shape, lines };

@@ -42,6 +42,7 @@ const action = { height: 40, padding: 8, background: '#304567', flexShrink: 0 } 
 function Form({ id }: { id: string }) {
   const [name, setName] = useState('Ada');
   const [notes, setNotes] = useState('');
+  const [last, setLast] = useState('Last');
   const [disabled, disable] = useState(false);
   const [readOnly, readonly] = useState(false);
   const [show, setShow] = useState(true);
@@ -102,7 +103,7 @@ function Form({ id }: { id: string }) {
             />
           )}
           <View style={{ height: 190, flexShrink: 0 }} />
-          <TextInput id="last" label="Last field" value="Last" onValueChange={() => {}} />
+          <TextInput id="last" label="Last field" value={last} onValueChange={setLast} textStyle={{ fontSize: 24 }} />
         </ScrollArea>
       </View>
       <TextArea label="Notes" value={notes} onValueChange={setNotes} style={{ height: 100, background: '#263d5f' }} />

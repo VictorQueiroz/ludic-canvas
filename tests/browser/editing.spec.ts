@@ -384,7 +384,34 @@ test('small fields on touch surfaces type into an element with a focus-safe CSS 
     await expect(typing).toHaveCSS('font-size', coarse ? '16px' : '12px');
     const [element, painted] = [present(await typing.boundingBox(), 'input'), await field.boundingBox()];
     for (const side of ['x', 'y', 'width', 'height'] as const) expect(element[side]).toBeCloseTo(painted[side], 0);
+    // A finger and the platform's handles go by the element's own text, so it scrolls as far as the painted text.
+    await field.fill(label === 'Notes' ? 'line\n'.repeat(20) : 'W'.repeat(40));
+    const [left = 0, top = 0] = (await field.info()).scroll ?? [];
+    expect(Math.max(left, top)).toBeGreaterThan(50);
+    const scrolled = await typing.evaluate((input) => [input.scrollLeft, input.scrollTop]);
+    expect((scrolled[0] ?? NaN) * (coarse ? 0.75 : 1)).toBeCloseTo(left, -0.5);
+    expect((scrolled[1] ?? NaN) * (coarse ? 0.75 : 1)).toBeCloseTo(top, -0.5);
   }
+});
+
+test('a field measures its text with its own font after another one was drawn', async ({ page }) => {
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  const last = control(page.locator('#first'), 'textbox', { name: 'Last field', exact: true });
+  const box = await notes.boundingBox();
+  const places: unknown[] = [];
+  for (const between of [false, true]) {
+    await notes.fill('');
+    await notes.fill('alpha beta gamma');
+    if (between) {
+      // Its font is larger, and new text is measured.
+      await last.pressSequentially('x');
+      await expect(last).toBeFocused();
+    }
+    await page.mouse.click(box.x + 80, box.y + 20);
+    await expect(notes).toBeFocused();
+    places.push((await notes.info()).selection);
+  }
+  expect(places[1]).toEqual(places[0]);
 });
 
 test('the first frame of a modal scope change updates a stationary editor hint', async ({ page }) => {
