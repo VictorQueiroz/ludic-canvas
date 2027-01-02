@@ -45,6 +45,8 @@ export interface FieldColors {
 }
 
 const blinkMs = 530;
+/** How often a selection moves on while the pointer is held outside the field. */
+const pullMs = 50;
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 const measuring = () => present(document.createElement('canvas').getContext('2d'), '2D context');
 // Safari gained this property late. Without it, letters are measured and drawn one at a time.
@@ -93,6 +95,7 @@ export class EditorManager {
   #fonts = 0;
   #caret = true;
   #blink: ReturnType<typeof setInterval> | undefined;
+  #pull: ReturnType<typeof setInterval> | undefined;
   #drag: { id: number; node: HostNode; from: [number, number]; unit: Unit } | undefined;
   #detachedFocus = false;
   /** Keeps a canvas as a texture. The root provides it once it can. */
@@ -480,8 +483,20 @@ export class EditorManager {
     const drag = this.#drag;
     const entry = drag?.id === event.pointerId ? this.#entries.get(drag.node) : undefined;
     if (!drag || !entry) return;
-    this.#extend(drag.node, entry, drag, this.#at(drag.node, entry, x, y));
-    this.#show(drag.node, entry);
+    const select = () => {
+      const { start, end } = entry;
+      this.#extend(drag.node, entry, drag, this.#at(drag.node, entry, x, y));
+      if (entry.start !== start || entry.end !== end) this.#show(drag.node, entry);
+    };
+    select();
+    clearInterval(this.#pull);
+    const [at, size] = drag.node.props.editor?.multiline ? [y, entry.size[1]] : [x, entry.size[0]];
+    if (at >= 0 && at <= size) return;
+    // Outside the field the text goes on scrolling towards the pointer, also while that rests.
+    this.#pull = setInterval(() => {
+      if (this.#drag === drag) select();
+      else clearInterval(this.#pull);
+    }, pullMs);
   }
   drop(pointerId: number) {
     const held = this.#drag?.id === pointerId;

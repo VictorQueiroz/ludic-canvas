@@ -394,6 +394,28 @@ test('small fields on touch surfaces type into an element with a focus-safe CSS 
   }
 });
 
+test('a selection goes on while the pointer rests outside the field, until its release', async ({ page }) => {
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  test.skip(coarse, 'The input takes the pointer there, and the browser selects in it.');
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  const text = 'line\n'.repeat(60);
+  await notes.fill(text);
+  await notes.press('ControlOrMeta+Home');
+  const box = await notes.boundingBox();
+  await page.mouse.move(box.x + 11, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 11, box.y + box.height + 6, { steps: 3 });
+  // The pointer does not move from here on.
+  const end = async () => (await notes.info()).selection?.[1] ?? 0;
+  const first = await end();
+  await expect.poll(end).toBeGreaterThan(first + 30);
+  await page.mouse.up();
+  const released = await end();
+  expect(released).toBeLessThan(text.length);
+  await page.waitForTimeout(300);
+  expect(await end()).toBe(released);
+});
+
 test('the wheel scrolls the focused input as far as the painted text', async ({ page }) => {
   const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
   const typing = await notes.typing();
