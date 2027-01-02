@@ -21,11 +21,11 @@ interface Pose {
   scale?: number;
   opacity?: number;
 }
-function Field({ name, start }: { name: string; start: string }) {
+function Field({ name, start, bare }: { name: string; start: string; bare: boolean }) {
   const [value, setValue] = useState(start);
   return (
     <View style={{ flexDirection: 'row' }}>
-      <View style={{ width: 20, height: 30, background: '#ff00ff' }} />
+      <View style={{ width: 20, height: 30, ...(!bare && { background: '#ff00ff' }) }} />
       <TextInput
         label={name}
         value={value}
@@ -47,6 +47,7 @@ function Scene() {
   const [shown, show] = useState(true);
   const [glass, blur] = useState(false);
   const [alone, leave] = useState(false);
+  const [bare, strip] = useState(false);
   Object.assign(actions, {
     slow: () => setPace('slow'),
     right: () => move((was) => ({ ...was, translateX: 200 })),
@@ -59,6 +60,8 @@ function Scene() {
     glass: () => blur(true),
     alone: () => leave(true),
     together: () => leave(false),
+    bare: () => strip(true),
+    drawn: () => strip(false),
   });
   const transition = pace === 'slow' ? slow : spring;
   return (
@@ -71,17 +74,17 @@ function Scene() {
               width: 160,
               padding: 10,
               gap: 10,
-              background: '#2040c0',
               alignSelf: 'flex-start',
+              ...(!bare && { background: '#2040c0' }),
               ...pose,
               ...(glass && { backdropBlur: 6 }),
             }}
           >
             <View style={{ display: alone ? 'none' : 'flex' }}>
-              <Field name="First" start="one" />
+              <Field name="First" start="one" bare={bare} />
             </View>
             <View transition={transition} style={{ translateX: inner }}>
-              <Field name="Second" start="two" />
+              <Field name="Second" start="two" bare={bare} />
             </View>
           </View>
         )}
