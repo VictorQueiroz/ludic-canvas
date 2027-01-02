@@ -342,13 +342,6 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
     return SendMessageW(window_, message, wide, narrow);
   case WM_PASTE:
     return paste(field) ? std::optional<LRESULT>(0) : std::nullopt;
-  case WM_CHAR:
-    // An emoji comes in two halves.
-    if (!field.longest || (!IS_HIGH_SURROGATE(wide) && !IS_LOW_SURROGATE(wide)))
-      return {};
-    if (IS_HIGH_SURROGATE(wide))
-      field.refused = room(field) < 2;
-    return field.refused ? std::optional<LRESULT>(0) : std::nullopt;
   case WM_GETDLGCODE:
     return DLGC_WANTALLKEYS | DLGC_HASSETSEL | DLGC_WANTCHARS;
   case WM_KEYDOWN: {
@@ -371,7 +364,12 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
     // Their keys went to the application.
     if (wide == VK_TAB || wide == VK_ESCAPE || (wide == VK_RETURN && !many))
       return 0;
-    return {};
+    // An emoji comes in two halves.
+    if (!field.longest || (!IS_HIGH_SURROGATE(wide) && !IS_LOW_SURROGATE(wide)))
+      return {};
+    if (IS_HIGH_SURROGATE(wide))
+      field.refused = room(field) < 2;
+    return field.refused ? std::optional<LRESULT>(0) : std::nullopt;
   default:
     return {};
   }
