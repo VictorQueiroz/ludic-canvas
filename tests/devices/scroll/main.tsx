@@ -4,10 +4,12 @@ import { createUI, ScrollArea, TextInput, View } from '../../../src/index.ts';
 import { present } from '../../../src/present.ts';
 import { rowColor, ROW_HEIGHT, ROWS } from './rows.ts';
 
-const scrollMode = new URLSearchParams(location.search).get('mode') === 'canvas' ? 'canvas' : 'native';
+const options = new URLSearchParams(location.search);
+const scrollMode = options.get('mode') === 'canvas' ? 'canvas' : 'native';
+const page = Number(options.get('page'));
 const errors: string[] = [];
 const report = (more: object) =>
-  navigator.sendBeacon('/scroll-report', JSON.stringify({ errors, userAgent: navigator.userAgent, ...more }));
+  navigator.sendBeacon('/scroll-report', JSON.stringify({ page, errors, userAgent: navigator.userAgent, ...more }));
 const root = await createUI({
   canvas: present(document.querySelector('canvas'), 'canvas'),
   clearColor: '#ffff00',
@@ -41,6 +43,11 @@ function block(ms: number) {
     report({ state: 'free' });
   }, 100);
 }
+// An emulator can take seconds until it has drawn the first tiles.
+for (const limit = performance.now() + 20_000; scrollMode === 'native' && !scrolled()?.tiles;) {
+  if (performance.now() > limit) break;
+  await new Promise((done) => setTimeout(done, 100));
+}
 setTimeout(() => {
   report({
     state: 'ready',
@@ -52,7 +59,7 @@ setTimeout(() => {
   });
   const obey = async () => {
     for (;;) {
-      const order: unknown = await (await fetch('/scroll-order')).json();
+      const order: unknown = await (await fetch(`/scroll-order?page=${page}`)).json();
       if (typeof order === 'number' && order > 0) block(order);
       await new Promise((done) => setTimeout(done, 200));
     }

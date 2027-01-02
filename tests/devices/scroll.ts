@@ -22,6 +22,7 @@ const run = (command: string, ...args: string[]) =>
 const shell = (command: string) => run('adb', 'shell', command).toString().trim();
 
 const isReport = object({
+  page: number,
   state: string,
   errors: array(string),
   userAgent: string,
@@ -35,6 +36,9 @@ type Report = ReturnType<typeof readReport>;
 const readReport = (text: string) => expectShape(parseJson(text), isReport, 'page report');
 let reports: Report[] = [];
 let order = 0;
+/** Android keeps the pages of earlier tests open in other tabs, and they still report and ask for orders. */
+let current = 0;
+const strays = new Set<string>();
 const server = await createServer({
   configFile: 'vite.browser.config.ts',
   logLevel: 'error',
@@ -46,12 +50,19 @@ const server = await createServer({
           let body = '';
           request.on('data', (part) => (body += String(part)));
           request.on('end', () => {
-            reports.push(readReport(body));
+            const report = readReport(body);
+            if (report.page === current) reports.push(report);
             response.end();
           });
         });
-        middlewares.use('/scroll-order', (_, response) => {
+        middlewares.use('/scroll-order', (request, response) => {
           response.setHeader('Content-Type', 'application/json');
+          const page = Number(new URL(request.url ?? '', 'http://localhost').searchParams.get('page'));
+          if (page !== current) {
+            if (order) strays.add(`page ${page} asked for the order of page ${current}`);
+            response.end('0');
+            return;
+          }
           response.end(String(order));
           order = 0;
         });
@@ -176,11 +187,11 @@ const moved = (from: number | undefined, to: number | undefined) => {
 };
 
 async function open(mode: string) {
-  const url = `http://127.0.0.1:6173/tests/devices/scroll/?mode=${mode}`;
-  reports = [];
   // A cold first start can show another page and drop the address.
   for (let tries = 0; ; tries++) {
-    device.open(url);
+    current++;
+    reports = [];
+    device.open(`http://127.0.0.1:6173/tests/devices/scroll/?mode=${mode}&page=${current}`);
     try {
       return await until('ready', 40_000);
     } catch (error) {
@@ -231,9 +242,13 @@ try {
   check('the run finishes', false, errorMessage(error));
   writeFileSync(join(output, 'end.png'), device.picture());
 }
-writeFileSync(join(output, 'scroll.json'), `${JSON.stringify({ environment, checks }, null, 2)}\n`);
+writeFileSync(
+  join(output, 'scroll.json'),
+  `${JSON.stringify({ environment, checks, strays: [...strays] }, null, 2)}\n`,
+);
 device.close();
 await server.close();
+for (const stray of strays) console.log(stray);
 const failed = checks.filter(({ passed }) => !passed);
 console.log(`${checks.length - failed.length} of ${checks.length} checks passed`);
 process.exit(failed.length ? 1 : 0);
