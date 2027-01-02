@@ -1,4 +1,4 @@
-// Builds the Linux host, which draws with native/compositor in a GTK 4 window.
+// Builds the host for Linux or Windows, whichever this runs on. They draw with native/compositor.
 //
 //   npm run native:build:desktop                        the host and an example
 //   npm run native:build:desktop -- --entry app.tsx     another application
@@ -6,10 +6,12 @@
 //
 // It needs a C++23 compiler, CMake, Ninja, Python, and the development files of GTK 4.14:
 // libgtk-4-dev on Ubuntu 24.04. OpenGL ES comes from the system when the host starts.
+//
+// Windows needs Visual Studio with C++, Clang, CMake, Ninja and Python, and ANGLE from `npm run native:angle`.
 import { copyFile, cp, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildHermes, bundleApplication, copyNotices, root, run, source } from './parts.mjs';
+import { buildHermes, bundleApplication, cache, copyNotices, exists, root, run, source } from './parts.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -18,20 +20,26 @@ const { values } = parseArgs({
     headless: { type: 'boolean', default: false },
   },
 });
-if (!values.headless && process.platform !== 'linux')
-  throw new Error('This host is for Linux. Use npm run native:build on macOS');
+const windows = process.platform === 'win32';
+if (!values.headless && !windows && process.platform !== 'linux')
+  throw new Error('This host is for Linux and Windows. Use npm run native:build on macOS');
+const angle = join(cache, 'angle');
+if (!values.headless && windows && !(await exists(join(angle, 'libEGL.dll'))))
+  throw new Error('Run npm run native:angle first');
 const jobs = process.env.LUDIC_NATIVE_JOBS ?? '2';
 if (!/^[1-9][0-9]?$/.test(jobs)) throw new Error('LUDIC_NATIVE_JOBS must be a positive integer below 100');
 const hermes = await source('hermes');
 await source('yoga');
-const compiler = join(
-  await buildHermes(hermes, jobs, process.platform === 'darwin' ? ['-DCMAKE_OSX_DEPLOYMENT_TARGET=26.0'] : []),
-  'bin/hermes',
+const compiler = await buildHermes(
+  hermes,
+  jobs,
+  process.platform === 'darwin' ? ['-DCMAKE_OSX_DEPLOYMENT_TARGET=26.0'] : [],
 );
 const output = join(root, 'build/native/desktop');
 await run('cmake', [
   ...['-S', join(root, 'native/desktop'), '-B', output, '-G', 'Ninja'],
   '-DCMAKE_BUILD_TYPE=Release',
+  ...(windows ? ['-DCMAKE_C_COMPILER=clang', '-DCMAKE_CXX_COMPILER=clang++'] : []),
   `-DLC_DESKTOP_WINDOWS=${values.headless ? 'OFF' : 'ON'}`,
 ]);
 const targets = ['ludic-headless', 'ludic-script-test', 'root-contract', ...(values.headless ? [] : ['ludic-desktop'])];
@@ -52,7 +60,12 @@ if (!values.headless) {
   ]);
   for (const name of ['default-font.png', 'default-font.json'])
     await copyFile(join(root, 'assets', name), join(application, name));
-  await copyFile(join(output, 'linux/ludic-desktop'), join(application, 'ludic-desktop'));
+  if (windows) {
+    await copyFile(join(output, 'windows/ludic-desktop.exe'), join(application, 'ludic-desktop.exe'));
+    for (const name of ['libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll'])
+      await copyFile(join(angle, name), join(application, name));
+    await cp(join(angle, 'licenses'), join(application, 'licenses/angle'), { recursive: true });
+  } else await copyFile(join(output, 'linux/ludic-desktop'), join(application, 'ludic-desktop'));
   await cp(join(root, 'licenses'), join(application, 'licenses/ludic'), { recursive: true });
   await copyFile(join(root, 'LICENSE'), join(application, 'licenses/Ludic-MIT.txt'));
   await copyNotices(hermes, join(application, 'licenses/hermes'));

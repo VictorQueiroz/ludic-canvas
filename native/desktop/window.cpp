@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace lc::desktop {
 namespace {
@@ -10,6 +11,19 @@ void add(Event &event, const Modifiers &modifiers) {
   event.emplace_back("ctrlKey", modifiers.control);
   event.emplace_back("altKey", modifiers.alt);
   event.emplace_back("metaKey", modifiers.meta);
+}
+
+Event pointerEvent(const char *type, const Pointer &pointer, double time) {
+  Event event{{"type", type},
+              {"x", pointer.at.x},
+              {"y", pointer.at.y},
+              {"buttons", static_cast<double>(pointer.buttons)},
+              {"button", static_cast<double>(pointer.button)},
+              {"pointerId", 1.0},
+              {"pointerType", "mouse"},
+              {"timeStamp", time}};
+  add(event, pointer.modifiers);
+  return event;
 }
 } // namespace
 
@@ -77,16 +91,17 @@ void Window::pointer(const Pointer &pointer) {
   if (pointer.kind == Pointer::up && first && root_->model().release(root_->now()))
     return;
   constexpr std::array names{"pointerdown", "pointermove", "pointerup"};
-  Event event{{"type", names.at(pointer.kind)},
-              {"x", pointer.at.x},
-              {"y", pointer.at.y},
-              {"buttons", static_cast<double>(pointer.buttons)},
-              {"button", static_cast<double>(pointer.button)},
-              {"pointerId", 1.0},
-              {"pointerType", "mouse"},
-              {"timeStamp", root_->now()}};
-  add(event, pointer.modifiers);
-  emit(std::move(event));
+  if (pointer.kind == Pointer::down || pressed_)
+    pressed_ = pointer.at;
+  if (pointer.kind == Pointer::up && pointer.buttons == 0)
+    pressed_.reset();
+  emit(pointerEvent(names.at(pointer.kind), pointer, root_->now()));
+}
+
+void Window::interrupted() {
+  root_->model().release(root_->now());
+  if (const auto at = std::exchange(pressed_, std::nullopt))
+    emit(pointerEvent("pointercancel", {.at = *at, .modifiers = {}}, root_->now()));
 }
 
 void Window::wheel(const compositor::WheelTurn &turn, const Modifiers &modifiers) {

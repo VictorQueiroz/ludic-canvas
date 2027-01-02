@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <mutex>
+#include <optional>
 
 namespace lc::desktop {
 /** The size of a surface, for any thread. */
@@ -102,6 +103,8 @@ protected:
   /** False without an application that listens. */
   bool emit(Event event, std::uint64_t edit = 0, std::function<void()> declined = nullptr);
   void pointer(const Pointer &pointer);
+  /** The system has taken the pointer away, and no button will go up. Nothing happens if none was down. */
+  void interrupted();
   void left() { emit({{"type", "leave"}}); }
   void wheel(const compositor::WheelTurn &turn, const Modifiers &modifiers);
   bool key(const Key &key, std::function<void()> declined = nullptr);
@@ -128,6 +131,8 @@ private:
   Edits typed_, seen_;
   std::uint32_t focused_ = 0;
   bool listens_ = false, syncing_ = false;
+  /** The last place of a pointer whose press the application knows of. */
+  std::optional<compositor::Point> pressed_;
   std::shared_ptr<compositor::PictureRoot> root_;
 };
 } // namespace lc::desktop
