@@ -285,7 +285,9 @@ std::optional<LRESULT> Win32Window::handle(UINT message, WPARAM wide, LPARAM nar
     if (HIWORD(wide) == EN_CHANGE)
       for (const auto &[key, field] : fields_)
         if (field.handle == from<HWND>(narrow)) {
-          limit(field, 0);
+          if (field.replacing)
+            break;
+          limit(field);
           // The old text may be under the new one.
           InvalidateRect(field.handle, nullptr, TRUE);
           edited(key, textOf(field.handle), field.composing);
@@ -345,9 +347,6 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
   case WM_GETDLGCODE:
     return DLGC_WANTALLKEYS | DLGC_HASSETSEL | DLGC_WANTCHARS;
   case WM_KEYDOWN: {
-    // The line's end needs room for its second character.
-    if (wide == VK_RETURN && many && field.longest)
-      limit(field, room(field) > 0 ? 1 : 0);
     if (wide >= VK_PRIOR && wide <= VK_DOWN)
       navigated();
     if (field.composing || (wide != VK_TAB && wide != VK_ESCAPE && (wide != VK_RETURN || many)))
@@ -364,6 +363,11 @@ std::optional<LRESULT> Win32Window::handleField(std::uint32_t key, UINT message,
     // Their keys went to the application.
     if (wide == VK_TAB || wide == VK_ESCAPE || (wide == VK_RETURN && !many))
       return 0;
+    if (wide == VK_RETURN && limited(field)) {
+      if (room(field) > 0)
+        put(field, L"\n");
+      return 0;
+    }
     // An emoji comes in two halves.
     if (!field.longest || (!IS_HIGH_SURROGATE(wide) && !IS_LOW_SURROGATE(wide)))
       return {};
@@ -572,32 +576,43 @@ std::size_t Win32Window::room(const Field &field) {
   for (std::size_t at = 0; at < text.size(); at++)
     if (text[at] != L'\r' && (at < first || at >= last))
       kept++;
-  return *field.longest - std::min(*field.longest, kept);
+  const auto longest = field.longest.value_or(0);
+  return longest - std::min(longest, kept);
+}
+
+bool Win32Window::limited(const Field &field) {
+  return field.longest.has_value() &&
+         (static_cast<DWORD>(GetWindowLongPtrW(field.handle, GWL_STYLE)) & ES_READONLY) == 0;
+}
+
+void Win32Window::put(Field &field, std::wstring_view text) {
+  field.replacing = true;
+  SendMessageW(field.handle, EM_LIMITTEXT, 0, 0);
+  SendMessageW(field.handle, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(withReturns(text).c_str()));
+  field.replacing = false;
+  SendMessageW(window_, WM_COMMAND, MAKEWPARAM(0, EN_CHANGE), reinterpret_cast<LPARAM>(field.handle));
 }
 
 /** Windows would count two characters for the end of a line, and could cut a character in half. */
-bool Win32Window::paste(const Field &field) {
-  if (!field.longest || (GetWindowLongPtrW(field.handle, GWL_STYLE) & ES_READONLY) != 0)
+bool Win32Window::paste(Field &field) {
+  if (!limited(field))
     return false;
   auto text = pasted(field.handle);
   if ((field.style & ES_MULTILINE) == 0)
     text.resize(std::min(text.size(), text.find(L'\n')));
   if (const auto most = room(field); text.size() > most)
     text.resize(most > 0 && IS_HIGH_SURROGATE(text[most - 1]) ? most - 1 : most);
-  if (text.empty())
-    return true;
-  SendMessageW(field.handle, EM_LIMITTEXT, 0, 0);
-  SendMessageW(field.handle, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(withReturns(text).c_str()));
-  limit(field, 0);
+  if (!text.empty())
+    put(field, text);
   return true;
 }
 
-void Win32Window::limit(const Field &field, std::size_t more) {
+void Win32Window::limit(const Field &field) {
   if (!field.longest)
     return;
   const auto text = rawText(field.handle);
   const auto returns = static_cast<std::size_t>(std::ranges::count(text, L'\r'));
-  SendMessageW(field.handle, EM_LIMITTEXT, *field.longest + returns + more, 0);
+  SendMessageW(field.handle, EM_LIMITTEXT, *field.longest + returns, 0);
 }
 
 void Win32Window::fill(Field &field, const Node &node) {
@@ -648,7 +663,7 @@ void Win32Window::fill(Field &field, const Node &node) {
     SendMessageW(field.handle, EM_SETSEL, first, last);
   }
   if (field.longest)
-    limit(field, 0);
+    limit(field);
   else
     SendMessageW(field.handle, EM_LIMITTEXT, 0, 0);
   ShowWindow(field.handle, node.flag(tag::hidden) ? SW_HIDE : SW_SHOWNA);

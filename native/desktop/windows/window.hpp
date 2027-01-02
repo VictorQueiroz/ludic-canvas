@@ -5,6 +5,7 @@
 #include "access.hpp"
 
 #include <optional>
+#include <string_view>
 
 namespace lc::desktop {
 class Win32Window final : public Window, private AccessHost {
@@ -50,6 +51,8 @@ private:
     bool composing = false;
     /** The first half of a character had no room, so the second has none either. */
     bool refused = false;
+    /** Its text is being replaced. Windows tells of the deletion first, and of the new text after it. */
+    bool replacing = false;
   };
 
   HWND window_ = nullptr;
@@ -83,11 +86,15 @@ private:
   void make(Field &field, const Node &node);
   void fill(Field &field, const Node &node);
   /** Lets in as much text as the node allows. Windows counts a line's end as two characters. */
-  static void limit(const Field &field, std::size_t more);
+  static void limit(const Field &field);
   /** How many UTF-16 units fit in place of the selection of a field with a limit. */
   static std::size_t room(const Field &field);
+  /** Whether the user may write in it, up to a limit. */
+  static bool limited(const Field &field);
+  /** Replaces the selection, as one change that can be undone. */
+  void put(Field &field, std::wstring_view text);
   /** Pastes as much as fits. False leaves it to Windows. */
-  static bool paste(const Field &field);
+  bool paste(Field &field);
 
   [[nodiscard]] HWND handle() const override { return window_; }
   [[nodiscard]] const Nodes &accessNodes() const override { return nodes(); }
