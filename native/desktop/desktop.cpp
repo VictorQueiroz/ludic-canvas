@@ -40,7 +40,12 @@ void Desktop::with(std::uint32_t id, std::function<void(Window &)> work) {
 
 Window &Desktop::open(std::uint32_t id, Window::Options options) {
   options.pictures.arrived = [this, id] { with(id, [](Window &window) { window.refresh(); }); };
-  options.closed = [this, id] { post([this, id] { close(id); }); };
+  options.closed = [this, id, closed = std::move(options.closed)] {
+    if (closed)
+      closed();
+    // Later, because the window is still busy with its event.
+    post([this, id] { close(id); });
+  };
   return *windows_.insert_or_assign(id, make(options)).first->second;
 }
 

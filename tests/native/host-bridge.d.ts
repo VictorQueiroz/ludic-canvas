@@ -45,5 +45,6 @@ declare global {
     Required<Pick<NativeBridge, 'textCaret'>> & {
       inspectNative(): { layouts: number; nodes: number; surfaces: number };
       testQuit?(): void;
+      testInput?(surface: number, name: string, x: number, y: number, value: number, delay: number): boolean;
     };
 }
