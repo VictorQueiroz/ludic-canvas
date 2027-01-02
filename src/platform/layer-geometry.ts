@@ -62,7 +62,7 @@ export function intersect(a: Box, b: Box): Box {
   };
 }
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
 
 // Clip one convex polygon edge at a time. Boundary contact alone has no area.
 function clipEdge(points: Point[], distance: (p: Point) => number) {
@@ -82,6 +82,23 @@ function clipEdge(points: Point[], distance: (p: Point) => number) {
     a = b;
   }
   return out;
+}
+
+/** What is left of a convex polygon without another one, as convex pieces. */
+export function subtract(points: Point[], cut: Point[]): Point[][] {
+  const edges = cut.map((p, i) => [p, cut[(i + 1) % cut.length] ?? p] as const);
+  const turn = Math.sign(edges.reduce((sum, [p, q]) => sum + p.x * q.y - q.x * p.y, 0));
+  if (!turn) return [points];
+  const pieces: Point[][] = [];
+  let rest = points;
+  for (const [p, q] of edges) {
+    const within = ({ x, y }: Point) => turn * ((q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x));
+    const outside = clipEdge(rest, (point) => -within(point));
+    if (outside.length) pieces.push(outside);
+    rest = clipEdge(rest, within);
+  }
+  // Apart from each other, the pieces would be the same polygon in parts.
+  return rest.length ? pieces : [points];
 }
 
 /** Whether any of a box shows. */

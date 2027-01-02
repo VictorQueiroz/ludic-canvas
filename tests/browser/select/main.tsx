@@ -12,6 +12,7 @@ const state = {
   show: (_: boolean) => {},
   move: () => {},
   cover: () => {},
+  turn: () => {},
 };
 const planets = [
   { value: 'mercury', label: 'Mercury' },
@@ -26,7 +27,8 @@ function Form() {
   const [shown, show] = useState(true);
   const [moved, move] = useState(false);
   const [covered, cover] = useState(false);
-  Object.assign(state, { show, move: () => move(true), cover: () => cover(true) });
+  const [turned, turn] = useState(false);
+  Object.assign(state, { show, move: () => move(true), cover: () => cover(true), turn: () => turn(true) });
   return (
     <View style={{ width: '100%', height: '100%', padding: 20, gap: 12, background: '#18263c' }}>
       <Button label="Before" onPress={() => {}} style={look} />
@@ -43,7 +45,7 @@ function Form() {
             setPlanet(value);
           }}
           transition={{ type: 'timing', duration: 3000, curve: 'linear' }}
-          style={{ ...look, translateX: moved ? 80 : 0 }}
+          style={{ ...look, translateX: moved ? 80 : 0, rotate: turned ? Math.PI / 4 : 0 }}
         >
           {(chosen) => <Text>{chosen?.label ?? 'None'}</Text>}
         </Select>

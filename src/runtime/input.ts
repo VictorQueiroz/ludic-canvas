@@ -235,7 +235,7 @@ export class InputSystem extends PointerRouter {
       (node) => ({
         abs: this.#placement(node).abs,
         clip: this.#placement(node).clip,
-        covering: () => this.covering(node, (n) => this.#placement(n).abs),
+        reachable: () => this.reachable(node),
       }),
     );
     const options = { signal: this.#events.signal };

@@ -144,6 +144,28 @@ for (const asks of [true, false])
     await expect.poll(gap, { timeout: 8000 }).toEqual({ moved: 80, gap: 0 });
   });
 
+test('an element to press has the outline of a control that was turned', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(HTMLSelectElement.prototype, 'showPicker'));
+  await page.goto('/tests/browser/select/?worker');
+  const before = await planet(page).boundingBox();
+  const [x, y] = [before.x + before.width / 2, before.y + before.height / 2];
+  const at = (right: number, down: number) =>
+    page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('aria-label') === 'Planet', [
+      x + right,
+      y + down,
+    ] as const);
+  await expect.poll(() => at(90, 0)).toBe(true);
+  await page.evaluate(() => window.select.state.turn());
+  // It lies along the diagonal now: 200 by 44 pixels in a square of 173.
+  await expect.poll(async () => (await planet(page).boundingBox()).height, { timeout: 8000 }).toBeCloseTo(172.5, 0);
+  expect(await at(0, 0)).toBe(true);
+  expect(await at(-60, -60)).toBe(true);
+  // The next control lies in front of this end.
+  expect(await at(60, 60)).toBe(false);
+  expect(await at(60, -60)).toBe(false);
+  expect(await at(70, 0)).toBe(false);
+});
+
 test('removing a focused select or its root leaves nothing behind', async ({ page }) => {
   await record(page);
   await open(page);

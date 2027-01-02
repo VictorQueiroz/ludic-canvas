@@ -3,9 +3,11 @@ import type { LayerProperties } from '../src/platform/contracts.ts';
 import {
   layerBounds,
   layerTransform,
+  subtract,
   unproject,
   verticalRange,
   type LayerTransform,
+  type Point,
 } from '../src/platform/layer-geometry.ts';
 import { present } from '../src/present.ts';
 
@@ -69,4 +71,40 @@ it('measures reveal distances in the rotated viewport, not the screen Y axis', (
     bottom: 90,
   });
   expect(verticalRange(viewport, viewport, bounds)).toEqual({ top: 0, bottom: 20 });
+});
+
+const area = (points: Point[]) =>
+  Math.abs(
+    points.reduce((sum, p, i) => {
+      const q = present(points[(i + 1) % points.length]);
+      return sum + p.x * q.y - q.x * p.y;
+    }, 0) / 2,
+  );
+const square = (x: number, y: number, size: number): Point[] => [
+  { x, y },
+  { x: x + size, y },
+  { x: x + size, y: y + size },
+  { x, y: y + size },
+];
+const left = (points: Point[], cut: Point[]) => subtract(points, cut).reduce((sum, piece) => sum + area(piece), 0);
+
+it('subtracts one polygon from another, in either direction of its corners', () => {
+  const whole = square(0, 0, 10);
+  const middle = square(3, 3, 4);
+  expect(left(whole, middle)).toBeCloseTo(84);
+  expect(left(whole, [...middle].reverse())).toBeCloseTo(84);
+  expect(left(whole, square(5, 5, 10))).toBeCloseTo(75);
+  const diamond = [
+    { x: 5, y: 0 },
+    { x: 10, y: 5 },
+    { x: 5, y: 10 },
+    { x: 0, y: 5 },
+  ];
+  expect(left(whole, diamond)).toBeCloseTo(50);
+});
+it('leaves a polygon whole beside another, and nothing of it under one', () => {
+  const whole = square(0, 0, 10);
+  expect(subtract(whole, square(10, 0, 5))).toEqual([whole]);
+  expect(subtract(whole, [])).toEqual([whole]);
+  expect(subtract(whole, square(-1, -1, 12))).toEqual([]);
 });
