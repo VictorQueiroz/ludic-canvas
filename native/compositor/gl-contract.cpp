@@ -335,6 +335,18 @@ void backdrops(Root &root) {
     const auto &p = root.show(frame);
     expect(p.at(45, 50)[2] > 5 && near(p.at(25, 50), red, 2) && sharp(p));
   }
+  // The next copy is right too after glyphs, which use another texture.
+  root.image(7, {255, 255, 255, 255});
+  Writer again;
+  box(again, 0, 0, 100, 100, {1, 0, 0, 1});
+  blur(again, 10, 10, 20, 20, 4);
+  again.write(DrawOp::glyph, {40, 10, 10, 10, 1, 1, 1, 1, 0, 0, 1, 1, 0, 4});
+  box(again, 0, 50, 100, 50, {0, 1, 0, 1});
+  blur(again, 10, 60, 80, 30, 4);
+  again.write(DrawOp::glyph, {60, 10, 10, 10, 1, 1, 1, 1, 0, 0, 1, 1, 0, 4});
+  const auto &next = root.show(again, {7});
+  expect(near(next.at(50, 75), {0, 255, 0, 255}) && near(next.at(20, 20), red));
+  expect(next.at(45, 15) == white && next.at(65, 15) == white);
   // Its copy follows the size of the surface.
   Commit commit;
   commit.sequence = ++root.sequence;
