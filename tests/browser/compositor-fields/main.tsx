@@ -7,6 +7,7 @@ import { present } from '../../../src/present.ts';
 const canvas = present(document.querySelector('canvas'), 'canvas');
 const spring = { type: 'spring', response: 500, dampingFraction: 1 } as const;
 const slow = { type: 'timing', duration: 3000, curve: 'linear' } as const;
+const quick = { type: 'timing', duration: 1000, curve: 'linear' } as const;
 const log: string[] = [];
 const actions: Record<string, () => void> = {};
 let root: UIRoot | undefined;
@@ -21,11 +22,11 @@ interface Pose {
   scale?: number;
   opacity?: number;
 }
-function Field({ name, start }: { name: string; start: string }) {
+function Field({ name, start, bare }: { name: string; start: string; bare: boolean }) {
   const [value, setValue] = useState(start);
   return (
     <View style={{ flexDirection: 'row' }}>
-      <View style={{ width: 20, height: 30, background: '#ff00ff' }} />
+      <View style={{ width: 20, height: 30, ...(!bare && { background: '#ff00ff' }) }} />
       <TextInput
         label={name}
         value={value}
@@ -45,6 +46,9 @@ function Scene() {
   const [inner, nudge] = useState(0);
   const [cover, setCover] = useState(false);
   const [shown, show] = useState(true);
+  const [alone, leave] = useState(false);
+  const [bare, strip] = useState(false);
+  const [drift, setDrift] = useState(0);
   Object.assign(actions, {
     slow: () => setPace('slow'),
     right: () => move((was) => ({ ...was, translateX: 200 })),
@@ -54,6 +58,11 @@ function Scene() {
     nudge: () => nudge(20),
     cover: () => setCover(true),
     hide: () => show(false),
+    alone: () => leave(true),
+    together: () => leave(false),
+    bare: () => strip(true),
+    drawn: () => strip(false),
+    drift: () => setDrift(180),
   });
   const transition = pace === 'slow' ? slow : spring;
   return (
@@ -62,12 +71,30 @@ function Scene() {
         {shown && (
           <View
             transition={transition}
-            style={{ width: 160, padding: 10, gap: 10, background: '#2040c0', alignSelf: 'flex-start', ...pose }}
+            style={{
+              width: 160,
+              padding: 10,
+              gap: 10,
+              alignSelf: 'flex-start',
+              ...(!bare && { background: '#2040c0' }),
+              ...pose,
+            }}
           >
-            <Field name="First" start="one" />
-            <View transition={transition} style={{ translateX: inner }}>
-              <Field name="Second" start="two" />
+            <View style={{ display: alone ? 'none' : 'flex' }}>
+              <Field name="First" start="one" bare={bare} />
             </View>
+            <View transition={transition} style={{ translateX: inner }}>
+              <Field name="Second" start="two" bare={bare} />
+            </View>
+            {!bare && (
+              <View
+                transition={quick}
+                style={{
+                  ...{ position: 'absolute', left: 0, bottom: 0, width: 10, height: 8 },
+                  ...{ background: '#ffff00', translateX: drift },
+                }}
+              />
+            )}
           </View>
         )}
       </View>

@@ -71,6 +71,151 @@ test('a field and the pixels around it move together', async ({ page }) => {
   expect(await first(page).evaluate((field) => field.parentElement?.getAnimations().length)).toBe(0);
 });
 
+test('the pixels follow the fields that are left when the first one is hidden', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right');
+  await expect.poll(() => surfaces(page)).toBe(1);
+  await moving(page, 60);
+  // The second field takes the first one's place.
+  await act(page, 'alone');
+  await expect(first(page)).toBeHidden();
+  const before = (await second(page).boundingBox())?.x ?? 0;
+  await act(page, 'left');
+  await expect.poll(async () => (await second(page).boundingBox())?.x).toBeLessThan(before - 10);
+  const apart = async () => {
+    const { pixels, field } = await marks(page);
+    return Math.abs((field.left ?? NaN) - (pixels.right ?? NaN));
+  };
+  for (let i = 0; i < 4; i++) expect(await apart()).toBeLessThanOrEqual(1);
+  expect(await surfaces(page)).toBe(1);
+  // The pixels stay under a field that returns.
+  await act(page, 'together');
+  await expect.poll(apart).toBeLessThanOrEqual(1);
+  expect(await surfaces(page)).toBe(1);
+  await expect.poll(() => surfaces(page), { timeout: 8000 }).toBe(0);
+  expect(await marks(page)).toMatchObject({ pixels: { left: 20, right: 40 }, field: { left: 40 } });
+});
+
+test('nothing stays on the screen of a layer that has only fields left', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right');
+  await expect.poll(() => surfaces(page)).toBe(1);
+  await moving(page, 60);
+  await expect.poll(async () => (await marks(page)).pixels.left).toBeGreaterThan(40);
+  await act(page, 'bare');
+  await expect.poll(async () => (await marks(page)).pixels.left).toBeUndefined();
+  await expect.poll(() => surfaces(page)).toBe(0);
+  expect((await first(page).boundingBox())?.x).toBeLessThan(240);
+  // What is drawn again goes along with the fields.
+  await act(page, 'drawn');
+  await expect.poll(async () => (await marks(page)).pixels.left).toBeGreaterThan(40);
+  await expect.poll(async () => (await first(page).boundingBox())?.x, { timeout: 8000 }).toBe(240);
+  await expect.poll(async () => (await marks(page)).pixels).toEqual({ left: 220, right: 240 });
+  expect(await surfaces(page)).toBe(0);
+});
+
+test('what moves by itself inside the layer is not cut where the layer ended at first', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right', 'drift');
+  await expect.poll(() => surfaces(page)).toBe(1);
+  // The inner layer has arrived by now, outside the panel, which still moves.
+  await moving(page, 125);
+  const { width, channels, pixels } = decodeScreenshot(await page.screenshot({ clip: view, scale: 'css' }));
+  const row = Array.from({ length: width }, (_, x) => [...pixels.subarray((96 * width + x) * channels).subarray(0, 3)]);
+  const columns = (near: (r: number, g: number, b: number) => boolean) =>
+    row.flatMap(([r = 0, g = 0, b = 0], x) => (near(r, g, b) ? [x] : []));
+  const panel = columns((r, _, b) => r < 90 && b > 150);
+  const inner = columns((r, g, b) => r > 200 && g > 200 && b < 90);
+  expect(Math.abs(inner.length - 10)).toBeLessThanOrEqual(1);
+  expect(Math.abs((inner[0] ?? NaN) - (panel[0] ?? NaN) - 180)).toBeLessThanOrEqual(1);
+  expect(await surfaces(page)).toBe(1);
+});
+
+/** Reads one pixel of a canvas in the page. */
+const pixel = (page: Page, kind: 'layer' | 'compositor', x: number, y: number) =>
+  page.evaluate(
+    ([kind, x, y]) => {
+      const source = document.querySelector<HTMLCanvasElement>(`[data-ludic-canvas="${kind}"]`);
+      const pen = document.createElement('canvas').getContext('2d');
+      if (!source || !pen) return;
+      pen.drawImage(source, x < 0 ? source.width + x : x, y < 0 ? source.height + y : y, 1, 1, 0, 0, 1, 1);
+      return [...pen.getImageData(0, 0, 1, 1).data].join();
+    },
+    [kind, x, y] as const,
+  );
+
+for (const [than, size] of [
+  ['smaller', '420px'],
+  ['larger', '120px'],
+] as const)
+  test(`a layer that is ${than} than the picture comes whole, and the picture stays`, async ({ page }) => {
+    await page.evaluate((size) => {
+      const canvas = document.querySelector('canvas');
+      canvas?.style.setProperty('width', size);
+      if (size === '120px') canvas?.style.setProperty('height', '90px');
+    }, size);
+    const info = await page.evaluate(() => window.fields.open());
+    test.skip(!!info?.skipped.includes('compositor:no-webgl2'), 'This browser draws no WebGL 2 in a worker');
+    await page.waitForTimeout(200);
+    const worker = present(page.workers()[0], 'worker');
+    await worker.evaluate(() => {
+      const copiedFrom: string[] = [];
+      const make = self.createImageBitmap.bind(self);
+      const spy = (image: ImageBitmapSource, x: number, y: number, width: number, height: number) => {
+        copiedFrom.push(image.constructor.name);
+        return make(image, x, y, width, height);
+      };
+      Object.assign(self, { copiedFrom, createImageBitmap: spy });
+    });
+    await act(page, 'slow');
+    await act(page, 'right');
+    await expect.poll(() => surfaces(page)).toBe(1);
+    await expect.poll(() => pixel(page, 'layer', 3, -4)).toBe('255,255,0,255');
+    expect(await pixel(page, 'layer', -4, 40)).toBe('32,64,192,255');
+    // What moves inside the layer has it drawn again for each picture, which must not cost the picture a frame.
+    await act(page, 'drift');
+    const seen = await page.evaluate(async () => {
+      const picture = document.querySelector<HTMLCanvasElement>('[data-ludic-canvas="compositor"]');
+      const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const seen = new Set<number>();
+      const end = performance.now() + 900;
+      while (picture && pen && performance.now() < end) {
+        await new Promise(requestAnimationFrame);
+        pen.clearRect(0, 0, 1, 1);
+        pen.drawImage(picture, 2, 2, 1, 1, 0, 0, 1, 1);
+        seen.add(pen.getImageData(0, 0, 1, 1).data[3] ?? NaN);
+      }
+      return [...seen];
+    });
+    expect(seen).toEqual([255]);
+    // In Chromium, bitmaps made from the WebGL canvas itself can come out black.
+    const copied = await worker.evaluate(() => Reflect.get(self, 'copiedFrom') as string[]);
+    expect(copied.length).toBeGreaterThan(5);
+    expect(new Set(copied)).toEqual(new Set(['ImageBitmap']));
+  });
+
+test('a layer goes under what appears on its way', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right');
+  await page.waitForFunction(() => window.fields.surfaces() === 1);
+  // They do not touch yet. Watched from inside, because the motion does not wait for the test.
+  const at = await first(page).evaluate(async (field) => {
+    window.fields.act('cover');
+    while (window.fields.surfaces()) await new Promise(requestAnimationFrame);
+    return field.getBoundingClientRect().x;
+  });
+  // Touching starts at 170.
+  expect(at).toBeLessThan(160);
+  await moving(page, 190);
+  expect(await surfaces(page)).toBe(0);
+  const { width, channels, pixels } = decodeScreenshot(await page.screenshot({ clip: view, scale: 'css' }));
+  expect([...pixels.subarray((14 * width + 320) * channels).subarray(0, 3)]).toEqual([255, 255, 255]);
+});
+
 test('scale and opacity reach the field as they reach the pixels', async ({ page }) => {
   await open(page);
   // A spring may overshoot below zero, so the page keeps one that scales. A curve that cannot is carried.
