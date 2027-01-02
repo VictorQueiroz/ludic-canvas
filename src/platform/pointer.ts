@@ -53,6 +53,8 @@ export interface HostWheelEvent extends HostEvent {
   metaKey: boolean;
   /** Scrolling past an end stretches (a trackpad on macOS or iOS); otherwise the offset clamps. */
   elastic?: boolean;
+  /** One notch of a mouse wheel, which comes all at once. */
+  notch?: boolean;
   /** The event's time, on the frame clock (performance.now in browsers). */
   timeStamp?: number;
   nativeScroll?: () => boolean;
@@ -906,7 +908,7 @@ export class PointerRouter {
       const discrete =
         n.props.smoothScrollSteps &&
         !n.scrollDriver &&
-        (deltaMode === 1 || deltaMode === 2) &&
+        (deltaMode === 1 || deltaMode === 2 || e.notch) &&
         (!e.phase || e.phase === 'none') &&
         (!e.momentumPhase || e.momentumPhase === 'none');
       let handled: boolean;
