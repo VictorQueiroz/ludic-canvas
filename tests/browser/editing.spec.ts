@@ -1,4 +1,4 @@
-import { control, test, expect, type Page } from '../controls.ts';
+import { control, test, expect } from '../controls.ts';
 import { present } from '../../src/present.ts';
 
 declare global {
@@ -355,34 +355,11 @@ test('a touch press on an editor dismisses mouse hints through moves and repaint
   await expect.poll(hint).toBe('Updated');
 });
 
-/** What the browser said about the pointer since this was called, for a failure on a machine out of reach. */
-async function tracePointer(page: Page) {
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    const name = (target: EventTarget | null) => (target instanceof Element ? target.tagName.toLowerCase() : target);
-    const types = ['over', 'out', 'enter', 'leave', 'down', 'up', 'cancel', 'move'].map((type) => `pointer${type}`);
-    for (const type of [...types, 'gotpointercapture', 'lostpointercapture', 'mousedown', 'blur'])
-      window.addEventListener(
-        type,
-        (event) => {
-          const at = event instanceof MouseEvent ? ` ${event.clientX},${event.clientY}` : '';
-          const from = event instanceof MouseEvent ? ` < ${name(event.relatedTarget)}` : '';
-          const hint = window.firstForm().root.tooltips.getSnapshot()?.text ?? '-';
-          seen.push(`${type} ${name(event.target)}${from}${at} (${hint})`);
-        },
-        true,
-      );
-    Object.assign(window, { seen });
-  });
-  return () => page.evaluate(() => (window as unknown as { seen: string[] }).seen.join('\n'));
-}
-
 test('a pressed tooltip stays dismissed across the editor and its painted container', async ({ page }) => {
   const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   const hint = () => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot()?.text);
   await field.hover();
   await expect.poll(hint).toBe('Ada');
-  const seen = await tracePointer(page);
   await field.click();
   await expect.poll(hint).toBeUndefined();
   const box = present(await field.boundingBox(), 'bounding box');
@@ -390,9 +367,9 @@ test('a pressed tooltip stays dismissed across the editor and its painted contai
     y = box.y + box.height + 24;
   expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })).toBe('CANVAS');
   await page.mouse.move(x, y);
-  expect(await hint(), await seen()).toBeUndefined();
+  expect(await hint()).toBeUndefined();
   await field.hover();
-  expect(await hint(), await seen()).toBeUndefined();
+  expect(await hint()).toBeUndefined();
   await page.mouse.move(2, 2);
   await page.mouse.move(x, y);
   await expect.poll(hint).toBe('Ada');
@@ -585,7 +562,9 @@ test('a caret that the browser puts inside a character of a password moves on to
   }
 });
 
-test('hints stay dismissed when the browser does not say that the pointer went to the input', async ({ page }) => {
+test('hints stay dismissed when the browser says that the pointer left for what is around the canvas', async ({
+  page,
+}) => {
   const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
   const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
   test.skip(!coarse, 'Only there does the input take the pointer.');
@@ -596,7 +575,12 @@ test('hints stay dismissed when the browser does not say that the pointer went t
   await expect.poll(hint).toBeUndefined();
   const { x, y, width, height } = await field.boundingBox();
   const at = { clientX: x + width / 2, clientY: y + height / 2 };
-  await page.locator('#first canvas').dispatchEvent('pointerleave', { ...at, pointerType: 'mouse', isPrimary: true });
+  // WebKit does, as the input appears under the mouse, before it goes on to the input.
+  await page.locator('#first canvas').evaluate((canvas, at) => {
+    const relatedTarget = canvas.parentElement;
+    const event = new PointerEvent('pointerleave', { ...at, relatedTarget, pointerType: 'mouse', isPrimary: true });
+    canvas.dispatchEvent(event);
+  }, at);
   await page.mouse.move(at.clientX, y + height + 24);
   expect(await hint()).toBeUndefined();
 });

@@ -109,11 +109,13 @@ const commands: Record<string, (argument: string) => void> = {
       document.querySelector<HTMLElement>(`[aria-label="${label}"]`)
     )?.focus(),
   clear: () => (events.length = 0),
-  measure: () =>
-    void (async () => {
-      const own = await pictures(false);
-      costs = { own, memory: await pictures(true) };
-    })().catch((error: unknown) => errors.push(String(error))),
+  measure: () => {
+    const both = async () => ({ own: await pictures(false), memory: await pictures(true) });
+    both().then(
+      (found) => (costs = found),
+      (error: unknown) => errors.push(String(error)),
+    );
+  },
 };
 const device = { snapshot, run: (command: string, argument = '') => commands[command]?.(argument) };
 export type Harness = { device: typeof device };
