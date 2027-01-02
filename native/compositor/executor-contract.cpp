@@ -59,6 +59,7 @@ public:
     return !log_.lose;
   }
   bool capture(const Scene & /*scene*/, const Capture & /*capture*/) override { return !log_.lose; }
+  bool sketch(const Scene & /*scene*/, double /*now*/) override { return !log_.lose; }
 
 private:
   Log &log_;

@@ -25,9 +25,16 @@ console.log(ui.rendererInfo);`}</Code>
         apart.
       </p>
       <p>
-        The option uses canvas scrolling and cannot share your WebGL <code>context</code>. Scroll regions with a text
-        field in them move on the page. With a content security policy, allow your own origin in <code>worker-src</code>
-        , <code>script-src</code> and <code>connect-src</code>, and allow <code>'wasm-unsafe-eval'</code>.
+        Regions scroll in the canvas, and one with a text field in it moves on the page. Set <code>scrollMode</code> to{' '}
+        <code>auto</code> or <code>native</code> to let the browser scroll instead, over tiles that the worker draws.
+        The wheel and touch then scroll while the page is busy, with the fields, as far as tiles are ready. Beyond them
+        the background of the region shows until the page is free, so choose one that looks right when empty.{' '}
+        <code>nativeScrollBudgetBytes</code> sets how much is drawn ahead.
+      </p>
+      <p>
+        The option cannot share your WebGL <code>context</code>. With a content security policy, allow your own origin
+        in <code>worker-src</code>, <code>script-src</code> and <code>connect-src</code>, and allow{' '}
+        <code>'wasm-unsafe-eval'</code>.
       </p>
     </>
   );

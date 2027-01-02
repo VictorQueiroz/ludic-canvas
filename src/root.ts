@@ -38,6 +38,7 @@ import { SharedHost, type HostMember, type UIHost } from './browser/shared-host.
 import { surfacePlacement, watchSurface } from './browser/surface-activity.ts';
 import { NativeScrollManager, webGPUScrollDiagnostics } from './browser/native-scroll.ts';
 import { NATIVE_SCROLL_BUDGET } from './browser/native-scroll-plan.ts';
+import { PageTiles } from './browser/native-tiles.ts';
 import type { ScrollMode } from './scroll.ts';
 import { positive, resourceLimits, throwIfAborted, type ResourceLimits } from './resources.ts';
 
@@ -91,7 +92,9 @@ export interface UIOptions {
    * Experimental. Draw in a worker, where layers that animate their `opacity`, `translateX`, `translateY`, `scale`,
    * `rotate` or anchor, touch coasts and smooth scroll steps keep moving while the page is busy. Off by default.
    * A moving layer with text fields has a canvas of its own, which the browser moves together with the fields.
-   * Where a browser cannot do that, `renderer` draws instead, and `rendererInfo.skipped` says why. It uses canvas scrolling, and cannot use `context`.
+   * With `scrollMode` 'auto' or 'native' the browser scrolls regions over tiles that the worker draws.
+   * Where a browser cannot do that, `renderer` draws instead, and `rendererInfo.skipped` says why. It cannot use
+   * `context`.
    */
   compositor?: boolean | CompositorOptions;
   /** Existing WebGL 1 or WebGL 2 context. Draw UI last and restore engine state before its next pass. */
@@ -191,8 +194,6 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
   const hosted = sharedHost(options);
   if (options.compositor && options.context)
     throw new Error('The compositor draws in a worker, so it cannot use a supplied WebGL context');
-  if (options.compositor && options.scrollMode === 'native')
-    throw new Error('The compositor requires canvas scroll presentation');
   const sources = fontSources(options.fonts);
   const owner = {};
   canvas[ownerKey] = owner;
@@ -526,18 +527,28 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
       negotiate();
       batch = drawer(fonts.all());
     }
-    const drawing = gl;
+    /** What draws native tiles. A compositor that fails for good leaves them to the page. */
+    let pageTiles: PageTiles | undefined;
+    const tiles = () => {
+      if (compositor) return compositor.tiles;
+      const drawing = gl;
+      if (!drawing) return;
+      return (pageTiles ??= new PageTiles(drawing, () => {
+        drawing.clearColor(...(clear ?? ([0, 0, 0, 0] as const)));
+        drawing.clear(drawing.COLOR_BUFFER_BIT);
+      }));
+    };
     const nativeScrolling =
-      drawing &&
-      new NativeScrollManager(canvas, a11y, drawing, {
+      (compositor || gl) &&
+      new NativeScrollManager(a11y, {
+        raster: tiles,
+        request: () => runtime?.frames.request(),
+        presented: options.compositor ? (nodes) => compositor?.presentedTransforms(nodes) : undefined,
+        editors: Boolean(options.compositor),
         edge: options.nativeElasticScroll ? () => !!runtime && !runtime.reducedMotion : undefined,
         mode: options.scrollMode ?? 'canvas',
         budget: options.nativeScrollBudgetBytes ?? NATIVE_SCROLL_BUDGET,
         ownedContext: !options.context,
-        clear: () => {
-          drawing.clearColor(...(clear ?? ([0, 0, 0, 0] as const)));
-          drawing.clear(drawing.COLOR_BUFFER_BIT);
-        },
       });
     const textSelection = selectionStyle(
       options.textSelection,

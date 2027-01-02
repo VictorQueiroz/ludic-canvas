@@ -2,23 +2,13 @@
 // An operator runs it by hand; CI does not.
 //
 //   node tests/benchmarks/threading/package/fields.ts [chrome|chromium|webkit] [output.json] [repeats]
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { chromium, webkit, type Page } from '@playwright/test';
-import { buildPage, serve } from '../serve.ts';
+import { writeFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import { quantile, recorder, round, type Picture } from './record.ts';
 
 const [browserName = 'chrome', output, times = '3'] = process.argv.slice(2);
-const engine = { chrome: chromium, chromium, webkit }[browserName];
-if (!engine) throw new Error('Expected chrome, chromium or webkit');
-const channel = browserName === 'chrome' ? { channel: 'chrome' } : {};
-const site = mkdtempSync(join(tmpdir(), 'ludic-fields-'));
-await buildPage(import.meta.dirname, site, ['fields.html']);
-const { origin, close } = await serve(site);
-const browser = await engine.launch(channel);
 const viewport = { width: 1000, height: 700 };
-const reader = await (browserName === 'webkit' ? await chromium.launch() : browser).newPage({ viewport });
-await reader.goto('about:blank');
+const { reader, record, version, close } = await recorder(browserName, 'fields.html', viewport);
 
 interface Seen {
   time: number;
@@ -29,7 +19,7 @@ interface Seen {
   blue?: number;
 }
 /** Reads the row through the middle of the square and the field. */
-const look = (images: { time: number; url: string }[]) =>
+const look = (images: Picture[]) =>
   reader.evaluate(
     async ({ list, size }) => {
       const canvas = new OffscreenCanvas(size.width, size.height);
@@ -56,16 +46,12 @@ const look = (images: { time: number; url: string }[]) =>
     { list: images, size: viewport },
   );
 
-async function visit(options = {}) {
-  const page = await browser.newPage({ viewport, ...options });
-  page.on('pageerror', (error) => console.error(error));
-  await page.goto(`${origin}/fields.html`);
+async function open(page: Page) {
   await page.waitForFunction(() => 'motion' in window);
   const info = await page.evaluate(() => window.motion.info);
   if (info?.backend !== 'compositor') throw new Error(JSON.stringify(info));
   await page.evaluate(() => window.motion.tick());
   await page.waitForTimeout(400);
-  return page;
 }
 /** Out, back before it arrives, and out again. A busy page is busy for most of each way. */
 async function act(page: Page, blocked: boolean) {
@@ -84,58 +70,10 @@ async function act(page: Page, blocked: boolean) {
     await page.waitForTimeout(ms);
   }
 }
-async function screencast(blocked: boolean) {
-  const page = await visit();
-  const session = await page.context().newCDPSession(page);
-  const images: { time: number; url: string }[] = [];
-  session.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
-    images.push({ time: (metadata.timestamp ?? 0) * 1000, url: `data:image/jpeg;base64,${data}` });
-    session.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
-  });
-  await session.send('Page.startScreencast', { format: 'jpeg', quality: 95, everyNthFrame: 1 });
-  await page.waitForTimeout(100);
-  await act(page, blocked);
-  await session.send('Page.stopScreencast');
-  await page.close();
-  return look(images);
-}
-/** Playwright's own video of WebKit has 25 images a second. */
-async function video(blocked: boolean) {
-  const page = await visit({ recordVideo: { dir: mkdtempSync(join(tmpdir(), 'ludic-fields-')), size: viewport } });
-  await act(page, blocked);
-  await page.close();
-  const path = await page.video()?.path();
-  if (!path) throw new Error('No video');
-  const images = await reader.evaluate(
-    async (data) => {
-      const player = document.createElement('video');
-      player.muted = true;
-      player.src = URL.createObjectURL(await (await fetch(data)).blob());
-      await new Promise((done) => (player.onloadeddata = done));
-      const canvas = document.createElement('canvas');
-      canvas.width = player.videoWidth;
-      canvas.height = player.videoHeight;
-      const found = [];
-      for (let time = 0.02; time < player.duration; time += 0.04) {
-        player.currentTime = time;
-        await new Promise((done) => (player.onseeked = done));
-        canvas.getContext('2d')?.drawImage(player, 0, 0);
-        found.push({ time: time * 1000, url: canvas.toDataURL('image/png') });
-      }
-      return found;
-    },
-    `data:video/webm;base64,${readFileSync(path).toString('base64')}`,
-  );
-  return look(images);
-}
-
-const round = (value: number) => Number(value.toFixed(2));
-const quantile = (values: number[], q: number) =>
-  round(values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * q))] ?? NaN);
 const rows = [];
 for (let repeat = 0; repeat < Number(times); repeat++)
   for (const blocked of [false, true]) {
-    const seen = await (browserName === 'webkit' ? video : screencast)(blocked);
+    const seen = await look(await record({ path: 'fields.html', open, act: (page) => act(page, blocked) }));
     // Before the page has drawn anything, and after the recording's page went away.
     const first = seen.findIndex(({ left }) => left !== undefined);
     const last = seen.findLastIndex(({ left }) => left !== undefined);
@@ -170,8 +108,5 @@ for (let repeat = 0; repeat < Number(times); repeat++)
     });
   }
 console.table(rows);
-if (output)
-  writeFileSync(output, `${JSON.stringify({ browser: `${browserName} ${browser.version()}`, rows }, null, 2)}\n`);
-await reader.context().browser()?.close();
-await browser.close();
-close();
+if (output) writeFileSync(output, `${JSON.stringify({ browser: version, rows }, null, 2)}\n`);
+await close();

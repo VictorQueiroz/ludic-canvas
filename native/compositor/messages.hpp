@@ -136,6 +136,12 @@ struct Capture {
   float scale = 1;
   double time = 0;
 };
+/** Draws a picture once, at the top left of the surface, for a host that keeps its pixels elsewhere: the tiles of
+ * a scroller. It takes the place of the retained picture as a `Capture` does, and nothing builds on it. A result
+ * refuses sequence zero if it cannot be read. */
+struct Sketch {
+  Commit picture;
+};
 /** Show the state at a time. A host with a display clock sends one for each refresh. */
 struct Present {
   double time = 0;
@@ -143,7 +149,7 @@ struct Present {
 
 using Message =
     std::variant<Commit, AddImage, ReleaseImage, AddText, ReleaseText, ScrollBy, ScrollTo, Fling, ReduceMotion, Omit,
-                 Capture, Present>;
+                 Capture, Sketch, Present>;
 
 struct Accepted {
   std::uint64_t sequence = 0;

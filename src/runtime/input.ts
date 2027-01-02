@@ -12,7 +12,7 @@ import {
   type HostPointerEvent,
   type HostWheelEvent,
 } from '../platform/pointer.ts';
-import type { FieldCarrier } from '../browser/field-carrier.ts';
+import { held, type FieldCarrier } from '../browser/field-carrier.ts';
 import { EditorManager } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
 import { keyboardRegion, scrollByKey } from '../platform/scroll-keys.ts';
@@ -359,9 +359,11 @@ export class InputSystem extends PointerRouter {
       if (this.#selection.pointerDown(event, selected)) selected();
       else nativePointer(event, 'onPointerDown');
     });
-    // A press in a native viewport must leave the page's focus on the canvas.
+    const inEditor = (target: EventTarget | null) =>
+      target instanceof Element && Boolean(target.closest('[data-ludic-editor]'));
+    // A press in a native viewport must leave the page's focus on the canvas, except in a text field.
     listen(a11y, 'mousedown', (event) => {
-      if (this.#native?.containsTarget(event.target)) event.preventDefault();
+      if (this.#native?.containsTarget(event.target) && !inEditor(event.target)) event.preventDefault();
     });
     // The browser sends no click after it has panned.
     listen(a11y, 'click', (event) => {
@@ -388,17 +390,14 @@ export class InputSystem extends PointerRouter {
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
     window.addEventListener('pointercancel', (event) => nativePointer(event, 'onPointerCancel'), options);
     listen(canvas, 'pointerleave', leave);
-    listen(canvas, 'wheel', (e) => this.wheel(this.#wheelEvent(e)), false);
     listen(canvas, 'keydown', (e) => this.#key(e));
     listen(a11y, 'keydown', (e) => this.#key(e));
-    listen(
-      a11y,
-      'wheel',
-      (e) => {
-        if (!this.#native?.containsTarget(e.target)) this.wheel(this.#wheelEvent(e));
-      },
-      false,
-    );
+    this.#takeWheel(true);
+    this.#events.signal.addEventListener('abort', () => this.#takeWheel(false));
+    for (const target of [canvas, a11y])
+      listen(target, 'pointerover', (e) =>
+        this.#takeWheel(!(this.#native?.unattended && this.#native.containsTarget(e.target))),
+      );
     const loseFocus = () => {
       this.#native?.resetEdges();
       this.#lighting.clear();
@@ -820,8 +819,24 @@ export class InputSystem extends PointerRouter {
     this.interruptFocus(node);
     revealThroughScrollers(node, keyboard);
   }
+  readonly #wheel = (event: WheelEvent) => {
+    if (this.#events.signal.aborted || this.#native?.containsTarget(event.target)) return;
+    try {
+      this.wheel(this.#wheelEvent(event));
+    } catch (error) {
+      this.report(error);
+    }
+  };
+  /** Browsers ask the page before they scroll anything where such a listener is, even below. So there is none while
+   * the pointer is over a region that scrolls without the page. */
+  #takeWheel(takes: boolean) {
+    for (const element of [this.#canvas, this.#a11y])
+      if (takes) element.addEventListener('wheel', this.#wheel, { passive: false });
+      else element.removeEventListener('wheel', this.#wheel);
+  }
   /** Follows what was painted: dialogs that opened or closed, editors, and a focused control that went away. */
   #syncFocus() {
+    if (this.#native && !this.#native.unattended) this.#takeWheel(true);
     const lostFocus =
       this.#editors.takeDetachedFocus() ||
       Boolean(this.#focused && (this.#focused.unmounted || !this.painter.hitList.includes(this.#focused)));
@@ -863,9 +878,16 @@ export class InputSystem extends PointerRouter {
       if (!n.props.editor || n.unmounted || !(n.props.label ?? labelOf(n))) continue;
       editors.add(n);
       const visible = this.enabled && inside(n, modal);
-      this.#editors.sync(n, visible && !n.props.disabled, visible, carrier);
+      const region = this.#native?.ancestor(n);
+      // In the content that the browser scrolls, or over the canvas.
+      const parent = (region && this.#native?.content(region)) ?? this.#a11y;
+      const before = this.#editors.root(n);
+      // Where a move would interrupt the user, the page places the field until they leave it.
+      const stays = before && before.parentElement !== parent && held(before);
+      const placement = stays ? undefined : this.#native?.placement(n);
+      this.#editors.sync(n, visible && !n.props.disabled, visible, carrier, placement);
       const editor = present(this.#editors.root(n), 'editor');
-      if (!editor.isConnected) this.#a11y.append(editor);
+      if (!stays && editor.parentElement !== parent) parent.append(editor);
     }
     carrier?.placed();
     this.#editors.retain(editors);

@@ -49,28 +49,34 @@ function differences(a: Shot, b: Shot) {
   }
   return { different, where };
 }
-/** The columns of row 15 that show a color. */
-async function columns(page: Page, [r, g, b]: readonly [number, number, number]) {
+/** The columns of a row that show a color. */
+async function columns(page: Page, [r, g, b]: readonly [number, number, number], row = 15) {
   const { width, channels, pixels } = await shot(page);
   const found: number[] = [];
   for (let x = 0; x < width; x++) {
-    const at = (15 * width + x) * channels;
+    const at = (row * width + x) * channels;
     const near = (k: number, want: number) => Math.abs((pixels[at + k] ?? -99) - want) < 8;
     if (near(0, r) && near(1, g) && near(2, b)) found.push(x);
   }
   return { left: found[0], count: found.length };
 }
 const red = [255, 0, 0] as const;
+/** Images arrive one by one, and each is drawn in a later picture than the red layer. */
+async function complete(page: Page) {
+  await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+  await expect.poll(() => columns(page, [0, 255, 0], 80)).toMatchObject({ left: 64 });
+  await expect.poll(() => columns(page, [8, 108, 136], 80)).toEqual({ left: 180, count: 40 });
+}
 
 test('shows what the page would draw', async ({ page }) => {
   await open(page);
-  await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+  await complete(page);
   await page.waitForTimeout(300);
   const worker = await shot(page);
   await page.reload();
   await page.waitForFunction(() => 'scene' in window);
   await page.evaluate(() => window.scene.open({ compositor: false }));
-  await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+  await complete(page);
   await page.waitForTimeout(300);
   const local = await shot(page);
   expect(differences(local, worker)).toEqual({ different: 0, where: {} });
@@ -187,7 +193,7 @@ test('a new target and a new color take over without a jump', async ({ page }) =
 
 test('sends nothing while nothing changes, and a live image when it does', async ({ page }) => {
   await open(page);
-  await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+  await complete(page);
   await page.waitForTimeout(200);
   const sent = (wait: number) =>
     page.evaluate(async (wait) => {
@@ -208,6 +214,7 @@ test('sends nothing while nothing changes, and a live image when it does', async
 
 test('comes back after a lost context', async ({ page }) => {
   await open(page);
+  await complete(page);
   const worker = present(page.workers()[0], 'worker');
   await worker.evaluate(() => {
     const { clear } = WebGL2RenderingContext.prototype;
@@ -242,7 +249,7 @@ const canvases = (page: Page) => page.locator('canvas');
 
 test('a worker that fails is replaced, and the page takes over after the second', async ({ page }) => {
   await open(page);
-  await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
+  await complete(page);
   const before = await shot(page);
   await die(page);
   await expect.poll(() => page.evaluate(() => window.scene.log)).toEqual(['lost', expect.any(String), 'restored']);
@@ -391,7 +398,6 @@ test('draws on the page where the compositor cannot run, and says why', async ({
   expect(careful?.skipped).toEqual(['compositor:no-graphics-card']);
 });
 
-test('refuses a supplied context and native scrolling', async ({ page }) => {
-  expect(await page.evaluate(() => window.scene.refuse('context'))).toContain('cannot use a supplied WebGL context');
-  expect(await page.evaluate(() => window.scene.refuse('native'))).toContain('requires canvas scroll presentation');
+test('refuses a supplied context', async ({ page }) => {
+  expect(await page.evaluate(() => window.scene.refuse())).toContain('cannot use a supplied WebGL context');
 });

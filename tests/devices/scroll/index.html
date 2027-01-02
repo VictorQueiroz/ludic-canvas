@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scrolling while the page is blocked</title>
+    <style>
+      html,
+      body,
+      div,
+      canvas {
+        display: block;
+        margin: 0;
+        width: 100%;
+        height: 100%;
+      }
+      [data-ludic-editor] {
+        background: #00ff00 !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div><canvas></canvas></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

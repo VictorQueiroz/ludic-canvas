@@ -1,4 +1,4 @@
-import type { Commit, Input, Part, ReleaseImage, Result } from './messages.ts';
+import type { Commit, Input, Part, ReleaseImage, Result, Sketch } from './messages.ts';
 
 /** From the page. Times are on the page's clock, `performance.now()`. */
 export type ToWorker =
@@ -26,6 +26,10 @@ export type ToWorker =
   | { type: 'hand-over'; id: number }
   /** Empties that canvas and puts the layer back. */
   | { type: 'drop'; id: number }
+  /** Draws on a canvas of its own, which comes with the first picture. `turn` comes back with the answer. */
+  | { type: 'tile'; id: number; turn: number; picture: Sketch['picture']; canvas?: OffscreenCanvas }
+  /** Forgets those canvases. With a token, it answers after the next picture of the root. */
+  | { type: 'drop-tiles'; tiles: readonly number[]; token: number }
   | { type: 'visible'; visible: boolean }
   | { type: 'ping' };
 
@@ -51,6 +55,9 @@ export type FromWorker =
   | { type: 'prepared'; id: number }
   /** The picture holds the layer again. */
   | { type: 'dropped'; id: number }
+  /** These canvases show what was sent, or a picture could not be read. */
+  | { type: 'tiled'; turn: number; tiles: readonly number[]; refused?: number | undefined }
+  | { type: 'tiles-dropped'; token: number }
   /** `time` is what the picture shows, `at` is when drawing it was done. */
   | { type: 'presented'; time: number; at: number }
   | { type: 'pong' };

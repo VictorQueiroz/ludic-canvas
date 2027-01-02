@@ -55,6 +55,19 @@ void Compositor::handle(const Capture &capture) {
     fail();
 }
 
+void Compositor::handle(const Sketch &sketch) {
+  Scene scene;
+  std::vector<Result> unused;
+  const auto refusal = scene.apply(sketch.picture, images_, texts_, unused);
+  if (refusal != Refusal::none) {
+    results_.emplace_back(Refused{0, refusal});
+    return;
+  }
+  changed_ = true;
+  if (!painter_->sketch(scene, sketch.picture.time))
+    fail();
+}
+
 void Compositor::handle(const Present &present) {
   scene_.advance(present.time, results_);
   changed_ = false;

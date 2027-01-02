@@ -101,11 +101,11 @@ const scene = {
     return root.rendererInfo;
   },
   /** The message of what opening it throws. */
-  refuse: async (options: 'context' | 'native') => {
+  refuse: async () => {
     const spare = document.createElement('canvas');
     document.body.append(spare);
-    const context = options === 'context' ? present(spare.getContext('webgl'), 'context') : undefined;
-    return createUI({ canvas: spare, compositor: true, ...(context ? { context } : { scrollMode: 'native' }) }).then(
+    const context = present(spare.getContext('webgl'), 'context');
+    return createUI({ canvas: spare, compositor: true, context }).then(
       () => undefined,
       (error: unknown) => String(error),
     );

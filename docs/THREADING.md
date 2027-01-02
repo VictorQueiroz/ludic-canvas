@@ -3,7 +3,7 @@
 **Status: approved on 2026-12-31. Phase 1 built the core in
 [native/compositor](../native/compositor/README.md). Phase 2 runs it in a worker with
 `createUI({ compositor: true })`, which is experimental and off by default. Phase 3 moves
-text fields with it.** Tracker: [#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
+text fields with it, and lets the browser scroll tiles that the worker draws.** Tracker: [#88](https://github.com/VictorQueiroz/ludic-canvas/issues/88).
 
 ## Recommendation
 
@@ -584,6 +584,71 @@ The same Apple M3, headless, while other work kept it busy. WebKit was read from
 
 No screen reader and no phone was tested.
 
+### Tiles that the browser scrolls
+
+With `scrollMode: 'native'` or `'auto'` the browser scrolls a region, and the worker draws
+its tiles. A list of 1,800 pixels scrolled smoothly to its end in about 0.7 seconds, on a
+free page and on one blocked for a second. Each recording has 42 pictures. Chrome on the
+same Mac, headless. Three runs with 128 pixels differed by one picture at most. One run with 256.
+The ranges cover regions that had last scrolled up and regions that had last scrolled down,
+which have most of their tiles behind or ahead of this scroll. A region that never moved
+was not measured:
+
+| Region and budget      | Tile height | Free page: pictures with a gap, largest gap | Blocked page: first gap |
+| ---------------------- | ----------: | ------------------------------------------: | ----------------------: |
+| 390 × 700 at 3x, 16 MB |         256 |                          38 or 39, 59% high |                 At once |
+|                        |         128 |                                 4, 21% high |     After 117 to 133 ms |
+| 900 × 600 at 2x, 16 MB |         256 |                          26 or 27, 52% high |                 At once |
+|                        |         128 |                                  1, 8% high |     After 133 to 150 ms |
+| The same, 32 MB        |         256 |                                        None |     After 183 to 250 ms |
+|                        |         128 |                                        None |     After 183 to 267 ms |
+
+**WebKit could not be measured well.** Its recordings have only four to six pictures of the
+same scroll, about 200 ms apart. On a free page one to three of them had a gap with 16 MB in
+most runs. While the page was blocked most recordings show nothing for about a second, so they do not
+say whether WebKit scrolls then.
+
+- **16 MB does not last for a second of fast scrolling.** It holds less than one more screen.
+  Once it is used up, every later picture is empty until the page is free. 32 MB also
+  lasts for a quarter of a second at most. So the limit stays, and `nativeScrollBudgetBytes` raises it.
+- **Tiles are 128 pixels high instead of 256,** because a small tile wastes less of the
+  budget above and below the screen. All of the budget is used. Once a region has moved,
+  a quarter of what is not visible stays behind it and the rest is ahead.
+- **Where tiles run out, the region's background shows,** with the text fields and without
+  the rest. The missing tiles are drawn when the page is free.
+- **Fields and pixels stay together,** because both are in the scrolled element: 0 pixels apart in
+  every picture of 36 recordings in Chrome, and at most 1 in 35 of 36 in WebKit. One had a
+  picture with 36. WebKit often shows rows before their fields, in up to five of the
+  six pictures. Chrome did so for one picture in 3 of 36 recordings.
+- **New content is a frame or two late.** A tile keeps its old pixels until then.
+- **Chromium copies a tile through the whole canvas.** With software rendering on GitHub's Linux
+  machines, some pages opened with several tiles black, and they stayed so until the content changed.
+  In each case that was logged, the browser's graphics process had no buffer behind the WebGL canvas
+  for that frame, so what was drawn in it was lost. Bitmaps made from the canvas itself gave 39 such
+  pages of 2,000. Taking the whole canvas first and cutting the tile from that gave none of 2,000.
+  Why that helps is not proven. Firefox and WebKit copy straight from the canvas.
+- **A layer that passes over a region makes it scroll in the canvas.** If the page is blocked
+  before it can arrange that, the layer passes under the tiles.
+
+The system's own input was tested too, with the page blocked, in GitHub Actions. Pictures
+of the screen tell what moved:
+
+| Browser                              | Input       | The list during the block               |
+| ------------------------------------ | ----------- | --------------------------------------- |
+| Chrome 133 on an Android 16 emulator | `adb` swipe | Moves 419 to 436 pixels                 |
+| Firefox 162 on Linux                 | X11 wheel   | Moves                                   |
+| Chrome 159 on Linux, normal pixels   | X11 wheel   | Moves, with `will-change` on the region |
+
+- **Chrome needs a hint on screens with few pixels.** Without it, it scrolls a transparent
+  element in the page's thread. Even a plain list over the page waited.
+  The run in the table set the hint from the test. Ludic sets the same one now, and that was not run again.
+- **No wheel listener may be around the region.** Browsers ask the page before they scroll
+  below one that can refuse. Ludic's own are removed while the pointer is over such a region.
+- **An emulator is not a phone.** It shows that touch does not wait for the page, and nothing
+  about how smooth that is.
+
+**Not tested: a real phone or tablet, a real trackpad or wheel, and a screen reader.**
+
 ## What phase 4 found
 
 **An AppKit text field stays in step with moving pixels, also while the main thread is
@@ -705,6 +770,14 @@ Text fields that move, from recordings of the screen:
 ```sh
 node tests/benchmarks/threading/package/fields.ts chrome results.json
 node tests/benchmarks/threading/package/fields.ts webkit results.json
+```
+
+Tiles during a smooth scroll, and the system's input on a machine with an Android emulator
+or X11:
+
+```sh
+node tests/benchmarks/threading/package/tiles.ts chrome results.json
+node tests/devices/scroll.ts android
 ```
 
 The prototype:
