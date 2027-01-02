@@ -3,7 +3,7 @@ import { createTexture } from '../../gfx/gl.ts';
 import { present } from '../../present.ts';
 import { fetchBytes } from '../../resources.ts';
 import { openCompositor, type Compositor } from './module.ts';
-import type { Part, ReleaseImage } from './messages.ts';
+import type { ReleaseImage } from './messages.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
 
 type Settings = Extract<ToWorker, { type: 'open' }>;
@@ -25,25 +25,6 @@ const chromium = /Chrome\//.test(navigator.userAgent);
 let settings: Settings | undefined;
 let module: WebAssembly.Module | undefined;
 let surface: { canvas: OffscreenCanvas; gl: WebGL2RenderingContext; compositor: Compositor } | undefined;
-/** A layer on a canvas of its own. */
-interface Carried {
-  layer: number;
-  part: Part;
-  live: boolean;
-  context: ImageBitmapRenderingContext;
-  /** What the canvas shows is out of date. */
-  stale: boolean;
-  /** The page shows the canvas, so that it may take the layer over. */
-  seen: boolean;
-  /** The canvas shows it. */
-  shown: boolean;
-  /** Drawn, but not on the canvas yet. */
-  ready?: ImageBitmap | undefined;
-}
-const carried = new Map<number, Carried>();
-const dropped = new Map<number, Carried>();
-/** The layers that the picture leaves out. */
-let omitted: number[] = [];
 /** The canvases of tiles. They outlive a lost context. */
 const tiles = new Map<number, { context: ImageBitmapRenderingContext; shows: number }>();
 /** Counts the times that tiles were drawn. Copies of their pixels can be ready in another order. */
@@ -81,14 +62,7 @@ function fail(error: unknown) {
 
 function schedule() {
   if (scheduled || !visible || !surface) return;
-  const waits =
-    dropped.size > 0 ||
-    sketches.size > 0 ||
-    tokens.length > 0 ||
-    [...carried.values()].some(
-      ({ layer, seen, stale, ready, shown }) => (seen && (stale || ready)) || (shown && !omitted.includes(layer)),
-    );
-  if (!waits && !surface.compositor.due()) return;
+  if (!sketches.size && !tokens.length && !surface.compositor.due()) return;
   scheduled = true;
   if (!webkit) {
     requestAnimationFrame(draw);
@@ -105,42 +79,17 @@ function draw(now: number) {
   scheduled = false;
   if (!surface || !visible) return;
   const time = clock(now);
-  const empty = exchange();
-  for (const [id, one] of carried) if (one.seen && (one.stale || (one.live && one.shown))) capture(id, one, time);
   drawTiles();
   surface.compositor.receive({ type: 'present', time });
   answer();
   answerTokens();
-  for (const id of empty) send({ type: 'dropped', id });
   if (settings?.trace) send({ type: 'presented', time, at: clock(performance.now()) });
   schedule();
-}
-/** Two canvases do not always reach the screen together. So a layer shows on both for one picture, whichever
- * way it goes, and never on neither. Returns the canvases that are empty from now on. */
-function exchange() {
-  const before = omitted;
-  const layers = [...carried.values()].filter(({ shown }) => shown).map(({ layer }) => layer);
-  if (layers.join() !== before.join()) surface?.compositor.receive({ type: 'omit', layers });
-  omitted = layers;
-  for (const one of carried.values()) {
-    if (!one.ready) continue;
-    one.context.transferFromImageBitmap(one.ready);
-    one.ready = undefined;
-    one.shown = true;
-  }
-  const empty: number[] = [];
-  for (const [id, { layer, context }] of dropped) {
-    if (before.includes(layer) && !layers.includes(layer)) continue;
-    context.transferFromImageBitmap(null);
-    dropped.delete(id);
-    empty.push(id);
-  }
-  return empty;
 }
 /** The top left part of what was just drawn. With software rendering on Linux, Chromium sometimes had no buffer
  * behind the WebGL canvas in an early frame, and bitmaps made from the canvas itself came out black. That was not
  * seen when the whole canvas is taken first; why is not known. It leaves the canvas empty until the next picture,
- * which has to follow in the same frame. Firefox would put all of the whole on the layer's canvas. */
+ * which has to follow in the same frame. Firefox would put all of the whole on the tile's canvas. */
 async function cut(canvas: OffscreenCanvas, width: number, height: number) {
   if (!chromium) return createImageBitmap(canvas, 0, 0, width, height);
   const whole = canvas.transferToImageBitmap();
@@ -148,33 +97,6 @@ async function cut(canvas: OffscreenCanvas, width: number, height: number) {
     return await createImageBitmap(whole, 0, 0, width, height);
   } finally {
     whole.close();
-  }
-}
-/** Draws a layer alone. The picture that follows in this frame covers it again. */
-function capture(id: number, one: Carried, time: number) {
-  const { canvas, compositor, gl } = present(surface, 'surface');
-  const { layer, part } = one;
-  const width = Math.ceil(part.width * part.scale);
-  const height = Math.ceil(part.height * part.scale);
-  one.stale = false;
-  take = () => {
-    cut(canvas, width, height)
-      .then((bitmap) => {
-        one.ready?.close();
-        one.ready = undefined;
-        if (carried.get(id) === one) one.ready = bitmap;
-        else bitmap.close();
-        schedule();
-      })
-      // A lost context has nothing to copy, and reports itself.
-      .catch((error: unknown) => {
-        if (!gl.isContextLost()) fail(error);
-      });
-  };
-  try {
-    compositor.receive({ type: 'capture', layer, ...part, time });
-  } finally {
-    take = undefined;
   }
 }
 /** Waiting tiles may show an image that the page has released, so it stays until they are drawn or dropped. */
@@ -222,10 +144,6 @@ function answerTokens() {
   for (const token of tokens.splice(0)) send({ type: 'tiles-dropped', token });
 }
 function forget() {
-  for (const { ready } of carried.values()) ready?.close();
-  carried.clear();
-  dropped.clear();
-  omitted = [];
   sketches.clear();
   releases = [];
   // Copies under way are older than anything drawn from now on.
@@ -311,37 +229,6 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
     case 'visible':
       ({ visible } = data);
       break;
-    case 'carry': {
-      const { id, layer, part, live, canvas } = data;
-      const one = carried.get(id);
-      const context = canvas?.getContext('bitmaprenderer');
-      // Without a surface the page has given up on every canvas like this one.
-      if (!surface) return;
-      if (one) Object.assign(one, { layer, part, live, stale: true });
-      else if (context) {
-        carried.set(id, { layer, part, live, context, stale: true, seen: webkit, shown: false });
-        if (webkit) break;
-        // Other browsers show the first pixels of a canvas only once the page has painted.
-        const empty = new OffscreenCanvas(Math.ceil(part.width * part.scale), Math.ceil(part.height * part.scale));
-        empty.getContext('2d');
-        context.transferFromImageBitmap(empty.transferToImageBitmap());
-        send({ type: 'prepared', id });
-      }
-      break;
-    }
-    case 'hand-over': {
-      const one = carried.get(data.id);
-      if (one) one.seen = true;
-      break;
-    }
-    case 'drop': {
-      const one = carried.get(data.id);
-      if (!one) return;
-      one.ready?.close();
-      carried.delete(data.id);
-      dropped.set(data.id, one);
-      break;
-    }
     case 'tile': {
       const { id, canvas } = data;
       const context = canvas?.getContext('bitmaprenderer');

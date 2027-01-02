@@ -46,8 +46,6 @@ const controls = {
           results: (results) => log.push(...results.map(({ type }) => type)),
           lost: () => log.push('lost'),
           restored: () => log.push('restored'),
-          prepared: (id) => log.push(`prepared ${id}`),
-          dropped: (id) => log.push(`dropped ${id}`),
           tiled: ({ tiles }) => log.push(`tiled ${tiles.join()}`),
           tilesDropped: (token) => log.push(`tiles dropped ${token}`),
           failed: (error) => log.push(`failed: ${error.message}`),

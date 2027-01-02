@@ -541,9 +541,8 @@ These are headless browsers on one Mac. Phones and real displays belong to
 
 **Superseded: the canvas draws text fields now, so the worker moves them like everything else,**
 in layers and in canvas-scrolled regions, without a canvas of their own and without the limits
-below. The results stay here for editors that a host leaves to its platform. The modules that
-carry those (`src/browser/compositor/fields.ts`, `src/browser/field-carrier.ts`) remain, but no
-browser root uses them.
+below. The results stay here as the record of why fields are drawn now. The code that carried them was
+removed afterwards.
 
 A half transparent panel with a text field springs across 550 pixels, turns back before
 it arrives, and goes out again. Recordings compare the field, which the browser draws,

@@ -12,7 +12,6 @@ import { layerTransform, type LayerTransform, type PresentedTransforms } from '.
 import { sameNumbers } from '../../platform/layers-in.ts';
 import { present } from '../../present.ts';
 import type { HostNode } from '../../runtime/nodes.ts';
-import { CompositorFields } from './fields.ts';
 import { connectCompositor, type Link, type LinkOptions } from './link.ts';
 import type { Result } from './messages.ts';
 import { readLayers, type Layers } from './picture.ts';
@@ -24,7 +23,7 @@ export interface SurfaceEvents {
   lost(): void;
   /** Uploads work again. The next renderer starts from nothing. */
   restored(): void;
-  /** Where editors go has changed. */
+  /** Another frame has something new to show. */
   changed(): void;
   /** Nothing more will be drawn. */
   failed(error: Error, reason: Unsupported): void;
@@ -48,15 +47,9 @@ function copyPixels(source: LiveImageSource) {
 
 class LayerRenderer extends CommandRenderer {
   readonly #background: Rgba | undefined;
-  readonly carriesEditors: (layer: number) => boolean;
-  constructor(
-    submit: (frame: DrawFrame) => void,
-    background: Rgba | undefined,
-    carriesEditors: (layer: number) => boolean,
-  ) {
+  constructor(submit: (frame: DrawFrame) => void, background: Rgba | undefined) {
     super(submit, { version: 2, motion: 'layers', surfaceTreatments: true, effects: true, arcs: true });
     this.#background = background;
-    this.carriesEditors = carriesEditors;
   }
   override begin(...size: Parameters<CommandRenderer['begin']>) {
     super.begin(...size);
@@ -71,7 +64,6 @@ class LayerRenderer extends CommandRenderer {
  */
 export class CompositorSurface {
   readonly uploader: TextureUploader;
-  readonly fields: CompositorFields;
   /** What the browser scrolls itself. */
   readonly tiles: CompositorTiles;
   readonly #link: Link;
@@ -110,11 +102,6 @@ export class CompositorSurface {
       },
       restored: events.restored,
       failed: events.failed,
-      prepared: (id) => surface?.fields.prepared(id),
-      dropped: (id) => {
-        surface?.fields.dropped(id);
-        events.changed();
-      },
       tiled: ({ turn, tiles, refused }) => {
         // Those that were sent before a lost context name images that are gone.
         if (!surface || turn !== surface.tiles.generation) return;
@@ -138,7 +125,6 @@ export class CompositorSurface {
     this.#anchor = anchor;
     this.#background = background;
     this.#events = events;
-    this.fields = new CompositorFields(this.#motion, link.send);
     this.tiles = new CompositorTiles({
       send: link.send,
       imageIds: (resources) => this.#imageIds(resources),
@@ -157,7 +143,6 @@ export class CompositorSurface {
   /** Starts over with a picture that depends on nothing sent before. Motion continues on the page. */
   reset() {
     this.#motion.clear();
-    this.fields.reset();
     this.tiles.reset();
     this.#reports.push(...this.#motion.takeEvents());
     this.#shown = undefined;
@@ -165,11 +150,7 @@ export class CompositorSurface {
   }
   createRenderer(): RenderContext {
     this.reset();
-    return new LayerRenderer(
-      (frame) => this.#submit(frame),
-      this.#background,
-      (layer) => this.fields.carries(layer),
-    );
+    return new LayerRenderer((frame) => this.#submit(frame), this.#background);
   }
   /** Keeps the canvas over the application's, whose content area it covers exactly. */
   place() {
@@ -202,7 +183,7 @@ export class CompositorSurface {
   }
   /** Whether layers move, or came to rest and someone has yet to learn of it. */
   get moving() {
-    return this.#motion.running() || this.#reports.length > 0 || this.fields.moving;
+    return this.#motion.running() || this.#reports.length > 0;
   }
   /** Hands over what has happened to the motion of layers. */
   settle(report: (event: LayerAnimationEvent) => void) {
@@ -226,7 +207,6 @@ export class CompositorSurface {
     return transforms;
   }
   close() {
-    this.fields.reset();
     this.tiles.reset();
     document.removeEventListener('visibilitychange', this.#visibility);
     this.#link.close();
@@ -296,7 +276,6 @@ export class CompositorSurface {
       const base = before ? this.#sequence : 0;
       this.#link.send({ type: 'commit', sequence: ++this.#sequence, base, time, ...picture, animations, scrolls: [] });
       this.#shown = { ...picture, layers };
-      this.fields.submitted(layers, images, animations.length > 0);
     }
     for (const id of this.#released)
       if (!images.includes(id)) {

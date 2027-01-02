@@ -244,9 +244,6 @@ export interface RenderContext {
   /** Stage a layer change with this frame, before binding and timeline overrides. Without `patch`, only the
    * placement and the opacity of layers can change. */
   animate?(change: LayerAnimation): void;
-  /** Whether the host also moves the platform's text editors in a layer. Without it, such a layer stays with
-   * the painter. */
-  carriesEditors?(layer: number): boolean;
   /** Tag the next color with the opposite endpoint of a node-owned interaction. */
   blend?(tag: StateBlendTag): void;
   /** Tag the next drawing primitive in the current layer. */
