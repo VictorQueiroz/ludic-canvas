@@ -203,8 +203,16 @@ for (const [than, size] of [
     await expect.poll(() => pixel(page, 'layer', 3, -4)).toBe('255,255,0,255');
     expect(await pixel(page, 'layer', -4, 40)).toBe('32,64,192,255');
     // What moves inside the layer has it drawn again for each picture, which must not cost the picture a frame.
-    await act(page, 'drift');
-    const seen = await page.evaluate(async () => {
+    // The checks above can take as long as the layer moves, so that ends first, and it sets off again.
+    await expect.poll(() => surfaces(page), { timeout: 8000 }).toBe(0);
+    await worker.evaluate(() => {
+      const copied: unknown = Reflect.get(self, 'copiedFrom');
+      if (Array.isArray(copied)) copied.length = 0;
+    });
+    const { seen, surfaces: left } = await page.evaluate(async () => {
+      window.fields.act('left');
+      while (!window.fields.surfaces()) await new Promise(requestAnimationFrame);
+      window.fields.act('drift');
       const picture = document.querySelector<HTMLCanvasElement>('[data-ludic-canvas="compositor"]');
       const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
       const seen = new Set<number>();
@@ -215,9 +223,10 @@ for (const [than, size] of [
         pen.drawImage(picture, 2, 2, 1, 1, 0, 0, 1, 1);
         seen.add(pen.getImageData(0, 0, 1, 1).data[3] ?? NaN);
       }
-      return [...seen];
+      return { seen: [...seen], surfaces: window.fields.surfaces() };
     });
     expect(seen).toEqual([255]);
+    expect(left).toBe(1);
     // In Chromium, bitmaps made from the WebGL canvas itself can come out black.
     const copied = await worker.evaluate(() => Reflect.get(self, 'copiedFrom') as string[]);
     expect(copied.length).toBeGreaterThan(5);
