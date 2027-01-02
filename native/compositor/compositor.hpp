@@ -15,6 +15,8 @@ public:
   virtual Image upload(const AddImage &image) = 0;
   /** False if the context is lost. */
   virtual bool draw(const Scene &scene, double now) = 0;
+  /** Draws part of a layer alone. False if the context is lost. */
+  virtual bool capture(const Scene &scene, const Capture &capture) = 0;
 };
 
 class Compositor {
@@ -37,6 +39,8 @@ private:
   void handle(const Commit &);
   void handle(const AddImage &);
   void handle(const ReleaseImage &);
+  void handle(const Omit &);
+  void handle(const Capture &);
   void handle(const Present &);
   template <class Input> void handle(const Input &input) {
     scene_.input(input, results_);

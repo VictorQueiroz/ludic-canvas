@@ -17,10 +17,16 @@ console.log(ui.rendererInfo);`}</Code>
         failures the page draws.
       </p>
       <p>
-        The option uses canvas scrolling and cannot share your WebGL <code>context</code>. Regions and layers with a
-        text field in them move on the page, as before. With a content security policy, allow your own origin in{' '}
-        <code>worker-src</code>, <code>script-src</code> and <code>connect-src</code>, and allow{' '}
-        <code>'wasm-unsafe-eval'</code>.
+        A moving layer that contains text fields is drawn on a canvas of its own, and the browser moves that canvas and
+        the fields together. Typing, composition and the caret continue in a field that moves. The page moves such a
+        layer, as before, while another visible part of the interface is drawn over it, while another layer inside it
+        that has fields moves as well, or if its canvas would need more than 16 MB. If its way leads under something
+        else, the fields and the pixels move separately, and can be a frame or two apart.
+      </p>
+      <p>
+        The option uses canvas scrolling and cannot share your WebGL <code>context</code>. Scroll regions with a text
+        field in them move on the page. With a content security policy, allow your own origin in <code>worker-src</code>
+        , <code>script-src</code> and <code>connect-src</code>, and allow <code>'wasm-unsafe-eval'</code>.
       </p>
     </>
   );

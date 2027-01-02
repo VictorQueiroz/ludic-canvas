@@ -12,6 +12,7 @@ import {
   type HostPointerEvent,
   type HostWheelEvent,
 } from '../platform/pointer.ts';
+import type { FieldCarrier } from '../browser/field-carrier.ts';
 import { EditorManager } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
 import { keyboardRegion, scrollByKey } from '../platform/scroll-keys.ts';
@@ -87,6 +88,7 @@ export class InputSystem extends PointerRouter {
   /** Keys held when the pointer was released, which decide how a link opens. */
   #release: Modifiers | undefined;
   readonly #native?: NativeScrollManager;
+  readonly #fields: (() => FieldCarrier | undefined) | undefined;
   readonly #selection: TextSelectionManager;
   get selection() {
     return this.#selection.controls;
@@ -118,6 +120,7 @@ export class InputSystem extends PointerRouter {
     nativeScrolling?: NativeScrollManager,
     selection?: boolean | TextSelectionOptions,
     presentedTransforms?: () => PresentedTransforms | undefined,
+    fields?: () => FieldCarrier | undefined,
   ) {
     super(painter, {
       ...(presentedTransforms ? { presentedTransforms } : {}),
@@ -133,6 +136,7 @@ export class InputSystem extends PointerRouter {
     this.#canvas = canvas;
     this.#a11y = a11y;
     this.#native = nativeScrolling;
+    this.#fields = fields;
     this.#selection = new TextSelectionManager(
       canvas,
       a11y,
@@ -199,6 +203,7 @@ export class InputSystem extends PointerRouter {
       () => this.onActivity(),
       this.#lighting,
       (event) => this.#local(event),
+      !!fields,
     );
     const options = { signal: this.#events.signal };
     const listen = <K extends keyof HTMLElementEventMap>(
@@ -853,13 +858,16 @@ export class InputSystem extends PointerRouter {
       }
     }
     const editors = new Set<HostNode>();
+    const carrier = this.#fields?.();
     for (const n of this.painter.hitList) {
       if (!n.props.editor || n.unmounted || !(n.props.label ?? labelOf(n))) continue;
       editors.add(n);
       const visible = this.enabled && inside(n, modal);
-      const editor = this.#editors.sync(n, visible && !n.props.disabled, visible);
+      this.#editors.sync(n, visible && !n.props.disabled, visible, carrier);
+      const editor = present(this.#editors.root(n), 'editor');
       if (!editor.isConnected) this.#a11y.append(editor);
     }
+    carrier?.placed();
     this.#editors.retain(editors);
     if (this.#focused && !changedModal && !this.#eligible(this.#focused)) this.#setFocus(undefined);
     if (changedModal) {

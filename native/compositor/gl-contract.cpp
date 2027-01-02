@@ -304,6 +304,41 @@ void placement(Root &root) {
   expect(p.at(20, 20) == white && p.at(39, 39) == white && p.at(19, 20) == clear && p.at(40, 39) == clear);
 }
 
+/** A layer can show on a surface of its own, and the picture leaves it out meanwhile. */
+void apart(Root &root) {
+  Writer frame;
+  box(frame, 0, 0, 100, 10, {0, 0, 1, 1});
+  open(frame, 1, {.x = 40, .y = 40, .w = 30, .h = 200, .opacity = 0.5F, .scaleX = 0.5F});
+  box(frame, 0, 0, 30, 200, {1, 0, 0, 1});
+  open(frame, 2, {.x = 10, .y = 10, .w = 10, .h = 10});
+  box(frame, 0, 0, 10, 10);
+  frame.close().close();
+  root.show(frame);
+  // Without its placement and opacity, from the part's own corner, with everything inside it.
+  root.compositor.receive(Capture{.layer = 1, .x = 5, .y = 5, .width = 20, .height = 20});
+  expect(root.compositor.due());
+  const auto part = root.picture;
+  expect(part.width == 100 && part.at(0, 0) == red && part.at(19, 19) == red && part.at(20, 10) == clear);
+  expect(part.at(5, 5) == white && part.at(14, 14) == white && part.at(4, 4) == red);
+  // A part that is larger than the picture gets a larger surface, and the picture its own again.
+  root.compositor.receive(Capture{.layer = 1, .width = 30, .height = 200, .scale = 2});
+  expect(root.picture.width == 100 && root.picture.pixels.size() == std::size_t{100} * 400 * 4);
+  expect(root.picture.at(59, 399) == red && root.picture.at(21, 21) == white && root.picture.at(60, 50) == clear);
+  root.compositor.receive(Omit{{1}});
+  const auto without = root.present(0);
+  expect(without.pixels.size() == std::size_t{100} * 100 * 4 && without.at(50, 5) == blue && without.at(55, 60) == clear);
+  // What is left out can still be drawn alone, and comes back.
+  root.compositor.receive(Capture{.layer = 1, .width = 10, .height = 10});
+  expect(root.picture.at(5, 5) == red);
+  root.compositor.receive(Omit{});
+  expect(near(root.present(0).at(55, 80), {128, 0, 0, 128}));
+  // Nothing is drawn for a layer that is gone, or a part without a size.
+  const auto last = root.picture.pixels;
+  root.compositor.receive(Capture{.layer = 9, .width = 10, .height = 10});
+  root.compositor.receive(Capture{.layer = 1});
+  expect(root.picture.pixels == last);
+}
+
 /** More quads than one batch holds. */
 void manyShapes(Root &root) {
   Writer frame;
@@ -366,7 +401,7 @@ int main(int count, char **arguments) {
   if (!drawsAtAll())
     return 1;
   expect(live == 0);
-  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, manyShapes}) {
+  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, apart, manyShapes}) {
     {
       Root root;
       test(root);

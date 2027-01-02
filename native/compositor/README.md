@@ -2,7 +2,7 @@
 
 The retained compositor from [docs/THREADING.md](../../docs/THREADING.md), in portable C++23.
 The package ships it as `assets/compositor.wasm`, and
-[src/browser/compositor](../../src/browser/compositor) speaks to it. **Nothing in the package uses it yet.**
+[src/browser/compositor](../../src/browser/compositor) runs it in a worker for `createUI({ compositor: true })`.
 
 | File                                           | What it does                                                                                                 |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -37,6 +37,8 @@ Springs and other motion come from [native/engine/motion](../engine/motion), unc
 - **Motion is a formula of time.** A late picture shows where things should be by now.
 - **No global state.** Each root has a compositor, a table of OpenGL functions and, with ANGLE, an EGL
   display of its own.
+- **A layer can show on a surface of its own.** `Omit` leaves it out of the picture and `Capture` draws it alone,
+  so that a browser can move a text field and the pixels around it together.
 - **A layer fades as a group.** Shapes that overlap inside it do not show through each other. One shape
   alone needs no extra pass.
 
@@ -88,6 +90,6 @@ CI builds `compositor.wasm` twice on Linux with the same WASI SDK as the other m
 `assets/compositor.wasm`. After a change to this folder or to `native/engine`, follow
 the [source map](../../CONTRIBUTING.md#source-map) to replace it.
 
-The measurements in docs/THREADING.md come from the earlier prototype in
-[tests/benchmarks/threading/compositor](../../tests/benchmarks/threading/compositor). It stays as it was
-measured until phase 2 has its own page to measure.
+The first measurements in docs/THREADING.md come from the earlier prototype in
+[tests/benchmarks/threading/compositor](../../tests/benchmarks/threading/compositor), which stays as it was measured.
+Those of the packaged module come from [tests/benchmarks/threading/package](../../tests/benchmarks/threading/package).

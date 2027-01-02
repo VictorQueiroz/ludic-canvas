@@ -1,6 +1,6 @@
-import { sampleOnClock } from '../motion/sample.ts';
+import { activeDuration, sampleOnClock, type VectorSpec } from '../motion/sample.ts';
 import { carriesVelocity, defaultMotion, type MotionValue, type Sample, type Transform } from '../motion/spec.ts';
-import { kindOf, toVector } from '../motion/values.ts';
+import { kindOf, settleThresholds, toVector } from '../motion/values.ts';
 import type { LayerAnimation, LayerAnimationEvent, LayerProperty } from './contracts.ts';
 import { checkId } from './layer-cache.ts';
 import { copyLayerAnimation } from './timeline-command.ts';
@@ -67,6 +67,16 @@ function report(events: LayerAnimationEvent[], run: Run, phase: LayerAnimationEv
 function at(run: Run, now: number) {
   const { change, spec, from, start, velocity } = run;
   return sampleOnClock(spec, from, change.target, Math.max(now, start), start, velocity, defaultMotion);
+}
+
+function lasts({ spec, from, change, velocity }: Run) {
+  const vector: VectorSpec =
+    spec.type === 'keyframes'
+      ? { ...spec, frames: spec.frames.map((frame) => ({ ...frame, value: toVector(frame.value) })) }
+      : spec;
+  const thresholds = settleThresholds(kindOf(from));
+  const speed = velocity === undefined ? undefined : toVector(velocity);
+  return activeDuration(vector, toVector(from), toVector(change.target), speed, { thresholds });
 }
 
 /** Independent property clocks, with a retained presentation for non-target endpoints. */
@@ -146,6 +156,20 @@ export class LayerAnimations {
   }
   running() {
     return this.#active > 0;
+  }
+  /** The value at a time from now on, if nothing replaces the motion. */
+  ahead(layer: number, property: LayerProperty, time: number) {
+    const run = this.#runs.get(key(layer, property));
+    return run && (run.sample.settled ? run.sample : at(run, time)).value;
+  }
+  /** When the last of these properties comes to rest. Infinity for one that never does. */
+  restsAt(layer: number, properties: readonly LayerProperty[]) {
+    let end = -Infinity;
+    for (const property of properties) {
+      const run = this.#runs.get(key(layer, property));
+      if (run && !run.sample.settled) end = Math.max(end, run.start + lasts(run));
+    }
+    return end;
   }
   get size() {
     return this.#runs.size;
