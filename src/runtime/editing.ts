@@ -97,6 +97,8 @@ export class EditorManager {
   #blink: ReturnType<typeof setInterval> | undefined;
   #pull: ReturnType<typeof setInterval> | undefined;
   #drag: { id: number; node: HostNode; from: [number, number]; unit: Unit } | undefined;
+  /** Where the input was last scrolled to, as the browser kept it. */
+  #aligned: [x: number, y: number] = [0, 0];
   #detachedFocus = false;
   /** Keeps a canvas as a texture. The root provides it once it can. */
   images: ((canvas: HTMLCanvasElement) => LiveImage) | undefined;
@@ -195,6 +197,7 @@ export class EditorManager {
         this.#reconcile(node, entry);
       } else this.#input(node, entry);
     });
+    on('scroll', (node, entry) => this.#scrolled(node, entry, element));
     on('select', () => this.#selected());
     on('keyup', () => this.#selected());
     on('blur', (node) => {
@@ -284,6 +287,17 @@ export class EditorManager {
     const larger = this.#enlarged(node);
     element.scrollLeft = scroll[0] * larger;
     element.scrollTop = scroll[1] * larger;
+    this.#aligned = [element.scrollLeft, element.scrollTop];
+  }
+  /** The platform scrolled the input: a finger, or a selection that reached its edge. */
+  #scrolled(node: HostNode, entry: Entry, element: Typing) {
+    const { scrollLeft, scrollTop } = element;
+    // Setting it to where the picture is says so as well. It can have less room than the picture.
+    if (scrollLeft === this.#aligned[0] && scrollTop === this.#aligned[1]) return;
+    interruptScrollPath(node);
+    const larger = this.#enlarged(node);
+    entry.scroll = this.#within(node, entry, [scrollLeft / larger, scrollTop / larger]);
+    this.#draw(node, entry);
   }
   #beat() {
     clearInterval(this.#blink);
@@ -387,7 +401,9 @@ export class EditorManager {
       `left:${abs.x}px;top:${abs.y}px;width:${node.box.w * factor}px;height:${node.box.h * factor}px;` +
       `transform-origin:0 0;transform:scale(${scale / factor});font:400 ${look.size * factor}px sans-serif;` +
       `line-height:${look.height * factor}px;letter-spacing:${look.spacing * factor}px;padding:${look.padding * factor}px;` +
-      `text-align:${props.textStyle?.textAlign ?? 'left'};text-transform:none;overflow:hidden;` +
+      `text-align:${props.textStyle?.textAlign ?? 'left'};text-transform:none;` +
+      // A finger scrolls it, and the picture follows. A scrollbar would take room from the text.
+      `overflow:${touch && props.multiline ? 'hidden auto' : 'hidden'};scrollbar-width:none;` +
       `white-space:${props.multiline ? 'pre-wrap' : 'pre'};`;
     if (this.#css.get(element) === css + look.font && !element.style.visibility) return;
     this.#css.set(element, css + look.font);

@@ -472,6 +472,32 @@ test('the wheel scrolls the focused input as far as the painted text', async ({ 
   expect(await typing.evaluate((input) => input.scrollTop)).toBeCloseTo(top, -0.5);
 });
 
+test('the painted text follows a finger that scrolls the focused field', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Only Chromium as a phone lets a test swipe, and elsewhere the canvas takes the pointer.');
+  await page.evaluate(() => window.firstForm().root.setTextScale(0.75));
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  const typing = await notes.typing();
+  await notes.fill('line\n'.repeat(40));
+  const scroll = async () => (await notes.info()).scroll?.[1] ?? NaN;
+  const before = await scroll();
+  const { x, y } = await notes.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove', dy: number) =>
+    session.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x: x + 40, y: y + 20 + dy }] });
+  await touch('touchStart', 0);
+  for (let dy = 10; dy <= 60; dy += 10) await touch('touchMove', dy);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(scroll).toBeLessThan(before - 30);
+  await page.waitForTimeout(200);
+  const native = await typing.evaluate((input) => input.scrollTop);
+  // The input has letters of 16 pixels over the field's 12.
+  expect(native * 0.75).toBeCloseTo(await scroll(), -0.5);
+  await expect(notes).toBeFocused();
+  // Typing brings the caret back.
+  await page.keyboard.type('x');
+  await expect.poll(scroll).toBeGreaterThan(before - 5);
+});
+
 test('a press in a password never lands inside a character', async ({ page }) => {
   await page.evaluate(() => {
     window.firstForm().controls.mask(true);
