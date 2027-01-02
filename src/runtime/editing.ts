@@ -575,6 +575,15 @@ export class EditorManager {
     return held;
   }
   /** Scrolls a field's own text. Returns whether it could move. */
+  /** Whether the text has more to show than fits. */
+  scrolls(node: HostNode) {
+    const entry = this.#entries.get(node);
+    return entry
+      ? this.#within(node, entry, [1e6, 1e6])
+          .concat(this.#within(node, entry, [-1e6, 0]))
+          .some(Boolean)
+      : false;
+  }
   wheel(node: HostNode, dx: number, dy: number) {
     const entry = this.#entries.get(node);
     if (!entry) return false;

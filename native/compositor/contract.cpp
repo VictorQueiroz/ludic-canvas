@@ -172,6 +172,9 @@ void wireReadsSurfacesOfTheirOwn() {
   const auto *capture = captured ? std::get_if<Capture>(&*captured) : nullptr;
   expect(capture != nullptr && capture->layer == 4 && capture->x == 1 && capture->height == 40 &&
          capture->scale == 1.5F && capture->time == 250);
+  const auto sketched = read({11, 1, 0, 250, 10, 20, 30, 40, 2, 1, 5, 0, 0});
+  const auto *sketch = sketched ? std::get_if<Sketch>(&*sketched) : nullptr;
+  expect(sketch != nullptr && sketch->picture.size.pixelHeight == 40 && sketch->picture.images.size() == 1);
   expect(!read({9, 2, 4}) && !read({10, 4, 1, 2, 30, 40, 1.5}));
 }
 

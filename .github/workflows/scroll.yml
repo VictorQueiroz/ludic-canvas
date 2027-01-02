@@ -1,0 +1,83 @@
+name: Scroll input
+# Scrolls with the system's own touch and wheel input while the page is blocked. Not required for a merge: it
+# depends on browsers and a system image that change without notice. An emulator is not a phone.
+on:
+  pull_request:
+    paths:
+      - src/browser/**
+      - src/runtime/input.ts
+      - assets/compositor.wasm
+      - tests/devices/scroll*
+      - tests/devices/scroll/**
+      - .github/workflows/scroll.yml
+  schedule:
+    - cron: '23 4 * * 3'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: scroll-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  wheel:
+    name: Wheel, ${{ matrix.browser }} on Linux
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [google-chrome, firefox]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends xvfb xdotool imagemagick
+      - name: Check
+        run: xvfb-run --auto-servernum --server-args='-screen 0 1280x800x24' node tests/devices/scroll.ts "$BROWSER"
+        env:
+          BROWSER: ${{ matrix.browser }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Wheel ${{ matrix.browser }}
+          path: build/devices/
+  touch:
+    name: Touch, Chrome on an Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The runner has KVM, but not for its own user.
+      - name: Allow hardware virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: node tests/devices/scroll.ts android
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Touch Android
+          path: build/devices/

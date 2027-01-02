@@ -15,6 +15,8 @@ export interface LinkEvents {
   results(results: readonly Result[]): void;
   prepared(id: number): void;
   dropped(id: number): void;
+  tiled(answer: Extract<FromWorker, { type: 'tiled' }>): void;
+  tilesDropped(token: number): void;
   /** The context is gone, with every image and the picture. */
   lost(): void;
   /** The context is back, and empty. */
@@ -159,6 +161,12 @@ export function connectCompositor(
           break;
         case 'dropped':
           events.dropped(data.id);
+          break;
+        case 'tiled':
+          events.tiled(data);
+          break;
+        case 'tiles-dropped':
+          events.tilesDropped(data.token);
           break;
         case 'presented':
           presented?.(data.time, data.at);

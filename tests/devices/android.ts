@@ -53,8 +53,17 @@ const passed = await report.run(async () => {
   const settled = await page.read();
   await page.clear();
   const empty = Math.round(height * 0.85);
-  shell(`input tap ${Math.round(width * 0.9)} ${empty}`);
-  const touched = await page.until(({ events }) => events.length >= 2);
+  // A new emulator now and then loses its first touch, and the log does not say why. Nothing is checked yet: the
+  // page itself listens, not the library. Count what was lost. Every later touch has to arrive.
+  const probe = () => shell(`input tap ${Math.round(width * 0.9)} ${empty}`);
+  probe();
+  let touched = await page.until(({ events }) => events.length >= 2);
+  let lost = 0;
+  for (; !touched.events.length && lost < 2; lost++) {
+    probe();
+    touched = await page.until(({ events }) => events.length >= 2);
+  }
+  environment.lostTouches = lost;
   const offset = empty - Number(Reflect.get(present(touched.events[0], 'the first touch'), 'y'));
   environment.pageTop = offset;
   const center = (state: State, name: string) => {

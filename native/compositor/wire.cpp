@@ -217,6 +217,8 @@ Message message(Fields &fields, std::vector<float> &&commands, std::vector<std::
     capture.time = fields.number();
     return capture;
   }
+  case 11:
+    return Sketch{commit(fields, std::move(commands))};
   default:
     fields.reject();
     return Present{};

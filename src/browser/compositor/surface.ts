@@ -17,6 +17,7 @@ import { connectCompositor, type Link, type LinkOptions } from './link.ts';
 import type { Result } from './messages.ts';
 import { readLayers, type Layers } from './picture.ts';
 import type { Unsupported } from './protocol.ts';
+import { CompositorTiles } from './tiles.ts';
 
 export interface SurfaceEvents {
   /** Everything uploaded is gone. */
@@ -71,6 +72,8 @@ class LayerRenderer extends CommandRenderer {
 export class CompositorSurface {
   readonly uploader: TextureUploader;
   readonly fields: CompositorFields;
+  /** What the browser scrolls itself. */
+  readonly tiles: CompositorTiles;
   readonly #link: Link;
   readonly #canvas: HTMLCanvasElement;
   readonly #anchor: HTMLCanvasElement;
@@ -112,6 +115,13 @@ export class CompositorSurface {
         surface?.fields.dropped(id);
         events.changed();
       },
+      tiled: ({ turn, tiles, refused }) => {
+        // Those that were sent before a lost context name images that are gone.
+        if (!surface || turn !== surface.tiles.generation) return;
+        if (refused === undefined) surface.tiles.drawn(tiles);
+        else events.failed(new Error(`The compositor refused a tile: reason ${refused}`), 'worker-failed');
+      },
+      tilesDropped: (token) => surface?.tiles.dropped(token),
     });
     surface = new CompositorSurface(link, canvas, anchor, options.background, events);
     return surface;
@@ -129,6 +139,11 @@ export class CompositorSurface {
     this.#background = background;
     this.#events = events;
     this.fields = new CompositorFields(this.#motion, link.send);
+    this.tiles = new CompositorTiles({
+      send: link.send,
+      imageIds: (resources) => this.#imageIds(resources),
+      changed: events.changed,
+    });
     anchor.after(canvas);
     document.addEventListener('visibilitychange', this.#visibility);
     this.#visibility();
@@ -143,6 +158,7 @@ export class CompositorSurface {
   reset() {
     this.#motion.clear();
     this.fields.reset();
+    this.tiles.reset();
     this.#reports.push(...this.#motion.takeEvents());
     this.#shown = undefined;
     this.#renewed = this.#sequence;
@@ -211,6 +227,7 @@ export class CompositorSurface {
   }
   close() {
     this.fields.reset();
+    this.tiles.reset();
     document.removeEventListener('visibilitychange', this.#visibility);
     this.#link.close();
     this.#canvas.remove();
@@ -250,14 +267,15 @@ export class CompositorSurface {
   #imageId(handle: unknown) {
     return typeof handle === 'object' && handle ? this.#ids.get(handle) : undefined;
   }
+  #imageIds(resources: readonly TextureResource[]) {
+    return resources.map(({ handle }) => present(this.#imageId(handle), 'image of this renderer'));
+  }
   #release(handle: unknown) {
     const id = this.#imageId(handle);
     if (id !== undefined) this.#released.add(id);
   }
   #submit({ width, height, physicalWidth, physicalHeight, commands, resources, animations = [] }: DrawFrame) {
-    const images = resources.map(({ handle }: TextureResource) =>
-      present(this.#imageId(handle), 'image of this renderer'),
-    );
+    const images = this.#imageIds(resources);
     const before = this.#shown;
     const size = { width, height, physicalWidth, physicalHeight };
     const still =

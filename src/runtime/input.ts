@@ -138,7 +138,8 @@ export class InputSystem extends PointerRouter {
         if (!this.#tap) this.#focusCanvas(undefined);
       },
       setCursor: (cursor) => {
-        canvas.style.cursor = cursor;
+        // Regions that the browser scrolls lie over the canvas.
+        canvas.style.cursor = a11y.style.cursor = cursor;
       },
       capturePointer: (id) => canvas.setPointerCapture(id),
       hasPointerCapture: (id) => canvas.hasPointerCapture(id),
@@ -283,14 +284,15 @@ export class InputSystem extends PointerRouter {
       if (tap && this.#field(e) === tap) this.#pressField(tap, e);
     });
     // The press would move the page's focus from a field's input to the canvas.
-    listen(canvas, 'mousedown', (e) => {
+    const mousePress = (e: MouseEvent) => {
       const field = this.#field(e);
       const press = this.#pressing;
       this.#pressing = undefined;
       if (!field) return;
       e.preventDefault();
       if (press) this.#pressField(field, press, e.detail);
-    });
+    };
+    listen(canvas, 'mousedown', mousePress);
     listen(canvas, 'pointercancel', (e) => {
       this.#tap = undefined;
       this.#editors.drop(e.pointerId);
@@ -421,15 +423,25 @@ export class InputSystem extends PointerRouter {
       if (!this.enabled) return;
       if (!this.#native?.containsTarget(event.target)) return;
       if (event.target instanceof Element && event.target.closest('input,textarea')) return;
+      const field = event.isPrimary ? this.#field(event) : undefined;
+      this.#tap = undefined;
+      if (field) {
+        this.#cancelNativePointer();
+        if (event.pointerType === 'mouse') this.#pressing = event;
+        else this.#tap = { id: event.pointerId, node: field, x: event.clientX, y: event.clientY };
+        return;
+      }
       // Default control labels opt out in the selection policy. An explicit opt-in
       // takes capture on the canvas before a press can start.
       const selected = () => this.#cancelNativePointer();
       if (this.#selection.pointerDown(event, selected)) selected();
       else nativePointer(event, 'onPointerDown');
     });
-    // A press in a native viewport must leave the page's focus on the canvas.
+    // A press in a native viewport must leave the page's focus where it is.
     listen(a11y, 'mousedown', (event) => {
-      if (this.#native?.containsTarget(event.target)) event.preventDefault();
+      if (!this.#native?.containsTarget(event.target)) return;
+      event.preventDefault();
+      mousePress(event);
     });
     // The browser sends no click after it has panned.
     listen(a11y, 'click', (event) => {
@@ -443,30 +455,39 @@ export class InputSystem extends PointerRouter {
       if (overlay(event)) {
         const [x, y] = this.#local(event);
         this.overlayTooltip(x, y);
-        if (this.#native?.containsTarget(event.target)) super.hover(x, y);
+        if (this.#native?.containsTarget(event.target)) {
+          super.hover(x, y);
+          // The browser does not know that a field scrolls too.
+          const field = this.#native.unattended ? this.#field(event) : undefined;
+          this.#takeWheel(!this.#native.unattended || Boolean(field && this.#editors.scrolls(field)));
+        }
       }
       if (this.enabled && this.#native?.containsTarget(event.target)) this.#selection.pointerMove(event);
     });
     listen(a11y, 'pointerup', (event) => {
+      // The browser cancels the pointer when it scrolls instead.
+      const tap = this.#tap?.id === event.pointerId ? this.#tap.node : undefined;
+      this.#tap = undefined;
+      if (tap && this.#field(event) === tap) this.#pressField(tap, event);
       if (this.#native?.containsTarget(event.target)) this.#selection.pointerUp(event);
     });
-    listen(a11y, 'pointercancel', (e) => this.#selection.cancelPointer(e.pointerId));
+    listen(a11y, 'pointercancel', (e) => {
+      this.#tap = undefined;
+      this.#selection.cancelPointer(e.pointerId);
+    });
     listen(a11y, 'pointerup', (event) => nativePointer(event, 'onPointerUp'));
     listen(a11y, 'pointercancel', (event) => nativePointer(event, 'onPointerCancel'));
     window.addEventListener('pointerup', (event) => nativePointer(event, 'onPointerUp'), options);
     window.addEventListener('pointercancel', (event) => nativePointer(event, 'onPointerCancel'), options);
     listen(canvas, 'pointerleave', leave);
-    listen(canvas, 'wheel', (e) => this.wheel(this.#wheelEvent(e)), false);
     listen(canvas, 'keydown', (e) => this.#key(e));
     listen(a11y, 'keydown', (e) => this.#key(e));
-    listen(
-      a11y,
-      'wheel',
-      (e) => {
-        if (!this.#native?.containsTarget(e.target)) this.wheel(this.#wheelEvent(e));
-      },
-      false,
-    );
+    this.#takeWheel(true);
+    this.#events.signal.addEventListener('abort', () => this.#takeWheel(false));
+    for (const target of [canvas, a11y])
+      listen(target, 'pointerover', (e) =>
+        this.#takeWheel(!(this.#native?.unattended && this.#native.containsTarget(e.target))),
+      );
     const loseFocus = () => {
       this.#native?.resetEdges();
       this.#pressing = this.#tap = undefined;
@@ -913,8 +934,26 @@ export class InputSystem extends PointerRouter {
     this.interruptFocus(node);
     revealThroughScrollers(node, keyboard);
   }
+  readonly #wheel = (event: WheelEvent) => {
+    if (this.#events.signal.aborted) return;
+    try {
+      const wheel = this.#wheelEvent(event);
+      if (this.#native?.containsTarget(event.target)) wheel.nativeScroll?.();
+      else this.wheel(wheel);
+    } catch (error) {
+      this.report(error);
+    }
+  };
+  /** Browsers ask the page before they scroll anything where such a listener is, even below. So there is none while
+   * the pointer is over a region that scrolls without the page. */
+  #takeWheel(takes: boolean) {
+    for (const element of [this.#canvas, this.#a11y])
+      if (takes) element.addEventListener('wheel', this.#wheel, { passive: false });
+      else element.removeEventListener('wheel', this.#wheel);
+  }
   /** Follows what was painted: dialogs that opened or closed, editors, and a focused control that went away. */
   #syncFocus() {
+    if (this.#native && !this.#native.unattended) this.#takeWheel(true);
     const lostFocus =
       this.#editors.takeDetachedFocus() ||
       Boolean(this.#focused && (this.#focused.unmounted || !this.painter.hitList.includes(this.#focused)));

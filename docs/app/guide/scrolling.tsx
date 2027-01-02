@@ -44,6 +44,7 @@ const mode = scroll.getSnapshot().mode; // 'native' or 'canvas' after layout`}</
         custom pointer/wheel handlers, blocking descendants, hover-only targets without native controls, overlapping
         foreground content, unlabeled controls and browser extent/resource limits retain canvas presentation. Use{' '}
         <code>native</code> only when your layout guarantees those conditions. Portable hosts use canvas presentation.
+        With the <code>compositor</code> option native regions can contain text fields.
       </p>
 
       <p>

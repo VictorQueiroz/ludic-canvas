@@ -136,6 +136,7 @@ clips, native editors, custom pointer/wheel handlers, overlapping foreground
 content, blocking descendants, hover-only targets without native controls,
 unlabeled pressables and unrepresentable browser extents retain canvas scrolling.
 This avoids changing custom gesture ownership or editor lifetime.
+With `compositor`, text fields scroll with the browser: see below.
 The browser host uses native overscroll locally without chaining to the page.
 Portable/native hosts retain their canvas/renderer scrolling path.
 
@@ -193,6 +194,31 @@ its final drawing pass. Only prepared tiles plus bounded overscan are retained.
 backing storage, separate from texture/font limits and excluding browser/GPU
 overhead. If coverage cannot fit the budget, auto uses canvas presentation.
 Very tall extents beyond the browser's scrollable-height limit also fall back.
+
+### With the compositor
+
+With `createUI({ compositor: true })` regions scroll in the canvas by default. Set
+`scrollMode` to `auto` or `native`, on the root or on a region, to let the browser scroll
+them. The worker then draws the tiles:
+
+- **The browser scrolls while the page is busy,** as far as tiles are ready. Beyond them
+  the background of the region shows, without its content. The missing tiles are drawn when the page is free. Give the region a background
+  that looks right when empty.
+- **All of the budget is used.** Tiles are 128 CSS pixels high. Once a region has moved, a
+  quarter of what is not visible stays behind it and the rest is ahead. Regions of one root
+  share the budget, after each has what it shows. Raise
+  `nativeScrollBudgetBytes` to scroll further without the page.
+- **Text fields are drawn on the tiles** and move with them. The invisible input that
+  receives the typing lies over the canvas and never changes its place in the document, so
+  focus, undo and composition go on when a region changes between the canvas and the
+  browser. The page moves that input, so on a touch screen the system's selection handles
+  are a little behind a region that scrolls.
+- **New content reaches the tiles a frame or two after the page drew it.** The old tiles
+  stay until then.
+- **A layer around such a region is moved by the page,** so it stops while the page is
+  busy. A layer that the worker moves over a region makes it scroll in the canvas. If the
+  page is blocked before it can arrange that, the layer passes under the tiles.
+- **`nativeElasticScroll` needs the page** for the wheel and for touch.
 
 `frame().nativeScroll` reports region/tile counts, estimated raster bytes, copied
 tiles, copy-call time and native replay submissions for that frame. Total draw

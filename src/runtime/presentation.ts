@@ -13,6 +13,8 @@ export interface PresentationSize {
 /** Optional host presentation; the portable runtime never imports browser globals. */
 export interface ScrollPresentation {
   readonly active: ReadonlySet<HostNode>;
+  /** The active regions whose content the root's own picture can leave out already. Default: all of them. */
+  readonly covered?: ReadonlySet<HostNode>;
   readonly info: NativeScrollInfo;
   prepare(
     root: HostNode,

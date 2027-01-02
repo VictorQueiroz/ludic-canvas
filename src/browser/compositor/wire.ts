@@ -1,7 +1,7 @@
 import type { LayerAnimation } from '../../platform/contracts.ts';
 import { layerFields, type LayerField } from '../../platform/draw-ops.ts';
 import type { AnimationSpec, Curve } from '../../motion/spec.ts';
-import type { AddImage, Axis, Message, Result } from './messages.ts';
+import type { AddImage, Axis, Commit, Message, Result } from './messages.ts';
 
 // The other side of native/compositor/wire.cpp. A message is its kind, then its fields. Lists start with
 // their length, and NaN stands for a value that was left out.
@@ -61,22 +61,26 @@ export interface Packet {
   commands?: Float32Array;
   pixels?: Uint8Array;
 }
+function encodeCommit(kind: number, picture: Omit<Commit, 'type'>): Packet {
+  const { sequence, base, time, width, height, physicalWidth, physicalHeight, commands } = picture;
+  const { images, animations, scrolls } = picture;
+  return {
+    fields: [
+      ...[kind, sequence, base, time, width, height, physicalWidth, physicalHeight, 2],
+      ...[images.length, ...images],
+      ...[animations.length, ...animations.flatMap(encodeAnimation)],
+      ...[scrolls.length, ...scrolls.flatMap(({ layer, axis, limit }) => [layer, axes.indexOf(axis), limit])],
+    ],
+    commands,
+  };
+}
 /** `name` gives the module's number for a texture. */
 export function encode(message: Message, name?: (texture: AddImage['source']) => number): Packet {
   switch (message.type) {
-    case 'commit': {
-      const { sequence, base, time, width, height, physicalWidth, physicalHeight, commands } = message;
-      const { images, animations, scrolls } = message;
-      return {
-        fields: [
-          ...[1, sequence, base, time, width, height, physicalWidth, physicalHeight, 2],
-          ...[images.length, ...images],
-          ...[animations.length, ...animations.flatMap(encodeAnimation)],
-          ...[scrolls.length, ...scrolls.flatMap(({ layer, axis, limit }) => [layer, axes.indexOf(axis), limit])],
-        ],
-        commands,
-      };
-    }
+    case 'sketch':
+      return encodeCommit(11, { sequence: 1, base: 0, animations: [], scrolls: [], ...message.picture });
+    case 'commit':
+      return encodeCommit(1, message);
     case 'image': {
       const { id, width, height, source } = message;
       if (source instanceof Uint8Array) return { fields: [2, id, width, height, 0], pixels: source };

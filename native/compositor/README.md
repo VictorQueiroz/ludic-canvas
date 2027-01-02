@@ -43,6 +43,9 @@ Springs and other motion come from [native/engine/motion](../engine/motion), unc
   display of its own.
 - **A layer can show on a surface of its own.** `Omit` leaves it out of the picture and `Capture` draws it alone,
   so that a browser can move a text field and the pixels around it together.
+- **A picture can be drawn once.** `Sketch` draws commands that are not kept, for the tiles of a region that the
+  browser scrolls. The retained picture stays as it was, and is due again. A sketch that cannot be drawn is
+  refused as number 0.
 - **A layer fades as a group.** Shapes that overlap inside it do not show through each other. One shape
   alone needs no extra pass.
 - **A backdrop is a copy.** The painter copies the pixels under a blurred shape, then draws the shape with

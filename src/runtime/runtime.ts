@@ -481,7 +481,7 @@ export class UiRuntime {
     let paintEnd = 0;
     batch.begin(cssW * dpr, cssH * dpr, drawTime(paintFrame), width, height);
     this.blends?.begin();
-    this.transitions?.begin(paintFrame);
+    this.transitions?.begin({ ...paintFrame, nativeScrolling: this.#presentation?.active });
     scrolls?.begin(this.#scrollNodes);
     const paintStart = observer ? this.#scheduler.now() : 0;
     let accepted: (() => void) | undefined;
@@ -496,7 +496,12 @@ export class UiRuntime {
         }
         this.#painter.paint(
           root,
-          { ...paintFrame, dt: measured ? 0 : dt, scrolls, nativeScrolling: this.#presentation?.active },
+          {
+            ...paintFrame,
+            dt: measured ? 0 : dt,
+            scrolls,
+            nativeScrolling: this.#presentation?.covered ?? this.#presentation?.active,
+          },
           true,
         );
         this.transitions?.submit(batch);
