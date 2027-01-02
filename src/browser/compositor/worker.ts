@@ -175,6 +175,10 @@ function capture(id: number, one: Carried, time: number) {
     take = undefined;
   }
 }
+/** Waiting tiles may show an image that the page has released, so it stays until they are drawn or dropped. */
+function releaseImages() {
+  for (const release of releases.splice(0)) surface?.compositor.receive(release);
+}
 /** Draws every tile that waits, and shows them together. The picture of the root covers them again. */
 function drawTiles() {
   if (!surface || !sketches.size) return;
@@ -195,7 +199,7 @@ function drawTiles() {
   }
   sketches.clear();
   answer(turn);
-  for (const release of releases.splice(0)) compositor.receive(release);
+  releaseImages();
   Promise.all(drawn)
     .then((all) => {
       for (const { id, bitmap } of all) {
@@ -343,6 +347,10 @@ self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
       for (const id of data.tiles) {
         tiles.delete(id);
         sketches.delete(id);
+      }
+      if (!sketches.size && releases.length) {
+        releaseImages();
+        answer();
       }
       if (data.token) tokens.push(data.token);
       if (!surface) answerTokens();
