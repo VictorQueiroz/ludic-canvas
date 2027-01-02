@@ -108,6 +108,12 @@ protected:
   std::unique_ptr<Window> make(const Window::Options &options) override {
     return std::make_unique<HiddenWindow>(options);
   }
+  void awaitRefresh(std::uint32_t /*id*/, std::weak_ptr<lc::compositor::PictureRoot> root) override {
+    schedule(std::chrono::milliseconds(16), [root = std::move(root)] {
+      if (const auto found = root.lock())
+        found->refreshed();
+    });
+  }
 
 private:
   using Clock = std::chrono::steady_clock;

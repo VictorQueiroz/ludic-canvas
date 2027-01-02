@@ -58,6 +58,13 @@ protected:
   std::unique_ptr<Window> make(const Window::Options &options) override {
     return std::make_unique<GtkHostWindow>(options);
   }
+  void awaitRefresh(std::uint32_t id, std::weak_ptr<lc::compositor::PictureRoot> /*root*/) override {
+    // GTK only answers on the main thread.
+    with(id, [](Window &window) {
+      if (auto *const host = dynamic_cast<GtkHostWindow *>(&window))
+        host->awaitRefresh();
+    });
+  }
 
 private:
   using Work = std::function<void()>;

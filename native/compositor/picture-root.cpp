@@ -3,6 +3,11 @@
 #include "offscreen.hpp"
 
 namespace lc::compositor {
+namespace {
+/** A hidden window has no refresh. Its motion still has to end, and to be reported. */
+constexpr std::chrono::milliseconds longestWait{250};
+} // namespace
+
 /** Notes what a picture will show, before it is drawn. */
 class PictureRoot::Follower final : public Painter {
 public:
@@ -21,9 +26,12 @@ private:
 };
 
 PictureRoot::PictureRoot(PictureOptions options) : clock_(options.clock) {
-  const auto interval = options.interval;
+  ThreadOptions pace{.interval = longestWait, .clock = clock_};
+  // Nothing is asked before the first message, and so not before someone owns this.
+  if (options.ask)
+    pace.ask = [this, ask = options.ask] { ask(weak_from_this()); };
   executor_ = std::make_unique<ThreadExecutor>([this, options = std::move(options)] { return open(options); },
-                                               ThreadOptions{.interval = interval, .clock = clock_});
+                                               std::move(pace));
 }
 
 PictureRoot::~PictureRoot() = default;
@@ -64,6 +72,7 @@ std::optional<Picture> PictureRoot::take() {
   }
   if (!ready)
     return {};
+  taken_++;
   model_.show(std::move(ready->second), now());
   return std::move(ready->first);
 }
