@@ -4,8 +4,20 @@
 
 import { LAYOUT_ABI_VERSION, MeasureMode } from './abi.ts';
 import { present } from '../present.ts';
-import { hostImports, instantiate } from './host.ts';
+import { throwIfAborted } from '../resources.ts';
+import type { ImportsOf, layoutImports } from './imports.ts';
 import { hasLayoutExports, type LayoutExports } from './layout-exports.ts';
+import { compile, start } from './load.ts';
+
+const levels = ['debug', 'info', 'warn', 'error'] as const;
+
+const mismatch = () =>
+  new Error(`lc_layout ABI mismatch: expected ${LAYOUT_ABI_VERSION}; use the layout module shipped with this package`);
+/** Applications can name a module of their own, so this says what is wrong with it. */
+function matches(exports: WebAssembly.Exports): exports is WebAssembly.Exports & LayoutExports {
+  if (!hasLayoutExports(exports)) throw mismatch();
+  return true;
+}
 
 export type MeasureFn = (width: number, widthMode: number, height: number, heightMode: number) => [number, number];
 
@@ -23,11 +35,8 @@ export class YogaLayout {
   #nextMeasureId = 1;
   #scratch = { ptr: 0, capacity: 0 };
 
-  private constructor(x: WebAssembly.Exports) {
-    if (!hasLayoutExports(x) || x.lcl_abi_version() !== LAYOUT_ABI_VERSION)
-      throw new Error(
-        `lc_layout ABI mismatch: expected ${LAYOUT_ABI_VERSION}; use the layout module shipped with this package`,
-      );
+  private constructor(x: LayoutExports) {
+    if (x.lcl_abi_version() !== LAYOUT_ABI_VERSION) throw mismatch();
     this.#x = x;
   }
 
@@ -36,17 +45,27 @@ export class YogaLayout {
     options: { signal?: AbortSignal; maxBytes?: number } = {},
   ): Promise<YogaLayout> {
     let self: YogaLayout | undefined;
-    const { instance } = await instantiate(
-      source,
-      (mem) =>
-        hostImports('lc_layout', mem, {
-          lcl_measure(ctx: number, w: number, wm: number, h: number, hm: number) {
-            present(self, 'loaded layout module').#measure(ctx, w, wm, h, hm);
-          },
-        }),
-      options,
-    );
-    self = new YogaLayout(instance.exports);
+    let memory: WebAssembly.Memory | undefined;
+    const env: ImportsOf<typeof layoutImports>['env'] = {
+      lc_log(level: number, at: number, length: number) {
+        const { buffer } = present(memory, 'layout memory');
+        console[levels[level] ?? 'log'](
+          `[layout.wasm] ${new TextDecoder().decode(new Uint8Array(buffer, at, length))}`,
+        );
+      },
+      lcl_measure(ctx: number, w: number, wm: number, h: number, hm: number) {
+        present(self, 'loaded layout module').#measure(ctx, w, wm, h, hm);
+      },
+    };
+    const module =
+      source instanceof WebAssembly.Module ? source : await compile(source, { ...options, label: 'Layout module' });
+    const exports = await start(module, { env }, matches, (loaded) => {
+      // Cancelled while it was instantiated: nothing of the module has run yet.
+      throwIfAborted(options.signal);
+      ({ memory } = loaded);
+    });
+    throwIfAborted(options.signal);
+    self = new YogaLayout(exports);
     return self;
   }
 

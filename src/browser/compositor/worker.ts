@@ -1,7 +1,7 @@
 // Owns the canvas, the retained layers and the clock of one root. Nothing here waits for the page.
 import { createTexture } from '../../gfx/gl.ts';
 import { present } from '../../present.ts';
-import { fetchBytes } from '../../resources.ts';
+import { fetchModule } from '../../wasm/load.ts';
 import { openCompositor, type Compositor } from './module.ts';
 import type { ReleaseImage } from './messages.ts';
 import type { FromWorker, ToWorker } from './protocol.ts';
@@ -182,7 +182,7 @@ async function support(options: Settings): Promise<FromWorker> {
   if (!gl) return { type: 'support', reason: 'no-webgl2' };
   try {
     if (!options.software && software(careful)) return { type: 'support', reason: 'no-graphics-card' };
-    module = await WebAssembly.compile(await fetchBytes(options.module, { label: 'Compositor' }));
+    module = await fetchModule(options.module, { label: 'Compositor' });
     (await openCompositor(module, gl)).close();
     return { type: 'support', maxTextureSize: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) };
   } finally {
