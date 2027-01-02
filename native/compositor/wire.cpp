@@ -205,6 +205,18 @@ Message message(Fields &fields, std::vector<float> &&commands, std::vector<std::
   }
   case 8:
     return Present{fields.number()};
+  case 9: {
+    Omit omit;
+    fields.list([&] { omit.layers.push_back(fields.whole()); });
+    return omit;
+  }
+  case 10: {
+    Capture capture{.layer = fields.whole()};
+    for (float *field : {&capture.x, &capture.y, &capture.width, &capture.height, &capture.scale})
+      *field = static_cast<float>(fields.number());
+    capture.time = fields.number();
+    return capture;
+  }
   default:
     fields.reject();
     return Present{};

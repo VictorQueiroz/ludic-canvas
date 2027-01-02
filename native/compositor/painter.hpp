@@ -54,6 +54,7 @@ public:
   ~GlPainter() override;
   Image upload(const AddImage &image) override;
   bool draw(const Scene &scene, double now) override;
+  bool capture(const Scene &scene, const Capture &capture) override;
 
   /** Of the last picture. */
   struct Counts {
@@ -147,6 +148,10 @@ private:
   /** Where a run can draw, if it does. */
   [[nodiscard]] static Rect textBounds(const Scene &scene, const Transform &place, Scene::Record record);
   void text(const Scene &scene, const Level &level, Scene::Record record);
+  /** Makes room, clears the surface and shows only what is inside `shown`. */
+  void start(int width, int height, const Rect &shown, double now);
+  /** Draws the records between two places, and shows the picture. */
+  bool draw(const Scene &scene, std::size_t from, std::size_t to, const Level &root);
   /** False if nothing of the layer can show. */
   bool open(const Scene &scene, std::vector<Level> &levels, Scene::Record header, std::span<const float> body);
   void close(const Level &level, const Level &parent);

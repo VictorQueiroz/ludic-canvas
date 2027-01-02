@@ -58,6 +58,7 @@ public:
                           scene.presented(1, Property::opacity).value_or(-1)});
     return !log_.lose;
   }
+  bool capture(const Scene & /*scene*/, const Capture & /*capture*/) override { return !log_.lose; }
 
 private:
   Log &log_;
