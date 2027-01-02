@@ -262,6 +262,46 @@ test('without room for its tiles a region scrolls in the canvas, or says so', as
   await expect.poll(() => log(page)).toEqual([expect.stringContaining('within the raster budget')]);
 });
 
+test('two regions share the budget', async ({ page }) => {
+  // Tiles of 180 by 128 pixels: twelve fit, and each region needs four.
+  const info = await page.evaluate(
+    (budget) => {
+      return window.tiling.open({ scrollMode: 'native', nativeScrollBudgetBytes: budget }, 60, true);
+    },
+    180 * 128 * 4 * 12 * (await page.evaluate(() => Math.min(devicePixelRatio, 2) ** 2)),
+  );
+  test.skip(!!info?.skipped.includes('compositor:no-webgl2'), 'This browser draws no WebGL 2 in a worker');
+  await expect
+    .poll(() => page.evaluate(() => window.tiling.scrolls().map(({ presentation, tiles }) => [presentation, tiles])))
+    .toEqual([
+      ['native', 6],
+      ['native', 6],
+    ]);
+  expect(await log(page)).toEqual([]);
+});
+
+test('an image is freed when the tiles that kept it are gone before they were drawn', async ({ page }) => {
+  await open(page);
+  await settled(page);
+  const worker = present(page.workers()[0], 'worker');
+  await worker.evaluate(async () => {
+    const { deleteTexture } = WebGL2RenderingContext.prototype;
+    Object.assign(self, { freed: 0 });
+    WebGL2RenderingContext.prototype.deleteTexture = function (texture) {
+      Object.assign(self, { freed: Number(Reflect.get(self, 'freed')) + 1 });
+      deleteTexture.call(this, texture);
+    };
+    const bitmap = await createImageBitmap(new ImageData(1, 1));
+    const hear = (data: object) => dispatchEvent(new MessageEvent('message', { data }));
+    hear({ type: 'bitmap', id: 9999, bitmap, premultiply: false });
+    hear({ type: 'tile', id: 9999, turn: 0, picture: {} });
+    hear({ type: 'release', id: 9999 });
+    hear({ type: 'drop-tiles', tiles: [9999], token: 0 });
+  });
+  await expect.poll(() => worker.evaluate(() => Number(Reflect.get(self, 'freed')))).toBe(1);
+  expect(await log(page)).toEqual([]);
+});
+
 test('a region outlives two workers that fail', async ({ page }) => {
   await open(page);
   await settled(page);

@@ -12,7 +12,7 @@ import { Painter, type PaintFrame } from '../runtime/paint.ts';
 import type { ScrollPresentation, PresentationSize } from '../runtime/presentation.ts';
 import { isNativeScrollCallback, type ScrollMode } from '../scroll.ts';
 import type { NativeScrollInfo, ScrollDiagnostics } from '../platform/root-types.ts';
-import { planNativeTiles, type NativeTilePlan } from './native-scroll-plan.ts';
+import { coverageBytes, planNativeTiles, shareOf, type NativeTilePlan } from './native-scroll-plan.ts';
 import type { Tile, TileRaster } from './native-tiles.ts';
 import { layerBounds, type PresentedTransforms } from '../platform/layer-geometry.ts';
 import { labelOf } from '../runtime/semantics.ts';
@@ -476,7 +476,10 @@ export class NativeScrollManager implements ScrollPresentation {
     const transforms = this.options.presented?.(painted);
     const wanted = new Set<HostNode>();
     const modal = painter.visible.findLast((node) => Boolean(node.props.modal));
-    let remaining = this.options.budget;
+    const apart = this.#raster?.apart;
+    const pixelSize = frame.pixelSize ?? 1 / frame.dpr;
+    const tileHeight = Math.min(apart ? APART_TILE : 384, Math.floor(size.height / frame.dpr));
+    const regions = [];
     for (const node of candidates) {
       if (
         node.unmounted ||
@@ -491,13 +494,18 @@ export class NativeScrollManager implements ScrollPresentation {
       )
         continue;
       const mode = node.props.scrollMode ?? defaultMode;
-      const pixelSize = frame.pixelSize ?? 1 / frame.dpr;
       const reason = this.#unsupported(node, painted, painter.hitList, pixelSize, mode, transforms);
-      const apart = this.#raster?.apart;
-      const tileHeight = Math.min(apart ? APART_TILE : 384, Math.floor(size.height / frame.dpr));
+      const culprit = this.#culprit ? describe(this.#culprit) : this.#extentNote;
+      const need = reason ? 0 : coverageBytes(node.box.w, node.box.h, node.contentHeight, frame.dpr, tileHeight);
+      regions.push({ node, mode, reason, culprit, need });
+    }
+    let remaining = this.options.budget;
+    for (const [index, { node, mode, reason, culprit }] of regions.entries()) {
       const existing = this.#entries.get(node);
       const moved = existing ? node.scrollY - existing.offset : 0;
       const heading = moved ? (moved > 0 ? 1 : -1) : (existing?.heading ?? 0);
+      // Tiles far ahead must not take what another region needs for what it shows.
+      const needs = regions.slice(index).flatMap((region) => (region.reason ? [] : region.need));
       const plan = reason
         ? undefined
         : planNativeTiles(
@@ -507,7 +515,7 @@ export class NativeScrollManager implements ScrollPresentation {
             node.scrollY,
             frame.dpr,
             tileHeight,
-            remaining,
+            apart ? shareOf(remaining, needs) : remaining,
             apart ? heading : undefined,
           );
       if (!plan) {
@@ -515,8 +523,7 @@ export class NativeScrollManager implements ScrollPresentation {
         if (seen) {
           seen.reason = reason ?? 'a scroll surface within the raster budget';
           seen.budget = !reason;
-          if (reason && this.#culprit) seen.culprit = describe(this.#culprit);
-          else if (reason && this.#extentNote) seen.culprit = this.#extentNote;
+          if (reason && culprit) seen.culprit = culprit;
         }
         if (mode === 'native')
           throw new Error(`Native scrolling requires ${reason ?? 'a scroll surface within the raster budget'}`);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { planNativeTiles, NATIVE_SCROLL_BUDGET } from '../src/browser/native-scroll-plan.ts';
+import { coverageBytes, planNativeTiles, NATIVE_SCROLL_BUDGET, shareOf } from '../src/browser/native-scroll-plan.ts';
 import { present } from '../src/present.ts';
 
 it('covers fractional offsets and preserves bounded overscan at both ends', () => {
@@ -49,6 +49,19 @@ it('keeps what is visible when nothing is to spare for tiles ahead', () => {
         expect(plan.end).toBeGreaterThanOrEqual(offset + 300);
         expect(plan.bytes).toBeLessThanOrEqual(budget);
       }
+});
+
+it('leaves every region what it needs before one gets more', () => {
+  expect(shareOf(100, [10])).toBe(100);
+  expect(shareOf(100, [10, 30])).toBe(40);
+  expect(shareOf(40, [10, 30])).toBe(10);
+  // One that has no room anyway takes nothing from the others.
+  expect(shareOf(100, [10, 200, 30])).toBe(40);
+  expect(shareOf(100, [200, 30])).toBe(100);
+  // What counts as enough is the same for the plan.
+  const need = coverageBytes(400, 300, 20_000, 2, 128);
+  expect(planNativeTiles(400, 300, 20_000, 220, 2, 128, need, 1)).toBeDefined();
+  expect(planNativeTiles(400, 300, 20_000, 220, 2, 128, need - 1, 1)).toBeUndefined();
 });
 
 it('rejects invalid geometry and surfaces without room for compositor coverage', () => {

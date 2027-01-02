@@ -8,6 +8,27 @@ export interface NativeTilePlan {
   bytes: number;
 }
 
+/** What the tiles of a region take that cover its viewport at any offset. */
+export function coverageBytes(width: number, viewport: number, content: number, dpr: number, tileHeight: number) {
+  const tiles = Math.min(Math.ceil(content / tileHeight), Math.ceil(viewport / tileHeight) + 1);
+  return tiles * Math.ceil(width * dpr) * Math.ceil(tileHeight * dpr) * 4;
+}
+
+/** What the first of several regions may spend of a budget: what it needs, and its share of what is left once
+ * the others that fit have what they need. */
+export function shareOf(budget: number, needs: readonly number[]) {
+  const [first = 0] = needs;
+  if (first > budget) return budget;
+  let spare = budget;
+  let fitting = 0;
+  for (const need of needs)
+    if (need <= spare) {
+      spare -= need;
+      fitting++;
+    }
+  return first + spare / fitting;
+}
+
 /** Pure planning: full visible coverage plus bounded compositor overscan. That is one tile on either side, or
  * with a `heading` the whole budget, most of it where the region is going. */
 export function planNativeTiles(

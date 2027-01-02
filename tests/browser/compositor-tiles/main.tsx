@@ -47,6 +47,20 @@ function Row({ index, mark, lit }: { index: number; mark: string; lit: boolean }
     </View>
   );
 }
+/** Two regions side by side, which share one budget. */
+function Pair({ rows }: { rows: number }) {
+  return (
+    <View style={{ width: '100%', height: '100%', padding: 10, flexDirection: 'row' }}>
+      {['Left', 'Right'].map((label) => (
+        <ScrollArea key={label} label={label} style={{ width: 180, height: 300, background: '#804000' }}>
+          {Array.from({ length: rows }, (_, index) => (
+            <Row key={index} index={index} mark="#ff00ff" lit={false} />
+          ))}
+        </ScrollArea>
+      ))}
+    </View>
+  );
+}
 function Scene({ rows }: { rows: number }) {
   const [x, move] = useState(0);
   const [mark, setMark] = useState('#ff00ff');
@@ -87,7 +101,7 @@ function Scene({ rows }: { rows: number }) {
 
 const scene = {
   log,
-  async open(options: Partial<UIOptions> = {}, rows = 60) {
+  async open(options: Partial<UIOptions> = {}, rows = 60, pair = false) {
     root = await createUI({
       canvas,
       clearColor: '#101010',
@@ -99,7 +113,7 @@ const scene = {
       onError: (error) => log.push(String(error)),
       ...options,
     });
-    root.render(<Scene rows={rows} />);
+    root.render(pair ? <Pair rows={rows} /> : <Scene rows={rows} />);
     return root.rendererInfo;
   },
   act: (...names: string[]) => names.forEach((name) => present(actions[name], name)()),
