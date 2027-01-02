@@ -1,5 +1,11 @@
 # ludic-canvas
 
+## 0.21.1
+
+### Patch Changes
+
+- 8491308: Load every WebAssembly module through one loader. The page and the compositor's worker download slightly less JavaScript, because the page no longer carries system calls that the layout module never made.
+
 ## 0.21.0
 
 ### Minor Changes
