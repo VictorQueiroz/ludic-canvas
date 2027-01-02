@@ -290,14 +290,17 @@ test('removing a focused select or its root leaves nothing behind', async ({ pag
   await expect(elements(page)).toHaveCount(0);
 });
 
-test('the real picker opens, and its choice comes back', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'The keys that work an open menu differ between browsers');
-  await open(page);
-  await planet(page).click();
-  await expect(elements(page)).toBeFocused();
-  expect(await elements(page).evaluate((element) => element.matches(':open'))).toBe(true);
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await expect(planet(page)).toHaveInfo({ valueText: 'Mars' });
-  await expect(planet(page)).toBeFocused();
+test.describe('the keys of an open menu', () => {
+  // Skipped before the hooks run: inside the test, the check after each test would still run, on a page never opened.
+  test.skip(({ browserName }) => browserName !== 'chromium', 'The keys that work an open menu differ between browsers');
+  test('the real picker opens, and its choice comes back', async ({ page }) => {
+    await open(page);
+    await planet(page).click();
+    await expect(elements(page)).toBeFocused();
+    expect(await elements(page).evaluate((element) => element.matches(':open'))).toBe(true);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(planet(page)).toHaveInfo({ valueText: 'Mars' });
+    await expect(planet(page)).toBeFocused();
+  });
 });
