@@ -57,6 +57,10 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
   const bool paced = options.interval.count() > 0 && options.clock;
   auto next = Clock::now();
   bool asked = false, refresh = false;
+  const auto ask = [&] {
+    if (options.ask && !std::exchange(asked, true))
+      options.ask();
+  };
   std::vector<Message> batch;
   for (;;) {
     auto results = compositor.drain();
@@ -72,10 +76,8 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
     batch.clear();
 
     const bool due = paced && compositor.due();
-    if (due && options.ask && !asked) {
-      asked = true;
-      options.ask();
-    }
+    if (due)
+      ask();
     {
       std::unique_lock lock(mutex_);
       const auto ready = [this] { return stopping_ || refreshed_ || !waiting_.empty(); };
@@ -92,6 +94,8 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
       asked = false;
     receiveAll(compositor, batch);
     if (const auto now = Clock::now(); paced && compositor.due() && (refresh || now >= next)) {
+      // Before drawing. Otherwise a picture that takes most of a refresh would miss the next one each time.
+      ask();
       compositor.receive(Present{options.clock()});
       // A late picture starts a new rhythm instead of a burst.
       next = options.ask ? now + options.interval : std::max(next + options.interval, now);

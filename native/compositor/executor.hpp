@@ -50,8 +50,8 @@ struct ThreadOptions {
   std::chrono::microseconds interval{0};
   /** The clock of every message's time, in milliseconds. Needed with an interval. */
   std::function<double()> clock = nullptr;
-  /** Asks for one call of `refreshed` when the display is ready for another picture, while something changes. The
-   * interval is then the longest wait for it, because a hidden window may have no refresh. Called on the
+  /** Asks for one call of `refreshed` when the display is ready for another picture, while something changes and
+   * once more after that. The interval is then the longest wait for it, because a hidden window may have no refresh. Called on the
    * compositor's thread. It must not block. */
   std::function<void()> ask = nullptr;
 };

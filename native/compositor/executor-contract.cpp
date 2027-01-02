@@ -378,14 +378,18 @@ void manyThreads() {
   expect(accepted == count);
 }
 
-/** Each refresh of the display brings one picture, and none is asked for at rest. */
+/** Each refresh of the display brings one picture, and is asked for before the picture is drawn. None is asked for
+ * at rest. */
 void followed() {
   Log log;
   std::mutex mutex;
   std::condition_variable changed;
   std::size_t asked = 0;
+  // How many pictures there were at each question. Written and read in turns, which `asked` orders.
+  std::vector<std::size_t> drawn;
   const auto ask = [&] {
     const std::scoped_lock lock(mutex);
+    drawn.push_back(log.shown.size());
     asked++;
     changed.notify_one();
   };
@@ -393,9 +397,11 @@ void followed() {
   constexpr std::chrono::seconds limit{20};
   ThreadExecutor executor([&log] { return std::make_unique<Recorder>(log); },
                           ThreadOptions{.interval = limit, .clock = now, .ask = ask});
-  const auto waits = [&](std::size_t count) {
-    std::unique_lock lock(mutex);
-    return changed.wait_for(lock, limit / 2, [&] { return asked >= count; }) && asked == count;
+  std::uint32_t image = 10;
+  // Returns after the picture that an earlier refresh has brought.
+  const auto settle = [&] {
+    executor.post(pixel(image++));
+    executor.finish();
   };
   Commit commit;
   commit.sequence = 1;
@@ -405,21 +411,29 @@ void followed() {
   executor.post(std::move(commit));
   // The first picture after a rest comes at once.
   for (std::size_t count = 1; count <= 5; count++) {
-    expect(waits(count));
-    executor.finish();
-    expect(log.shown.size() == count);
+    {
+      std::unique_lock lock(mutex);
+      expect(changed.wait_for(lock, limit / 2, [&] { return asked >= count; }));
+    }
+    settle();
+    const std::scoped_lock lock(mutex);
+    expect(log.shown.size() == count && asked == count && drawn.back() == count - 1);
     executor.refreshed();
   }
   // The spring has ended by then.
-  expect(waits(6));
   std::this_thread::sleep_for(std::chrono::seconds(1));
-  for (int turn = 0; turn < 3; turn++) {
+  std::size_t before = 0;
+  for (int turn = 0; turn < 4; turn++) {
+    settle();
+    {
+      const std::scoped_lock lock(mutex);
+      before = asked;
+    }
     executor.refreshed();
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  executor.finish();
+  settle();
   const std::scoped_lock lock(mutex);
-  expect(asked <= 8 && log.shown.back().x == 50);
+  expect(asked == before && log.shown.back().x == 50);
 }
 
 /** Destroying an executor ends its thread at once, with messages still waiting. */
