@@ -38,6 +38,19 @@ it('spends the whole budget on tiles ahead when asked to', () => {
   expect(small.indices).toEqual([0, 1, 2, 3]);
 });
 
+it('keeps what is visible when nothing is to spare for tiles ahead', () => {
+  const tile = 800 * 256 * 4;
+  for (const spare of [0, 1, 2])
+    for (let offset = 0; offset < 1000; offset += 20)
+      for (const heading of [-1, 0, 1] as const) {
+        const budget = tile * (4 + spare);
+        const plan = present(planNativeTiles(400, 300, 8000, offset, 2, 128, budget, heading), 'tile plan');
+        expect(plan.start).toBeLessThanOrEqual(offset);
+        expect(plan.end).toBeGreaterThanOrEqual(offset + 300);
+        expect(plan.bytes).toBeLessThanOrEqual(budget);
+      }
+});
+
 it('rejects invalid geometry and surfaces without room for compositor coverage', () => {
   expect(planNativeTiles(320, 240, 8000, 0, 2, 240, 100)).toBeUndefined();
   expect(planNativeTiles(320, 240, 200, 0, 2, 240, NATIVE_SCROLL_BUDGET)).toBeUndefined();

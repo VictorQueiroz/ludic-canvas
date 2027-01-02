@@ -44,7 +44,7 @@ export function planNativeTiles(
     if (last < count - 1 && last - first + 1 < capacity) last++;
   } else {
     const spare = Math.min(capacity, count) - (last - first + 1);
-    const less = Math.max(1, Math.floor(spare / 4));
+    const less = Math.min(spare, Math.max(1, Math.floor(spare / 4)));
     const wanted = heading ? (heading > 0 ? less : spare - less) : Math.floor(spare / 2);
     // What one side has no room for goes to the other.
     const before = Math.min(first, Math.max(wanted, spare - (count - 1 - last)));
