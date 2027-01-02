@@ -115,6 +115,12 @@ async function input() {
   const start = async () => {
     for (let attempt = 1; attempt <= 8; attempt++) {
       await sh(values.keys, 'select', japanese).catch((error: unknown) => console.error(error));
+      if (attempt > 1) {
+        // An application can miss a selection made by another one until it comes to the front again.
+        await sh('open', '-a', 'Finder');
+        await wait(500);
+        await focus('Camp name');
+      }
       await wait(500 * attempt);
       await press('45', '34');
       const { value } = await settled();
