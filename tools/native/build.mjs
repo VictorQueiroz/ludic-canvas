@@ -1,14 +1,9 @@
-import { createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir, access, copyFile, cp, readdir, stat } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { join, resolve, relative, dirname } from 'node:path';
-import { build } from 'vite';
+import { writeFile, mkdir, copyFile, cp } from 'node:fs/promises';
+import { join, resolve, relative } from 'node:path';
 import { angle } from './angle.mjs';
+import { buildHermes, bundleApplication, cache, copyNotices, exists, root, run, source } from './parts.mjs';
 import dependencies from './dependencies.json' with { type: 'json' };
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
-const cache = join(root, '.toolchain/native');
 const output = join(root, 'build/native');
 const jobs = process.env.LUDIC_NATIVE_JOBS ?? '2';
 if (!/^[1-9][0-9]?$/.test(jobs)) throw new Error('LUDIC_NATIVE_JOBS must be a positive integer below 100');
@@ -21,68 +16,10 @@ if (renderer !== 'skia' && renderer !== 'compositor') throw new Error('--rendere
 const product = renderer === 'skia' ? 'ludic-native' : 'ludic-compositor';
 await mkdir(cache, { recursive: true });
 await mkdir(output, { recursive: true });
-const exists = async (/** @type {string} */ path) =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
-/**
- * @param {string} command
- * @param {string[]} args
- * @param {string} [cwd]
- */
-async function run(command, args, cwd = root) {
-  console.log(`[native] ${command} ${args.join(' ')}`);
-  /** @type {Promise<void>} */
-  const exited = new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, stdio: 'inherit' });
-    child.on('error', reject);
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited ${code}`))));
-  });
-  await exited;
-}
-/** @param {keyof typeof dependencies} name */
-async function source(name) {
-  const dep = dependencies[name],
-    archive = join(cache, `${name}.tar.gz`),
-    directory = join(cache, `${name}-${dep.revision}`);
-  if (!(await exists(archive))) {
-    const response = await fetch(dep.url);
-    if (!response.ok) throw new Error(`${dep.url}: ${response.status}`);
-    await writeFile(archive, new Uint8Array(await response.arrayBuffer()));
-  }
-  if (
-    createHash('sha256')
-      .update(await readFile(archive))
-      .digest('hex') !== dep.sha256
-  )
-    throw new Error(`${name} source archive checksum mismatch`);
-  if (!(await exists(directory))) await run('tar', ['-xzf', archive, '-C', cache]);
-  return directory;
-}
-const hermes = await source('hermes'),
-  skia = renderer === 'skia' ? await source('skia') : undefined;
+const hermes = await source('hermes');
+const skia = renderer === 'skia' ? await source('skia') : undefined;
 await source('yoga');
-const hermesBuild = join(cache, 'hermes-build');
-await run('cmake', [
-  '-S',
-  hermes,
-  '-B',
-  hermesBuild,
-  '-G',
-  'Ninja',
-  '-DCMAKE_BUILD_TYPE=Release',
-  '-DCMAKE_OSX_DEPLOYMENT_TARGET=26.0',
-  '-DHERMES_ENABLE_TEST_SUITE=OFF',
-  '-DHERMES_ENABLE_DEBUGGER=OFF',
-  '-DHERMES_ENABLE_INTL=OFF',
-  '-DHERMES_ENABLE_NAPI=OFF',
-  '-DHERMES_ENABLE_CORE_EXTENSIONS=OFF',
-  '-DHERMES_ENABLE_CONTRIB_EXTENSIONS=OFF',
-  '-DHERMESVM_ALLOW_JIT=0',
-  '-DHERMESVM_INTERNAL_JAVASCRIPT_NATIVE=OFF',
-]);
-await run('cmake', ['--build', hermesBuild, '--target', 'hermes', 'hermesvm_a', '-j', jobs]);
+const hermesBuild = await buildHermes(hermes, jobs, ['-DCMAKE_OSX_DEPLOYMENT_TARGET=26.0']);
 if (skia) {
   if (!(await exists(join(skia, 'bin/gn')))) await run('python3', ['bin/fetch-gn'], skia);
   const skiaArgs = [
@@ -134,27 +71,7 @@ const entryIndex = process.argv.indexOf('--entry');
 if (entryIndex >= 0 && !process.argv[entryIndex + 1]) throw new Error('--entry requires a path');
 const entry =
   entryIndex >= 0 ? resolve(root, process.argv[entryIndex + 1]) : join(root, 'examples/portable/native.tsx');
-await build({
-  configFile: false,
-  root,
-  oxc: { jsx: { runtime: 'automatic', importSource: 'react' } },
-  resolve: {
-    alias: [
-      { find: /^ludic-canvas$/, replacement: join(root, 'src/core.ts') },
-      { find: /^ludic-canvas\/core$/, replacement: join(root, 'src/core.ts') },
-      { find: /^ludic-canvas\/native$/, replacement: join(root, 'src/native.ts') },
-    ],
-  },
-  define: { 'process.env.NODE_ENV': '"production"' },
-  build: {
-    target: 'es2020',
-    outDir: bundle,
-    emptyOutDir: false,
-    minify: false,
-    sourcemap: true,
-    lib: { entry, name: 'LudicApp', formats: ['iife'], fileName: () => 'app.js' },
-  },
-});
+await bundleApplication(entry, bundle, 'app.js');
 await run(join(hermesBuild, 'bin/hermes'), [
   '-O',
   // Or closures of a loop would all see its last turn.
@@ -188,13 +105,7 @@ if (!skia) {
 await cp(join(root, 'licenses'), join(resources, 'licenses/ludic'), { recursive: true });
 await copyFile(join(root, 'LICENSE'), join(resources, 'licenses/Ludic-MIT.txt'));
 for (const [name, directory] of [['hermes', hermes], ...(skia ? [['skia', skia]] : [])]) {
-  for (const file of await readdir(directory, { recursive: true })) {
-    if (!/(^|\/)(LICENSE[^/]*|COPYING[^/]*|NOTICE[^/]*)$/i.test(file) || file.startsWith('out/')) continue;
-    const destination = join(resources, 'licenses', name, file);
-    if (!(await stat(join(directory, file))).isFile()) continue;
-    await mkdir(dirname(destination), { recursive: true });
-    await copyFile(join(directory, file), destination);
-  }
+  await copyNotices(directory, join(resources, 'licenses', name));
 }
 await writeFile(
   join(resources, 'native-build.json'),

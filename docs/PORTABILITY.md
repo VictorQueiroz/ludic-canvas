@@ -2,8 +2,8 @@
 
 This is the first portability milestone: a shared React UI runs in the browser
 and in a standalone macOS application using Hermes, native Yoga and Skia/Metal.
-The native entry point is experimental. Android, iOS, Windows and Linux host
-implementations are future work; this milestone does not claim support for them.
+The native entry point is experimental. [A Linux host](#the-linux-host) followed. Android, iOS and
+Windows hosts are future work; this milestone does not claim support for them.
 
 [PLATFORM.md](PLATFORM.md) describes where this is going: shared C++23 services with
 thin adapters for each platform.
@@ -106,6 +106,41 @@ fields and scrollbars move in the same transaction as the picture. The differenc
 `native:test:compositor` needs a logged-in session. It scrolls a region, drags its scrollbar,
 types, keeps the application busy meanwhile, and checks that errors leave nothing behind. With
 `-- --sanitize` it repeats this under the address, undefined and thread sanitizers.
+
+### The Linux host
+
+It draws with the same compositor, in a GTK 4 window.
+
+```sh
+sudo apt-get install ninja-build libgtk-4-dev libgles2 libegl1    # Ubuntu 24.04
+npm run native:build:desktop
+build/native/desktop/application/ludic-desktop
+```
+
+The build needs a C++23 compiler, CMake, Ninja and GTK 4.14 or newer. `CC` and `CXX` choose the compiler;
+CI uses Clang 18. `--entry` and `--assets` work as for macOS. OpenGL ES is the system's own, which is Mesa on
+most computers. An application needs GTK 4 and OpenGL ES on the computer that it runs on.
+
+GTK is only in `native/desktop/linux`. The rest of `native/desktop` is plain C++ for the hosts that follow.
+
+- The application has a thread of its own, as on macOS, and the same rules for keys, a busy application and
+  the close button hold.
+- Text fields are GTK's own. GTK draws them in the same frame as the compositor's picture below them, so they
+  cannot drift apart.
+- Accessibility tools see one GTK widget for each semantic node, through AT-SPI. They can press buttons, move
+  sliders and edit text.
+- Each finished picture is copied from the graphics card to memory, and GTK copies it back. That costs time
+  which grows with the window. Sharing it without a copy is future work.
+- Text comes from font atlases. `nativeText` is not available.
+
+`dbus-run-session -- xvfb-run --auto-servernum npm run native:test:desktop` runs the same contract as the macOS
+host, and then acts from outside with X events and AT-SPI. That last part also needs a window manager in the
+session; the `native-linux` CI job has the whole command and its packages. The job draws in software on a virtual
+display. It does not show that an input method or a screen reader works, how smooth motion is on a real
+display, or anything about Wayland or a fractional scale.
+
+`npm run native:build:desktop -- --headless` builds a host without windows, which runs the same contract on any
+system.
 
 `examples/portable/App.tsx` is used unchanged by every host. The browser entry
 is available at `/examples/portable/` with `npm run test:browser:serve`.

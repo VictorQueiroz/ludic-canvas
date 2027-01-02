@@ -19,6 +19,8 @@ The package ships it as `assets/compositor.wasm`, and
 | [egl.hpp](egl.hpp)                             | An OpenGL ES context from ANGLE or Mesa                                                                      |
 | [run.hpp](run.hpp)                             | Text that the platform has shaped, and its glyphs                                                            |
 | [glyphs.hpp](glyphs.hpp)                       | Pictures of those glyphs, packed into textures                                                               |
+| [root-model.hpp](root-model.hpp)               | What a window shows around a picture: text fields, scrollbars and wheels                                     |
+| [picture-root.hpp](picture-root.hpp)           | A root for a window that shows finished pictures itself, as the Linux host does                              |
 | [offscreen.hpp](offscreen.hpp)                 | Draws without a window, and reads the pixels back                                                            |
 | [macos](macos)                                 | A root in a view: a thread that follows the display, its pictures, and the text fields that move with them   |
 | [contract.cpp](contract.cpp)                   | Tests of frames and motion                                                                                   |
