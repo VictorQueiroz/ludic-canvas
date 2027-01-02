@@ -45,7 +45,7 @@ listener.
 | Native macOS host               | The same on two windows of the native host                                                                                                                  |
 | Chrome, Android emulator        | Taps, a drag and the keys of the on-screen keyboard, injected by `adb`                                                                                      |
 | Renderers, Mac graphics         | The rendering specs in Chromium on Metal instead of software graphics                                                                                       |
-| Timing verdicts, hosted runner  | The rules of [COMPARISONS.md](COMPARISONS.md): the release against itself, this revision, and a revision slowed by 4 ms, which must be found                |
+| Timing verdicts, hosted runner  | This revision against the last release and against itself slowed by 4 ms, by the rules of [COMPARISONS.md](COMPARISONS.md)                                  |
 
 Limits:
 
@@ -53,8 +53,9 @@ Limits:
   speed, memory pressure or how scrolling feels.
 - The Macs are virtual. Safari there stalls for about 15 seconds when a page reads a
   canvas back, so its page uses canvas scrolling.
-- Timing from a shared runner shows that the comparison can tell a change apart. It is
-  not evidence about a player's hardware.
+- Timing fails if the added 4 ms is not measured, or if the slowed build passes. The verdicts
+  themselves are mostly inconclusive, because a shared runner is rarely steady enough. None
+  of it is evidence about a player's hardware.
 
 ## Workloads
 
