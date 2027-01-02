@@ -432,8 +432,21 @@ void followed() {
     executor.refreshed();
   }
   settle();
-  const std::scoped_lock lock(mutex);
-  expect(asked == before && log.shown.back().x == 50);
+  {
+    const std::scoped_lock lock(mutex);
+    expect(asked == before && log.shown.back().x == 50);
+  }
+  // The display is still ready. What changes now does not wait for its next refresh, but what comes after it does.
+  const auto shown = log.shown.size();
+  for (const std::uint64_t sequence : {2, 3}) {
+    Commit next;
+    next.sequence = sequence;
+    next.time = now();
+    next.commands = layer().rect(8).data;
+    executor.post(std::move(next));
+    settle();
+    expect(log.shown.size() == shown + 1);
+  }
 }
 
 /** Destroying an executor ends its thread at once, with messages still waiting. */

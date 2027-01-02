@@ -56,7 +56,8 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
   Compositor compositor(open());
   const bool paced = options.interval.count() > 0 && options.clock;
   auto next = Clock::now();
-  bool asked = false, refresh = false;
+  // A display stays ready until it gets a picture, also if nothing had changed when it said so.
+  bool asked = false, ready = options.ask != nullptr;
   const auto ask = [&] {
     if (options.ask && !std::exchange(asked, true))
       options.ask();
@@ -64,14 +65,14 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
   std::vector<Message> batch;
   for (;;) {
     auto results = compositor.drain();
-    const bool news = !results.empty();
+    const bool told = !results.empty();
     {
       const std::scoped_lock lock(mutex_);
       std::ranges::move(results, std::back_inserter(results_));
       handledCount_ += batch.size();
     }
     handled_.notify_all();
-    if (news && options.notify)
+    if (told && options.notify)
       options.notify();
     batch.clear();
 
@@ -80,20 +81,22 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
       ask();
     {
       std::unique_lock lock(mutex_);
-      const auto ready = [this] { return stopping_ || refreshed_ || !waiting_.empty(); };
+      const auto news = [this] { return stopping_ || refreshed_ || !waiting_.empty(); };
       if (due)
-        posted_.wait_until(lock, next, ready);
+        posted_.wait_until(lock, next, news);
       else
-        posted_.wait(lock, ready);
+        posted_.wait(lock, news);
       if (stopping_)
         return;
       std::swap(batch, waiting_);
-      refresh = std::exchange(refreshed_, false);
+      if (std::exchange(refreshed_, false)) {
+        ready = true;
+        asked = false;
+      }
     }
-    if (refresh)
-      asked = false;
     receiveAll(compositor, batch);
-    if (const auto now = Clock::now(); paced && compositor.due() && (refresh || now >= next)) {
+    if (const auto now = Clock::now(); paced && compositor.due() && (ready || now >= next)) {
+      ready = false;
       // Before drawing. Otherwise a picture that takes most of a refresh would miss the next one each time.
       ask();
       compositor.receive(Present{options.clock()});
