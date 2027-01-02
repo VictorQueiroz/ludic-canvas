@@ -35,6 +35,8 @@ root.render(
 const scrolled = () => root.scrollDiagnostics?.()[0];
 // A blocked page hears of a touch only afterwards, but the event says when it was.
 const input: string[] = [];
+let moves = 0;
+addEventListener('pointermove', () => moves++, { capture: true, passive: true });
 for (const type of ['pointerdown', 'pointercancel', 'pointerup', 'wheel'])
   addEventListener(type, (event) => input.push(`${type} ${Math.round(event.timeStamp)}`), {
     capture: true,
@@ -42,14 +44,14 @@ for (const type of ['pointerdown', 'pointercancel', 'pointerup', 'wheel'])
   });
 /** The page does nothing for `ms`, and says so just before and just after. */
 function block(ms: number) {
-  input.length = 0;
+  input.length = moves = 0;
   report({ state: 'blocked' });
   // Lets the message leave.
   setTimeout(() => {
     const end = performance.now() + ms;
     while (performance.now() < end);
     report({ state: 'free' });
-    setTimeout(() => report({ state: 'heard', input }), 300);
+    setTimeout(() => report({ state: 'heard', input, moves }), 300);
   }, 100);
 }
 // An emulator can take seconds until it has drawn the first tiles.

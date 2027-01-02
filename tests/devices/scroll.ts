@@ -32,6 +32,7 @@ const isReport = object({
   scale: optional(number),
   viewport: optional(array(number)),
   input: optional(array(string)),
+  moves: optional(number),
 });
 type Report = ReturnType<typeof readReport>;
 const readReport = (text: string) => expectShape(parseJson(text), isReport, 'page report');
@@ -99,11 +100,14 @@ function android(): Device {
   shell('am set-debug-app --persistent com.android.chrome');
   shell('echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line');
   shell('pm grant com.android.chrome android.permission.POST_NOTIFICATIONS');
-  const [x, from, to] = [width * 0.8, height * 0.7, height * 0.4].map(Math.round);
+  const [x, from, to] = [width * 0.8, height * 0.7, height * 0.4].map(Math.round) as [number, number, number];
+  const steps = Array.from({ length: 8 }, (_, i) => ['MOVE', Math.round(from + ((to - from) * (i + 1)) / 8)] as const);
+  const touches = [['DOWN', from], ...steps, ['UP', to]] as const;
   return {
     open: (url) => shell(`am start -W -a android.intent.action.VIEW -d '${url}' com.android.chrome`),
     point: () => {},
-    scroll: () => shell(`input swipe ${x} ${from} ${x} ${to} 300`),
+    // `input swipe` places its steps by the clock, so an emulator that stalls leaves most of them out. This sends each.
+    scroll: () => shell(touches.map(([action, y]) => `input motionevent ${action} ${x} ${y}`).join('; ')),
     picture: () => run('adb', 'exec-out', 'screencap', '-p'),
     close: () => shell('am force-stop com.android.chrome'),
   };
@@ -222,13 +226,13 @@ async function measure(mode: string, name: string, scale: number, tries = 0) {
   let after = read(`${name}-after`, scale);
   for (; after.missing > 0 && Date.now() - free < 10_000; await wait(200)) after = read(`${name}-after`, scale);
   const settled = Date.now() - free;
-  const { input = [] } = await until('heard', 5000);
+  const { input = [], moves } = await until('heard', 5000);
   // A new emulator now and then loses a swipe before it gets to the browser. One that got there has to count.
   if (target === 'android' && !input.length && moved(before.top, after.top) === 0 && tries < 2) {
     lost.push(name);
     return measure(mode, name, scale, tries + 1);
   }
-  const seen = { blocked, during: moved(before.top, during.top), after: moved(before.top, after.top), input };
+  const seen = { blocked, during: moved(before.top, during.top), after: moved(before.top, after.top), input, moves };
   check(`${mode}: the picture was taken while the page was blocked`, blocked, blocked);
   return { seen, during, after: { ...after, settled } };
 }
