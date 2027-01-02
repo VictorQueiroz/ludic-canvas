@@ -143,6 +143,24 @@ test('nothing stays on the screen of a layer that has only fields left', async (
   expect(await surfaces(page)).toBe(0);
 });
 
+test('what moves by itself inside the layer is not cut where the layer ended at first', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right', 'drift');
+  await expect.poll(() => surfaces(page)).toBe(1);
+  // The inner layer has arrived by now, outside the panel, which still moves.
+  await moving(page, 125);
+  const { width, channels, pixels } = decodeScreenshot(await page.screenshot({ clip: view, scale: 'css' }));
+  const row = Array.from({ length: width }, (_, x) => [...pixels.subarray((96 * width + x) * channels).subarray(0, 3)]);
+  const columns = (near: (r: number, g: number, b: number) => boolean) =>
+    row.flatMap(([r = 0, g = 0, b = 0], x) => (near(r, g, b) ? [x] : []));
+  const panel = columns((r, _, b) => r < 90 && b > 150);
+  const inner = columns((r, g, b) => r > 200 && g > 200 && b < 90);
+  expect(Math.abs(inner.length - 10)).toBeLessThanOrEqual(1);
+  expect(Math.abs((inner[0] ?? NaN) - (panel[0] ?? NaN) - 180)).toBeLessThanOrEqual(1);
+  expect(await surfaces(page)).toBe(1);
+});
+
 test('scale and opacity reach the field as they reach the pixels', async ({ page }) => {
   await open(page);
   // A spring may overshoot below zero, so the page keeps one that scales. A curve that cannot is carried.

@@ -7,6 +7,7 @@ import { present } from '../../../src/present.ts';
 const canvas = present(document.querySelector('canvas'), 'canvas');
 const spring = { type: 'spring', response: 500, dampingFraction: 1 } as const;
 const slow = { type: 'timing', duration: 3000, curve: 'linear' } as const;
+const quick = { type: 'timing', duration: 1000, curve: 'linear' } as const;
 const log: string[] = [];
 const actions: Record<string, () => void> = {};
 let root: UIRoot | undefined;
@@ -48,6 +49,7 @@ function Scene() {
   const [glass, blur] = useState(false);
   const [alone, leave] = useState(false);
   const [bare, strip] = useState(false);
+  const [drift, setDrift] = useState(0);
   Object.assign(actions, {
     slow: () => setPace('slow'),
     right: () => move((was) => ({ ...was, translateX: 200 })),
@@ -62,6 +64,7 @@ function Scene() {
     together: () => leave(false),
     bare: () => strip(true),
     drawn: () => strip(false),
+    drift: () => setDrift(180),
   });
   const transition = pace === 'slow' ? slow : spring;
   return (
@@ -86,6 +89,15 @@ function Scene() {
             <View transition={transition} style={{ translateX: inner }}>
               <Field name="Second" start="two" bare={bare} />
             </View>
+            {!bare && (
+              <View
+                transition={quick}
+                style={{
+                  ...{ position: 'absolute', left: 0, bottom: 0, width: 10, height: 8 },
+                  ...{ background: '#ffff00', translateX: drift },
+                }}
+              />
+            )}
           </View>
         )}
       </View>
