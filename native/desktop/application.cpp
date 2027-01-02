@@ -295,14 +295,18 @@ void Application::bindTest(Engine &engine) {
   bind(engine, "testField", 1, [this](auto &rt, const auto *args) {
     surface(args[0]);
     std::pair<compositor::Point, std::string> field;
+    double pictures = 0;
     desktop_.call([&] {
-      if (auto *const window = desktop_.find(id(args[0])))
+      if (auto *const window = desktop_.find(id(args[0]))) {
         field = window->shownField();
+        pictures = static_cast<double>(window->root().taken());
+      }
     });
     jsi::Object result(rt);
     result.setProperty(rt, "x", field.first.x);
     result.setProperty(rt, "y", field.first.y);
     result.setProperty(rt, "text", jsi::String::createFromUtf8(rt, field.second));
+    result.setProperty(rt, "pictures", pictures);
     return jsi::Value(std::move(result));
   });
   bind(engine, "testQuit", 0, [this](auto &, const auto *) {

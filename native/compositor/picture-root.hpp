@@ -44,6 +44,8 @@ public:
   // On the window's thread.
   /** The newest picture, if it has not been taken yet. From now on the model describes this one. */
   [[nodiscard]] std::optional<Picture> take();
+  /** How many have been taken. */
+  [[nodiscard]] std::uint64_t taken() const { return taken_; }
   /** As the model's, and the compositor hears of it. False for input that belongs to the application. */
   bool wheel(const WheelTurn &turn);
   bool drag(const Point &at);
@@ -52,6 +54,7 @@ private:
   class Follower;
   std::function<double()> clock_;
   RootModel model_;
+  std::uint64_t taken_ = 0;
   std::mutex mutex_;
   /** The last picture that has been drawn, until the window takes it. */
   std::optional<std::pair<Picture, Shown>> ready_;

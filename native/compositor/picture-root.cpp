@@ -69,6 +69,7 @@ std::optional<Picture> PictureRoot::take() {
   }
   if (!ready)
     return {};
+  taken_++;
   model_.show(std::move(ready->second), now());
   return std::move(ready->first);
 }
