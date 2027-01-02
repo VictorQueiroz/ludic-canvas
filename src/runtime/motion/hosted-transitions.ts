@@ -183,7 +183,7 @@ export class HostedTransitions {
       this.#safeScale(node, held) &&
       (!held || this.#dpr === this.#frame.dpr) &&
       !this.#holdsNativeScroll(node) &&
-      (!this.#hasEditor(node) || !!this.#frame.batch.carriesEditors?.(node.id));
+      !this.#hasEditor(node);
     if (!eligible && held) {
       // The local painter consumes pending policies and replaces tweens in
       // place. Only a successful handoff may publish that new state.

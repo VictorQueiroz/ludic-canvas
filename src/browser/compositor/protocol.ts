@@ -1,4 +1,4 @@
-import type { Commit, Input, Part, ReleaseImage, Result, Sketch } from './messages.ts';
+import type { Commit, Input, ReleaseImage, Result, Sketch } from './messages.ts';
 
 /** From the page. Times are on the page's clock, `performance.now()`. */
 export type ToWorker =
@@ -20,12 +20,6 @@ export type ToWorker =
   | Commit
   | ReleaseImage
   | Input
-  /** Shows a layer on a canvas of its own and then leaves it out of the picture. Sent again, without the canvas, to draw it anew. `live` draws it with every picture. */
-  | { type: 'carry'; id: number; layer: number; part: Part; live: boolean; canvas?: OffscreenCanvas }
-  /** The page shows that canvas, empty so far. Only now can it take the layer over without a gap. */
-  | { type: 'hand-over'; id: number }
-  /** Empties that canvas and puts the layer back. */
-  | { type: 'drop'; id: number }
   /** Draws on a canvas of its own, which comes with the first picture. `turn` comes back with the answer. */
   | { type: 'tile'; id: number; turn: number; picture: Sketch['picture']; canvas?: OffscreenCanvas }
   /** Forgets those canvases. With a token, it answers after the next picture of the root. */
@@ -51,10 +45,6 @@ export type FromWorker =
   | { type: 'ready' }
   | { type: 'lost' }
   | { type: 'results'; results: Result[] }
-  /** A new canvas has its size and its first, empty, pixels, and waits for `hand-over`. */
-  | { type: 'prepared'; id: number }
-  /** The picture holds the layer again. */
-  | { type: 'dropped'; id: number }
   /** These canvases show what was sent, or a picture could not be read. */
   | { type: 'tiled'; turn: number; tiles: readonly number[]; refused?: number | undefined }
   | { type: 'tiles-dropped'; token: number }

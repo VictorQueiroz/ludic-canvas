@@ -13,8 +13,6 @@ export interface LinkOptions {
 /** Each call ends what the one before it allowed. Nothing follows `failed`. */
 export interface LinkEvents {
   results(results: readonly Result[]): void;
-  prepared(id: number): void;
-  dropped(id: number): void;
   tiled(answer: Extract<FromWorker, { type: 'tiled' }>): void;
   tilesDropped(token: number): void;
   /** The context is gone, with every image and the picture. */
@@ -155,12 +153,6 @@ export function connectCompositor(
           break;
         case 'results':
           events.results(data.results);
-          break;
-        case 'prepared':
-          events.prepared(data.id);
-          break;
-        case 'dropped':
-          events.dropped(data.id);
           break;
         case 'tiled':
           events.tiled(data);
