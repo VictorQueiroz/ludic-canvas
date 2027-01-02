@@ -175,14 +175,14 @@ function capture(id: number, one: Carried, time: number) {
 /** Draws every tile that waits, and shows them together. The picture of the root covers them again. */
 function drawTiles() {
   if (!surface || !sketches.size) return;
-  const { compositor, gl } = surface;
+  const { canvas, compositor, gl } = surface;
   const drawn: Promise<{ id: number; bitmap: ImageBitmap }>[] = [];
   let turn = 0;
   for (const { id, picture, turn: asked } of sketches.values()) {
     turn = asked;
     take = () => {
       const { physicalWidth, physicalHeight } = picture;
-      drawn.push(createImageBitmap(gl.canvas, 0, 0, physicalWidth, physicalHeight).then((bitmap) => ({ id, bitmap })));
+      drawn.push(cut(canvas, physicalWidth, physicalHeight).then((bitmap) => ({ id, bitmap })));
     };
     try {
       compositor.receive({ type: 'sketch', picture });

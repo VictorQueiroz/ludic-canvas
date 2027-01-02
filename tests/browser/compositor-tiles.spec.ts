@@ -75,9 +75,22 @@ test('draws the content of a native scroller in the worker, and its fields betwe
 test('draws a tile again on the same canvas', async ({ page }) => {
   await open(page);
   await settled(page);
+  const worker = present(page.workers()[0], 'worker');
+  await worker.evaluate(() => {
+    const copiedFrom: string[] = [];
+    const make = self.createImageBitmap.bind(self);
+    const spy = (image: ImageBitmapSource, x: number, y: number, width: number, height: number) => {
+      copiedFrom.push(image.constructor.name);
+      return make(image, x, y, width, height);
+    };
+    Object.assign(self, { copiedFrom, createImageBitmap: spy });
+  });
   const before = await page.evaluateHandle(() => window.tiling.tiles());
   await act(page, 'mark');
   await expect.poll(async () => (await column(page, 20, ['changed'])).length).toBeGreaterThan(5);
+  // In Chromium, bitmaps made from the WebGL canvas itself can come out black.
+  const copied = await worker.evaluate(() => Reflect.get(self, 'copiedFrom') as string[]);
+  expect(new Set(copied)).toEqual(new Set(['ImageBitmap']));
   expect(await marks(page)).toEqual([]);
   expect(await before.evaluate((tiles) => tiles.every((tile) => tile.isConnected))).toBe(true);
 });
