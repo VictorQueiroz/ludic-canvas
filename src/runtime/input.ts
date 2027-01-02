@@ -290,6 +290,7 @@ export class InputSystem extends PointerRouter {
     // across a native overlay. Release it independently of pointer routing.
     listen(canvas, 'pointerleave', (e) => this.#lighting.release(canvas, e));
     listen(canvas, 'lostpointercapture', (e) => {
+      this.#editors.drop(e.pointerId);
       this.#lighting.release(canvas, e);
       this.#selection.cancelPointer(e.pointerId);
       this.pointerCancel(this.#pointerEvent(e));
@@ -438,6 +439,8 @@ export class InputSystem extends PointerRouter {
     );
     const loseFocus = () => {
       this.#native?.resetEdges();
+      this.#pressing = this.#tap = undefined;
+      this.#editors.drop();
       this.#lighting.clear();
       this.#cancelNativePointer();
       this.cancelPointer();

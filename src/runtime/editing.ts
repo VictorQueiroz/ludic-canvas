@@ -498,8 +498,9 @@ export class EditorManager {
       else clearInterval(this.#pull);
     }, pullMs);
   }
-  drop(pointerId: number) {
-    const held = this.#drag?.id === pointerId;
+  /** Ends a selection by a pointer, or by any. Returns whether there was one. */
+  drop(pointerId = this.#drag?.id) {
+    const held = this.#drag !== undefined && this.#drag.id === pointerId;
     if (held) this.#drag = undefined;
     return held;
   }
@@ -774,16 +775,23 @@ export class EditorManager {
       node.releaseEditor = undefined;
       entry.picture?.image.dispose();
     }
-    if (this.#active !== node) return;
-    // Removal happens during the commit, before a dialog can inspect the page's focus. Remember it without the node.
     const element = this.#typingFor(node);
-    this.#leave(node);
-    this.#detachedFocus = true;
-    element?.blur();
+    if (this.#active === node) {
+      // Removal happens during the commit, before a dialog can inspect the page's focus. Remember it without the node.
+      this.#leave(node);
+      this.#detachedFocus = true;
+      element?.blur();
+    }
+    // The element outlives the field, whose text may be a password.
+    if (destroyed && element && this.#owners.get(element) === node) {
+      element.value = '';
+      this.#owners.delete(element);
+    }
   }
   destroy() {
     for (const node of this.#entries.keys()) this.remove(node);
     clearInterval(this.#blink);
+    clearInterval(this.#pull);
     this.#events.abort();
     this.#unstyle?.();
     this.#typing.input?.remove();

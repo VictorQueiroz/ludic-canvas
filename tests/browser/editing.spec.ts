@@ -416,6 +416,44 @@ test('a selection goes on while the pointer rests outside the field, until its r
   expect(await end()).toBe(released);
 });
 
+test('the text of a removed field does not stay in the page', async ({ page }) => {
+  await page.evaluate(() => window.firstForm().controls.mask(true));
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
+  await name.fill('secret');
+  const typing = page.locator('#first input');
+  await expect(typing).toHaveValue('secret');
+  await page.evaluate(() => window.firstForm().controls.show(false));
+  await expect(name).toHaveCount(0);
+  await expect(typing).toHaveValue('');
+});
+
+for (const lost of ['pointer capture', 'the window'] as const)
+  test(`losing ${lost} ends a selection with the mouse`, async ({ page }) => {
+    const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+    test.skip(coarse, 'The input takes the pointer there, and the browser selects in it.');
+    const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+    await notes.fill('alpha beta gamma delta');
+    const box = await notes.boundingBox();
+    await page.evaluate(() =>
+      document.addEventListener('pointerdown', (event) => (document.body.dataset.pointer = String(event.pointerId)), {
+        capture: true,
+      }),
+    );
+    await page.mouse.move(box.x + 11, box.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, box.y + 20, { steps: 3 });
+    const { selection } = await notes.info();
+    expect(selection?.[1]).toBeGreaterThan(0);
+    if (lost === 'the window') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else
+      await page.evaluate(() => {
+        document.querySelector('#first canvas')?.releasePointerCapture(Number(document.body.dataset.pointer));
+      });
+    await page.mouse.move(box.x + 100, box.y + 20, { steps: 3 });
+    await expect(notes).toHaveInfo({ selection });
+    await page.mouse.up();
+  });
+
 test('the wheel scrolls the focused input as far as the painted text', async ({ page }) => {
   const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
   const typing = await notes.typing();
