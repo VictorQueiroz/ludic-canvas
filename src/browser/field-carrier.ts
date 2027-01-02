@@ -26,6 +26,9 @@ const attach = (element: HTMLElement, css: string) => {
   element.dataset.box = css;
   element.style.cssText = css;
 };
+/** Whether the user is in this editor. In another parent it would lose its undo history, and in some browsers also
+ * the focus and a composition. `moveBefore` keeps those two, but not the history. */
+export const held = (editor: Element) => editor.isConnected && editor.contains(document.activeElement);
 export function createEditorHost(): EditorHost {
   const frame = document.createElement('div');
   const box = document.createElement('div');

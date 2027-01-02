@@ -12,7 +12,7 @@ import {
   type HostPointerEvent,
   type HostWheelEvent,
 } from '../platform/pointer.ts';
-import type { FieldCarrier } from '../browser/field-carrier.ts';
+import { held, type FieldCarrier } from '../browser/field-carrier.ts';
 import { EditorManager } from './editing.ts';
 import type { NativeScrollManager } from '../browser/native-scroll.ts';
 import { keyboardRegion, scrollByKey } from '../platform/scroll-keys.ts';
@@ -834,15 +834,6 @@ export class InputSystem extends PointerRouter {
       if (takes) element.addEventListener('wheel', this.#wheel, { passive: false });
       else element.removeEventListener('wheel', this.#wheel);
   }
-  /** Puts an editor into the content that the browser scrolls, or back. */
-  #attach(editor: HTMLElement, parent: HTMLElement) {
-    if (editor.parentElement === parent) return;
-    const active = document.activeElement;
-    const focused = editor.contains(active) && active instanceof HTMLElement ? active : undefined;
-    parent.append(editor);
-    // Moving an element takes the focus away.
-    focused?.focus({ preventScroll: true });
-  }
   /** Follows what was painted: dialogs that opened or closed, editors, and a focused control that went away. */
   #syncFocus() {
     if (this.#native && !this.#native.unattended) this.#takeWheel(true);
@@ -887,10 +878,16 @@ export class InputSystem extends PointerRouter {
       if (!n.props.editor || n.unmounted || !(n.props.label ?? labelOf(n))) continue;
       editors.add(n);
       const visible = this.enabled && inside(n, modal);
-      this.#editors.sync(n, visible && !n.props.disabled, visible, carrier, this.#native?.placement(n));
       const region = this.#native?.ancestor(n);
-      const content = region && this.#native?.content(region);
-      this.#attach(present(this.#editors.root(n), 'editor'), content ?? this.#a11y);
+      // In the content that the browser scrolls, or over the canvas.
+      const parent = (region && this.#native?.content(region)) ?? this.#a11y;
+      const before = this.#editors.root(n);
+      // Where a move would interrupt the user, the page places the field until they leave it.
+      const stays = before && before.parentElement !== parent && held(before);
+      const placement = stays ? undefined : this.#native?.placement(n);
+      this.#editors.sync(n, visible && !n.props.disabled, visible, carrier, placement);
+      const editor = present(this.#editors.root(n), 'editor');
+      if (!stays && editor.parentElement !== parent) parent.append(editor);
     }
     carrier?.placed();
     this.#editors.retain(editors);

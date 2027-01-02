@@ -1,3 +1,4 @@
+import { held } from './field-carrier.ts';
 import { spanMarks } from '../runtime/text-spans.ts';
 import { nativeEdge } from './native-edge.ts';
 import { selectedBreakWidth } from '../runtime/selection-break.ts';
@@ -106,6 +107,21 @@ const contains = (outer: Box, inner: Box) =>
   inner.y + inner.h <= outer.y + outer.h + 0.01;
 const pointerHandlers = ['onPointerDown', 'onPointerMove', 'onPointerUp', 'onPointerCancel'] as const;
 
+const holdsEditor = (element: Element) =>
+  element.matches('[data-ludic-editor]') || Boolean(element.querySelector('[data-ludic-editor]'));
+/** Makes the elements of a region as large as their container, so that what is in them is placed as if they were not
+ * there. Firefox forgets a field's history when `position` or `overflow` changes around it, so those stay. */
+function shell({ host, viewport, content }: Entry) {
+  for (let element: HTMLElement | null = content; element && element !== host; element = element.parentElement)
+    Object.assign(element.style, { width: '100%', height: '100%', transform: '', pointerEvents: 'none' });
+  Object.assign(host.style, { left: '0', top: '0', width: '100%', height: '100%', pointerEvents: 'none' });
+  viewport.style.scrollbarWidth = 'none';
+  delete host.dataset.ludicScrollHost;
+  delete viewport.dataset.ludicScroll;
+  viewport.removeAttribute('tabindex');
+  return host;
+}
+
 /** Browser-only adapter. Raster replay shares the owning root's renderer, tree and textures. */
 export class NativeScrollManager implements ScrollPresentation {
   readonly container: HTMLElement;
@@ -138,6 +154,8 @@ export class NativeScrollManager implements ScrollPresentation {
   readonly #retired: Entry[] = [];
   /** Tiles to release after the next paint. */
   #lingering: { rest: HTMLElement; tiles: Tile[] }[] = [];
+  /** What is left of regions around a field that the user is in, and that cannot move yet. */
+  #shells: HTMLElement[] = [];
   readonly #extentFailures = new WeakMap<
     HostNode,
     { height: number; viewport: number; width: number; measured: number; culprit?: string }
@@ -300,9 +318,13 @@ export class NativeScrollManager implements ScrollPresentation {
     }
   }
 
+  /** The root's picture has the content again from the next paint on. */
   #clearTiles(entry: Entry) {
-    this.#raster?.release(entry.tiles.values());
+    const replaced = this.options.raster() !== this.#raster;
+    if (this.#raster?.apart && !replaced && this.covered.has(entry.node) && !this.#destroyed) this.#linger(entry);
+    else this.#raster?.release(entry.tiles.values());
     entry.tiles.clear();
+    this.covered.delete(entry.node);
   }
   /** Draw the tiles over content rows [top, bottom) again; returns whether there were any. */
   #redraw(entry: Entry, top = -Infinity, bottom = Infinity) {
@@ -342,11 +364,9 @@ export class NativeScrollManager implements ScrollPresentation {
     entry.edge?.dispose();
     node.scrollDriver = undefined;
     node.scrollRenderRange = undefined;
-    if (this.#raster?.apart && this.covered.has(node) && !this.#destroyed) this.#linger(entry);
-    else this.#clearTiles(entry);
+    this.#clearTiles(entry);
     this.#entries.delete(node);
     this.active.delete(node);
-    this.covered.delete(node);
     this.#retired.push(entry);
   }
   /** The picture that has this content again is not on the screen yet, so the tiles stay where they are. */
@@ -389,7 +409,10 @@ export class NativeScrollManager implements ScrollPresentation {
       edge = nativeEdge(viewport, content, () => this.#enabled && !document.hidden && enabled());
     } else viewport.append(content);
     host.append(viewport);
-    this.container.append(host);
+    // A field that stays over the canvas until the user leaves it has to stay above the tiles.
+    const active = document.activeElement;
+    const above = [...this.container.children].find((child) => child.contains(active));
+    this.container.insertBefore(host, above ?? null);
     const entry: Entry = {
       node,
       host,
@@ -738,10 +761,15 @@ export class NativeScrollManager implements ScrollPresentation {
     for (const entry of this.#retired.splice(0)) {
       // A hidden editor was not moved by the input system, and keeps its text and history.
       for (const element of [...entry.content.children])
-        if (element.matches('[data-ludic-editor]') || element.querySelector('[data-ludic-editor]'))
-          this.container.append(element);
-      entry.host.remove();
+        if (holdsEditor(element) && !held(element)) this.container.append(element);
+      if (holdsEditor(entry.content)) this.#shells.push(shell(entry));
+      else entry.host.remove();
     }
+    this.#shells = this.#shells.filter((left) => {
+      const needed = holdsEditor(left);
+      if (!needed) left.remove();
+      return needed;
+    });
     for (const { rest, tiles } of this.#lingering.splice(0)) {
       if (this.#raster) this.#raster.release(tiles, () => rest.remove());
       else rest.remove();
@@ -765,6 +793,7 @@ export class NativeScrollManager implements ScrollPresentation {
     this.#seen.clear();
     for (const node of [...this.#entries.keys()]) this.#retire(node);
     this.afterPaint();
+    for (const left of this.#shells.splice(0)) left.remove();
     Object.assign(this.info, {
       regions: 0,
       tiles: 0,

@@ -68,6 +68,7 @@ function Scene({ rows }: { rows: number }) {
   const [cover, setCover] = useState(false);
   const [sheet, slide] = useState(0);
   const [shown, show] = useState(true);
+  const [height, setHeight] = useState(300);
   Object.assign(actions, {
     right: () => move(60),
     mark: () => setMark('#ff8800'),
@@ -76,12 +77,13 @@ function Scene({ rows }: { rows: number }) {
     uncover: () => setCover(false),
     slide: () => slide(-320),
     hide: () => show(false),
+    shrink: () => setHeight(80),
   });
   return (
     <View style={{ width: '100%', height: '100%', padding: 10 }}>
       <View transition={slow} style={{ width: 340, translateX: x }}>
         {shown && (
-          <ScrollArea label="Rows" style={{ height: 300, background: '#804000' }}>
+          <ScrollArea label="Rows" style={{ height, background: '#804000' }}>
             {Array.from({ length: rows }, (_, index) => (
               <Row key={index} index={index} mark={mark} lit={lit} />
             ))}

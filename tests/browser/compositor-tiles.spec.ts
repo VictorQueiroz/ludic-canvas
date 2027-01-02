@@ -51,7 +51,8 @@ const marks = (page: Page) => column(page, 20, ['mark']);
 async function apart(page: Page) {
   const drawn = (await marks(page)).filter(([, , height]) => height > 25);
   const fields = (await column(page, 147, ['field'])).filter(([, , height]) => height > 25);
-  expect(fields.length).toBeGreaterThan(3);
+  // An error would end a poll. Before the first picture there is nothing to compare.
+  if (fields.length < 4) return Infinity;
   return Math.max(...fields.map(([, y], i) => Math.abs(y - (drawn[i]?.[1] ?? Infinity))));
 }
 const settled = (page: Page) => expect.poll(() => apart(page)).toBeLessThanOrEqual(1);
@@ -251,6 +252,115 @@ test('a field keeps its focus and text when its region leaves the tiles', async 
   await expect(field(page, 2)).toBeFocused();
   await page.keyboard.type('c');
   await expect(field(page, 2)).toHaveValue('row 2abc');
+});
+
+test('a field keeps its undo history when its region changes how it is drawn', async ({ page }) => {
+  await open(page, { scrollMode: 'auto' });
+  await settled(page);
+  const tiles = () => page.evaluate(() => window.tiling.tiles().length);
+  const input = field(page, 2);
+  await input.focus();
+  await toEnd(input);
+  await input.evaluate((element) => {
+    for (const type of ['focus', 'blur']) element.addEventListener(type, () => window.tiling.log.push(type));
+  });
+  await page.keyboard.type('a');
+  await act(page, 'cover');
+  await expect.poll(tiles).toBe(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(input).toHaveValue('row 2');
+  await page.keyboard.type('b');
+  await act(page, 'uncover');
+  await expect.poll(tiles, { timeout: 8000 }).toBeGreaterThan(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(input).toHaveValue('row 2');
+  expect((await log(page)).filter((line) => !line.includes('='))).toEqual([]);
+  // It goes on in its region, and is where its row is.
+  await input.blur();
+  await settled(page);
+  await scrollTo(page, 40);
+  await settled(page);
+});
+
+test('composition goes on when a region changes how it is drawn', async ({ browserName, page }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium lets a test compose as an input method does');
+  await open(page, { scrollMode: 'auto' });
+  await settled(page);
+  const tiles = () => page.evaluate(() => window.tiling.tiles().length);
+  const input = field(page, 2);
+  await input.focus();
+  await toEnd(input);
+  await input.evaluate((element) => {
+    for (const type of ['compositionstart', 'compositionend'])
+      element.addEventListener(type, () => window.tiling.log.push(type));
+  });
+  const client = await page.context().newCDPSession(page);
+  const compose = (text: string) =>
+    client.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  const events = async () => (await log(page)).filter((line) => line.startsWith('composition'));
+  await compose('に');
+  await act(page, 'cover');
+  await expect.poll(tiles).toBe(0);
+  await compose('にほ');
+  await act(page, 'uncover');
+  await expect.poll(tiles, { timeout: 8000 }).toBeGreaterThan(0);
+  await compose('にほん');
+  expect(await events()).toEqual(['compositionstart']);
+  await client.send('Input.insertText', { text: '日本' });
+  await expect(input).toHaveValue('row 2日本');
+  expect(await events()).toEqual(['compositionstart', 'compositionend']);
+});
+
+/** The worker takes no pixels of a tile until `letGo`. With `first`, only those of the first picture wait. */
+const hold = (page: Page, first = false) =>
+  present(page.workers()[0], 'worker').evaluate((first) => {
+    const make = self.createImageBitmap.bind(self);
+    const waiting: (() => void)[] = [];
+    let turn: number | undefined;
+    const held = async (...args: [ImageBitmapSource, number, number, number, number]) => {
+      const bitmap = await make(...args);
+      turn ??= performance.now();
+      if (!first || performance.now() - turn < 50) await new Promise<void>((resolve) => waiting.push(resolve));
+      return bitmap;
+    };
+    const go = () => waiting.splice(0).forEach((resolve) => resolve());
+    addEventListener('let-go', go);
+    Object.assign(self, { createImageBitmap: held, waiting });
+  }, first);
+const letGo = (page: Page) =>
+  present(page.workers()[0], 'worker').evaluate(() => {
+    dispatchEvent(new Event('let-go'));
+  });
+const waiting = (page: Page) =>
+  present(page.workers()[0], 'worker').evaluate(() => Number(Reflect.get(Reflect.get(self, 'waiting'), 'length')));
+
+test('an older picture of a tile never replaces a newer one', async ({ page }) => {
+  await open(page);
+  await settled(page);
+  await hold(page, true);
+  await act(page, 'mark');
+  await expect.poll(() => waiting(page)).toBeGreaterThan(2);
+  await page.waitForTimeout(100);
+  await act(page, 'light');
+  const lit = async () => (await column(page, 260, ['sheet'])).length;
+  await expect.poll(lit).toBeGreaterThan(4);
+  await letGo(page);
+  await page.waitForTimeout(300);
+  expect(await lit()).toBeGreaterThan(4);
+});
+
+test('a region shows its content while tiles of another height are drawn', async ({ page }) => {
+  await open(page);
+  await settled(page);
+  await act(page, 'shrink');
+  await expect.poll(async () => (await marks(page)).length).toBe(2);
+  await hold(page);
+  await page.addStyleTag({ content: 'canvas { height: 110px }' });
+  await expect.poll(() => waiting(page)).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  expect((await marks(page)).length).toBeGreaterThan(0);
+  await letGo(page);
+  await expect.poll(async () => (await marks(page)).length).toBeGreaterThan(0);
 });
 
 test('without room for its tiles a region scrolls in the canvas, or says so', async ({ page }) => {
