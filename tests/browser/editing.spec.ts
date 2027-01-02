@@ -398,6 +398,25 @@ test('small fields on touch surfaces type into an element with a focus-safe CSS 
   }
 });
 
+test('a small field that grows keeps its input scrolled as far as its picture', async ({ page }) => {
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  test.skip(!coarse, 'Only there is the text of the input larger than the picture.');
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
+  await page.evaluate(() => window.firstForm().root.setTextScale(0.75));
+  await name.fill('W'.repeat(40));
+  const typing = await name.typing();
+  /** How far the text of the input is from the painted one, in painted pixels. */
+  const apart = async (factor: number) => {
+    const [painted = 0] = (await name.info()).scroll ?? [];
+    expect(painted).toBeGreaterThan(50);
+    return Math.abs((await typing.evaluate((input) => input.scrollLeft)) / factor - painted);
+  };
+  await expect.poll(() => apart(16 / 12)).toBeLessThan(2);
+  await page.evaluate(() => window.firstForm().root.setTextScale(1.25));
+  await expect(typing).toHaveCSS('font-size', '20px');
+  await expect.poll(() => apart(1)).toBeLessThan(2);
+});
+
 test('a selection goes on while the pointer rests outside the field, until its release', async ({ page }) => {
   const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
   test.skip(coarse, 'The input takes the pointer there, and the browser selects in it.');
@@ -406,9 +425,11 @@ test('a selection goes on while the pointer rests outside the field, until its r
   await notes.fill(text);
   // No key goes to the start of a text on every platform.
   const typing = await notes.typing();
-  await typing.evaluate((input) => {
-    if (input instanceof HTMLTextAreaElement) input.setSelectionRange(0, 0);
-  });
+  const place = (at: number) =>
+    typing.evaluate((input, at) => {
+      if (input instanceof HTMLTextAreaElement) input.setSelectionRange(at, at);
+    }, at);
+  await place(0);
   await expect(notes).toHaveInfo({ selection: [0, 0], scroll: [0, 0] });
   const box = await notes.boundingBox();
   await page.mouse.move(box.x + 11, box.y + 20);
@@ -626,9 +647,11 @@ test('the caret shows at the end of a wrapped row that it was sent to', async ({
   const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
   await notes.fill('m'.repeat(200));
   const typing = await notes.typing();
-  await typing.evaluate((input) => {
-    if (input instanceof HTMLTextAreaElement) input.setSelectionRange(0, 0);
-  });
+  const place = (at: number) =>
+    typing.evaluate((input, at) => {
+      if (input instanceof HTMLTextAreaElement) input.setSelectionRange(at, at);
+    }, at);
+  await place(0);
   await expect(notes).toHaveInfo({ selection: [0, 0], scroll: [0, 0] });
   const caret = () => page.evaluate(() => window.caret);
   await expect.poll(async () => (await caret())[1]).toBeLessThan(20);
@@ -637,9 +660,11 @@ test('the caret shows at the end of a wrapped row that it was sent to', async ({
   await expect.poll(async () => (await caret())[0]).toBeGreaterThan(left + 50);
   expect((await caret())[1]).toBe(top);
   const [end = 0] = (await notes.info()).selection ?? [];
-  // The same place, from where the next row starts.
-  await page.keyboard.press('ArrowRight');
+  // The same place, from elsewhere, is where the next row starts. Browsers differ in where arrow keys go from here.
   await page.keyboard.press('ArrowLeft');
+  await place(0);
+  await expect(notes).toHaveInfo({ selection: [0, 0] });
+  await place(end);
   await expect(notes).toHaveInfo({ selection: [end, end] });
   await expect.poll(async () => (await caret())[1]).toBeGreaterThan(top);
   const box = await notes.boundingBox();

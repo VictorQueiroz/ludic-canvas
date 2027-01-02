@@ -115,6 +115,8 @@ export class EditorManager {
   #drag: { id: number; node: HostNode; from: [number, number]; unit: Unit } | undefined;
   /** Where the input was last scrolled to, as the browser kept it. */
   #aligned: [x: number, y: number] = [0, 0];
+  /** How much larger than the picture it was then. */
+  #larger = 1;
   #detachedFocus = false;
   /** Keeps a canvas as a texture. The root provides it once it can. */
   images: ((canvas: HTMLCanvasElement) => LiveImage) | undefined;
@@ -321,6 +323,7 @@ export class EditorManager {
     const element = this.#active === node ? this.#typingFor(node) : undefined;
     if (!element) return;
     const larger = this.#enlarged(node);
+    this.#larger = larger;
     element.scrollLeft = scroll[0] * larger;
     element.scrollTop = scroll[1] * larger;
     this.#aligned = [element.scrollLeft, element.scrollTop];
@@ -829,8 +832,13 @@ export class EditorManager {
       select: () => this.focus(node, true),
     };
     if (this.#active !== node) return;
-    if (eligible) this.#describe(node, entry, this.#element(node));
-    else this.blur(node);
+    if (!eligible) {
+      this.blur(node);
+      return;
+    }
+    this.#describe(node, entry, this.#element(node));
+    // The same place in the picture is another one in the input now.
+    if (this.#larger !== this.#enlarged(node)) this.#align(node, entry);
   }
   retain(live: Set<HostNode>) {
     for (const [node, entry] of this.#entries)
