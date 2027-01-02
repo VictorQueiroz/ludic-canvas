@@ -14,7 +14,11 @@ sudo udevadm trigger --name-match=kvm
 # The emulator must find the key of a running server, or the device refuses it.
 adb start-server
 # sdkmanager stops reading before yes stops writing.
-(yes || true) | sdkmanager --install emulator platform-tools "$image" >"$logs/sdk.log"
+# A download fails now and then. Without the image, the next command says so.
+for _ in 1 2 3; do
+  (yes || true) | sdkmanager --install emulator platform-tools "$image" >>"$logs/sdk.log" && break
+  sleep 10
+done
 echo no | avdmanager create avd --force -n ludic -k "$image" -d pixel_6
 # Without a hardware keyboard, Android shows the one on screen.
 config="$ANDROID_AVD_HOME/ludic.avd/config.ini"
