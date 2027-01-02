@@ -21,6 +21,61 @@ jobs:
     with:
       full: true
 
+  # Each push to main cancels the run before it, so the checks are also the wait that leaves only
+  # the newest commit to deploy. Release commits are not cancelled; the first step skips an old one.
+  deploy:
+    needs: checks
+    if: needs.checks.outputs.passed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: vercel-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://libraries.ludic-canvas.victorqueiroz.dev
+    permissions:
+      contents: read
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Skip a commit that main has moved past
+        id: newest
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Not deployed: main is now at $head, whose own run deploys it." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.newest.outputs.deploy == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.newest.outputs.deploy == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Build and check the site, without the Vercel token
+        if: steps.newest.outputs.deploy == 'true'
+        run: npm run docs:deploy -- --dry-run
+      - name: Upload the site to production
+        if: steps.newest.outputs.deploy == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        # Sets pipefail, so that tee does not hide a failed upload.
+        shell: bash
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo '::error::The production environment has no VERCEL_TOKEN secret. See docs/RELEASING.md.'
+            exit 1
+          fi
+          npm run docs:deploy -- --prebuilt | tee -a "$GITHUB_STEP_SUMMARY"
+
   plan:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
