@@ -12,6 +12,7 @@ public:
     root_.look(scene);
     return painter_->draw(scene, now);
   }
+  bool capture(const Scene &scene, const Capture &capture) override { return painter_->capture(scene, capture); }
 
 private:
   std::unique_ptr<Painter> painter_;

@@ -13,6 +13,8 @@ export interface LinkOptions {
 /** Each call ends what the one before it allowed. Nothing follows `failed`. */
 export interface LinkEvents {
   results(results: readonly Result[]): void;
+  prepared(id: number): void;
+  dropped(id: number): void;
   /** The context is gone, with every image and the picture. */
   lost(): void;
   /** The context is back, and empty. */
@@ -151,6 +153,12 @@ export function connectCompositor(
           break;
         case 'results':
           events.results(data.results);
+          break;
+        case 'prepared':
+          events.prepared(data.id);
+          break;
+        case 'dropped':
+          events.dropped(data.id);
           break;
         case 'presented':
           presented?.(data.time, data.at);

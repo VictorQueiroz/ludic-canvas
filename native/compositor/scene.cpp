@@ -163,6 +163,7 @@ void Scene::clear() {
   picture_ = {};
   clocked_ = false;
   scrolls_.clear();
+  omitted_.clear();
   channels_.sample(0);
   channels_.drain();
 }

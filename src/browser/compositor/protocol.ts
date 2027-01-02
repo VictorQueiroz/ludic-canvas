@@ -1,4 +1,4 @@
-import type { Commit, Input, ReleaseImage, Result } from './messages.ts';
+import type { Commit, Input, Part, ReleaseImage, Result } from './messages.ts';
 
 /** From the page. Times are on the page's clock, `performance.now()`. */
 export type ToWorker =
@@ -20,6 +20,12 @@ export type ToWorker =
   | Commit
   | ReleaseImage
   | Input
+  /** Shows a layer on a canvas of its own and then leaves it out of the picture. Sent again, without the canvas, to draw it anew. `live` draws it with every picture. */
+  | { type: 'carry'; id: number; layer: number; part: Part; live: boolean; canvas?: OffscreenCanvas }
+  /** The page shows that canvas, empty so far. Only now can it take the layer over without a gap. */
+  | { type: 'hand-over'; id: number }
+  /** Empties that canvas and puts the layer back. */
+  | { type: 'drop'; id: number }
   | { type: 'visible'; visible: boolean }
   | { type: 'ping' };
 
@@ -41,6 +47,10 @@ export type FromWorker =
   | { type: 'ready' }
   | { type: 'lost' }
   | { type: 'results'; results: Result[] }
+  /** A new canvas has its size and its first, empty, pixels, and waits for `hand-over`. */
+  | { type: 'prepared'; id: number }
+  /** The picture holds the layer again. */
+  | { type: 'dropped'; id: number }
   /** `time` is what the picture shows, `at` is when drawing it was done. */
   | { type: 'presented'; time: number; at: number }
   | { type: 'pong' };

@@ -90,6 +90,7 @@ export interface UIOptions {
   /**
    * Experimental. Draw in a worker, where layers that animate their `opacity`, `translateX`, `translateY`, `scale`,
    * `rotate` or anchor, touch coasts and smooth scroll steps keep moving while the page is busy. Off by default.
+   * A moving layer with text fields has a canvas of its own, which the browser moves together with the fields.
    * Where a browser cannot do that, `renderer` draws instead, and `rendererInfo.skipped` says why. It uses canvas scrolling, and cannot use `context`.
    */
   compositor?: boolean | CompositorOptions;
@@ -446,6 +447,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
               textures?.invalidate();
               contextRestored();
             },
+            changed: () => runtime?.frames.request(),
             failed: replaceCompositor,
           },
         );
@@ -566,6 +568,7 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
           nativeScrolling,
           textSelection,
           options.compositor ? () => compositor?.presentedTransforms(painter.visible) : undefined,
+          options.compositor ? () => compositor?.fields : undefined,
         );
         selection = input.selection;
         if (options.elasticScroll !== undefined) input.elasticWheel = options.elasticScroll;
@@ -724,9 +727,11 @@ export async function createUI(options: UIOptions): Promise<UIRoot> {
             dt,
             options.profile,
           );
+          // What comes to rest only now was placed a moment too early, and needs another frame.
+          const placedEarly = compositor?.moving;
           // A layer that disappeared with this picture has stopped.
           compositor?.settle(settled);
-          resting = !ui.moving && !compositor?.moving;
+          resting = !ui.moving && !placedEarly && !compositor?.moving;
           if (target && !destroyed) hosted?.present(target, width, height);
         } catch (error) {
           // Drawing the same thing again would fail again. Wait for a change.

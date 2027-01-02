@@ -1,5 +1,7 @@
 #include "compositor.hpp"
 
+#include <cmath>
+
 namespace lc::compositor {
 Compositor::Compositor(std::unique_ptr<Painter> painter) : painter_(std::move(painter)) {
   if (!painter_)
@@ -35,6 +37,23 @@ void Compositor::handle(const ReleaseImage &image) { images_.erase(image.id); }
 void Compositor::handle(const AddText &text) { texts_.insert_or_assign(text.id, text.run); }
 
 void Compositor::handle(const ReleaseText &text) { texts_.erase(text.id); }
+
+void Compositor::handle(const Omit &omit) {
+  scene_.omit(omit.layers);
+  changed_ = true;
+}
+
+void Compositor::handle(const Capture &capture) {
+  const bool sized = capture.width > 0 && capture.height > 0 && capture.scale > 0 && std::isfinite(capture.x) &&
+                     std::isfinite(capture.y) && std::isfinite(capture.width) && std::isfinite(capture.height) &&
+                     std::isfinite(capture.scale) && std::isfinite(capture.time);
+  if (!sized || !scene_.contains(capture.layer))
+    return;
+  scene_.advance(capture.time, results_);
+  changed_ = true;
+  if (!painter_->capture(scene_, capture))
+    fail();
+}
 
 void Compositor::handle(const Present &present) {
   scene_.advance(present.time, results_);

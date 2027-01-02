@@ -121,13 +121,29 @@ struct ReduceMotion {
   bool enabled = false;
   double time = 0;
 };
+/** Leaves layers out of the picture from now on, because they show on surfaces of their own. Each message
+ * replaces the one before. */
+struct Omit {
+  std::vector<std::uint32_t> layers;
+};
+/** Draws part of one layer alone, at the top left of the surface, as it is without its own placement and
+ * opacity. It takes the place of the picture until the next `Present`, and what is around the part then is undefined. Nothing happens if there is no such layer. */
+struct Capture {
+  std::uint32_t layer = 0;
+  /** In the layer's own coordinates. */
+  float x = 0, y = 0, width = 0, height = 0;
+  /** Pixels for each pixel the picture would have. */
+  float scale = 1;
+  double time = 0;
+};
 /** Show the state at a time. A host with a display clock sends one for each refresh. */
 struct Present {
   double time = 0;
 };
 
 using Message =
-    std::variant<Commit, AddImage, ReleaseImage, AddText, ReleaseText, ScrollBy, ScrollTo, Fling, ReduceMotion, Present>;
+    std::variant<Commit, AddImage, ReleaseImage, AddText, ReleaseText, ScrollBy, ScrollTo, Fling, ReduceMotion, Omit,
+                 Capture, Present>;
 
 struct Accepted {
   std::uint64_t sequence = 0;
