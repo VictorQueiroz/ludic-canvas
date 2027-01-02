@@ -23,6 +23,8 @@ export const placing = [
 
 /** A browser plays frames between which it moves in a straight line, so there are two for each refresh. */
 const step = 1000 / 120;
+/** How closely to follow what moves inside a layer, to find all the room it needs. */
+const stride = 1000 / 60;
 /** How much motion to hand over at once, and when to add more. It matters only to motion without an end. */
 const horizon = 4000;
 const refill = 1000;
@@ -69,6 +71,9 @@ function hold(canvas: HTMLCanvasElement, boxes: readonly HTMLElement[]) {
   const lowest = boxes.reduce((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING ? b : a));
   if (canvas.parentElement !== lowest) lowest.prepend(canvas);
 }
+
+const holds = (a: Part, b: Part) =>
+  a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 
 interface Around {
   layer: PaintedLayer;
@@ -142,7 +147,8 @@ export class CompositorFields implements FieldCarrier {
     for (const other of this.#moving.keys()) if (other !== id && within(layers, other, id)) return false;
     const extent = extentOf(layers, id, this.#now);
     if (!extent) return true;
-    if (extent.w * extent.h * 4 > largest) return false;
+    const room = extentOf(layers, id, this.#ahead);
+    if (room && room.w * room.h * 4 > largest) return false;
     return !covers(layers, id, this.#onSurface(id, extent), this.#now);
   }
   reset() {
@@ -199,6 +205,17 @@ export class CompositorFields implements FieldCarrier {
   }
 
   readonly #now: Poses = (id, header) => [this.#pose(id, headerOf(header), performance.now()).matrix];
+  /** Everywhere a layer will be while its motion is handed over. */
+  readonly #ahead: Poses = (id, header) => {
+    const now = performance.now();
+    const left = Math.min(this.#motion.restsAt(id, placing) - now, horizon);
+    const props = headerOf(header);
+    const count = left > 0 ? Math.ceil(left / stride) : 0;
+    return Array.from(
+      { length: count + 1 },
+      (_, i) => this.#pose(id, props, now + (count && (left * i) / count)).matrix,
+    );
+  };
   /** In device pixels, as the headers of layers are. */
   #pose(id: number, props: LayerProperties, time: number, dpr = 1, parent?: LayerTransform): Shown {
     const shown = { ...props };
@@ -275,7 +292,7 @@ export class CompositorFields implements FieldCarrier {
       return;
     }
     if (before) {
-      if (scale > before.part.scale) Object.assign(before, { part, stale: true });
+      if (scale > before.part.scale || !holds(before.part, part)) Object.assign(before, { part, stale: true });
       return;
     }
     const canvas = document.createElement('canvas');
@@ -284,9 +301,9 @@ export class CompositorFields implements FieldCarrier {
     canvas.setAttribute('aria-hidden', 'true');
     motion.surface = { id: ++this.#ids, canvas, part, live: false, sent: false, stale: true, leaving: false };
   }
-  /** All of a layer, on whole pixels so that it looks the same at rest. */
+  /** All that a layer draws from now on, on whole pixels so that it looks the same at rest. */
   #partOf(id: number, scale: number): Part | undefined {
-    const extent = extentOf(this.#layers, id, this.#now);
+    const extent = extentOf(this.#layers, id, this.#ahead);
     if (!extent) return;
     const x = Math.floor(extent.x);
     const y = Math.floor(extent.y);
