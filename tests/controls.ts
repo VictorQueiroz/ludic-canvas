@@ -16,21 +16,32 @@ interface Query {
 type Scope = Page | Locator | FrameLocator;
 type Position = { x: number; y: number };
 
-/** Runs in the page. Positions become relative to the viewport of its frame. */
-function ask(within: Element, focus: number | undefined) {
+/** A control in the last answer. */
+interface Place {
+  index: number;
+  info: Info;
+}
+
+/** Runs in the page. Positions become relative to the viewport of its frame. It focuses nothing if another control
+ * has taken that place since. */
+function ask(within: Element, focus: Place | undefined) {
   const found: Info[] = [];
+  let focused = false;
   const canvases = within instanceof HTMLCanvasElement ? [within] : within.querySelectorAll('canvas');
   for (const canvas of canvases) {
     const list: ControlInfo[] = [];
     canvas.dispatchEvent(new CustomEvent('ludic-controls', { detail: list }));
     const { x, y } = canvas.getBoundingClientRect();
     for (const { focus: take, ...info } of list) {
-      if (focus === found.length) take();
+      if (focus?.index === found.length && focus.info.role === info.role && focus.info.label === info.label) {
+        take();
+        focused = true;
+      }
       found.push({ ...info, x: info.x + x, y: info.y + y });
     }
   }
   const { x, y } = within.getBoundingClientRect();
-  return { found, origin: { x, y } };
+  return { found, focused, origin: { x, y } };
 }
 
 export class Control {
@@ -59,7 +70,7 @@ export class Control {
     return exact ? info.label === name : info.label.toLowerCase().includes(name.toLowerCase());
   }
   /** Asks the page, and once more for each time that its frame is replaced meanwhile. */
-  async #ask(focus?: number) {
+  async #ask(focus?: Place) {
     for (let left = 5; ; left--)
       try {
         return await this.#within.evaluate(ask, focus);
@@ -90,7 +101,7 @@ export class Control {
     return (await this.#find(ready)).info;
   }
   async #find(ready: (info: Info) => boolean = () => true) {
-    let found: { info: Info; index: number } | undefined;
+    let found: Place | undefined;
     await base(async () => {
       const [one, ...more] = await this.#indexed();
       if (!one || more.length || !ready(one.info)) {
@@ -145,8 +156,10 @@ export class Control {
     await this.#page.touchscreen.tap(...(await this.#point()));
   }
   async focus() {
-    const { index } = await this.#find();
-    await this.#ask(index);
+    await base(async () => {
+      const { focused } = await this.#ask(await this.#find());
+      if (!focused) throw new Error(`Moved: ${this.toString()}`);
+    }).toPass({ intervals: [20, 50, 100], timeout: 5_000 });
   }
   async press(key: string) {
     await this.focus();
