@@ -17,12 +17,12 @@ constexpr std::chrono::milliseconds withoutDisplay{16};
 
 /** Since Windows 11. It follows displays of different and of changing rates, where DwmFlush follows one. */
 WaitForClock findClock() {
-  const auto library = LoadLibraryExW(L"dcomp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  auto *const library = LoadLibraryExW(L"dcomp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
   if (library == nullptr)
     return nullptr;
   // The library stays for as long as the program.
   return reinterpret_cast<WaitForClock>(
-      reinterpret_cast<void *>(GetProcAddress(library, "DCompositionWaitForCompositorClock")));
+      reinterpret_cast<void (*)()>(GetProcAddress(library, "DCompositionWaitForCompositorClock")));
 }
 } // namespace
 
