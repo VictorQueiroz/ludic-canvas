@@ -382,6 +382,13 @@ export class InputSystem extends PointerRouter {
     const leave = (event: PointerEvent) => {
       const next = event.relatedTarget;
       if (next === canvas || (next instanceof Node && a11y.contains(next))) return;
+      // Safari can leave out that the pointer went from one of the two to the other.
+      const scope = canvas.getRootNode();
+      const found =
+        !next && (scope instanceof Document || scope instanceof ShadowRoot)
+          ? scope.elementFromPoint(event.clientX, event.clientY)
+          : null;
+      if (event.currentTarget === canvas ? a11y.contains(found) : found === canvas) return;
       this.pointerLeave();
     };
     listen(a11y, 'pointerleave', leave);

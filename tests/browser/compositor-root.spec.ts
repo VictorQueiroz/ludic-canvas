@@ -253,7 +253,8 @@ const canvases = (page: Page) => page.locator('canvas');
 test('a worker that fails is replaced, and the page takes over after the second', async ({ page }) => {
   await open(page);
   await expect.poll(() => columns(page, red)).toEqual({ left: 10, count: 100 });
-  const before = await shot(page);
+  // The pictures it loads can appear a frame after the rest.
+  const before = await still(page);
   await die(page);
   await expect.poll(() => page.evaluate(() => window.scene.log)).toEqual(['lost', expect.any(String), 'restored']);
   expect((await page.evaluate(() => window.scene.log))[1]).toContain('Out of order');

@@ -400,7 +400,12 @@ test('a selection goes on while the pointer rests outside the field, until its r
   const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
   const text = 'line\n'.repeat(60);
   await notes.fill(text);
-  await notes.press('ControlOrMeta+Home');
+  // No key goes to the start of a text on every platform.
+  const typing = await notes.typing();
+  await typing.evaluate((input) => {
+    if (input instanceof HTMLTextAreaElement) input.setSelectionRange(0, 0);
+  });
+  await expect(notes).toHaveInfo({ selection: [0, 0], scroll: [0, 0] });
   const box = await notes.boundingBox();
   await page.mouse.move(box.x + 11, box.y + 20);
   await page.mouse.down();
@@ -472,8 +477,11 @@ test('the wheel scrolls the focused input as far as the painted text', async ({ 
   expect(await typing.evaluate((input) => input.scrollTop)).toBeCloseTo(top, -0.5);
 });
 
-test('the painted text follows a finger that scrolls the focused field', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'Only Chromium as a phone lets a test swipe, and elsewhere the canvas takes the pointer.');
+test('the painted text follows a finger that scrolls the focused field', async ({ page, isMobile, browserName }) => {
+  test.skip(
+    !isMobile || browserName !== 'chromium',
+    'Only Chromium as a phone lets a test swipe, and elsewhere the canvas takes the pointer.',
+  );
   await page.evaluate(() => window.firstForm().root.setTextScale(0.75));
   const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
   const typing = await notes.typing();
@@ -526,6 +534,47 @@ test('a press in a password never lands inside a character', async ({ page }) =>
     places.add((await name.info()).selection?.[0]);
   }
   expect([...places]).toEqual([0, 2, 3]);
+});
+
+test('a caret that the browser puts inside a character of a password moves on to its edge', async ({ page }) => {
+  await page.evaluate(() => {
+    window.firstForm().controls.mask(true);
+    window.firstForm().controls.reset('a\u{1f600}x');
+  });
+  const name = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
+  const typing = await name.typing();
+  const place = async (at: number) => {
+    await typing.evaluate((input, at) => {
+      if (input instanceof HTMLInputElement) input.setSelectionRange(at, at);
+    }, at);
+  };
+  // WebKit's arrow keys go through both halves. Either way the caret has to get past them.
+  for (const [from, to] of [
+    [1, 3],
+    [3, 1],
+  ] as const) {
+    await place(from);
+    await expect(name).toHaveInfo({ selection: [from, from] });
+    await place(2);
+    await expect(name).toHaveInfo({ selection: [to, to] });
+    expect(await typing.evaluate((input) => (input instanceof HTMLInputElement ? input.selectionStart : -1))).toBe(to);
+  }
+});
+
+test('hints stay dismissed when the browser does not say that the pointer went to the input', async ({ page }) => {
+  const field = control(page.locator('#first'), 'textbox', { name: 'Player name', exact: true });
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  test.skip(!coarse, 'Only there does the input take the pointer.');
+  const hint = () => page.evaluate(() => window.firstForm().root.tooltips.getSnapshot()?.text);
+  await field.hover();
+  await expect.poll(hint).toBe('Ada');
+  await field.click();
+  await expect.poll(hint).toBeUndefined();
+  const { x, y, width, height } = await field.boundingBox();
+  const at = { clientX: x + width / 2, clientY: y + height / 2 };
+  await page.locator('#first canvas').dispatchEvent('pointerleave', { ...at, pointerType: 'mouse', isPrimary: true });
+  await page.mouse.move(at.clientX, y + height + 24);
+  expect(await hint()).toBeUndefined();
 });
 
 test('a field measures its text with its own font after another one was drawn', async ({ page }) => {

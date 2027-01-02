@@ -269,11 +269,25 @@ export class EditorManager {
     this.#show(node, entry);
   }
   #read(element: Typing, entry: Entry) {
-    const [start, end] = [element.selectionStart ?? 0, element.selectionEnd ?? 0];
+    let [start, end] = [element.selectionStart ?? 0, element.selectionEnd ?? 0];
     const backward = element.selectionDirection === 'backward';
+    if (element.type === 'password') {
+      // Safari moves through both halves of a character that takes two dots. Typing between them would break it.
+      const split = [start, end];
+      start = this.#past(entry.draft, start, entry.start);
+      end = this.#past(entry.draft, end, entry.end);
+      if (start !== split[0] || end !== split[1])
+        element.setSelectionRange(start, end, backward ? 'backward' : 'forward');
+    }
     if (start === entry.start && end === entry.end && (backward === entry.backward || start === end)) return false;
     Object.assign(entry, { start, end, backward, follow: true });
     return true;
+  }
+  /** The edge of the character around a place, on the way there from another one. */
+  #past(text: string, offset: number, from: number) {
+    const inside = graphemes.segment(text).containing(offset);
+    if (!inside || inside.index === offset) return offset;
+    return from > offset ? inside.index : inside.index + inside.segment.length;
   }
   #selected() {
     const node = this.#active;
@@ -410,12 +424,17 @@ export class EditorManager {
     const [wide, tall] = [box.w / node.box.w || 1, box.h / node.box.h || 1];
     const [x, y] = [a * box.x + c * box.y + tx, b * box.x + d * box.y + ty];
     const matrix = [a * wide, b * wide, c * tall, d * tall].map((value) => +(value / factor).toFixed(6));
+    const pad = look.padding * factor;
+    // Safari cannot scroll a single line into its padding, which the picture does.
+    const inset = props.multiline
+      ? `border:0;padding:${pad}px;`
+      : `border:solid transparent;border-width:0 ${pad}px;padding:0;`;
     const css =
       `position:absolute;box-sizing:border-box;pointer-events:${touch ? 'auto' : 'none'};appearance:none;outline:none;resize:none;` +
-      `margin:0;border:0;background:transparent;box-shadow:none;${see}min-width:0;min-height:0;max-width:none;max-height:none;` +
+      `margin:0;${inset}background:transparent;box-shadow:none;${see}min-width:0;min-height:0;max-width:none;max-height:none;` +
       `left:${x}px;top:${y}px;width:${node.box.w * factor}px;height:${node.box.h * factor}px;` +
       `transform-origin:0 0;transform:matrix(${matrix.join()},0,0);font:400 ${look.size * factor}px sans-serif;` +
-      `line-height:${look.height * factor}px;letter-spacing:${look.spacing * factor}px;padding:${look.padding * factor}px;` +
+      `line-height:${look.height * factor}px;letter-spacing:${look.spacing * factor}px;` +
       `text-align:${props.textStyle?.textAlign ?? 'left'};text-transform:none;` +
       // A finger scrolls it, and the picture follows. A scrollbar would take room from the text.
       `overflow:${touch && props.multiline ? 'hidden auto' : 'hidden'};scrollbar-width:none;` +

@@ -209,8 +209,9 @@ for (const [turn, radians] of [
     await act(page, turn);
     // The layer's middle does not turn, and the field keeps its place from there.
     const [panel, pad] = [{ width: 160, height: 90 }, 10];
-    const pivot = { x: pad + 100 + panel.width / 2, y: pad + panel.height / 2 };
+    const pivot = { x: pad + 100 + panel.width / 2, y: pad + 50 + panel.height / 2 };
     const from = { x: flat.x - pad - panel.width / 2, y: flat.y + flat.height / 2 - pad - panel.height / 2 };
+    // All of it stays clear of the region's edges, where browsers round differently.
     /** A place in the field, `along` from its own left edge, on its middle line. */
     const at = (along: number) => {
       const [x, y] = [from.x + along, from.y];
