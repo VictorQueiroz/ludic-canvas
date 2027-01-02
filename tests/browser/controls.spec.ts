@@ -112,21 +112,21 @@ test('the catalogue and large-text controls fit a 320 pixel viewport', async ({ 
 test('the catalogue profile dialog edits native fields and preserves independent root state', async ({ page }) => {
   const { night, field } = await catalogue(page);
   await control(night, 'button', { name: 'Edit profile', exact: true }).press('Enter');
-  const name = night.getByRole('textbox', { name: 'Player name', exact: true });
+  const name = control(night, 'textbox', { name: 'Player name', exact: true });
   await expect(name).toBeFocused();
   await expect(control(night, 'button', { name: 'Save profile', exact: true })).toBeDisabled();
   await name.fill('Mara');
-  await night.getByRole('textbox', { name: 'Field notes', exact: true }).fill('Survey started.');
+  await control(night, 'textbox', { name: 'Field notes', exact: true }).fill('Survey started.');
   const save = control(night, 'button', { name: 'Save profile', exact: true });
   await expect(save).toBeEnabled();
   await save.press('Enter');
   await expect(control(night, 'button', { name: 'Edit profile', exact: true })).toBeFocused();
   await control(night, 'button', { name: 'Edit profile', exact: true }).press('Enter');
   await expect(name).toHaveValue('Mara');
-  await expect(night.getByRole('textbox', { name: 'Field notes', exact: true })).toHaveValue('Survey started.');
+  await expect(control(night, 'textbox', { name: 'Field notes', exact: true })).toHaveValue('Survey started.');
   await name.press('Escape');
   await expect(control(night, 'dialog', { name: 'Player profile', exact: true })).toHaveCount(0);
   await expect(control(night, 'button', { name: 'Edit profile', exact: true })).toBeFocused();
   await control(field, 'button', { name: 'Edit profile', exact: true }).press('Enter');
-  await expect(field.getByRole('textbox', { name: 'Player name', exact: true })).toHaveValue('');
+  await expect(control(field, 'textbox', { name: 'Player name', exact: true })).toHaveValue('');
 });

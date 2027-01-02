@@ -28,6 +28,29 @@ const mount = async (id: string, element: React.ReactNode) => {
 };
 const first = await mount('first', <First />);
 await mount('second', <Second />);
+/** What it takes to draw a field's text and hand it to WebGL, in ms, with the canvas where the browser wants it or in main memory. */
+async function pictures(willReadFrequently: boolean) {
+  const gl = present(document.createElement('canvas').getContext('webgl2'), 'WebGL 2');
+  const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 88 });
+  const context = present(canvas.getContext('2d', { willReadFrequently }), '2D context');
+  context.font = '32px system-ui, sans-serif';
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  const times: number[] = [];
+  for (let i = 0; i < 60; i++) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const start = performance.now();
+    context.clearRect(0, 0, 600, 88);
+    context.fillText('Camp Ludic '.repeat(3).slice(0, 1 + (i % 33)), 10, 54);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.flush();
+    times.push(performance.now() - start);
+  }
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  const [first = 0] = times;
+  times.sort((a, b) => a - b);
+  return [first, times[30] ?? 0, times[59] ?? 0];
+}
+let costs: Record<string, number[]> = {};
 const gl = document.createElement('canvas').getContext('webgl');
 const renderer: unknown = gl?.getParameter(
   gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER,
@@ -73,6 +96,7 @@ const snapshot = () => {
     ),
     viewport: [innerWidth, innerHeight, visualViewport?.height ?? 0, devicePixelRatio],
     nodes: painted.filter(({ first }) => first).length + document.querySelectorAll('#first input').length,
+    costs,
     events,
     errors,
   };
@@ -85,6 +109,13 @@ const commands: Record<string, (argument: string) => void> = {
       document.querySelector<HTMLElement>(`[aria-label="${label}"]`)
     )?.focus(),
   clear: () => (events.length = 0),
+  measure: () => {
+    const both = async () => ({ own: await pictures(false), memory: await pictures(true) });
+    both().then(
+      (found) => (costs = found),
+      (error: unknown) => errors.push(String(error)),
+    );
+  },
 };
 const device = { snapshot, run: (command: string, argument = '') => commands[command]?.(argument) };
 export type Harness = { device: typeof device };

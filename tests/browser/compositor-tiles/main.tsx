@@ -2,17 +2,12 @@ import { useState } from 'react';
 import { createUI, ScrollArea, Text, TextInput, View, type UIOptions, type UIRoot } from '../../../src/index.ts';
 import { present } from '../../../src/present.ts';
 
-// A region that the browser scrolls. Its rows are drawn in the worker, with text fields between them. The mark
-// beside each field is on a tile, and the field itself is colored by the browser.
+// A region that the browser scrolls. Its rows are drawn in the worker, text fields included.
 const canvas = present(document.querySelector('canvas'), 'canvas');
 const slow = { type: 'timing', duration: 3000, curve: 'linear' } as const;
 const log: string[] = [];
 const actions: Record<string, () => void> = {};
 let root: UIRoot | undefined;
-
-const style = document.createElement('style');
-style.textContent = '[data-ludic-editor] { background: #00ff00 !important }';
-document.head.append(style);
 
 /** White in the middle of the free part of a row, and gone well before its end. */
 const light = { color: '#ffffff', x: 250, y: 25, sigma: 12, floor: 0 } as const;
@@ -34,7 +29,7 @@ function Row({ index, mark, lit }: { index: number; mark: string; lit: boolean }
           log.push(`${index}=${next}`);
           setValue(next);
         }}
-        style={{ width: 120, height: 30 }}
+        style={{ width: 120, height: 30, background: '#00ff00' }}
         textStyle={{ fontSize: 16, padding: 4, color: '#000000' }}
       />
       <View

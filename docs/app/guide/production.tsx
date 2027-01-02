@@ -42,9 +42,9 @@ export function Production() {
           <tr>
             <td>Chat entry, player names, IME and rich documents</td>
             <td>
-              Use TextInput/TextArea in topmost form panels or dialogs (see <a href="#text-entry">native text entry</a>
-              ), or application-owned DOM editing. Editable canvas text, bidi, GPOS positioning, ligature shaping,
-              complex-script shaping and automatic emoji fallback are not implemented.
+              Use TextInput/TextArea (see <a href="#text-entry">text entry</a>), or application-owned DOM editing.
+              Editable canvas text, bidi, GPOS positioning, ligature shaping, complex-script shaping and automatic emoji
+              fallback are not implemented.
             </td>
           </tr>
           <tr>

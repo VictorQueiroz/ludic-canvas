@@ -15,7 +15,12 @@ function Scene() {
       {Array.from({ length: 100 }, (_, index) => (
         <View key={index} style={{ height: 80, flexDirection: 'row', alignItems: 'center', background: '#2040c0' }}>
           <View style={{ width: 40, height: 40, background: '#ff00ff' }} />
-          <TextInput label={`Field ${index}`} value="" onValueChange={() => {}} style={{ width: 40, height: 40 }} />
+          <TextInput
+            label={`Field ${index}`}
+            value=""
+            onValueChange={() => {}}
+            style={{ width: 40, height: 40, background: '#00ff00' }}
+          />
           <Text style={{ fontSize: 16, color: '#ffffff' }}>{`Row ${index} of a list with some text in it`}</Text>
         </View>
       ))}

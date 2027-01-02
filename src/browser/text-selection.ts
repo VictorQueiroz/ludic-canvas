@@ -1,3 +1,4 @@
+import { activeElementFor } from './focus-scope.ts';
 import { present } from '../present.ts';
 import { hitLine } from './text-hit.ts';
 import type { LightingPointers } from '../runtime/lighting-pointers.ts';
@@ -618,7 +619,8 @@ export class TextSelectionManager {
         // The browser may still permit a user-initiated document copy.
       }
       // Never copy a different root or editor after an asynchronous denial.
-      if (this.controls.text() === text && !this.#editing(document.activeElement)) document.execCommand?.('copy');
+      if (this.controls.text() === text && !this.#editing(activeElementFor(this.canvas)))
+        document.execCommand?.('copy');
     },
   };
   #menuKey(event: KeyboardEvent) {
@@ -632,7 +634,7 @@ export class TextSelectionManager {
       if (event.key === 'Tab') return false;
     } else if (['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(event.key)) {
       const actions = [...menu.querySelectorAll<HTMLButtonElement>('button:enabled')];
-      const current = actions.findIndex((button) => button === document.activeElement);
+      const current = actions.findIndex((button) => button === activeElementFor(this.canvas));
       let next = current + 1;
       if (event.key === 'Home') next = 0;
       if (event.key === 'End') next = actions.length - 1;

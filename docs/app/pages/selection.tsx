@@ -22,8 +22,8 @@ export function Selection() {
       <p>
         Plain Text is selectable by default. Set <code>userSelect="none"</code> to opt out,{' '}
         <code>userSelect="all"</code> for an atomic reference, or <code>userSelect="text"</code> to opt a control label
-        in. Native fields retain their own editing selection. Touch long press selects a word and exposes draggable
-        endpoints; physical phone behavior is not yet qualified.
+        in. Text fields keep their own selection. Touch long press selects a word and exposes draggable endpoints;
+        physical phone behavior is not yet qualified.
       </p>
       <p>
         Selection follows the atlas renderer's current typography limits: horizontal left-to-right text, without complex

@@ -19,7 +19,7 @@ test('the shared native example works through the browser host', async ({ page }
   ).toBe(true);
   await add.press('Enter');
   await expect.poll(() => page.evaluate(() => JSON.stringify(window.portableUI.inspect()))).toContain('Count: 1');
-  await page.getByRole('textbox', { name: 'Your name' }).fill('Ada');
+  await control(page, 'textbox', { name: 'Your name' }).fill('Ada');
   await expect.poll(() => page.evaluate(() => JSON.stringify(window.portableUI.inspect()))).toContain('Hello, Ada.');
   await control(page, 'button', { name: 'Open dialog' }).press('Enter');
   const close = control(page, 'button', { name: 'Close dialog' });
@@ -27,5 +27,5 @@ test('the shared native example works through the browser host', async ({ page }
   await page.keyboard.press('Escape');
   await expect(close).toHaveCount(0);
   await page.evaluate(() => window.portableUI.destroy());
-  await expect(page.getByRole('textbox', { name: 'Your name' })).toHaveCount(0);
+  await expect(control(page, 'textbox', { name: 'Your name' })).toHaveCount(0);
 });

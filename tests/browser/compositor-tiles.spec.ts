@@ -1,12 +1,19 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { control, expect, test, type Control, type Page } from '../controls.ts';
 import { present } from '../../src/present.ts';
 import { decodeScreenshot } from './rendered-pixels.ts';
 
 const view = { x: 0, y: 0, width: 420, height: 320 };
-const field = (page: Page, index: number) => page.getByRole('textbox', { name: `Field ${index}`, exact: true });
+const field = (page: Page, index: number) => control(page, 'textbox', { name: `Field ${index}`, exact: true });
 /** The End key would scroll the page on a Mac. */
-const toEnd = (field: Locator) =>
-  field.evaluate((input: HTMLInputElement) => input.setSelectionRange(input.value.length, input.value.length));
+const toEnd = (field: Control) => select(field, 1e6, 1e6);
+const select = async (field: Control, start: number, end: number) =>
+  (await field.typing()).evaluate(
+    (input, [start, end]) => {
+      if (input instanceof HTMLInputElement) input.setSelectionRange(start, end);
+    },
+    [start, end] as const,
+  );
+const leave = (page: Page) => page.locator('[data-ludic-editor]:focus').blur();
 const act = (page: Page, ...names: string[]) => page.evaluate((names) => window.tiling.act(...names), names);
 const log = (page: Page) => page.evaluate(() => window.tiling.log);
 const region = (page: Page) => page.locator('[data-ludic-scroll]');
@@ -154,14 +161,51 @@ test('a field is edited while its region scrolls', async ({ page }) => {
   await page.keyboard.type(' and more', { delay: 20 });
   await expect(field(page, 3)).toHaveValue('row 3 and more');
   await expect(field(page, 3)).toBeFocused();
-  await field(page, 3).evaluate((input: HTMLInputElement) => input.setSelectionRange(0, 3));
+  await select(field(page, 3), 0, 3);
   await scrollTo(page, 60, 'smooth');
   await page.keyboard.type('line');
   await expect(field(page, 3)).toHaveValue('line 3 and more');
-  expect(await field(page, 3).evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(4);
+  await expect(field(page, 3)).toHaveInfo({ selection: [4, 4] });
   // Typing can end a smooth scroll, so where it stops is up to the browser.
-  await field(page, 3).blur();
+  await leave(page);
   await settled(page);
+});
+
+test('a press, a drag and the wheel reach a field in a region that the browser scrolls', async ({ page, isMobile }) => {
+  await open(page);
+  await scrollTo(page, 500);
+  await settled(page);
+  const input = field(page, 12);
+  const at = async (x: number) => {
+    const box = await input.boundingBox();
+    return [box.x + x, box.y + box.height / 2] as const;
+  };
+  if (isMobile) await page.touchscreen.tap(...(await at(110)));
+  else await page.mouse.click(...(await at(110)));
+  await expect(input).toBeFocused();
+  await expect(input).toHaveInfo({ selection: [6, 6] });
+  if (isMobile) return;
+  await expect(region(page)).toHaveCSS('cursor', 'text');
+  await page.mouse.move(...(await at(110)));
+  await page.mouse.down();
+  await page.mouse.move(...(await at(40)), { steps: 3 });
+  await page.mouse.move(...(await at(2)), { steps: 3 });
+  await page.mouse.up();
+  await expect(input).toHaveInfo({ selection: [0, 6] });
+  await page.keyboard.type('a text that is longer than its field');
+  const across = async () => (await input.info()).scroll?.[0] ?? 0;
+  await expect.poll(across).toBeGreaterThan(100);
+  // The field has more to show, so it scrolls itself first.
+  const top = () => region(page).evaluate((element) => element.scrollTop);
+  await page.mouse.move(...(await at(60)));
+  const before = await across();
+  await page.mouse.wheel(-50, 0);
+  await expect.poll(across).toBeCloseTo(before - 50, 0);
+  expect(await top()).toBe(500);
+  await page.mouse.wheel(0, 60);
+  await expect.poll(top).toBe(560);
+  await settled(page);
+  expect((await log(page)).filter((line) => !line.includes('='))).toEqual([]);
 });
 
 test('composition, the clipboard and undo work in a region that scrolls', async ({ page }) => {
@@ -171,9 +215,11 @@ test('composition, the clipboard and undo work in a region that scrolls', async 
   await input.focus();
   await toEnd(input);
   await scrollTo(page, 80, 'smooth');
+  const typing = await input.typing();
   const compose = (type: string, data: string, value?: string) =>
-    input.evaluate(
-      (element: HTMLInputElement, { type, data, value }) => {
+    typing.evaluate(
+      (element, { type, data, value }) => {
+        if (!(element instanceof HTMLInputElement)) return;
         element.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
         if (value === undefined) return;
         element.value = value;
@@ -261,7 +307,9 @@ test('a field keeps its undo history when its region changes how it is drawn', a
   const input = field(page, 2);
   await input.focus();
   await toEnd(input);
-  await input.evaluate((element) => {
+  await (
+    await input.typing()
+  ).evaluate((element) => {
     for (const type of ['focus', 'blur']) element.addEventListener(type, () => window.tiling.log.push(type));
   });
   await page.keyboard.type('a');
@@ -276,7 +324,7 @@ test('a field keeps its undo history when its region changes how it is drawn', a
   await expect(input).toHaveValue('row 2');
   expect((await log(page)).filter((line) => !line.includes('='))).toEqual([]);
   // It goes on in its region, and is where its row is.
-  await input.blur();
+  await leave(page);
   await settled(page);
   await scrollTo(page, 40);
   await settled(page);
@@ -290,7 +338,9 @@ test('composition goes on when a region changes how it is drawn', async ({ brows
   const input = field(page, 2);
   await input.focus();
   await toEnd(input);
-  await input.evaluate((element) => {
+  await (
+    await input.typing()
+  ).evaluate((element) => {
     for (const type of ['compositionstart', 'compositionend'])
       element.addEventListener(type, () => window.tiling.log.push(type));
   });
@@ -311,21 +361,20 @@ test('composition goes on when a region changes how it is drawn', async ({ brows
   expect(await events()).toEqual(['compositionstart', 'compositionend']);
 });
 
-/** The worker takes no pixels of a tile until `letGo`. With `first`, only those of the first picture wait. */
+/** The worker takes no pixels of a tile until `letGo`. With `first`, only the first three wait. */
 const hold = (page: Page, first = false) =>
   present(page.workers()[0], 'worker').evaluate((first) => {
     const make = self.createImageBitmap.bind(self);
     const waiting: (() => void)[] = [];
-    let turn: number | undefined;
-    const held = async (...args: [ImageBitmapSource, number, number, number, number]) => {
+    let held = 0;
+    const slow = async (...args: [ImageBitmapSource, number, number, number, number]) => {
       const bitmap = await make(...args);
-      turn ??= performance.now();
-      if (!first || performance.now() - turn < 50) await new Promise<void>((resolve) => waiting.push(resolve));
+      if (!first || ++held <= 3) await new Promise<void>((resolve) => waiting.push(resolve));
       return bitmap;
     };
     const go = () => waiting.splice(0).forEach((resolve) => resolve());
     addEventListener('let-go', go);
-    Object.assign(self, { createImageBitmap: held, waiting });
+    Object.assign(self, { createImageBitmap: slow, waiting });
   }, first);
 const letGo = (page: Page) =>
   present(page.workers()[0], 'worker').evaluate(() => {

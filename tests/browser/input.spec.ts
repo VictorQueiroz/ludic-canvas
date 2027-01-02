@@ -256,20 +256,17 @@ test('external controls use fresh coordinates and stay blocked at scroll boundar
   ).toBe(1);
 });
 
-test('native textarea receives one wheel callback and chains only after native scrolling', async ({ page }) => {
+test('a text field receives one wheel callback and chains only after scrolling its own text', async ({ page }) => {
   await scene(page, 'editor');
-  const editor = page.getByRole('textbox', { name: 'Notes' });
+  const editor = control(page, 'textbox', { name: 'Notes' });
   await expect(editor).toBeVisible();
   const state = await page.evaluate(() => {
-    const c = window.routing,
-      editor = document.querySelector('textarea');
-    if (!editor) throw new Error('Missing textarea');
-    const native = c.wheel(10, 10, {}, editor);
+    const c = window.routing;
+    const own = c.wheel(10, 10, { deltaY: 10_000 });
     const before = c.inner.getSnapshot().offset;
-    editor.scrollTop = editor.scrollHeight;
-    const chained = c.wheel(10, 10, {}, editor);
+    const chained = c.wheel(10, 10);
     return {
-      native,
+      own,
       before,
       chained,
       after: c.inner.getSnapshot().offset,
@@ -278,7 +275,7 @@ test('native textarea receives one wheel callback and chains only after native s
     };
   });
   expect(state).toEqual({
-    native: false,
+    own: true,
     before: 0,
     chained: true,
     after: 40,
@@ -346,15 +343,15 @@ test('noncancelable wheel still lets handlers override the library default', asy
   ).toEqual({ browserPrevented: false, offset: 0, ancestorPrevented: true });
 });
 
-test('real textarea wheel scroll stays native and never zooms external controls', async ({ page }, testInfo) => {
+test('a real wheel scrolls a text field and never zooms external controls', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile-webkit', 'Mobile WebKit does not support mouse wheel injection.');
   await scene(page, 'editor');
-  const editor = page.getByRole('textbox', { name: 'Notes' });
+  const editor = control(page, 'textbox', { name: 'Notes' });
   await expect(editor).toBeVisible();
   const rect = present(await editor.boundingBox(), 'bounding box');
   await page.mouse.move(rect.x + 20, rect.y + 20);
   await page.mouse.wheel(0, 60);
-  await expect.poll(() => editor.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(async () => (await editor.info()).scroll?.[1]).toBeGreaterThan(0);
   expect(
     await page.evaluate(() => {
       const c = window.routing;
@@ -400,7 +397,7 @@ for (const moveOutside of [false, true]) {
     page,
   }) => {
     await scene(page, 'editor-modal');
-    const editor = page.getByRole('textbox', { name: 'Comment' });
+    const editor = control(page, 'textbox', { name: 'Comment' });
     await editor.focus();
     await expect(editor).toBeFocused();
     const external = page.locator('output');

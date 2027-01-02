@@ -224,16 +224,19 @@ for (const renderer of ['webgl1', 'webgl2', 'webgpu'] as const) {
       await expect.poll(async () => (await frame()).drawCalls).toBeGreaterThan(1);
       await checkScene(page);
       await page.evaluate(() => window.gpuDemo.interact());
-      const editor = page.getByRole('textbox', { name: 'Note' });
+      const editor = control(page, 'textbox', { name: 'Note' });
       // The previous tree also has a resident image. Wait for this tree's scroll region.
       const offset = () => page.evaluate(() => window.gpuDemo.offset());
       await expect.poll(offset).toBe(0);
+      // The image. An empty field has no picture.
       expect((await frame()).textureBytes).toBe(16 * 8 * 4);
       await expect(page.locator('canvas')).toHaveCount(1);
       await expect(page.locator('[data-ludic-canvas="accessibility"]')).toHaveCount(1);
       await expect(control(page, 'button', { name: 'Action' })).toBeAttached();
       await editor.fill('hello');
       await expect(editor).toHaveValue('hello');
+      const field = await editor.boundingBox();
+      await expect.poll(async () => (await frame()).textureBytes).toBe((16 * 8 + field.width * field.height) * 4);
       await page.mouse.move(320, 50);
       await page.mouse.wheel(0, 120);
       await expect.poll(offset).toBe(100);

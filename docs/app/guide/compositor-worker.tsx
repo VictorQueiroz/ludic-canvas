@@ -17,19 +17,11 @@ console.log(ui.rendererInfo);`}</Code>
         failures the page draws.
       </p>
       <p>
-        A moving layer that contains text fields is drawn on a canvas of its own, and the browser moves that canvas and
-        the fields together. Typing, composition and the caret continue in a field that moves. The page moves such a
-        layer, as before, while another visible part of the interface is drawn over it, while another layer inside it
-        that has fields moves as well, if it has a <code>backdropBlur</code>, or if its canvas would need more than 16
-        MB. If its way leads under something else, the fields and the pixels move separately, and can be a frame or two
-        apart.
-      </p>
-      <p>
-        Regions scroll in the canvas, and one with a text field in it moves on the page. Set <code>scrollMode</code> to{' '}
-        <code>auto</code> or <code>native</code> to let the browser scroll instead, over tiles that the worker draws.
-        The wheel and touch then scroll while the page is busy, with the fields, as far as tiles are ready. Beyond them
-        the background of the region shows until the page is free, so choose one that looks right when empty.{' '}
-        <code>nativeScrollBudgetBytes</code> sets how much is drawn ahead.
+        Regions scroll in the canvas, and text fields move with their layers and regions and can be edited meanwhile.
+        Set <code>scrollMode</code> to <code>auto</code> or <code>native</code> to let the browser scroll instead, over
+        tiles that the worker draws. The wheel and touch then scroll while the page is busy, as far as tiles are ready.
+        Beyond them the background of the region shows until the page is free, so choose one that looks right when
+        empty. <code>nativeScrollBudgetBytes</code> sets how much is drawn ahead.
       </p>
       <p>
         The option cannot share your WebGL <code>context</code>. With a content security policy, allow your own origin

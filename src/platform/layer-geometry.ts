@@ -84,11 +84,15 @@ function clipEdge(points: Point[], distance: (p: Point) => number) {
   return out;
 }
 
+/** Whether any of a box shows. */
+export const overlapsPresentedClips = (node: HostNode, box: Box, transforms: PresentedTransforms) =>
+  presentedOutline(node, box, transforms).length > 0;
+
 /** Keep the surviving polygon across clips: a rotated rectangle can overlap
- * each ancestor separately without overlapping their intersection. */
-export function overlapsPresentedClips(node: HostNode, box: Box, transforms: PresentedTransforms) {
+ * each ancestor separately without overlapping their intersection. In surface coordinates. */
+export function presentedOutline(node: HostNode, box: Box, transforms: PresentedTransforms): Point[] {
   let space = node.hitLayer === undefined ? identity : transforms[node.hitLayer];
-  if (!space) return false;
+  if (!space) return [];
   const { x, y, w, h } = box;
   let points = [
     { x, y },
@@ -101,12 +105,12 @@ export function overlapsPresentedClips(node: HostNode, box: Box, transforms: Pre
     if (overflow !== 'hidden' && overflow !== 'scroll') continue;
     const clip = parent.hitLayer === undefined ? parent.abs : parent.layerBox;
     const target = parent.hitLayer === undefined ? identity : transforms[parent.hitLayer];
-    if (!target || !clip || clip.w <= 0 || clip.h <= 0) return false;
+    if (!target || !clip || clip.w <= 0 || clip.h <= 0) return [];
     if (space !== target) {
       const [a, b, c, d, tx, ty] = space;
       for (const [i, p] of points.entries()) {
         const local = unproject(target, a * p.x + c * p.y + tx, b * p.x + d * p.y + ty);
-        if (!local) return false;
+        if (!local) return [];
         points[i] = local;
       }
       space = target;
@@ -115,9 +119,10 @@ export function overlapsPresentedClips(node: HostNode, box: Box, transforms: Pre
     points = clipEdge(points, (p) => clip.x + clip.w - p.x);
     points = clipEdge(points, (p) => p.y - clip.y);
     points = clipEdge(points, (p) => clip.y + clip.h - p.y);
-    if (!points.length) return false;
+    if (!points.length) return [];
   }
-  return true;
+  const [a, b, c, d, tx, ty] = space;
+  return points.map(({ x, y }) => ({ x: a * x + c * y + tx, y: b * x + d * y + ty }));
 }
 
 type Presentation = { matrix: LayerTransform; abs: Box; clip: Box | undefined };

@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { createUI, TextInput, View, type UIOptions, type UIRoot } from '../../../src/index.ts';
 import { present } from '../../../src/present.ts';
 
-// A panel that moves with its text fields. The mark beside each field is drawn on the canvas, and the
-// field itself is colored by the browser, so a picture shows how far apart they are.
+// A panel that moves with its text fields, each with a mark beside it, so a picture shows whether they stay together.
 const canvas = present(document.querySelector('canvas'), 'canvas');
 const spring = { type: 'spring', response: 500, dampingFraction: 1 } as const;
 const slow = { type: 'timing', duration: 3000, curve: 'linear' } as const;
@@ -12,14 +11,11 @@ const log: string[] = [];
 const actions: Record<string, () => void> = {};
 let root: UIRoot | undefined;
 
-const style = document.createElement('style');
-style.textContent = '[data-ludic-editor] { background: #00ff00 !important }';
-document.head.append(style);
-
 interface Pose {
   translateX?: number;
   translateY?: number;
   scale?: number;
+  rotate?: number;
   opacity?: number;
 }
 function Field({ name, start, bare }: { name: string; start: string; bare: boolean }) {
@@ -34,14 +30,14 @@ function Field({ name, start, bare }: { name: string; start: string; bare: boole
           log.push(`${name}=${next}`);
           setValue(next);
         }}
-        style={{ width: 120, height: 30 }}
+        style={{ width: 120, height: 30, background: '#00ff00' }}
         textStyle={{ fontSize: 16, padding: 4, color: '#000000' }}
       />
     </View>
   );
 }
 function Scene() {
-  const [pose, move] = useState<Pose>({ translateX: 0, translateY: 0, scale: 1, opacity: 1 });
+  const [pose, move] = useState<Pose>({ translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1 });
   const [pace, setPace] = useState<'spring' | 'slow'>('spring');
   const [inner, nudge] = useState(0);
   const [cover, setCover] = useState(false);
@@ -56,6 +52,9 @@ function Scene() {
     left: () => move((was) => ({ ...was, translateX: 0 })),
     grow: () => move((was) => ({ ...was, translateX: 100, translateY: 60, scale: 1.25 })),
     fade: () => move((was) => ({ ...was, translateX: 200, opacity: 0.5 })),
+    quarter: () => move((was) => ({ ...was, translateX: 100, translateY: 50, rotate: Math.PI / 2 })),
+    edge: () => move((was) => ({ ...was, translateX: 100, translateY: 100, rotate: Math.PI / 2 })),
+    half: () => move((was) => ({ ...was, translateX: 100, translateY: 50, rotate: Math.PI })),
     nudge: () => nudge(20),
     cover: () => setCover(true),
     hide: () => show(false),
@@ -102,7 +101,10 @@ function Scene() {
         )}
       </View>
       {cover && (
-        <View style={{ position: 'absolute', left: 300, top: 0, width: 40, height: 200, background: '#ffffff' }} />
+        <View
+          onPress={() => log.push('cover')}
+          style={{ position: 'absolute', left: 300, top: 0, width: 40, height: 200, background: '#ffffff' }}
+        />
       )}
     </View>
   );
@@ -127,7 +129,7 @@ const scene = {
   },
   act: (...names: string[]) => names.forEach((name) => present(actions[name], name)()),
   destroy: () => root?.destroy(),
-  /** Canvases with the pixels of one layer. */
+  /** Canvases with the pixels of one layer, which fields that the canvas draws do not need. */
   surfaces: () => document.querySelectorAll('[data-ludic-canvas="layer"]').length,
   block(ms: number) {
     const end = performance.now() + ms;

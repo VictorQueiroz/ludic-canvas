@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createUI, Image, Text, View, type UIOptions, type UIRoot } from '../../../src/index.ts';
+import { createUI, Image, Text, TextInput, View, type UIOptions, type UIRoot } from '../../../src/index.ts';
 import { present } from '../../../src/present.ts';
 
 // The same interface with and without the compositor, for comparing what they show and how they answer.
@@ -38,12 +38,14 @@ function Scene({ live }: { live: string }) {
   const [pace, setPace] = useState<'spring' | 'slow'>('spring');
   const [warm, heat] = useState(false);
   const [shown, show] = useState(true);
+  const [named, name] = useState(false);
   Object.assign(actions, {
     right: () => move(200),
     back: () => move(40),
     slow: () => setPace('slow'),
     heat: () => heat(true),
     hide: () => show(false),
+    name: () => name(true),
   });
   return (
     <View style={{ width: '100%', height: '100%', gap: 10, padding: 10 }}>
@@ -59,6 +61,14 @@ function Scene({ live }: { live: string }) {
           }}
         >
           <View pointerEvents="none" style={{ width: 20, height: 20, background: '#0000ff' }} />
+          {named && (
+            <TextInput
+              label="Name"
+              value="Camp"
+              onValueChange={(value) => log.push(value)}
+              style={{ position: 'absolute', left: 0, top: 10, width: 30, height: 30 }}
+            />
+          )}
         </View>
       )}
       <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>

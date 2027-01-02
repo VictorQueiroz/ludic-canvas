@@ -4,13 +4,15 @@ import {
   intersect,
   layerBounds,
   overlapsPresentedClips,
+  presentedOutline,
   unproject,
   type PresentedTransforms,
+  type LayerTransform,
 } from './layer-geometry.ts';
 import { TooltipTracker } from './tooltip.ts';
 import { canGlide, TouchGlide } from './touch-glide.ts';
 import { VelocityTracker } from '../runtime/motion/velocity-tracker.ts';
-import { HostNode } from '../runtime/nodes.ts';
+import { HostNode, type Box } from '../runtime/nodes.ts';
 import { interruptAncestorSeeks, scrollStep, stepTarget } from './scroll-steps.ts';
 import { interruptScrollPath, setScrollPosition, wheelScroll } from '../scroll.ts';
 import type { Painter } from '../runtime/paint.ts';
@@ -65,6 +67,10 @@ export interface PointerSurface {
   capturePointer(id: number): void;
   hasPointerCapture(id: number): boolean;
   releasePointer(id: number): void;
+}
+export interface NodePlace {
+  box: Box;
+  matrix: LayerTransform;
 }
 interface ScrollDrag {
   momentum: boolean;
@@ -277,6 +283,40 @@ export class PointerRouter {
     }
     return { x: x - box.x, y: y - box.y, box, matrix };
   }
+  /** Where a node is: its box in the layer it is drawn in, and that layer's way to the surface. */
+  protected placeOf(n: HostNode): NodePlace {
+    this.#readPresentation();
+    const matrix = n.hitLayer === undefined ? undefined : this.#transforms?.[n.hitLayer];
+    return matrix && n.layerBox ? { box: n.layerBox, matrix } : { box: n.abs, matrix: [1, 0, 0, 1, 0, 0] };
+  }
+  /** The corners of what shows of a node, in its own box as fractions. Empty when nothing does. */
+  protected outlineOf(n: HostNode): [x: number, y: number][] {
+    const { box, matrix } = this.placeOf(n);
+    return presentedOutline(n, box, this.#transforms ?? {}).flatMap(({ x, y }): [number, number][] => {
+      const point = unproject(matrix, x, y);
+      return point ? [[(point.x - box.x) / (box.w || 1), (point.y - box.y) / (box.h || 1)]] : [];
+    });
+  }
+  /** Whether something that takes presses itself lies over a part of a node. */
+  protected covered(n: HostNode, boxOf: (n: HostNode) => Box): boolean {
+    const nodes = this.painter.hitList;
+    const box = boxOf(n);
+    for (let i = nodes.length - 1; i >= 0 && nodes[i] !== n; i--) {
+      const over = nodes[i];
+      if (!over || !(pointerTarget(over) || over.props.editor || over.props.block || over.props.disabled)) continue;
+      let { w, h, ...at } = intersect(boxOf(over), box);
+      if (over.clip) ({ w, h } = intersect(over.clip, { ...at, w, h }));
+      if (w > 0 && h > 0) return true;
+    }
+    return false;
+  }
+  /** A point of the surface in a node's own layout pixels, through every layer around it. */
+  protected pointIn(n: HostNode, x: number, y: number): [x: number, y: number] | undefined {
+    const { box, matrix } = this.placeOf(n);
+    const point = unproject(matrix, x, y);
+    if (!point || !box.w || !box.h) return;
+    return [((point.x - box.x) * n.box.w) / box.w, ((point.y - box.y) * n.box.h) / box.h];
+  }
   #insideBox(n: HostNode, x: number, y: number) {
     const point = this.#point(n, x, y);
     return (
@@ -371,12 +411,17 @@ export class PointerRouter {
     const top = this.hit(
       x,
       y,
-      (n) => pointerTarget(n) || Boolean(n.props.onHover) || n.props.cursor !== undefined || n.props.role === 'textbox',
+      (n) =>
+        pointerTarget(n) ||
+        Boolean(n.props.onHover) ||
+        n.props.cursor !== undefined ||
+        n.props.role === 'textbox' ||
+        Boolean(n.props.editor),
     );
     for (let n = top; n && inside(n, this.modal); n = n.parent) {
       if (n.props.cursor !== undefined) return n.props.cursor;
       if ((n.props.onPress || n.props.role === 'link') && !n.props.disabled) return 'pointer';
-      if (n.props.role === 'textbox') return 'text';
+      if (n.props.role === 'textbox' || n.props.editor) return 'text';
     }
     return 'default';
   }
@@ -839,10 +884,9 @@ export class PointerRouter {
       if (stopped) break;
     }
     if (prevented || target.unmounted || !this.enabled) return;
-    // Native textarea scrolling precedes the Yoga default, after custom handlers.
+    // A field's own text scrolls before the region around it, after custom handlers.
     if (e.nativeScroll?.()) {
-      // The editor can scroll without a press or focus change. Leave its
-      // wheel default intact, but do not move the region underneath it.
+      // The field can scroll without a press or focus change.
       if (!e.ctrlKey) interruptScrollPath(target);
       return;
     }

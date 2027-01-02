@@ -30,6 +30,8 @@ const isState = object({
   userAgent: string,
   viewport: array(number),
   boxes: record(array(number)),
+  /** The first, the middle and the longest time of each way to draw a field. */
+  costs: record(array(number)),
   events: array(object({ type: string })),
   errors: array(string),
 });

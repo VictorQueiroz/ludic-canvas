@@ -1265,7 +1265,10 @@ export class Painter {
     else if (node.type === 'rects') this.#rects(node, ax, ay, w, h, scale, opacity, childClip);
     else if (node.type === 'image')
       this.#image(node, style, ax, ay, w, h, radius, opacity, stateColor, statePaint, clip);
-    else if (node.type === 'line')
+    else if (node.props.editor) {
+      const field = this.#surface || this.#tile ? node.ctx.fields?.paint(node, scale * d) : undefined;
+      if (field) this.#image(node, { fit: 'fill' }, ax, ay, w, h, 0, opacity, stateColor, statePaint, childClip, field);
+    } else if (node.type === 'line')
       this.#line(
         node,
         // Endpoints are in the parent's coordinate system, not the Yoga box.
@@ -1667,6 +1670,7 @@ export class Painter {
     stateColor: (k: 'tint', base: string | undefined) => Rgba,
     statePaint: StatePaint,
     clip: Box | undefined,
+    src = node.props.src,
   ) {
     const f = this.#f;
     const d = f.dpr;
@@ -1737,7 +1741,7 @@ export class Painter {
     };
     const props = node.props;
     const [mix = NaN] = this.#value(node, 'mix', [props.mix ?? 0], props.transition ?? 600);
-    draw(props.src, 1);
+    draw(src, 1);
     if (props.src2) draw(props.src2, mix);
   }
 

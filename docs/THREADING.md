@@ -150,7 +150,8 @@ input thread sent scroll events straight to the compositor.
 
 ### Text fields over moving content
 
-A text field is a real DOM element above the canvas. Recordings compared a
+This was measured when a text field was a DOM element above the canvas. Fields are
+now drawn on the canvas, so there is nothing left to keep in step. Recordings compared a
 marker drawn by the compositor with one in the element, in the same image. The
 field moves at up to about 2000 pixels a second, so one frame is up to 32 pixels.
 
@@ -538,6 +539,12 @@ These are headless browsers on one Mac. Phones and real displays belong to
 
 ### Text fields that move
 
+**Superseded: the canvas draws text fields now, so the worker moves them like everything else,**
+in layers and in canvas-scrolled regions, without a canvas of their own and without the limits
+below. The results stay here for editors that a host leaves to its platform. The modules that
+carry those (`src/browser/compositor/fields.ts`, `src/browser/field-carrier.ts`) remain, but no
+browser root uses them.
+
 A half transparent panel with a text field springs across 550 pixels, turns back before
 it arrives, and goes out again. Recordings compare the field, which the browser draws,
 with a square beside it that the worker draws. A busy page is blocked for most of each
@@ -585,6 +592,10 @@ The same Apple M3, headless, while other work kept it busy. WebKit was read from
 No screen reader and no phone was tested.
 
 ### Tiles that the browser scrolls
+
+**These recordings had text fields as elements between the tiles. The canvas draws fields now, so
+they are on the tiles,** and what is said below about fields and pixels no longer applies. The
+recordings were not repeated.
 
 With `scrollMode: 'native'` or `'auto'` the browser scrolls a region, and the worker draws
 its tiles. A list of 1,800 pixels scrolled smoothly to its end in about 0.7 seconds, on a
@@ -770,7 +781,8 @@ node tests/benchmarks/threading/package/measure.ts chrome results.json
 node tests/benchmarks/threading/package/measure.ts webkit results.json
 ```
 
-Text fields that move, from recordings of the screen:
+Text fields that move, from recordings of the screen. It needs the revision `598adaa`, where the browser
+still drew them:
 
 ```sh
 node tests/benchmarks/threading/package/fields.ts chrome results.json

@@ -116,6 +116,8 @@ export class HostedTransitions {
   // Reuse unchanged branches when a transition retargets or a child is inserted.
   readonly #editors = new WeakMap<HostNode, { revision: number; present: boolean }>();
   #hasEditor(node: HostNode): boolean {
+    // The canvas draws these fields, so they move with everything else.
+    if (node.ctx.fields) return false;
     if (node.props.editor) return true;
     if (!node.children.length) return false;
     const cached = this.#editors.get(node);

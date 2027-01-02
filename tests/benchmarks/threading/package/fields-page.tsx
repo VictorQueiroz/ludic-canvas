@@ -15,7 +15,12 @@ function Scene() {
         style={{ width: 300, padding: 40, background: 'rgba(0, 0, 255, 0.5)', flexDirection: 'row', translateX: x }}
       >
         <View style={{ width: 40, height: 40, background: '#ff00ff' }} />
-        <TextInput label="Name" value="" onValueChange={() => {}} style={{ width: 40, height: 40 }} />
+        <TextInput
+          label="Name"
+          value=""
+          onValueChange={() => {}}
+          style={{ width: 40, height: 40, background: '#00ff00' }}
+        />
       </View>
     </View>
   );

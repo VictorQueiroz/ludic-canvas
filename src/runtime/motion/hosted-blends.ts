@@ -49,7 +49,7 @@ function fadeFor(node: HostNode, property: StateBlend, batch: RenderContext) {
     (property === 'hover' ? p : h) ||
     node.type !== 'view' ||
     node.children.length ||
-    node.props.editor ||
+    (node.props.editor && !node.ctx.fields) ||
     disabled ||
     transition ||
     enter ||

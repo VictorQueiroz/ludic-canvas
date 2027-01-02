@@ -30,6 +30,11 @@ const controls: Record<
     scope(value: boolean): void;
     hide(value: boolean): void;
     hidePlayer(value: boolean): void;
+    mask(value: boolean): void;
+    /** Leaving the first field goes to the last one. */
+    pass(value: boolean): void;
+    /** Between the letters of the last field. */
+    space(value: number): void;
   }
 > = {};
 const handles: Record<string, { current: TextInputHandle | null }> = {};
@@ -42,11 +47,16 @@ const action = { height: 40, padding: 8, background: '#304567', flexShrink: 0 } 
 function Form({ id }: { id: string }) {
   const [name, setName] = useState('Ada');
   const [notes, setNotes] = useState('');
+  const [last, setLast] = useState('Last');
   const [disabled, disable] = useState(false);
   const [readOnly, readonly] = useState(false);
   const [show, setShow] = useState(true);
   const [hidden, hide] = useState(false);
   const [playerHidden, hidePlayer] = useState(false);
+  const [masked, mask] = useState(false);
+  const [passed, pass] = useState(false);
+  const [letterSpacing, space] = useState(0);
+  const end = useRef<TextInputHandle>(null);
   const [reject, setReject] = useState(false);
   const [error, setError] = useState('');
   const [scale, transform] = useState(1);
@@ -69,6 +79,9 @@ function Form({ id }: { id: string }) {
     scope,
     hide,
     hidePlayer,
+    mask,
+    pass,
+    space,
   };
   handles[id] = handle;
   values[id] = { name, notes, hotkeys, submits };
@@ -81,6 +94,7 @@ function Form({ id }: { id: string }) {
             <TextInput
               id="player"
               ref={handle}
+              onBlur={() => passed && end.current?.focus()}
               label="Player name"
               value={name}
               onValueChange={(value) => {
@@ -91,6 +105,7 @@ function Form({ id }: { id: string }) {
               disabled={disabled}
               readOnly={readOnly}
               maxLength={40}
+              type={masked ? 'password' : 'text'}
               placeholder="Your name"
               error={error}
               style={{
@@ -102,7 +117,14 @@ function Form({ id }: { id: string }) {
             />
           )}
           <View style={{ height: 190, flexShrink: 0 }} />
-          <TextInput id="last" label="Last field" value="Last" onValueChange={() => {}} />
+          <TextInput
+            id="last"
+            ref={end}
+            label="Last field"
+            value={last}
+            onValueChange={setLast}
+            textStyle={{ fontSize: 24, letterSpacing }}
+          />
         </ScrollArea>
       </View>
       <TextArea label="Notes" value={notes} onValueChange={setNotes} style={{ height: 100, background: '#263d5f' }} />
@@ -146,6 +168,15 @@ function Form({ id }: { id: string }) {
 
 for (const id of ['first', 'second']) {
   const canvas = present(document.querySelector<HTMLCanvasElement>(`#${id} canvas`), 'canvas');
+  if (location.search.includes('shadow')) {
+    const host = present(canvas.parentElement, 'host');
+    const style = document.createElement('style');
+    style.textContent = [...document.querySelectorAll('style')].map((each) => each.textContent).join('');
+    const frame = document.createElement('div');
+    frame.style.position = 'relative';
+    frame.append(canvas);
+    host.attachShadow({ mode: 'open' }).append(style, frame);
+  }
   const root = await createUI({
     canvas,
     autoStart: false,

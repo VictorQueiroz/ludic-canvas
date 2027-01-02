@@ -10,10 +10,10 @@ Controlled **Button**, **Switch**, **Slider**, **Tab**, **Tabs**, **Dialog** and
 **ScrollArea** components share interaction behavior while leaving their layout,
 colors and contents to your game. Explore the [component catalogue](https://libraries.ludic-canvas.victorqueiroz.dev/components/).
 
-Version 0.7.0 adds controlled **TextInput** and **TextArea** native
-editors for topmost form panels and dialogs. See the [native editing contract](docs/NATIVE_EDITING.md)
-for fonts, layering, composition and qualification limits. These fields require
-ludic-canvas 0.7.0 or later.
+Controlled **TextInput** and **TextArea** fields are drawn on the canvas and typed into
+with the platform's own keyboard, input methods and clipboard. See
+[the editing contract](docs/NATIVE_EDITING.md) for fonts, composition and
+qualification limits.
 
 Version 0.9.0 includes an **experimental portable core and macOS proof**:
 the same React components run with Hermes, native Yoga and Skia/Metal. This work

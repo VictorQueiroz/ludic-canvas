@@ -61,10 +61,20 @@ function Scene() {
         />
       ) : (
         <ScrollArea {...shared} scrollHandle={scroll} smoothScrollSteps>
-          {editor && <TextInput label="Name" value="" onValueChange={() => undefined} />}
-          {items.map((i) => (
-            <Row key={i} i={i} />
-          ))}
+          {items.map((i) =>
+            editor && i === 11 ? (
+              <View key={i} style={{ height: 40, background: row(i) }}>
+                <TextInput
+                  label="Name"
+                  value="Camp"
+                  onValueChange={(value) => log.push(`name ${value}`)}
+                  style={{ width: 80, height: 30 }}
+                />
+              </View>
+            ) : (
+              <Row key={i} i={i} />
+            ),
+          )}
         </ScrollArea>
       )}
     </View>

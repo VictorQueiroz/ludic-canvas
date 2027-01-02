@@ -63,8 +63,8 @@ The library owns composition, layout, rendering and interaction. Application
 models, engine adapters, art and persistence stay outside it. Examples consume
 public exports; the website aliases those exports to the current checkout.
 The independent example's manifest and lockfile select its registry package.
-Native TextInput/TextArea use root-owned DOM editors for glyphs and editing;
-Yoga owns their boxes and WebGL draws their decoration. See
+TextInput and TextArea are drawn on the canvas, with their glyphs from the
+browser's 2D canvas; one invisible input per root receives the typing. See
 [the editing contract](docs/NATIVE_EDITING.md) before changing synchronization,
 composition, focus or layering.
 
