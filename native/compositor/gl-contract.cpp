@@ -185,7 +185,6 @@ void images(Root &root) {
   expect(root.present(1).at(21, 25) == Color{40, 0, 0, 255});
 }
 
-/** Overlapping shapes fade as one, at any depth. */
 /** A browser uploads a decoded image itself and hands over the texture. */
 void adoptsATexture(Root &root) {
   const auto filled = [] {
@@ -212,6 +211,7 @@ void adoptsATexture(Root &root) {
   expect(live == before);
 }
 
+/** Overlapping shapes fade as one, at any depth. */
 void groups(Root &root) {
   Writer frame;
   open(frame, 1, {.opacity = 0.5F});
@@ -302,6 +302,70 @@ void placement(Root &root) {
   root.compositor.receive(std::move(commit));
   const auto &p = root.present(0);
   expect(p.at(20, 20) == white && p.at(39, 39) == white && p.at(19, 20) == clear && p.at(40, 39) == clear);
+}
+
+/** A backdrop with square corners. */
+Writer &blur(Writer &frame, float x, float y, float w, float h, float sigma, float opacity = 1) {
+  return frame.write(DrawOp::backdrop, {x, y, w, h, 0, 0, 0, opacity, sigma, 0, 0, 0, 0, 4096});
+}
+
+/** A backdrop blurs what is already drawn, and nothing outside its shape. */
+void backdrops(Root &root) {
+  const auto halves = [] {
+    Writer frame;
+    box(frame, 0, 0, 50, 100, {1, 0, 0, 1});
+    box(frame, 50, 0, 50, 100, {0, 0, 1, 1});
+    return frame;
+  };
+  // What the shader's seven samples give for the first blue pixel.
+  const Color mixed{93, 0, 162, 255};
+  const auto sharp = [](const Picture &p) { return p.at(48, 10) == red && p.at(51, 10) == blue; };
+  auto plain = halves();
+  blur(plain, 20, 20, 60, 60, 4);
+  box(plain, 45, 70, 10, 5);
+  const auto blurred = root.show(plain);
+  expect(near(blurred.at(50, 50), mixed, 4) && blurred.at(45, 50)[2] > 10 && sharp(blurred));
+  expect(near(blurred.at(25, 50), red) && near(blurred.at(75, 50), blue) && blurred.at(50, 72) == white);
+  // A layer that fades or cuts still sees what is below it.
+  for (const auto &layer : {Layer{.opacity = 0.5F}, Layer{.x = 20, .y = 20, .w = 60, .h = 60, .radius = 10, .clip = true}}) {
+    auto frame = halves();
+    open(frame, 1, layer);
+    blur(frame, 20 - layer.x, 20 - layer.y, 60, 60, 4);
+    frame.close();
+    const auto &p = root.show(frame);
+    expect(p.at(45, 50)[2] > 5 && near(p.at(25, 50), red, 2) && sharp(p));
+  }
+  // The next copy is right too after glyphs, which use another texture.
+  root.image(7, {255, 255, 255, 255});
+  Writer again;
+  box(again, 0, 0, 100, 100, {1, 0, 0, 1});
+  blur(again, 10, 10, 20, 20, 4);
+  again.write(DrawOp::glyph, {40, 10, 10, 10, 1, 1, 1, 1, 0, 0, 1, 1, 0, 4});
+  box(again, 0, 50, 100, 50, {0, 1, 0, 1});
+  blur(again, 10, 60, 80, 30, 4);
+  again.write(DrawOp::glyph, {60, 10, 10, 10, 1, 1, 1, 1, 0, 0, 1, 1, 0, 4});
+  const auto &next = root.show(again, {7});
+  expect(near(next.at(50, 75), {0, 255, 0, 255}) && near(next.at(20, 20), red));
+  expect(next.at(45, 15) == white && next.at(65, 15) == white);
+  // Its copy follows the size of the surface.
+  Commit commit;
+  commit.sequence = ++root.sequence;
+  commit.size = {.width = 100, .height = 100, .pixelWidth = 200, .pixelHeight = 200};
+  commit.commands = plain.data;
+  root.compositor.receive(std::move(commit));
+  const auto &large = root.present(0);
+  expect(near(large.at(100, 100), mixed, 4) && large.at(97, 20) == red && large.at(102, 20) == blue);
+}
+
+/** An inner glow is brightest at its center, and stays inside its shape. */
+void innerGlows(Root &root) {
+  Writer frame;
+  frame.write(DrawOp::innerGlow, {10, 20, 60, 60, 1, 1, 1, 1, 30, 30, 10, 0, 0, 4096});
+  // The next one has another light, and a floor that never fades.
+  frame.write(DrawOp::innerGlow, {75, 20, 20, 60, 1, 1, 1, 1, 10, 0, 5, 0.5F, 0, 4096});
+  const auto &p = root.show(frame);
+  expect(near(p.at(40, 50), white, 3) && std::abs(p.at(50, 50)[3] - 155) < 12 && p.at(67, 50)[3] < 12);
+  expect(p.at(5, 50) == clear && p.at(40, 15) == clear && near(p.at(85, 75), {128, 128, 128, 128}, 2));
 }
 
 /** A layer can show on a surface of its own, and the picture leaves it out meanwhile. */
@@ -401,7 +465,8 @@ int main(int count, char **arguments) {
   if (!drawsAtAll())
     return 1;
   expect(live == 0);
-  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, apart, manyShapes}) {
+  for (const auto &test : {shapes, images, adoptsATexture, groups, clips, turnedClips, placement, backdrops, innerGlows,
+                           apart, manyShapes}) {
     {
       Root root;
       test(root);

@@ -41,13 +41,15 @@ Springs and other motion come from [native/engine/motion](../engine/motion), unc
   so that a browser can move a text field and the pixels around it together.
 - **A layer fades as a group.** Shapes that overlap inside it do not show through each other. One shape
   alone needs no extra pass.
+- **A backdrop is a copy.** The painter copies the pixels under a blurred shape, then draws the shape with
+  them. A layer that has drawn nothing yet copies what is below it. A layer with a backdrop fades each
+  shape on its own, as the browser's renderer does.
 
 ## Not drawn yet
 
-The painter draws every shape, image, glyph, glow, line and treated surface of the shared shaders. These
+The painter draws everything that the shared shaders can. These
 need more than that:
 
-- Backdrop blur and inner glow.
 - Text shaped by the platform (`textRun`). A frame that contains it is refused.
 - Timelines, state blends and values bound to motion inside a layer, such as the progress of a ring. Springs
   move a layer's position, scale, rotation and opacity.
@@ -66,7 +68,7 @@ npm run compositor:test -- --sanitize
 
 ## Compare pixels
 
-The same 11 scenes go through the renderer the package ships, the WebAssembly module and the native program.
+The same 13 scenes go through the renderer the package ships, the WebAssembly module and the native program.
 Two more, a spring and a scroll that bounces, go through the last two.
 
 ```sh

@@ -53,6 +53,8 @@ private:
     Rect uv{.left = 0, .top = 0, .right = 1, .bottom = 1};
     /** For an image or a glyph. */
     const Image *texture = nullptr;
+    /** The shader's u_light, for an inner glow or a backdrop. */
+    Color light{};
   };
   /** A layer drawn on its own texture first: to fade it as one, or to cut it with a soft edge. */
   struct Pass {
@@ -78,23 +80,30 @@ private:
   struct Content {
     Rect bounds;
     unsigned shapes = 0;
+    bool backdrop = false;
   };
 
   std::unique_ptr<Surface> surface_;
   gl::Functions gl_;
   unsigned program_ = 0;
-  int viewport_ = -1, time_ = -1;
+  int viewport_ = -1, time_ = -1, lightAt_ = -1;
   std::array<unsigned, 2> buffers_{};
   unsigned blank_ = 0;
   int maximumSize_ = 0;
   int width_ = 0, height_ = 0;
   std::vector<Target> targets_;
+  /** Whether anything is drawn on the surface, and on each target. */
+  std::vector<bool> painted_;
+  /** A copy of what a backdrop blurs, as large as the surface. */
+  unsigned snapshot_ = 0;
   std::size_t depth_ = 0;
   bool failed_ = false;
 
   std::vector<float> vertices_;
   std::size_t quads_ = 0;
   Rect clip_;
+  /** What u_light holds, and what the waiting quads need. */
+  Color light_{}, wantedLight_{};
   /** What the texture units hold, and what the waiting quads need: an image, then four atlases. */
   std::array<unsigned, 5> bound_{}, wanted_{};
   Counts counts_;
@@ -127,9 +136,12 @@ private:
 
   void begin(std::size_t depth);
   void emit(const Shape &shape, float alpha, const Rect &region);
+  /** Copies what is behind a backdrop. False if it cannot. */
+  bool copyBehind(const Shape &shape, const Rect &region);
   void quad(const Shape &shape, const Rect &outer, float top, float bottom, const Color &above, const Color &below);
   [[nodiscard]] float unit(unsigned texture);
   void image(unsigned texture);
+  void light(const Color &light);
   void clip(const Rect &rect);
   void scissor(const Rect &rect) const;
   void flush();

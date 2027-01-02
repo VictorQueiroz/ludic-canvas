@@ -84,7 +84,7 @@ function drawn(body: Float32Array, at: number): Box | undefined {
   }
   if (op === DrawOp.Glyph || op === DrawOp.Image) return { x: a, y: b, w: c, h: d };
   // A treated shape says how far it reaches over its box. One more pixel is for soft edges.
-  const tail = op === DrawOp.Gradient ? 14 : 11;
+  const tail = op === DrawOp.Gradient || op === DrawOp.InnerGlow || op === DrawOp.Backdrop ? 14 : 11;
   const treated = field(tail) >= 4096;
   const x = 1 + (treated ? field(tail + 5) : 0);
   const y = 1 + (treated ? field(tail + 6) : 0);
@@ -200,6 +200,14 @@ export function clocked(layers: Layers, id: number): boolean {
     )
       return true;
   return inside.some((child) => clocked(layers, child));
+}
+/** Whether something in a layer blurs what is behind it, which a canvas of its own does not have. */
+export function blurs(layers: Layers, id: number): boolean {
+  const layer = layers.get(id);
+  if (!layer) return false;
+  for (let at = 0; at < layer.body.length; at += DRAW_COMMAND_STRIDE)
+    if (layer.body[at] === DrawOp.Backdrop) return true;
+  return layer.inside.some((child) => blurs(layers, child));
 }
 /** Whether `inner` is the layer `outer`, or inside it. */
 export function within(layers: Layers, inner: number, outer: number): boolean {

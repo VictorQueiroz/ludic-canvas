@@ -14,6 +14,8 @@ export const DrawOp = {
   LayerOpen: 9,
   LayerReuse: 10,
   LayerClose: 11,
+  InnerGlow: 12,
+  Backdrop: 13,
 } as const;
 /** Where a layer's header holds what motion can change. */
 export const layerFields = {

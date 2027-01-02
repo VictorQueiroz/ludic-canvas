@@ -20,8 +20,9 @@ console.log(ui.rendererInfo);`}</Code>
         A moving layer that contains text fields is drawn on a canvas of its own, and the browser moves that canvas and
         the fields together. Typing, composition and the caret continue in a field that moves. The page moves such a
         layer, as before, while another visible part of the interface is drawn over it, while another layer inside it
-        that has fields moves as well, or if its canvas would need more than 16 MB. If its way leads under something
-        else, the fields and the pixels move separately, and can be a frame or two apart.
+        that has fields moves as well, if it has a <code>backdropBlur</code>, or if its canvas would need more than 16
+        MB. If its way leads under something else, the fields and the pixels move separately, and can be a frame or two
+        apart.
       </p>
       <p>
         The option uses canvas scrolling and cannot share your WebGL <code>context</code>. Scroll regions with a text

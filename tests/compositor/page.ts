@@ -35,7 +35,7 @@ function today() {
     textures.set(texture.handle, texture);
     return texture;
   });
-  const batch = new UiBatch(gl);
+  const batch = new UiBatch(gl, true);
   batch.setFonts([assets.font]);
   return scenes.map(({ time = 0, place, paint, motion }) => {
     if (motion) return null;

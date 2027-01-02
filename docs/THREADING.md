@@ -473,7 +473,7 @@ depend on them.
   reaches 18 steps at edges, for today's renderer as well.
 - **The download grew.** The module is 54 KB compressed, against 37 KB for the
   prototype with the same compiler options. It now draws images, lines, glows and
-  treated surfaces. Backdrop blur and inner glow will add more, and today's
+  treated surfaces. Backdrop blur and inner glow came later and add more, and today's
   renderer still ships beside it.
 - **OpenGL functions were global.** Two roots may use different libraries, so each
   painter has its own table.
@@ -570,8 +570,8 @@ The same Apple M3, headless, while other work kept it busy. WebKit was read from
 - **The canvas is released when the layer rests.** It costs the layer's size in pixels, at
   twice the size at most if the layer grows, and never more than 16 MB.
 - **The page still moves some layers with fields,** as before: under something else that is
-  drawn over them, inside or around another moving layer with the same field, or too large
-  for 16 MB. If only the way leads under something, the worker moves the layer without a
+  drawn over them, inside or around another moving layer with the same field, with a
+  backdrop blur, which needs the pixels behind it, or too large for 16 MB. If only the way leads under something, the worker moves the layer without a
   canvas of its own, and the two can be a frame or two apart.
 - **A coast through a canvas-scrolled region with fields stays on the page.** Its surface would
   need to hold everything that passes, which rarely fits in 16 MB.
