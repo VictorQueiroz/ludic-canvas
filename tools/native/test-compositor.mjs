@@ -45,6 +45,7 @@ await build({
 });
 for (const name of ['default-font.png', 'default-font.json'])
   await copyFile(join(root, 'assets', name), join(output, name));
+await copyFile(join(root, 'tests/native/host-closed.js'), join(output, 'host-closed.js'));
 
 const cache = join(root, '.toolchain/native');
 if (readdirSync(cache).some((name) => existsSync(join(cache, name, 'out/ludic/libskia.a')))) {
@@ -112,14 +113,19 @@ for (const name of builds) {
   const script = await run('ludic-script-test');
   strictEqual(script.status, 0, script.said);
   const host = 'ludic-compositor.app/Contents/MacOS/ludic-compositor';
-  const contract = await run(host, join(output, 'compositor-host.js'), '--test');
-  match(contract.stdout, /Compositor host contract passed/, contract.said);
-  match(
-    contract.stdout,
-    /Native app teardown: layouts=0 nodes=0 surfaces=0\nNative host cleanup: closed 0 windows/,
-    contract.said,
-  );
-  strictEqual(contract.status, 0, contract.said);
+  for (const [script, expected] of Object.entries({
+    'compositor-host': /Compositor host contract passed/,
+    'host-closed': /Closed windows passed/,
+  })) {
+    const contract = await run(host, join(output, `${script}.js`), '--test');
+    match(contract.stdout, expected, contract.said);
+    match(
+      contract.stdout,
+      /Native app teardown: layouts=0 nodes=0 surfaces=0\nNative host cleanup: closed 0 windows/,
+      contract.said,
+    );
+    strictEqual(contract.status, 0, contract.said);
+  }
   for (const [fixture, expected] of [
     ['host-text', /expected exit after text contract passed/],
     ['host-dispose-error', /expected error after surface disposal/],
@@ -132,5 +138,5 @@ for (const name of builds) {
     match(result.stderr, new RegExp(expected));
     match(result.stdout, /Native host cleanup: closed \d windows/);
   }
-  console.log(`${name}: scrolling, text, input, a busy application and recovery passed.`);
+  console.log(`${name}: scrolling, text, input, closed windows, a busy application and recovery passed.`);
 }
