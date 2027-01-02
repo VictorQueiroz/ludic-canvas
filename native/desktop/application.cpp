@@ -14,8 +14,8 @@ constexpr std::chrono::milliseconds patience{5000};
 
 /** A surface as the application's thread knows it. */
 struct Surface {
-  /** The window's own. The window goes only after this has. */
-  compositor::PictureRoot *root = nullptr;
+  /** Shared with the window, which its user can close before the application knows. */
+  std::shared_ptr<compositor::PictureRoot> root;
   std::shared_ptr<Extent> extent;
   std::shared_ptr<jsi::Function> listener;
   std::shared_ptr<const Nodes> nodes = std::make_shared<Nodes>();
@@ -70,6 +70,8 @@ private:
   bool deliver(Engine &engine, std::uint32_t id, const Event &event);
   void receive(Engine &engine, std::uint32_t id, const Event &event, std::uint64_t edit,
                const std::function<void()> &declined);
+  /** The user has closed a window that nobody listened to. */
+  void closed(Engine &engine, std::uint32_t id);
   bool focus(Engine &engine, const jsi::Value &target, const jsi::Value &node, bool select);
   template <class Function> static void bind(Engine &engine, const char *name, unsigned count, Function function) {
     engine.bind(name, count, [function](auto &rt, const auto &, const auto *args, std::size_t) -> jsi::Value {
@@ -120,6 +122,12 @@ void Application::receive(Engine &engine, std::uint32_t id, const Event &event, 
     desktop_.with(id, [declined](Window &) { declined(); });
 }
 
+void Application::closed(Engine &engine, std::uint32_t id) {
+  // It may listen by now.
+  deliver(engine, id, {{"type", "close"}});
+  surfaces_.erase(id);
+}
+
 void Application::quit(Engine &engine) {
   std::vector<std::uint32_t> ids;
   ids.reserve(surfaces_.size());
@@ -161,11 +169,12 @@ void Application::bindWindow(Engine &engine) {
                 receive(engine, id, event, edit, declined);
               });
             },
+        .closed = [this, id] { post([this, id](Engine &engine) { closed(engine, id); }); },
     };
     Surface made;
     desktop_.call([&] {
       auto &window = desktop_.open(id, options);
-      made.root = &window.root();
+      made.root = window.sharedRoot();
       made.extent = window.extent();
     });
     surfaces_.emplace(id, std::move(made));

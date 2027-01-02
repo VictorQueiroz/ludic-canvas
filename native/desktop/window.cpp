@@ -13,7 +13,7 @@ void add(Event &event, const Modifiers &modifiers) {
 }
 } // namespace
 
-Window::Window(const Options &options) : send_(options.send), closed_(options.closed), root_(options.pictures) {
+Window::Window(const Options &options) : send_(options.send), closed_(options.closed), root_(std::make_shared<compositor::PictureRoot>(options.pictures)) {
   extent_->width = options.width;
   extent_->height = options.height;
 }
@@ -47,14 +47,14 @@ bool Window::ahead(std::uint32_t key) const {
 
 compositor::Box Window::fieldBox(const Node &node) const {
   const double padding = node.number(tag::editorTextStylePadding, 10);
-  const auto at = root_.model().field(node.key()).value_or(
+  const auto at = root_->model().field(node.key()).value_or(
       compositor::Point{node.number(tag::x), node.number(tag::y)});
   return {at.x + padding, at.y + padding, std::max(0.0, node.number(tag::width) - (padding * 2)),
           std::max(0.0, node.number(tag::height) - (padding * 2))};
 }
 
 void Window::resized(double width, double height, double scale) {
-  root_.model().scale(scale);
+  root_->model().scale(scale);
   const std::scoped_lock lock(extent_->mutex);
   extent_->width = width;
   extent_->height = height;
@@ -70,11 +70,11 @@ bool Window::emit(Event event, std::uint64_t edit, std::function<void()> decline
 
 void Window::pointer(const Pointer &pointer) {
   const bool first = pointer.button == 0;
-  if (pointer.kind == Pointer::down && first && root_.model().press(pointer.at, root_.now()))
+  if (pointer.kind == Pointer::down && first && root_->model().press(pointer.at, root_->now()))
     return;
-  if (pointer.kind == Pointer::move && root_.drag(pointer.at))
+  if (pointer.kind == Pointer::move && root_->drag(pointer.at))
     return;
-  if (pointer.kind == Pointer::up && first && root_.model().release(root_.now()))
+  if (pointer.kind == Pointer::up && first && root_->model().release(root_->now()))
     return;
   constexpr std::array names{"pointerdown", "pointermove", "pointerup"};
   Event event{{"type", names.at(pointer.kind)},
@@ -84,13 +84,13 @@ void Window::pointer(const Pointer &pointer) {
               {"button", static_cast<double>(pointer.button)},
               {"pointerId", 1.0},
               {"pointerType", "mouse"},
-              {"timeStamp", root_.now()}};
+              {"timeStamp", root_->now()}};
   add(event, pointer.modifiers);
   emit(std::move(event));
 }
 
 void Window::wheel(const compositor::WheelTurn &turn, const Modifiers &modifiers) {
-  if (root_.wheel(turn))
+  if (root_->wheel(turn))
     return;
   Event event{{"type", "wheel"},          {"phase", "none"},
               {"momentumPhase", "none"},  {"x", turn.at.x},
@@ -157,9 +157,13 @@ void Window::focusByTool(std::uint32_t key) {
 
 bool Window::act(const std::string &name, const compositor::Point &at, double value) {
   if (name == "wheel")
-    return root_.wheel({.at = at, .down = value});
+    return root_->wheel({.at = at, .down = value});
   if (name == "type")
     return type(std::string(1, static_cast<char>(value)));
+  if (name == "close") {
+    closeRequested();
+    return true;
+  }
   if (name == "activate") {
     const auto button = std::ranges::find_if(*nodes_, [](const Node &node) { return node.text(tag::role) == "button"; });
     if (button != nodes_->end())

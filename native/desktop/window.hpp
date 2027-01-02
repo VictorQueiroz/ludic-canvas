@@ -47,7 +47,8 @@ public:
     double width = 0, height = 0;
     compositor::PictureOptions pictures;
     Send send;
-    /** The user has closed a window whose application does not listen. It must not destroy the window at once. */
+    /** The user has closed a window whose application does not listen. The window goes soon after, and waits for
+     * nobody. */
     std::function<void()> closed = nullptr;
   };
   explicit Window(const Options &options);
@@ -56,7 +57,9 @@ public:
   virtual ~Window() = default;
 
   // For any thread, while the window exists.
-  [[nodiscard]] compositor::PictureRoot &root() { return root_; }
+  [[nodiscard]] compositor::PictureRoot &root() { return *root_; }
+  /** For an application that can outlast the window: its user can close it at any time. */
+  [[nodiscard]] const std::shared_ptr<compositor::PictureRoot> &sharedRoot() const { return root_; }
   [[nodiscard]] const std::shared_ptr<Extent> &extent() const { return extent_; }
 
   // For the window's thread, as all that follows.
@@ -125,6 +128,6 @@ private:
   Edits typed_, seen_;
   std::uint32_t focused_ = 0;
   bool listens_ = false, syncing_ = false;
-  compositor::PictureRoot root_;
+  std::shared_ptr<compositor::PictureRoot> root_;
 };
 } // namespace lc::desktop

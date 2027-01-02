@@ -22,6 +22,7 @@ await bundleApplication(join(root, 'tests/native/compositor-host.tsx'), output, 
 await bundleApplication(join(root, 'tests/native/desktop-access.tsx'), output, 'desktop-access.js');
 for (const name of ['default-font.png', 'default-font.json'])
   await copyFile(join(root, 'assets', name), join(output, name));
+await copyFile(join(root, 'tests/native/host-closed.js'), join(output, 'host-closed.js'));
 
 /** @param {string} name */
 const angle = (name) => join(cache, 'angle', name);
@@ -69,16 +70,21 @@ for (const contract of ['ludic-script-test', 'compositor/root-contract']) {
   strictEqual(result.status, 0, result.said);
 }
 for (const [name, program, args] of hosts) {
-  const contract = await run(`${name}-contract`, program, ...args, join(output, 'compositor-host.js'), '--test');
-  match(contract.stdout, /Compositor host contract passed/, contract.said);
-  match(
-    contract.stdout,
-    /Native app teardown: layouts=0 nodes=0 surfaces=0\nNative host cleanup: closed 0 windows/,
-    contract.said,
-  );
-  // GLib reports the misuse of its own functions this way, and goes on.
-  doesNotMatch(contract.stderr, /CRITICAL|WARNING/, contract.said);
-  strictEqual(contract.status, 0, contract.said);
+  for (const [script, expected] of Object.entries({
+    'compositor-host': /Compositor host contract passed/,
+    'host-closed': /Closed windows passed/,
+  })) {
+    const contract = await run(`${name}-${script}`, program, ...args, join(output, `${script}.js`), '--test');
+    match(contract.stdout, expected, contract.said);
+    match(
+      contract.stdout,
+      /Native app teardown: layouts=0 nodes=0 surfaces=0\nNative host cleanup: closed 0 windows/,
+      contract.said,
+    );
+    // GLib reports the misuse of its own functions this way, and goes on.
+    doesNotMatch(contract.stderr, /CRITICAL|WARNING/, contract.said);
+    strictEqual(contract.status, 0, contract.said);
+  }
   for (const [fixture, expected] of Object.entries({
     'host-dispose-error': /expected error after surface disposal/,
     'host-startup-error': /expected host startup failure with live resources/,
@@ -91,7 +97,7 @@ for (const [name, program, args] of hosts) {
     match(result.stderr, expected, result.said);
     match(result.stdout, /Native host cleanup: closed \d windows/, result.said);
   }
-  console.log(`${name}: scrolling, input, text fields, a busy application and recovery passed.`);
+  console.log(`${name}: scrolling, input, text fields, closed windows, a busy application and recovery passed.`);
 }
 if (hosts.length > 1) {
   const access = join(root, 'tests/native/desktop-access.py');
