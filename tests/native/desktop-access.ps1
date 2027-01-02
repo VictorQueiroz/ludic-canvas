@@ -1,10 +1,10 @@
 # Acts on tests/native/desktop-access.tsx from outside, as an accessibility tool and as a user of Windows:
-# through UI Automation, and with input events of the system. Windows PowerShell has all that it needs.
+# through UI Automation, and with input events of the system. Windows PowerShell has all that it needs. It uses the
+# COM interfaces of UI Automation, as screen readers do: .NET's own client does not know Windows' text fields here.
 #
 #   powershell -File desktop-access.ps1 <ludic-desktop.exe> <desktop-access.js>
 param([string]$Program, [string]$Bundle)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Concurrent;
@@ -35,6 +35,90 @@ public class Listener {
     process.ErrorDataReceived += (sender, line) => { if (line.Data != null) Lines.Enqueue("error: " + line.Data); };
   }
 }
+// Each has its methods in the order of uiautomationclient.h. What is not used has only its place.
+[ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAutomation {
+  void _1(); void _2(); void _3();
+  IElement ElementFromHandle(IntPtr window);
+  void _5(); void _6(); void _7(); void _8(); void _9(); void _10(); void _11(); void _12();
+  void _13(); void _14(); void _15(); void _16(); void _17(); void _18();
+  [return: MarshalAs(UnmanagedType.IUnknown)] object CreateTrueCondition();
+  void _20();
+  [return: MarshalAs(UnmanagedType.IUnknown)] object CreatePropertyCondition(int property, object value);
+}
+[ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IElements {
+  int Length();
+  IElement GetElement(int index);
+}
+[ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IElement {
+  void _1(); void _2();
+  IElement FindFirst(int scope, [MarshalAs(UnmanagedType.IUnknown)] object condition);
+  IElements FindAll(int scope, [MarshalAs(UnmanagedType.IUnknown)] object condition);
+  void _5(); void _6(); void _7();
+  object GetCurrentPropertyValue(int property);
+  void _9(); void _10(); void _11(); void _12(); void _13();
+  [return: MarshalAs(UnmanagedType.IUnknown)] object GetCurrentPattern(int pattern);
+}
+[ComImport, Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IInvoke {
+  void Invoke();
+}
+[ComImport, Guid("94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IToggle {
+  void Toggle();
+}
+[ComImport, Guid("59213f4f-7346-49e5-b120-80555987a148"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IRange {
+  void SetValue(double value);
+}
+[ComImport, Guid("a94cd8b1-0844-4cd6-9d2d-640537ab39e9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IValue {
+  void SetValue([MarshalAs(UnmanagedType.BStr)] string value);
+}
+public class Element {
+  const int descendants = 4;
+  static readonly IAutomation automation = (IAutomation)Activator.CreateInstance(
+    Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e")));
+  readonly IElement element;
+  Element(IElement element) { this.element = element; }
+  public static Element Of(IntPtr window) { return new Element(automation.ElementFromHandle(window)); }
+  /** The first one inside with this name, or null. */
+  public Element Find(string name) {
+    IElement found = element.FindFirst(descendants, automation.CreatePropertyCondition(30005, name));
+    return found == null ? null : new Element(found);
+  }
+  public string All() {
+    IElements all = element.FindAll(descendants, automation.CreateTrueCondition());
+    string[] names = new string[all.Length()];
+    for (int at = 0; at < names.Length; at++) {
+      Element each = new Element(all.GetElement(at));
+      names[at] = each.Kind + " '" + each.Get(30005) + "'";
+    }
+    return String.Join(", ", names);
+  }
+  object Get(int property) { return element.GetCurrentPropertyValue(property); }
+  T Pattern<T>(int pattern) where T : class {
+    T found = element.GetCurrentPattern(pattern) as T;
+    if (found == null) throw new InvalidOperationException(Get(30005) + " has no pattern " + pattern);
+    return found;
+  }
+  public int Kind { get { return (int)Get(30003); } }
+  public bool Enabled { get { return (bool)Get(30010); } }
+  public bool Focused { get { return (bool)Get(30008); } }
+  /** Left, top, width and height, in pixels of the screen. */
+  public double[] Box { get { return (double[])Get(30001); } }
+  public double Value { get { return (double)Get(30047); } }
+  public double Least { get { return (double)Get(30049); } }
+  public double Most { get { return (double)Get(30050); } }
+  public bool On { get { return (int)Get(30086) == 1; } }
+  public string Text { get { return (string)Get(30045); } }
+  public void Press() { Pattern<IInvoke>(10000).Invoke(); }
+  public void Toggle() { Pattern<IToggle>(10015).Toggle(); }
+  public void Slide(double value) { Pattern<IRange>(10003).SetValue(value); }
+  public void Write(string value) { Pattern<IValue>(10002).SetValue(value); }
+}
 '@
 # Per monitor, as the host: otherwise Windows would give both other coordinates.
 [void][Input]::SetProcessDpiAwarenessContext([IntPtr]-4)
@@ -48,38 +132,27 @@ function Wait([string]$what, [scriptblock]$done) {
   $end = (Get-Date).AddSeconds($limit)
   while ((Get-Date) -lt $end) {
     $result = $null
+    $failed = ''
     # An element can go while it is read.
-    try { $result = & $done } catch [System.Windows.Automation.ElementNotAvailableException] { }
+    try { $result = & $done } catch { $failed = " ($_)" }
     if ($result) { return $result }
     Start-Sleep -Milliseconds 50
   }
-  Check $false $what
+  Check $false "$what$failed"
 }
 function Heard([string]$line, [int]$times = 1) {
   [void](Wait "$line, $times times" { @((Said) | Where-Object { $_ -ceq $line }).Count -ge $times })
 }
 function Find([string]$name) {
-  $wanted = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
-  try { Wait "an element $name" { $top.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $wanted) } }
-  catch {
-    $all = $top.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    throw "$_ It has: $(@($all | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" }) -join ', ')"
-  }
+  try { Wait "an element $name" { $top.Find($name) } } catch { throw "$_ It has: $($top.All())" }
 }
-function Pattern($element, $pattern) { $element.GetCurrentPattern($pattern::Pattern) }
 function Click([string]$name) {
-  $box = (Find $name).Current.BoundingRectangle
-  Check ($box.Width -gt 0 -and $box.Height -gt 0) "a place for $name"
-  [Input]::Move([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
+  $left, $above, $width, $height = (Find $name).Box
+  Check ($width -gt 0 -and $height -gt 0) "a place for $name"
+  [Input]::Move([int]($left + $width / 2), [int]($above + $height / 2))
   [Input]::Click()
 }
 function Keys([string]$letters) { foreach ($each in $letters.ToUpperInvariant().ToCharArray()) { [Input]::Key([byte]$each) } }
-
-$invoke = [System.Windows.Automation.InvokePattern]
-$toggle = [System.Windows.Automation.TogglePattern]
-$range = [System.Windows.Automation.RangeValuePattern]
-$text = [System.Windows.Automation.ValuePattern]
-$types = [System.Windows.Automation.ControlType]
 
 $start = New-Object System.Diagnostics.ProcessStartInfo($Program, "`"$Bundle`"")
 $start.UseShellExecute = $false
@@ -94,28 +167,29 @@ $application.BeginErrorReadLine()
 try {
   Heard 'ready'
   $window = Wait 'the window' { $application.Refresh(); $application.MainWindowHandle }
-  $top = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+  $top = [Element]::Of($window)
 
   # As an accessibility tool.
   $button = Find 'Press'
-  Check ($button.Current.ControlType -eq $types::Button) 'a button'
-  (Pattern $button $invoke).Invoke()
+  Check ($button.Kind -eq 50000) 'a button'
+  $button.Press()
   Heard 'pressed'
-  Check (-not (Find 'Off').Current.IsEnabled) 'a disabled button'
-  $switch = Pattern (Find 'Wind') $toggle
-  Check ($switch.Current.ToggleState -eq 'Off') 'a switch that is off'
+  Check (-not (Find 'Off').Enabled) 'a disabled button'
+  $switch = Find 'Wind'
+  Check (-not $switch.On) 'a switch that is off'
   $switch.Toggle()
   Heard 'wind true'
-  [void](Wait 'the switch on' { $switch.Current.ToggleState -eq 'On' })
-  $slider = Pattern (Find 'Level') $range
-  Check ($slider.Current.Minimum -eq 0 -and $slider.Current.Maximum -eq 10 -and $slider.Current.Value -eq 3) 'a slider from 0 to 10 at 3'
-  $slider.SetValue(9)
+  [void](Wait 'the switch on' { $switch.On })
+  $slider = Find 'Level'
+  Check ($slider.Least -eq 0 -and $slider.Most -eq 10 -and $slider.Value -eq 3) 'a slider from 0 to 10 at 3'
+  $slider.Slide(9)
   Heard 'level 4'
-  [void](Wait "the slider's value" { $slider.Current.Value -eq 4 })
+  [void](Wait "the slider's value" { $slider.Value -eq 4 })
   $name = Find 'Name'
-  Check ($name.Current.ControlType -eq $types::Edit) 'a text field'
-  (Pattern $name $text).SetValue('ada')
+  Check ($name.Kind -eq 50004) 'a text field'
+  $name.Write('ada')
   Heard 'name ada'
+  [void](Wait "the field's text" { $name.Text -ceq 'ada' })
 
   # As a user.
   [void][Input]::SetForegroundWindow($window)
@@ -123,12 +197,12 @@ try {
   Click 'Press'
   Heard 'pressed' 2
   Click 'Name'
-  [void](Wait "the field's focus" { (Find 'Name').Current.HasKeyboardFocus })
+  [void](Wait "the field's focus" { (Find 'Name').Focused })
   [Input]::Key(0x23) # End
   Keys ' l'
   Heard 'name ada l'
   [Input]::Key(9) # Tab
-  [void](Wait 'the focus in the notes' { (Find 'Notes').Current.HasKeyboardFocus })
+  [void](Wait 'the focus in the notes' { (Find 'Notes').Focused })
   Keys 'a'
   [Input]::Key(13) # Enter
   Keys 'b'
@@ -140,11 +214,11 @@ try {
   Check (@((Said) | Where-Object { $_.StartsWith('notes ') })[-1] -ceq 'notes "a\nb"') 'no more than three characters'
   # A press leaves the focus with the canvas. Tab goes to the first control from there, which takes keys too.
   [Input]::Key(9)
-  [void](Wait "the button's focus" { (Find 'Press').Current.HasKeyboardFocus })
+  [void](Wait "the button's focus" { (Find 'Press').Focused })
   Keys ' '
   Heard 'pressed' 3
-  $box = (Find 'Rows').Current.BoundingRectangle
-  [Input]::Move([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
+  $left, $above, $width, $height = (Find 'Rows').Box
+  [Input]::Move([int]($left + $width / 2), [int]($above + $height / 2))
   [Input]::Wheel(-1)
   [void](Wait 'the rows scroll' { (Said) | Where-Object { $_.StartsWith('scrolled ') } })
   [void]$application.CloseMainWindow()
