@@ -55,6 +55,16 @@ describe('field lines', () => {
     const tall = `e${'\u0301'.repeat(100)}`;
     expect(wrapped(`${tall}${tall}x`, { width: 30 })).toEqual([tall, tall, 'x']);
   });
+  it('reach the end of a row that goes on in the next one', () => {
+    const layout = new FieldLayout('abcdefghijklmnopqrst', shape);
+    expect(layout.offset(100, 0)).toBe(10);
+    expect(layout.offset(0, 1)).toBe(10);
+    // One place in the text shows at either end of the break.
+    expect([layout.ends(10, 0), layout.ends(10, 1), layout.ends(9, 0), layout.ends(20, 1)]).toEqual([
+      ...[true, false, false, false],
+    ]);
+    expect([layout.lineOf(10), layout.lineOf(10, true), layout.lineOf(9, true)]).toEqual([1, 0, 0]);
+  });
   it('put text after a tab at the next stop', () => {
     const tabbed = { ...shape, width: 300, tab: [80, 5] as const };
     const parts = (text: string, more?: Partial<FieldShape>) => {
@@ -106,7 +116,9 @@ describe('field places', () => {
     expect(layout.offset(14, 0)).toBe(1);
     expect(layout.offset(16, 0)).toBe(2);
     // Past the end of a wrapped line, before the next one.
-    expect(layout.offset(500, 0)).toBe(10);
+    // Behind the space that hangs past the edge, and no further.
+    expect(layout.offset(104, 0)).toBe(10);
+    expect(layout.offset(500, 0)).toBe(11);
     expect(layout.offset(500, 9)).toBe(16);
     expect(layout.offset(20, -3)).toBe(2);
   });

@@ -138,9 +138,17 @@ export class FieldLayout {
       return start + length;
     }
   }
-  lineOf(offset: number) {
-    const index = this.lines.findLastIndex((line) => line.start <= offset);
-    return Math.max(0, index);
+  /** The row that a place is on. Where a row goes on in the next one it is on both, and `before` takes the first. */
+  lineOf(offset: number, before = false) {
+    const index = Math.max(
+      0,
+      this.lines.findLastIndex((line) => line.start <= offset),
+    );
+    return before && this.ends(offset, index - 1) ? index - 1 : index;
+  }
+  /** Whether a place is where a row goes on in the next one. */
+  ends(offset: number, row: number) {
+    return this.lines[row]?.end === offset && this.lines[row + 1]?.start === offset;
   }
   /** Distance of the place before `offset` from the left of the content box. */
   x(offset: number, index = this.lineOf(offset)) {
@@ -157,8 +165,6 @@ export class FieldLayout {
     const stops = [line.start];
     for (const { index: at, segment } of graphemes.segment(this.text.slice(line.start, line.end)))
       stops.push(line.start + at + segment.length);
-    // A wrapped line ends where the next one starts, which is where the caret would show.
-    if (stops.length > 1 && this.lines[index + 1]?.start === line.end) stops.pop();
     const sign = this.#shape.rtl ? -1 : 1;
     let low = 0;
     let high = stops.length - 1;

@@ -15,6 +15,8 @@ interface Entry {
   draft: string;
   start: number;
   end: number;
+  /** The caret shows at the end of a row that goes on in the next one, not at the start of that. */
+  before: boolean;
   backward: boolean;
   scroll: [x: number, y: number];
   composing: boolean;
@@ -106,6 +108,8 @@ export class EditorManager {
   /** Counts loaded web fonts: text measured before one arrived is measured again. */
   #fonts = 0;
   #caret = true;
+  /** The last key went to the end of a row. */
+  #toEnd = false;
   #blink: ReturnType<typeof setInterval> | undefined;
   #pull: ReturnType<typeof setInterval> | undefined;
   #drag: { id: number; node: HostNode; from: [number, number]; unit: Unit } | undefined;
@@ -186,9 +190,13 @@ export class EditorManager {
       );
     };
     on('keydown', (node, _, event) => {
+      this.#toEnd = event.key === 'End' || (event.metaKey && event.key === 'ArrowRight');
       if (editorTakesScroll(event)) interruptScrollPath(node);
     });
-    on('pointerdown', (node) => interruptScrollPath(node));
+    on('pointerdown', (node) => {
+      this.#toEnd = false;
+      interruptScrollPath(node);
+    });
     on('input', (node, entry) => {
       interruptScrollPath(node);
       this.#activity();
@@ -284,7 +292,7 @@ export class EditorManager {
         element.setSelectionRange(start, end, backward ? 'backward' : 'forward');
     }
     if (start === entry.start && end === entry.end && (backward === entry.backward || start === end)) return false;
-    Object.assign(entry, { start, end, backward, follow: true });
+    Object.assign(entry, { start, end, backward, before: this.#toEnd, follow: true });
     return true;
   }
   /** The edge of the character around a place, on the way there from another one. */
@@ -472,7 +480,9 @@ export class EditorManager {
     const look = this.#look(node);
     const lines = this.#lines(node, entry, look);
     const [left, top] = this.#origin(node, entry, look);
-    const offset = lines.offset(x - left, (y - top) / look.height);
+    const row = Math.max(0, (y - top) / look.height);
+    const offset = lines.offset(x - left, row);
+    entry.before = lines.ends(offset, Math.floor(row));
     if (node.props.editor?.type !== 'password') return offset;
     // A character can take several dots, and the caret cannot go between them.
     const inside = graphemes.segment(entry.draft).containing(offset);
@@ -664,7 +674,7 @@ export class EditorManager {
   #reveal(node: HostNode, entry: Entry, look: Look) {
     const lines = this.#lines(node, entry, look);
     const caret = entry.backward ? entry.start : entry.end;
-    const row = lines.lineOf(caret);
+    const row = lines.lineOf(caret, entry.before);
     const show = (at: number, size: number, from: number, room: number) =>
       at < from ? at : at + size > from + room ? at + size - room : from;
     const [x, y] = entry.scroll;
@@ -707,7 +717,7 @@ export class EditorManager {
     const shows = [
       ...[text, hint, width, height, pixelWidth, pixelHeight, ...scroll, props.textStyle?.textAlign, props.dir],
       ...[look.font, look.size, look.height, look.spacing, look.padding, look.color, this.#fonts, props.multiline],
-      ...[marked && start, marked && end, caret && end, composing && composed, composing && end],
+      ...[marked && start, marked && end, caret && end, entry.before, composing && composed, composing && end],
     ];
     if (entry.picture && same(entry.picture.shows, shows)) return;
     entry.picture ??= this.#picture(this.images);
@@ -762,7 +772,7 @@ export class EditorManager {
       for (const [x, row, wide] of lines.range(Math.min(composed, end), end))
         context.fillRect(left + x, baseline + row * look.height + descent / 2, wide, 1);
     if (caret) {
-      const row = lines.lineOf(end);
+      const row = lines.lineOf(end, entry.before);
       const tall = Math.min(look.height, ascent + descent);
       context.fillRect(
         Math.min(left + lines.x(end, row), width - look.padding),
@@ -789,6 +799,7 @@ export class EditorManager {
       draft,
       start: draft.length,
       end: draft.length,
+      before: false,
       backward: false,
       scroll: [0, 0],
       composing: false,

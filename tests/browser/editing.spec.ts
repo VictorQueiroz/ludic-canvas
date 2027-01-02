@@ -15,6 +15,8 @@ declare global {
     detachedEditor: Element;
     /** Where the last text that was drawn ends, and the last rectangle starts. */
     inked: { text: number; rect: number };
+    /** Where the caret was drawn last. */
+    caret: number[];
   }
 }
 
@@ -610,6 +612,42 @@ test('the caret follows the drawn letters where a canvas cannot space them itsel
   await last.fill('AVAVAVAV');
   await last.press('End');
   await expect.poll(() => page.evaluate(() => window.inked.rect - window.inked.text)).toBeCloseTo(3, 1);
+});
+
+test('the caret shows at the end of a wrapped row that it was sent to', async ({ page, browserName }) => {
+  await page.evaluate(() => {
+    const { fillRect } = CanvasRenderingContext2D.prototype;
+    window.caret = [];
+    CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+      if (width === 1) window.caret = [x, y];
+      fillRect.call(this, x, y, width, height);
+    };
+  });
+  const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });
+  await notes.fill('m'.repeat(200));
+  const typing = await notes.typing();
+  await typing.evaluate((input) => {
+    if (input instanceof HTMLTextAreaElement) input.setSelectionRange(0, 0);
+  });
+  await expect(notes).toHaveInfo({ selection: [0, 0], scroll: [0, 0] });
+  const caret = () => page.evaluate(() => window.caret);
+  await expect.poll(async () => (await caret())[1]).toBeLessThan(20);
+  const [left = 0, top = 0] = await caret();
+  await page.keyboard.press(browserName === 'webkit' ? 'Meta+ArrowRight' : 'End');
+  await expect.poll(async () => (await caret())[0]).toBeGreaterThan(left + 50);
+  expect((await caret())[1]).toBe(top);
+  const [end = 0] = (await notes.info()).selection ?? [];
+  // The same place, from where the next row starts.
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await expect(notes).toHaveInfo({ selection: [end, end] });
+  await expect.poll(async () => (await caret())[1]).toBeGreaterThan(top);
+  const box = await notes.boundingBox();
+  await page.mouse.click(box.x + box.width - 4, box.y + 20);
+  await expect(notes).toHaveInfo({ selection: [end, end] });
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  // There the browser places it, and does not tell on which row.
+  if (!coarse) await expect.poll(async () => (await caret())[1]).toBe(top);
 });
 
 test('a wheel that counts in pages scrolls a field by its height', async ({ page }) => {
