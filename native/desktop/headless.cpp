@@ -11,18 +11,8 @@ using namespace lc::desktop;
 
 class HiddenWindow final : public Window {
 public:
-  /** Runs work when a display would be ready for the next picture. */
-  using Display = std::function<void(std::function<void()>)>;
-  HiddenWindow(const Options &options, Display display) : Window(options), display_(std::move(display)) {
-    resized(options.width, options.height, 1);
-  }
+  explicit HiddenWindow(const Options &options) : Window(options) { resized(options.width, options.height, 1); }
   void refresh() override { std::ignore = root().take(); }
-  void awaitRefresh() override {
-    display_([shared = std::weak_ptr(sharedRoot())] {
-      if (const auto root = shared.lock())
-        root->refreshed();
-    });
-  }
   void cursor(const std::string & /*name*/) override {}
   void announce(const std::string & /*text*/) override {}
   bool type(const std::string &text) override {
@@ -55,7 +45,6 @@ protected:
   void focusField(std::uint32_t /*key*/, bool /*select*/) override {}
 
 private:
-  Display display_;
   std::map<std::uint32_t, std::string> fields_;
 };
 
@@ -117,8 +106,12 @@ protected:
     changed_.notify_one();
   }
   std::unique_ptr<Window> make(const Window::Options &options) override {
-    return std::make_unique<HiddenWindow>(options, [this](std::function<void()> work) {
-      schedule(std::chrono::milliseconds(16), std::move(work));
+    return std::make_unique<HiddenWindow>(options);
+  }
+  void awaitRefresh(std::uint32_t /*id*/, std::weak_ptr<lc::compositor::PictureRoot> root) override {
+    schedule(std::chrono::milliseconds(16), [root = std::move(root)] {
+      if (const auto found = root.lock())
+        found->refreshed();
     });
   }
 

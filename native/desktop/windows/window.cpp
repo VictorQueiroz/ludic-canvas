@@ -143,8 +143,7 @@ std::uint32_t mix(std::uint32_t under, double gray, double alpha) {
 }
 } // namespace
 
-Win32Window::Win32Window(const Options &options, DisplayClock &clock)
-    : Window(options), clock_(clock), cursor_(LoadCursorW(nullptr, IDC_ARROW)) {
+Win32Window::Win32Window(const Options &options) : Window(options), cursor_(LoadCursorW(nullptr, IDC_ARROW)) {
   auto *const program = GetModuleHandleW(nullptr);
   constexpr const wchar_t *name = L"LudicWindow";
   static const ATOM kind = [&] {

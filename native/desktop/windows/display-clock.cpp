@@ -35,10 +35,10 @@ DisplayClock::~DisplayClock() {
   thread_.join();
 }
 
-void DisplayClock::ask(const std::shared_ptr<compositor::PictureRoot> &root) {
+void DisplayClock::ask(std::weak_ptr<compositor::PictureRoot> root) {
   {
     const std::scoped_lock lock(mutex_);
-    asked_.emplace_back(root);
+    asked_.push_back(std::move(root));
   }
   changed_.notify_one();
 }

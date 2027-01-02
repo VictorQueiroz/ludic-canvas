@@ -26,7 +26,10 @@ private:
 };
 
 PictureRoot::PictureRoot(PictureOptions options) : clock_(options.clock) {
-  ThreadOptions pace{.interval = longestWait, .clock = clock_, .ask = options.ask};
+  ThreadOptions pace{.interval = longestWait, .clock = clock_};
+  // Nothing is asked before the first message, and so not before someone owns this.
+  if (options.ask)
+    pace.ask = [this, ask = options.ask] { ask(weak_from_this()); };
   executor_ = std::make_unique<ThreadExecutor>([this, options = std::move(options)] { return open(options); },
                                                std::move(pace));
 }

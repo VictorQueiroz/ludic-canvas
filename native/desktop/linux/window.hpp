@@ -16,7 +16,8 @@ public:
   ~GtkHostWindow() override;
 
   void refresh() override;
-  void awaitRefresh() override;
+  /** Calls `refreshed` of `root()` at the next frame of the display. */
+  void awaitRefresh();
   void cursor(const std::string &name) override;
   void announce(const std::string &text) override;
   bool type(const std::string &text) override;

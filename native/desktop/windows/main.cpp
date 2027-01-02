@@ -4,6 +4,7 @@
 //   ludic-desktop                     runs app.hbc beside the program
 //   ludic-desktop <bundle> [--test]   another application, with functions for its tests
 #include "desktop/desktop.hpp"
+#include "display-clock.hpp"
 #include "text.hpp"
 #include "window.hpp"
 
@@ -123,7 +124,11 @@ protected:
     wake();
   }
   std::unique_ptr<Window> make(const Window::Options &options) override {
-    return std::make_unique<Win32Window>(options, clock_);
+    return std::make_unique<Win32Window>(options);
+  }
+  // Not through the main thread, which may be busy with the last picture.
+  void awaitRefresh(std::uint32_t /*id*/, std::weak_ptr<lc::compositor::PictureRoot> root) override {
+    clock_.ask(std::move(root));
   }
 
 private:

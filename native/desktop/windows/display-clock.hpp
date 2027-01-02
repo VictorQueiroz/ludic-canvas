@@ -18,7 +18,7 @@ public:
   DisplayClock &operator=(const DisplayClock &) = delete;
   ~DisplayClock();
   /** Calls `refreshed` once at the next refresh, if the root still exists. */
-  void ask(const std::shared_ptr<compositor::PictureRoot> &root);
+  void ask(std::weak_ptr<compositor::PictureRoot> root);
 
 private:
   std::mutex mutex_;

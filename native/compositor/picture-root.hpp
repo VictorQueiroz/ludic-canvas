@@ -8,6 +8,7 @@
 #include <string>
 
 namespace lc::compositor {
+class PictureRoot;
 struct Picture {
   int width = 0, height = 0;
   /** RGBA rows from the top, premultiplied. */
@@ -18,14 +19,15 @@ struct PictureOptions {
   std::string egl, gles;
   /** The clock of every message, in milliseconds. */
   std::function<double()> clock;
-  /** Asks the window to call `refreshed` once, at the next refresh of its display. Called on the compositor's
+  /** Asks for one call of the root's `refreshed`, at the next refresh of its display. Called on the compositor's
    * thread. It must not block. */
-  std::function<void()> ask = nullptr;
+  std::function<void(std::weak_ptr<PictureRoot> root)> ask = nullptr;
   /** Called on the compositor's thread for every new picture. It must not block. */
   std::function<void()> arrived = nullptr;
 };
 
-class PictureRoot {
+/** Make it with `std::make_shared`. */
+class PictureRoot : public std::enable_shared_from_this<PictureRoot> {
 public:
   explicit PictureRoot(PictureOptions options);
   PictureRoot(const PictureRoot &) = delete;
