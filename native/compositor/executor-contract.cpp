@@ -304,8 +304,9 @@ double now() {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-/** With an interval, motion needs nothing from the thread that started it, and ends by itself. */
-void paced() {
+/** With an interval, motion needs nothing from the thread that started it, and ends by itself. That also holds when
+ * no display answers. */
+void paced(const std::function<void()> &ask) {
   Log log;
   std::mutex mutex;
   std::condition_variable changed;
@@ -318,7 +319,7 @@ void paced() {
   };
   executor = std::make_unique<ThreadExecutor>(
       [&log] { return std::make_unique<Recorder>(log); },
-      ThreadOptions{.notify = notify, .interval = std::chrono::milliseconds(4), .clock = now});
+      ThreadOptions{.notify = notify, .interval = std::chrono::milliseconds(4), .clock = now, .ask = ask});
   Commit commit;
   commit.sequence = 1;
   commit.time = now();
@@ -377,6 +378,50 @@ void manyThreads() {
   expect(accepted == count);
 }
 
+/** Each refresh of the display brings one picture, and none is asked for at rest. */
+void followed() {
+  Log log;
+  std::mutex mutex;
+  std::condition_variable changed;
+  std::size_t asked = 0;
+  const auto ask = [&] {
+    const std::scoped_lock lock(mutex);
+    asked++;
+    changed.notify_one();
+  };
+  // A wait that only a failing build reaches.
+  constexpr std::chrono::seconds limit{20};
+  ThreadExecutor executor([&log] { return std::make_unique<Recorder>(log); },
+                          ThreadOptions{.interval = limit, .clock = now, .ask = ask});
+  const auto waits = [&](std::size_t count) {
+    std::unique_lock lock(mutex);
+    return changed.wait_for(lock, limit / 2, [&] { return asked >= count; }) && asked == count;
+  };
+  Commit commit;
+  commit.sequence = 1;
+  commit.time = now();
+  commit.commands = layer().data;
+  commit.animations = {slide(50)};
+  executor.post(std::move(commit));
+  // The first picture after a rest comes at once.
+  for (std::size_t count = 1; count <= 5; count++) {
+    expect(waits(count));
+    executor.finish();
+    expect(log.shown.size() == count);
+    executor.refreshed();
+  }
+  // The spring has ended by then.
+  expect(waits(6));
+  std::this_thread::sleep_for(std::chrono::seconds(1));
+  for (int turn = 0; turn < 3; turn++) {
+    executor.refreshed();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  executor.finish();
+  const std::scoped_lock lock(mutex);
+  expect(asked <= 8 && log.shown.back().x == 50);
+}
+
 /** Destroying an executor ends its thread at once, with messages still waiting. */
 void teardown() {
   for (int turn = 0; turn < 50; turn++) {
@@ -397,7 +442,9 @@ void teardown() {
 int main() {
   for (const auto &test : {refusedCommits, springs, reducedMotion, scrolling, images, lostContext})
     everywhere(test);
-  paced();
+  paced(nullptr);
+  paced([] {});
+  followed();
   manyThreads();
   teardown();
   if (lc::test::failures == 0)

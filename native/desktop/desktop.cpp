@@ -40,6 +40,7 @@ void Desktop::with(std::uint32_t id, std::function<void(Window &)> work) {
 
 Window &Desktop::open(std::uint32_t id, Window::Options options) {
   options.pictures.arrived = [this, id] { with(id, [](Window &window) { window.refresh(); }); };
+  options.pictures.ask = [this, id] { with(id, [](Window &window) { window.awaitRefresh(); }); };
   options.closed = [this, id, closed = std::move(options.closed)] {
     if (closed)
       closed();

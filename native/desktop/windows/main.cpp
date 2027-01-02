@@ -123,11 +123,12 @@ protected:
     wake();
   }
   std::unique_ptr<Window> make(const Window::Options &options) override {
-    return std::make_unique<Win32Window>(options);
+    return std::make_unique<Win32Window>(options, clock_);
   }
 
 private:
   std::filesystem::path directory_;
+  DisplayClock clock_;
   HWND work_ = nullptr;
   std::mutex mutex_;
   std::deque<std::function<void()>> waiting_;

@@ -44,10 +44,19 @@ void ThreadExecutor::finish() {
   handled_.wait(lock, [this, target = postCount_] { return handledCount_ >= target; });
 }
 
+void ThreadExecutor::refreshed() {
+  {
+    const std::scoped_lock lock(mutex_);
+    refreshed_ = true;
+  }
+  posted_.notify_one();
+}
+
 void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) {
   Compositor compositor(open());
   const bool paced = options.interval.count() > 0 && options.clock;
   auto next = Clock::now();
+  bool asked = false, refresh = false;
   std::vector<Message> batch;
   for (;;) {
     auto results = compositor.drain();
@@ -63,9 +72,13 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
     batch.clear();
 
     const bool due = paced && compositor.due();
+    if (due && options.ask && !asked) {
+      asked = true;
+      options.ask();
+    }
     {
       std::unique_lock lock(mutex_);
-      const auto ready = [this] { return stopping_ || !waiting_.empty(); };
+      const auto ready = [this] { return stopping_ || refreshed_ || !waiting_.empty(); };
       if (due)
         posted_.wait_until(lock, next, ready);
       else
@@ -73,12 +86,15 @@ void ThreadExecutor::run(const OpenPainter &open, const ThreadOptions &options) 
       if (stopping_)
         return;
       std::swap(batch, waiting_);
+      refresh = std::exchange(refreshed_, false);
     }
+    if (refresh)
+      asked = false;
     receiveAll(compositor, batch);
-    if (const auto now = Clock::now(); paced && compositor.due() && now >= next) {
+    if (const auto now = Clock::now(); paced && compositor.due() && (refresh || now >= next)) {
       compositor.receive(Present{options.clock()});
       // A late picture starts a new rhythm instead of a burst.
-      next = std::max(next + options.interval, now);
+      next = options.ask ? now + options.interval : std::max(next + options.interval, now);
     }
   }
 }

@@ -129,6 +129,7 @@ GTK is only in `native/desktop/linux`. The rest of `native/desktop` is plain C++
   cannot drift apart.
 - Accessibility tools see one GTK widget for each semantic node, through AT-SPI. They can press buttons, move
   sliders and edit text.
+- Pictures follow GTK's frame clock, which follows the display. A hidden window gets four in a second.
 - Each finished picture is copied from the graphics card to memory, and GTK copies it back. That costs time
   which grows with the window. Sharing it without a copy is future work.
 - Text comes from font atlases. `nativeText` is not available.
@@ -159,6 +160,8 @@ three libraries, which take 10.2 MB. Programs need Microsoft's Visual C++ runtim
   shows opaque in them, and a field does not take the opacity of its node.
 - Accessibility tools see the semantic nodes through UI Automation. Text fields describe themselves, and come after
   the other nodes of the window.
+- Pictures follow the clock that Windows 11 has for its displays, or `DwmFlush` before that. Scrollbars still fade
+  on a timer.
 - Pictures are copied through memory, and `nativeText` is not available, as on Linux.
 
 `npm run native:test:desktop` needs a logged-in session. The `native-windows` CI job runs it, with real input events

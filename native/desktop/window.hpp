@@ -71,6 +71,8 @@ public:
   void moveFocus(std::uint32_t key, bool select);
   /** A picture waits in `root()`. Its fields move when it is taken. */
   virtual void refresh() = 0;
+  /** Calls `refreshed` of `root()` once, when the display is ready for another picture. */
+  virtual void awaitRefresh() = 0;
   virtual void cursor(const std::string &name) = 0;
   virtual void announce(const std::string &text) = 0;
 

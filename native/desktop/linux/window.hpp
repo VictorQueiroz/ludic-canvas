@@ -16,6 +16,7 @@ public:
   ~GtkHostWindow() override;
 
   void refresh() override;
+  void awaitRefresh() override;
   void cursor(const std::string &name) override;
   void announce(const std::string &text) override;
   bool type(const std::string &text) override;
@@ -50,6 +51,8 @@ private:
   /** The keys that are down, by their place on the keyboard. */
   std::set<guint> down_;
   guint fading_ = 0;
+  /** The callback for the next frame of the display, or zero. */
+  guint waiting_ = 0;
 
   void draw(GtkSnapshot *snapshot);
   void arrange(int width, int height);

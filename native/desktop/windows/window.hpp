@@ -3,6 +3,7 @@
 
 #include "desktop/window.hpp"
 #include "access.hpp"
+#include "display-clock.hpp"
 
 #include <optional>
 #include <string_view>
@@ -10,12 +11,14 @@
 namespace lc::desktop {
 class Win32Window final : public Window, private AccessHost {
 public:
-  explicit Win32Window(const Options &options);
+  /** The clock must outlive the calls of `awaitRefresh`. */
+  Win32Window(const Options &options, DisplayClock &clock);
   Win32Window(const Win32Window &) = delete;
   Win32Window &operator=(const Win32Window &) = delete;
   ~Win32Window() override;
 
   void refresh() override;
+  void awaitRefresh() override { clock_.ask(sharedRoot()); }
   void cursor(const std::string &name) override;
   void announce(const std::string &text) override;
   bool type(const std::string &text) override;
@@ -59,6 +62,7 @@ private:
     bool replacing = false;
   };
 
+  DisplayClock &clock_;
   HWND window_ = nullptr;
   HCURSOR cursor_;
   /** The newest picture, and the same with the scrollbars. Blue comes first, from the top. */
