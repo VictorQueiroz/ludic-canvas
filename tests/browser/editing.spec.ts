@@ -15,6 +15,7 @@ declare global {
     detachedEditor: Element;
     /** Where the last text that was drawn ends, and the last rectangle starts. */
     inked: { text: number; rect: number };
+    pictures: Set<unknown>;
     /** Where the caret was drawn last. */
     caret: number[];
   }
@@ -386,8 +387,11 @@ test('small fields on touch surfaces type into an element with a focus-safe CSS 
     const field = control(page.locator('#first'), 'textbox', { name: label, exact: true });
     const typing = await field.typing();
     await expect(typing).toHaveCSS('font-size', coarse ? '16px' : '12px');
-    const [element, painted] = [present(await typing.boundingBox(), 'input'), await field.boundingBox()];
-    for (const side of ['x', 'y', 'width', 'height'] as const) expect(element[side]).toBeCloseTo(painted[side], 0);
+    // On a touch screen the element's font was as large before, so wait for the size of the field.
+    await expect(async () => {
+      const [element, painted] = [present(await typing.boundingBox(), 'input'), await field.boundingBox()];
+      for (const side of ['x', 'y', 'width', 'height'] as const) expect(element[side]).toBeCloseTo(painted[side], 0);
+    }).toPass({ timeout: 5000 });
     // A finger and the platform's handles go by the element's own text, so it scrolls as far as the painted text.
     await field.fill(label === 'Notes' ? 'line\n'.repeat(20) : 'W'.repeat(40));
     const [left = 0, top = 0] = (await field.info()).scroll ?? [];
@@ -411,10 +415,11 @@ test('a small field that grows keeps its input scrolled as far as its picture', 
     expect(painted).toBeGreaterThan(50);
     return Math.abs((await typing.evaluate((input) => input.scrollLeft)) / factor - painted);
   };
-  await expect.poll(() => apart(16 / 12)).toBeLessThan(2);
+  // Safari's input can scroll a few pixels less than the picture.
+  await expect.poll(() => apart(16 / 12)).toBeLessThan(4);
   await page.evaluate(() => window.firstForm().root.setTextScale(1.25));
   await expect(typing).toHaveCSS('font-size', '20px');
-  await expect.poll(() => apart(1)).toBeLessThan(2);
+  await expect.poll(() => apart(1)).toBeLessThan(4);
 });
 
 test('a selection goes on while the pointer rests outside the field, until its release', async ({ page }) => {
@@ -865,6 +870,30 @@ for (const pointerType of ['touch', 'pen'])
     await expect(notes).toBeFocused();
     await expect(page.locator('#first [data-ludic-editor]')).toBeFocused();
   });
+
+test('an empty field takes no picture until it has something to show', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { clearRect } = CanvasRenderingContext2D.prototype;
+    window.pictures = new Set();
+    CanvasRenderingContext2D.prototype.clearRect = function (...box) {
+      window.pictures.add(this.canvas);
+      clearRect.apply(this, box);
+    };
+  });
+  await page.reload();
+  const form = page.locator('#first');
+  const pictures = () => page.evaluate(() => window.pictures.size);
+  await expect(control(form, 'textbox', { name: 'Last field', exact: true })).toHaveValue('Last');
+  const notes = control(form, 'textbox', { name: 'Notes', exact: true });
+  await expect(notes).toHaveValue('');
+  // Two other fields have a text in each of the two forms.
+  await expect.poll(pictures).toBe(4);
+  const shot = async () => page.screenshot({ clip: await notes.boundingBox(), caret: 'initial' });
+  const empty = await shot();
+  await notes.fill('Written');
+  await expect.poll(async () => (await shot()).equals(empty)).toBe(false);
+  expect(await pictures()).toBe(5);
+});
 
 test('a field is a picture that changes only with what it shows', async ({ page }) => {
   const notes = control(page.locator('#first'), 'textbox', { name: 'Notes', exact: true });

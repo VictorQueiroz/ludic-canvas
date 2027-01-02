@@ -220,7 +220,15 @@ for (const [turn, radians] of [
     };
     const ends = [at(0), at(flat.width)];
     const left = Math.min(...ends.map(([x]) => x)) - (turn === 'quarter' ? flat.height / 2 : 0);
-    await expect.poll(async () => (await first(page).boundingBox()).x, { timeout: 8000 }).toBeCloseTo(left, 0);
+    // A spring passes its end before it rests there.
+    let last = NaN;
+    const still = async () => {
+      const { x } = await first(page).boundingBox();
+      const rests = x === last && Math.abs(x - left) < 0.5;
+      last = x;
+      return rests;
+    };
+    await expect.poll(still, { timeout: 8000 }).toBe(true);
     await page.mouse.click(...at(5));
     await expect(first(page)).toBeFocused();
     await expect(first(page)).toHaveInfo({ selection: [0, 0] });

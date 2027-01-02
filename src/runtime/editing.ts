@@ -724,6 +724,8 @@ export class EditorManager {
     const { start, end, composing, composed, scroll } = entry;
     const marked = focused && end > start;
     const caret = focused && !marked && !props.readOnly && this.#caret;
+    // Lists can have many empty fields, and each picture is a texture.
+    if (!entry.picture && !text && !hint && !focused) return;
     const ratio = Math.min(entry.scale, 4096 / width, 4096 / height);
     const [pixelWidth, pixelHeight] = [Math.ceil(width * ratio), Math.ceil(height * ratio)];
     const shows = [
