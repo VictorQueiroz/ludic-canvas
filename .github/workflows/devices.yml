@@ -1,0 +1,182 @@
+name: Devices
+# Real browsers, input methods and keyboards on hosted runners. Not required for a
+# merge: it depends on system software that changes without notice. See docs/DEVICE_QUALIFICATION.md.
+on:
+  pull_request:
+    paths:
+      - src/**
+      - native/portable/**
+      - tests/devices/**
+      - .github/workflows/devices.yml
+  schedule:
+    - cron: '41 4 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: devices-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  desktop:
+    name: ${{ matrix.browser }}, macOS
+    strategy:
+      fail-fast: false
+      # Leaves runners for the required checks: an account gets five macOS jobs at a time.
+      max-parallel: 2
+      matrix:
+        browser: [Safari, Google Chrome]
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Prepare system keys
+        run: mkdir -p build/devices && swiftc tests/devices/keys.swift -o build/keys
+      # Changes this runner's privacy database.
+      - name: Let the check send keys
+        run: npx --no-install guidepup setup --ci
+      # macOS asks a person before it first opens the image's own Chrome. Ask it whether Apple approved that copy
+      # instead, and only then open it without the question.
+      - name: Let the system open Chrome
+        if: matrix.browser == 'Google Chrome'
+        run: |
+          spctl --assess --type execute --verbose "/Applications/Google Chrome.app"
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
+      - name: Check the input method and clipboard
+        run: node tests/devices/desktop.ts "$BROWSER"
+        env:
+          BROWSER: ${{ matrix.browser }}
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ matrix.browser }}
+          path: build/devices/
+  native:
+    name: Native macOS host
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      LUDIC_NATIVE_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Record native toolchain
+        id: toolchain
+        run: bash tools/native/toolchain.sh
+      # The required check saves this cache. A hit never skips building the host itself.
+      - name: Restore pinned native dependencies
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: .toolchain/native
+          key: native-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-${{ hashFiles('tools/native/dependencies.json', 'tools/native/build.mjs') }}
+      - name: Build the host with two roots
+        run: npm run native:build -- --entry tests/devices/fixture/native.tsx
+      - name: Prepare system keys
+        run: mkdir -p build/devices && swiftc tests/devices/keys.swift -o build/keys
+      - name: Let the check send keys
+        run: npx --no-install guidepup setup --ci
+      - name: Check the input method and clipboard
+        run: node tests/devices/native.ts
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Native macOS host
+          path: build/devices/
+  android:
+    name: Chrome, Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ANDROID_AVD_HOME: ${{ github.workspace }}/build/avd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Start the emulator
+        run: bash tests/devices/emulator.sh
+      - name: Check
+        run: node tests/devices/android.ts
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Android Chrome
+          path: build/devices/
+  metal:
+    name: Renderers, Mac graphics
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci && npx playwright install chromium
+      - name: Check
+        run: >-
+          npx playwright test --project=chromium --workers=1 --trace off
+          webgpu webgpu-precision webgl typography blur light surfaces ring-coverage motion range-pixels system-mask
+          device-scale vector presented
+        env:
+          LUDIC_GRAPHICS: metal
+          LUDIC_HEADED: '1'
+          CI: '1'
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Mac graphics
+          path: |
+            build/ci/playwright.json
+            test-results/
+  timing:
+    name: Timing verdicts, hosted runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Build this revision and the last release
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run docs:build
+          git worktree add build/release "$(git describe --tags --abbrev=0 --match 'v*')"
+          cd build/release
+          npm ci
+          npm run docs:build
+      - name: Check
+        run: |
+          (cd build/release && exec npm run docs:preview -- --host 127.0.0.1 --port 6175 --strictPort) &
+          npm run docs:preview -- --host 127.0.0.1 --port 6174 --strictPort &
+          timeout 60 bash -c 'until curl -sf -o /dev/null http://127.0.0.1:6174/ && curl -sf -o /dev/null http://127.0.0.1:6175/; do sleep 1; done'
+          node tests/devices/timing.ts --release http://127.0.0.1:6175/ --head http://127.0.0.1:6174/ --output build/devices
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Timing
+          path: build/devices/

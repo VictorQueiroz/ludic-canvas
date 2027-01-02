@@ -158,7 +158,12 @@ class ControlAssertions {
     await base
       .poll(
         async () => {
-          const all = await this.#control.all();
+          // A frame that is being replaced cannot answer, and the new one will.
+          const all = await this.#control.all().catch((error: unknown) => {
+            if (/detached|context was destroyed/.test(String(error))) return undefined;
+            throw error;
+          });
+          if (!all) return !this.#wanted;
           return all.length > 0 && all.every(holds);
         },
         { message: `${this.#control.toString()} ${this.#wanted ? 'is' : 'is not'} ${what}`, timeout },
