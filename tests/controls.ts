@@ -16,11 +16,15 @@ interface Query {
 type Scope = Page | Locator | FrameLocator;
 type Position = { x: number; y: number };
 
-/**
- * Runs in the page. Positions become relative to the viewport of its frame. Focuses a control that was found before,
- * unless another one has taken its place in the list since.
- */
-function ask(within: Element, focus: { info: Info; index: number } | undefined) {
+/** A control in the last answer. */
+interface Place {
+  index: number;
+  info: Info;
+}
+
+/** Runs in the page. Positions become relative to the viewport of its frame. It focuses nothing if another control
+ * has taken that place since. */
+function ask(within: Element, focus: Place | undefined) {
   const found: Info[] = [];
   let focused = false;
   const canvases = within instanceof HTMLCanvasElement ? [within] : within.querySelectorAll('canvas');
@@ -66,7 +70,7 @@ export class Control {
     return exact ? info.label === name : info.label.toLowerCase().includes(name.toLowerCase());
   }
   /** Asks the page, and once more for each time that its frame is replaced meanwhile. */
-  async #ask(focus?: { info: Info; index: number }) {
+  async #ask(focus?: Place) {
     for (let left = 5; ; left--)
       try {
         return await this.#within.evaluate(ask, focus);
@@ -97,7 +101,7 @@ export class Control {
     return (await this.#find(ready)).info;
   }
   async #find(ready: (info: Info) => boolean = () => true) {
-    let found: { info: Info; index: number } | undefined;
+    let found: Place | undefined;
     await base(async () => {
       const [one, ...more] = await this.#indexed();
       if (!one || more.length || !ready(one.info)) {
@@ -154,7 +158,7 @@ export class Control {
   async focus() {
     await base(async () => {
       const { focused } = await this.#ask(await this.#find());
-      if (!focused) throw new Error(`Moved in the list: ${this.toString()}`);
+      if (!focused) throw new Error(`Moved: ${this.toString()}`);
     }).toPass({ intervals: [20, 50, 100], timeout: 5_000 });
   }
   async press(key: string) {

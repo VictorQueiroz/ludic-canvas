@@ -11,8 +11,8 @@ interface TestHost {
    * accessibility, or `type` with the character `value`. False
    * for a wheel that the window does not take. With a delay in milliseconds, this thread does not wait. */
   testInput(surface: number, name: string, x: number, y: number, value: number, delay: number): boolean;
-  /** Where the text field shows, in points, and what it holds. */
-  testField(surface: number): { x: number; y: number; text: string };
+  /** Where the text field shows, in points, and what it holds. Some hosts count the pictures that the window has shown. */
+  testField(surface: number): { x: number; y: number; text: string; pictures?: number };
   /** What the menu does. */
   testQuit(): void;
 }
@@ -142,6 +142,17 @@ async function contract() {
   await until('a press through accessibility', () => presses === 2);
   await until('all of the text', () => text === 'abcdef');
   await scrolledTo(30);
+  const before = field().pictures;
+  if (before !== undefined) {
+    // Something changes all the time, and comes back to where it was. A window that does not hear from its display
+    // shows four pictures in a second.
+    for (let time = 10; time <= 800; time += 10) input('wheel', 50, 50, time <= 400 ? 1 : -1, time);
+    busy(1000);
+    const shown = (field().pictures ?? 0) - before;
+    console.log(`Pictures in 0.8 s of scrolling: ${shown}`);
+    check(shown >= 12, `the window follows its display, and not that it shows ${shown} pictures`);
+    await scrolledTo(30);
+  }
   if (__ludicNative.textVersion) await nativeText();
 }
 

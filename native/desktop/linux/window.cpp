@@ -229,6 +229,8 @@ GtkHostWindow::GtkHostWindow(const Options &options)
 GtkHostWindow::~GtkHostWindow() {
   if (fading_ != 0)
     gtk_widget_remove_tick_callback(surface_, fading_);
+  if (waiting_ != 0)
+    gtk_widget_remove_tick_callback(surface_, waiting_);
   forgetPaint(surface_);
   if (auto *const native = gtk_native_get_surface(GTK_NATIVE(window_)))
     g_signal_handlers_disconnect_by_data(native, this);
@@ -270,6 +272,19 @@ void GtkHostWindow::refresh() {
   gtk_widget_queue_allocate(surface_);
   gtk_widget_queue_draw(surface_);
   fade();
+}
+
+void GtkHostWindow::awaitRefresh() {
+  if (waiting_ != 0)
+    return;
+  waiting_ = gtk_widget_add_tick_callback(
+      surface_,
+      [](GtkWidget *, GdkFrameClock *, gpointer data) -> gboolean {
+        self(data).waiting_ = 0;
+        self(data).root().refreshed();
+        return G_SOURCE_REMOVE;
+      },
+      this, nullptr);
 }
 
 /** Draws again until the scrollbars are gone. */

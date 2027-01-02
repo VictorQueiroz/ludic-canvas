@@ -97,6 +97,8 @@ for (const [name, program, args] of hosts) {
     // GLib reports the misuse of its own functions this way, and goes on.
     doesNotMatch(contract.stderr, /CRITICAL|WARNING/, contract.said);
     strictEqual(contract.status, 0, contract.said);
+    const pictures = /^Pictures in .*/m.exec(contract.stdout);
+    if (pictures) console.log(`${name}: ${pictures[0]}`);
   }
   for (const [fixture, expected] of Object.entries({
     'host-dispose-error': /expected error after surface disposal/,

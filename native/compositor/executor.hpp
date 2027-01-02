@@ -50,6 +50,10 @@ struct ThreadOptions {
   std::chrono::microseconds interval{0};
   /** The clock of every message's time, in milliseconds. Needed with an interval. */
   std::function<double()> clock = nullptr;
+  /** Asks for one call of `refreshed` when the display is ready for another picture, while something changes and
+   * once more after that. The interval is then the longest wait for it, because a hidden window may have no refresh. Called on the
+   * compositor's thread. It must not block. */
+  std::function<void()> ask = nullptr;
 };
 
 /** On a thread of its own, which creates, uses and frees everything that belongs to the graphics context.
@@ -63,6 +67,8 @@ public:
   void post(Message message) override;
   std::vector<Result> drain() override;
   void finish() override;
+  /** The display is ready for the picture that was asked for. From any thread. */
+  void refreshed();
 
 private:
   using Clock = std::chrono::steady_clock;
@@ -71,7 +77,7 @@ private:
   std::vector<Message> waiting_;
   std::vector<Result> results_;
   std::uint64_t postCount_ = 0, handledCount_ = 0;
-  bool stopping_ = false;
+  bool stopping_ = false, refreshed_ = false;
   std::thread thread_;
 
   void run(const OpenPainter &open, const ThreadOptions &options);

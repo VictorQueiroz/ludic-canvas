@@ -55,6 +55,8 @@ protected:
   /** From the main thread. */
   virtual void schedule(std::chrono::milliseconds time, std::function<void()> work) = 0;
   virtual std::unique_ptr<Window> make(const Window::Options &options) = 0;
+  /** Calls `refreshed` of a window's root once, when its display is ready for another picture. From any thread. */
+  virtual void awaitRefresh(std::uint32_t id, std::weak_ptr<compositor::PictureRoot> root) = 0;
 
 private:
   std::map<std::uint32_t, std::unique_ptr<Window>> windows_;
