@@ -42,6 +42,7 @@ function Scene() {
   const [inner, nudge] = useState(0);
   const [cover, setCover] = useState(false);
   const [shown, show] = useState(true);
+  const [glass, blur] = useState(false);
   const [alone, leave] = useState(false);
   const [bare, strip] = useState(false);
   const [drift, setDrift] = useState(0);
@@ -56,6 +57,7 @@ function Scene() {
     nudge: () => nudge(20),
     cover: () => setCover(true),
     hide: () => show(false),
+    glass: () => blur(true),
     alone: () => leave(true),
     together: () => leave(false),
     bare: () => strip(true),
@@ -76,6 +78,7 @@ function Scene() {
               alignSelf: 'flex-start',
               ...(!bare && { background: '#2040c0' }),
               ...pose,
+              ...(glass && { backdropBlur: 6 }),
             }}
           >
             <View style={{ display: alone ? 'none' : 'flex' }}>

@@ -91,7 +91,7 @@ fields and scrollbars move in the same transaction as the picture. The differenc
 - Accessibility reports an element where the application last painted it. A region that the
   window has scrolled meanwhile is ahead of that. Text fields are exact.
 - Text comes from font atlases. `nativeText` needs the Skia host.
-- `backdropBlur` and `innerGlow` are not drawn, and a warning says so once.
+- A layer with a rounded clip blurs what is below it only if it has drawn nothing of its own yet.
 - A region stops at its ends, without a rubber band. Trackpad momentum still works, because
   macOS sends it as scrolling.
 - Nested regions, sideways regions, and regions with `onWheel` or `scrollContent` scroll

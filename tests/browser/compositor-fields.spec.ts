@@ -188,6 +188,17 @@ test('a field is pressed where it shows', async ({ page }) => {
   await expect(first(page)).toBeFocused();
 });
 
+test('a panel that starts to blur what is behind it keeps its field in step', async ({ page }) => {
+  await open(page);
+  await act(page, 'slow');
+  await act(page, 'right');
+  await moving(page);
+  await act(page, 'glass');
+  for (let i = 0; i < 4; i++) expect(apart(await marks(page))).toBeLessThanOrEqual(1);
+  await rests(page, 240);
+  await expect.poll(() => marks(page)).toMatchObject({ pixels: { left: 220, right: 240 }, field: { left: 240 } });
+});
+
 for (const [turn, radians] of [
   ['quarter', Math.PI / 2],
   ['half', Math.PI],

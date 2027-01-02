@@ -42,6 +42,23 @@ void refusedFrameLeavesThePrevious() {
   expect(next.commands.size() == before.size() && next.commands[2] == 7 && next.commands[commandStride + 1] == 3);
 }
 
+/** Inner glows and backdrops need their shape and a light that can be computed. */
+void effectsNameTheirShape() {
+  Reader::Picture shown, next;
+  const auto glow = [](float sigma, float floor, float fade, float shape = 4096) {
+    return Writer{}.write(DrawOp::innerGlow, {0, 0, 9, 9, 1, 1, 1, 1, 4, 4, sigma, floor, fade, shape});
+  };
+  const auto backdrop = [](float sigma, float shape = 4096) {
+    return Writer{}.write(DrawOp::backdrop, {0, 0, 9, 9, 0, 0, 0, 1, sigma, 0, 0, 0, 0, shape});
+  };
+  expect(read(shown, glow(2, 0.5F, 0), next) == Refusal::none && read(shown, backdrop(2), next) == Refusal::none);
+  for (const auto &frame : {glow(0, 0, 0), glow(1, 2, 0), glow(1, 0, -1), backdrop(0), backdrop(-1)})
+    expect(read(shown, frame, next) == Refusal::surfaceEffect);
+  expect(read(shown, glow(2, 0, 0, 0), next) == Refusal::surfaceHeader);
+  expect(read(shown, backdrop(2, 0), next) == Refusal::surfaceHeader);
+  expect(Reader::read(shown, 1, backdrop(2).data, {}, {}, {}, next) == Refusal::operation);
+}
+
 /** An image lives until the last frame that shows it is gone, whoever released it first. */
 void framesOwnTheirImages() {
   constexpr std::array<std::uint32_t, 1> resources{5};
@@ -177,6 +194,7 @@ int main() {
   refusedFrameLeavesThePrevious();
   framesOwnTheirImages();
   textNamesAFragment();
+  effectsNameTheirShape();
   motionFollowsAnyOwner();
   wireRefusesWhatItCannotRead();
   wireReadsSurfacesOfTheirOwn();

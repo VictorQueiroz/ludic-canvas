@@ -82,6 +82,7 @@ export function webgl(gl: WebGL2RenderingContext, memory: () => WebAssembly.Memo
     Uniform1i: (location = 0, value = 0) => gl.uniform1i(locations.get(location), value),
     Uniform1f: (location = 0, value = 0) => gl.uniform1f(locations.get(location), value),
     Uniform2f: (location = 0, x = 0, y = 0) => gl.uniform2f(locations.get(location), x, y),
+    Uniform4f: (location = 0, x = 0, y = 0, z = 0, w = 0) => gl.uniform4f(locations.get(location), x, y, z, w),
     GenBuffers: generate(buffers, () => gl.createBuffer()),
     BindBuffer: (target = 0, buffer = 0) => gl.bindBuffer(target, buffers.get(buffer)),
     BufferData: (target = 0, size = 0, data = 0, usage = 0) => gl.bufferData(target, bytes(data, size), usage),
@@ -117,6 +118,8 @@ export function webgl(gl: WebGL2RenderingContext, memory: () => WebAssembly.Memo
         type,
         at ? bytes(at, width * height * 4) : null,
       ),
+    CopyTexSubImage2D: (target = 0, level = 0, x = 0, y = 0, left = 0, bottom = 0, width = 0, height = 0) =>
+      gl.copyTexSubImage2D(target, level, x, y, left, bottom, width, height),
     TexParameteri: (target = 0, name = 0, value = 0) => gl.texParameteri(target, name, value),
     DeleteTextures: remove(textures, (texture) => gl.deleteTexture(texture)),
     GenFramebuffers: generate(framebuffers, () => gl.createFramebuffer()),
