@@ -32,7 +32,14 @@ const moved = ['anchorX', 'anchorY', 'translateX', 'translateY', 'scaleX', 'scal
 
 class LayerRenderer extends CommandRenderer {
   constructor(submit: (frame: DrawFrame) => void) {
-    super(submit, { version: 2, motion: 'layers', surfaceTreatments: true, effects: true, arcs: true });
+    super(submit, {
+      version: 2,
+      motion: 'layers',
+      surfaceTreatments: true,
+      effects: true,
+      arcs: true,
+      textSpans: true,
+    });
   }
   override begin(...size: Parameters<CommandRenderer['begin']>) {
     super.begin(...size);

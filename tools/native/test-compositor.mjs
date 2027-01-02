@@ -4,11 +4,14 @@
 //   npm run native:test:compositor                  that build
 //   npm run native:test:compositor -- --sanitize    also with the address, undefined and thread sanitizers
 //
+// With Skia's build as well (npm run native:build), it compares the text of both renderers.
+//
 // It needs a logged-in macOS session and opens a small window for a few seconds.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { doesNotMatch, match, ok, strictEqual } from 'node:assert';
 import { copyFile, cp, mkdir, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
 import { join, parse, resolve } from 'node:path';
 import { build } from 'vite';
 
@@ -42,6 +45,17 @@ await build({
 });
 for (const name of ['default-font.png', 'default-font.json'])
   await copyFile(join(root, 'assets', name), join(output, name));
+
+const cache = join(root, '.toolchain/native');
+if (readdirSync(cache).some((name) => existsSync(join(cache, name, 'out/ludic/libskia.a')))) {
+  const app = join(root, 'build/native/app');
+  const pictures = join(output, 'text');
+  await mkdir(pictures, { recursive: true });
+  const jobs = process.env.LUDIC_NATIVE_JOBS ?? '2';
+  execFileSync('cmake', ['--build', app, '-j', jobs, '--target', 'ludic-text-test'], { stdio: 'inherit' });
+  const libraries = ['libEGL.dylib', 'libGLESv2.dylib'].map((name) => join(cache, 'angle', name));
+  execFileSync(join(app, 'ludic-text-test'), [...libraries, pictures], { stdio: 'inherit' });
+} else console.log('Skia is not built, so its text is not compared.');
 
 const builds = ['app'];
 if (process.argv.includes('--sanitize'))
@@ -107,6 +121,7 @@ for (const name of builds) {
   );
   strictEqual(contract.status, 0, contract.said);
   for (const [fixture, expected] of [
+    ['host-text', /expected exit after text contract passed/],
     ['host-dispose-error', /expected error after surface disposal/],
     ['host-startup-error', /expected host startup failure with live resources/],
     // Once in a timer, and once more in its close handler.

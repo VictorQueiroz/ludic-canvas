@@ -17,6 +17,8 @@ The package ships it as `assets/compositor.wasm`, and
 | [geometry.hpp](geometry.hpp)                   | Rectangles and transforms                                                                                    |
 | [shaders.hpp](shaders.hpp)                     | The web renderer's shaders, generated from `src/gfx/batch.ts` by `node tools/compositor/shaders.ts`          |
 | [egl.hpp](egl.hpp)                             | An OpenGL ES context from ANGLE or Mesa                                                                      |
+| [run.hpp](run.hpp)                             | Text that the platform has shaped, and its glyphs                                                            |
+| [glyphs.hpp](glyphs.hpp)                       | Pictures of those glyphs, packed into textures                                                               |
 | [offscreen.hpp](offscreen.hpp)                 | Draws without a window, and reads the pixels back                                                            |
 | [macos](macos)                                 | A root in a view: a thread that follows the display, its pictures, and the text fields that move with them   |
 | [contract.cpp](contract.cpp)                   | Tests of frames and motion                                                                                   |
@@ -44,13 +46,15 @@ Springs and other motion come from [native/engine/motion](../engine/motion), unc
 - **A backdrop is a copy.** The painter copies the pixels under a blurred shape, then draws the shape with
   them. A layer that has drawn nothing yet copies what is below it. A layer with a backdrop fades each
   shape on its own, as the browser's renderer does.
+- **The platform shapes its own text.** It hands over runs of placed glyphs, and the painter asks its `Font`
+  for the picture of each glyph once for each size and quarter of a pixel. In a browser nothing does, and a
+  frame with a run is refused.
 
 ## Not drawn yet
 
 The painter draws everything that the shared shaders can. These
 need more than that:
 
-- Text shaped by the platform (`textRun`). A frame that contains it is refused.
 - Timelines, state blends and values bound to motion inside a layer, such as the progress of a ring. Springs
   move a layer's position, scale, rotation and opacity.
 - Even edges under uneven scale. A shape scaled more in one direction has a softer edge in that direction.

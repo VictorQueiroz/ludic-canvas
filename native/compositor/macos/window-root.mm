@@ -1,5 +1,6 @@
 #include "window-root.hpp"
 
+#include "../glyphs.hpp"
 #include "layer-surface.hpp"
 
 #include <algorithm>
@@ -248,7 +249,7 @@ std::unique_ptr<Painter> open(const std::string &egl, const std::string &gles, c
   gl::Functions functions;
   if (!gl::load(functions, [&](const char *name) { return surface->find(name); }))
     return {};
-  auto painter = GlPainter::create(std::move(surface), functions);
+  auto painter = GlPainter::create(std::move(surface), functions, std::make_unique<GlyphAtlas>(functions));
   return painter ? std::make_unique<Follower>(std::move(painter), state) : nullptr;
 }
 } // namespace

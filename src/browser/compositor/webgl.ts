@@ -118,6 +118,9 @@ export function webgl(gl: WebGL2RenderingContext, memory: () => WebAssembly.Memo
         type,
         at ? bytes(at, width * height * 4) : null,
       ),
+    // For text that a platform shapes, which a browser never sends.
+    TexSubImage2D: (target = 0, level = 0, x = 0, y = 0, width = 0, height = 0, format = 0, type = 0, at = 0) =>
+      gl.texSubImage2D(target, level, x, y, width, height, format, type, bytes(at, width * height * 4)),
     CopyTexSubImage2D: (target = 0, level = 0, x = 0, y = 0, left = 0, bottom = 0, width = 0, height = 0) =>
       gl.copyTexSubImage2D(target, level, x, y, left, bottom, width, height),
     TexParameteri: (target = 0, name = 0, value = 0) => gl.texParameteri(target, name, value),

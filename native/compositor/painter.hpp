@@ -22,10 +22,33 @@ public:
   virtual bool present() = 0;
 };
 
+/** A glyph's picture in a texture. */
+struct Placed {
+  const Image *page = nullptr;
+  Rect uv;
+  /** In whole pixels from the glyph's origin. */
+  Rect box;
+  bool colored = false;
+};
+/** Where the pictures of glyphs come from, in the painter's context. */
+class Glyphs {
+public:
+  Glyphs() = default;
+  Glyphs(const Glyphs &) = delete;
+  Glyphs &operator=(const Glyphs &) = delete;
+  virtual ~Glyphs() = default;
+  /** Called before each picture. What `find` has returned stays valid until the next one. */
+  virtual void begin() = 0;
+  /** Null for a glyph that shows nothing. Its origin is `quarter` quarters into a pixel. */
+  virtual const Placed *find(const std::shared_ptr<const Font> &font, std::uint16_t glyph, float scale,
+                             int quarter, int tone) = 0;
+};
+
 class GlPainter final : public Painter {
 public:
-  /** Null if the shaders do not build. */
-  static std::unique_ptr<Painter> create(std::unique_ptr<Surface> surface, const gl::Functions &functions);
+  /** Null if the shaders do not build. Without `glyphs`, text runs are not drawn. */
+  static std::unique_ptr<Painter> create(std::unique_ptr<Surface> surface, const gl::Functions &functions,
+                                         std::unique_ptr<Glyphs> glyphs = nullptr);
   GlPainter(const GlPainter &) = delete;
   GlPainter &operator=(const GlPainter &) = delete;
   ~GlPainter() override;
@@ -85,6 +108,7 @@ private:
 
   std::unique_ptr<Surface> surface_;
   gl::Functions gl_;
+  std::unique_ptr<Glyphs> glyphs_;
   unsigned program_ = 0;
   int viewport_ = -1, time_ = -1, lightAt_ = -1;
   std::array<unsigned, 2> buffers_{};
@@ -108,7 +132,7 @@ private:
   std::array<unsigned, 5> bound_{}, wanted_{};
   Counts counts_;
 
-  GlPainter(std::unique_ptr<Surface> surface, const gl::Functions &functions);
+  GlPainter(std::unique_ptr<Surface> surface, const gl::Functions &functions, std::unique_ptr<Glyphs> glyphs);
   bool initialize();
   [[nodiscard]] unsigned texture(int width, int height, const void *pixels);
   bool resizeTargets(int width, int height);
@@ -121,6 +145,9 @@ private:
   /** What a layer's records draw inside a clip, without drawing it. */
   [[nodiscard]] static Content measure(const Scene &scene, std::span<const float> body, const Transform &place,
                                        const Rect &clip);
+  /** Where a run can draw, if it does. */
+  [[nodiscard]] static Rect textBounds(const Scene &scene, const Transform &place, Scene::Record record);
+  void text(const Scene &scene, const Level &level, Scene::Record record);
   /** Makes room, clears the surface and shows only what is inside `shown`. */
   void start(int width, int height, const Rect &shown, double now);
   /** Draws the records between two places, and shows the picture. */
