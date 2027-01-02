@@ -213,6 +213,8 @@ async function measure(mode: string, name: string, scale: number, tries = 0) {
   device.scroll();
   await wait(1000);
   const during = read(`${name}-during`, scale);
+  // Taking the picture also kept this process from hearing the page. Let in what it said meanwhile.
+  await wait(250);
   const blocked = !reported('free');
   await until('free', 20_000);
   const free = Date.now();
