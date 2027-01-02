@@ -20,7 +20,7 @@ struct PictureOptions {
   std::function<double()> clock;
   /** Asks the window to call `refreshed` once, at the next refresh of its display. Called on the compositor's
    * thread. It must not block. */
-  std::function<void()> ask;
+  std::function<void()> ask = nullptr;
   /** Called on the compositor's thread for every new picture. It must not block. */
   std::function<void()> arrived = nullptr;
 };
